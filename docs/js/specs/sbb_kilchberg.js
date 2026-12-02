@@ -34,7 +34,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     ]),
     timetable: Object.freeze({
       mode: 'clock_minutes',
-      minutesPastHour: Object.freeze([12, 42]),
+      minutesPastHour: Object.freeze([17, 47]),
       firstHour: 5,
       lastHour: 24,
     }),
@@ -70,7 +70,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     ]),
     timetable: Object.freeze({
       mode: 'clock_minutes',
-      minutesPastHour: Object.freeze([17, 47]),
+      minutesPastHour: Object.freeze([12, 42]),
       firstHour: 5,
       lastHour: 24,
     }),
@@ -106,7 +106,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     ]),
     timetable: Object.freeze({
       mode: 'clock_minutes',
-      minutesPastHour: Object.freeze([27, 57]),
+      minutesPastHour: Object.freeze([4, 34]),
       firstHour: 5,
       lastHour: 24,
     }),
@@ -142,7 +142,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     ]),
     timetable: Object.freeze({
       mode: 'clock_minutes',
-      minutesPastHour: Object.freeze([2, 32]),
+      minutesPastHour: Object.freeze([25, 55]),
       firstHour: 5,
       lastHour: 24,
     }),

@@ -18,6 +18,8 @@ import {
   draw3DBus,
   draw3DCar,
   draw3DCyclist,
+  fillPoly,
+  makeScreenIsoBasis,
   shadeHex,
 } from '../../render/vehicles.js';
 import { drawMiniPerson } from '../draw.js';
@@ -26,10 +28,125 @@ const CW_COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b2
 const CW_HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const LOD_CAR_COLS = ['#e2e8f0', '#cbd5e1', '#94a3b8', '#475569', '#dc2626', '#2563eb', '#1e293b', '#f59e0b'];
 
+/**
+ * Draw a 3D isometric Swiss Post 3-wheel electric letter scooter (KYBURZ DXP)
+ * with yellow rear mail cargo box, red Die Post stripe, and postman rider.
+ */
+function draw3DPostalScooter(targetCtx, cam, pos, wScale, mode, tSec = 0, signals = null) {
+  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale);
+  const { proj, dirShade, s } = b;
+  if (s < 0.25) return;
+
+  const isNight = mode === 'night';
+  const isSunset = mode === 'sunset';
+  const postYellow = '#f6c216';
+  const postTop = '#f8d238';
+  const postRed = '#d62828';
+  const chassisDark = '#1f2937';
+
+  // Soft ground shadow
+  fillPoly(
+    targetCtx,
+    [proj(-3.4, -1.6, 0), proj(3.6, -1.6, 0), proj(3.6, 1.6, 0), proj(-3.4, 1.6, 0)],
+    isNight ? 'rgba(6,10,20,0.42)' : 'rgba(15,23,42,0.28)',
+  );
+
+  // Rear axle + twin rear wheels & front wheel
+  fillPoly(
+    targetCtx,
+    [proj(-2.8, -1.45, 0.2), proj(-1.0, -1.45, 0.2), proj(-1.0, 1.45, 0.2), proj(-2.8, 1.45, 0.2)],
+    shadeHex(chassisDark, 0.85, mode),
+  );
+  fillPoly(
+    targetCtx,
+    [proj(1.8, -0.55, 0.2), proj(3.2, -0.55, 0.2), proj(3.2, 0.55, 0.2), proj(1.8, 0.55, 0.2)],
+    shadeHex(chassisDark, 0.9, mode),
+  );
+
+  // Rear yellow mail cargo box (l: -3.0..-0.4, w: -1.35..1.35, z: 0.7..3.4)
+  const sideW = b.ry >= 0 ? 1.35 : -1.35;
+  const sideShade = dirShade(0, sideW > 0 ? 1 : -1);
+  fillPoly(
+    targetCtx,
+    [proj(-3.0, sideW, 0.7), proj(-0.4, sideW, 0.7), proj(-0.4, sideW, 3.4), proj(-3.0, sideW, 3.4)],
+    shadeHex(postYellow, sideShade, mode),
+  );
+  // Red Die Post side stripe on cargo box
+  fillPoly(
+    targetCtx,
+    [proj(-2.8, sideW, 1.75), proj(-0.6, sideW, 1.75), proj(-0.6, sideW, 2.25), proj(-2.8, sideW, 2.25)],
+    shadeHex(postRed, sideShade, mode),
+  );
+  // Cargo box roof
+  fillPoly(
+    targetCtx,
+    [proj(-3.0, -1.35, 3.4), proj(-0.4, -1.35, 3.4), proj(-0.4, 1.35, 3.4), proj(-3.0, 1.35, 3.4)],
+    shadeHex(postTop, 1.05, mode),
+  );
+
+  // Front yellow nose fairing & windscreen
+  fillPoly(
+    targetCtx,
+    [proj(1.2, -1.05, 0.7), proj(3.0, -0.85, 0.7), proj(3.0, 0.85, 0.7), proj(1.2, 1.05, 0.7)],
+    shadeHex(postYellow, 0.96, mode),
+  );
+  fillPoly(
+    targetCtx,
+    [proj(1.4, -0.9, 0.7), proj(2.9, -0.75, 0.7), proj(2.5, -0.75, 3.2), proj(1.2, -0.9, 3.2)],
+    shadeHex(postYellow, dirShade(0.7, -0.4), mode),
+  );
+  fillPoly(
+    targetCtx,
+    [proj(1.4, 0.9, 0.7), proj(2.9, 0.75, 0.7), proj(2.5, 0.75, 3.2), proj(1.2, 0.9, 3.2)],
+    shadeHex(postYellow, dirShade(0.7, 0.4), mode),
+  );
+
+  // Postman rider (dark navy torso + yellow high-vis shoulders + helmet)
+  fillPoly(
+    targetCtx,
+    [proj(-0.4, -0.85, 1.9), proj(0.9, -0.85, 1.9), proj(0.9, 0.85, 1.9), proj(-0.4, 0.85, 1.9)],
+    shadeHex('#1e3a5f', 0.95, mode),
+  );
+  fillPoly(
+    targetCtx,
+    [proj(-0.3, -0.85, 1.9), proj(0.85, -0.85, 1.9), proj(0.85, -0.85, 4.4), proj(-0.3, -0.85, 4.4)],
+    shadeHex('#eab308', 0.92, mode),
+  );
+  fillPoly(
+    targetCtx,
+    [proj(-0.3, 0.85, 1.9), proj(0.85, 0.85, 1.9), proj(0.85, 0.85, 4.4), proj(-0.3, 0.85, 4.4)],
+    shadeHex('#eab308', 0.84, mode),
+  );
+  // Helmet
+  const head = proj(0.25, 0, 5.2);
+  targetCtx.fillStyle = shadeHex('#fef08a', 1.0, mode);
+  targetCtx.beginPath();
+  targetCtx.arc(head[0], head[1], Math.max(1.5, 1.05 * s), 0, Math.PI * 2);
+  targetCtx.fill();
+
+  // Headlight at sunset/night
+  if (isNight || isSunset) {
+    const hl = proj(3.1, 0, 2.0);
+    targetCtx.fillStyle = isNight ? '#fef08a' : '#fde68a';
+    targetCtx.fillRect(Math.round(hl[0] - 1), Math.round(hl[1] - 1), Math.max(2, Math.round(1.4 * s)), Math.max(2, Math.round(1.4 * s)));
+  }
+
+  // Hazard blinkers during mailbox delivery dwell
+  if (signals && signals.isDeliveryStop && (Math.floor(tSec * 2.5) % 2 === 0)) {
+    const blL = proj(-3.05, -1.25, 2.6);
+    const blR = proj(-3.05, 1.25, 2.6);
+    targetCtx.fillStyle = '#f59e0b';
+    const r = Math.max(1.2, 0.9 * s);
+    targetCtx.fillRect(Math.round(blL[0] - r * 0.5), Math.round(blL[1] - r * 0.5), Math.ceil(r), Math.ceil(r));
+    targetCtx.fillRect(Math.round(blR[0] - r * 0.5), Math.round(blR[1] - r * 0.5), Math.ceil(r), Math.ceil(r));
+  }
+}
+
 export function createTrafficPlugin() {
   let trafficSim = null;
   let unsubBusSpecs = null;
-  let counts = { cars: 0, buses: 0, cyclists: 0 };
+  let unsubPostalSpecs = null;
+  let counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
   let cachedInspectables = [];
 
   return {
@@ -45,6 +162,10 @@ export function createTrafficPlugin() {
         unsubBusSpecs();
         unsubBusSpecs = null;
       }
+      if (unsubPostalSpecs) {
+        unsubPostalSpecs();
+        unsubPostalSpecs = null;
+      }
       trafficSim = ctx.animData ? createTrafficSim(ctx.animData) : null;
       if (trafficSim && ctx.specs && typeof ctx.specs.getBusRoutes === 'function') {
         trafficSim.setBusRouteSpecs(ctx.specs.getBusRoutes());
@@ -54,8 +175,39 @@ export function createTrafficPlugin() {
           });
         }
       }
+      if (trafficSim && ctx.specs) {
+        const readPostal = () => {
+          try {
+            if (typeof ctx.specs.getPostalRoutes === 'function') {
+              return ctx.specs.getPostalRoutes();
+            }
+            if (typeof ctx.specs.list === 'function') {
+              return ctx.specs.list('postal');
+            }
+          } catch {
+            return null;
+          }
+          return null;
+        };
+        const initialPostal = readPostal();
+        if (Array.isArray(initialPostal) && initialPostal.length > 0) {
+          trafficSim.setPostalSpecs(initialPostal);
+        }
+        if (typeof ctx.specs.onChange === 'function') {
+          try {
+            unsubPostalSpecs = ctx.specs.onChange('postal', () => {
+              const updated = readPostal();
+              if (trafficSim && Array.isArray(updated) && updated.length > 0) {
+                trafficSim.setPostalSpecs(updated);
+              }
+            });
+          } catch {
+            // 'postal' domain not yet registered on SpecRegistry; inline defaults remain active
+          }
+        }
+      }
       ctx.shared.trafficSim = trafficSim;
-      counts = { cars: 0, buses: 0, cyclists: 0 };
+      counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
       cachedInspectables = [];
     },
 
@@ -76,7 +228,10 @@ export function createTrafficPlugin() {
         ctx.mode,
         ctx.shared.occupiedCrosswalks || null,
         isLiveMode,
+        ctx.clock || null,
       );
+      ctx.shared.busTelemetry = trafficSim.getBusTelemetry();
+      ctx.shared.postalTelemetry = trafficSim.getPostalTelemetry();
     },
 
     getDrawables(cam, ctx) {
@@ -86,7 +241,7 @@ export function createTrafficPlugin() {
       const hasDepth = !!(depthMgr && depthMgr.hasDepthMap && depthMgr.hasDepthMap());
       const drawables = [];
       const inspectables = [];
-      counts = { cars: 0, buses: 0, cyclists: 0 };
+      counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
 
       const veh = trafficSim.getDrawableVehicles(worldW, worldH, wScale);
       if (!veh) {
@@ -343,6 +498,225 @@ export function createTrafficPlugin() {
         }
       }
 
+      // 4. Scheduled Swiss Post (Die Post) Parcel Vans (colorIdx = 4) & Yellow E-Scooters
+      const postalVans = veh.postalVans || [];
+      for (let i = 0; i < postalVans.length; i++) {
+        const pv = postalVans[i];
+        if (!hasDepth && pv.pos.occ) continue;
+        counts.postal++;
+        counts.cars++;
+        inspectables.push({
+          kind: 'postal',
+          id: pv.id,
+          wx: pv.pos.wx,
+          wy: pv.pos.wy,
+          radiusCss: 12,
+          title: pv.tripLabel || `Die Post Paketwagen · ${pv.sector}`,
+          sub: pv.isDwelling
+            ? `Parcel delivery stop at ${pv.currentStop}`
+            : `En route to ${pv.nextStop} (${pv.sector})`,
+          specs: [
+            ['Operator', 'Die Post · Filiale 8802'],
+            ['Vehicle', 'Parcel Van (Paketwagen)'],
+            ['Sector', pv.sector || 'Kilchberg'],
+            ['Status', pv.isDwelling ? 'Parcel Delivery Dwell' : 'On Delivery Round'],
+          ],
+        });
+
+        if (s < 0.35) {
+          drawables.push({
+            layer: 'ground_y',
+            sortY: pv.pos.wy,
+            depthMasked: false,
+            draw(targetCtx, drawCam) {
+              const sx = pv.pos.wx * drawCam.scale + drawCam.offsetX;
+              const sy = pv.pos.wy * drawCam.scale + drawCam.offsetY;
+              if (sx < -12 || sx > drawCam.width + 12 || sy < -12 || sy > drawCam.height + 12) return;
+              const w = Math.max(3, Math.round(5.6 * s));
+              const h = Math.max(2, Math.round(3.6 * s));
+              targetCtx.fillStyle = '#f6c216';
+              targetCtx.fillRect(Math.round(sx - w * 0.5), Math.round(sy - h * 0.5), w, h);
+            },
+          });
+        } else {
+          const atx = Math.abs(pv.pos.tx);
+          const aty = Math.abs(pv.pos.ty);
+          const nExtra = isNight ? 24 * wScale : (isSunset ? 16 * wScale : 4 * wScale);
+          const yExtra = isNight ? 14 * wScale : (isSunset ? 10 * wScale : 2 * wScale);
+          drawables.push({
+            layer: 'ground_y',
+            sortY: pv.pos.wy,
+            depthMasked: true,
+            wx: pv.pos.wx,
+            wy: pv.pos.wy,
+            bounds: {
+              ex: (atx * 12 + 7) * wScale + nExtra,
+              eyUp: (aty * 12 + 11) * wScale + yExtra,
+              eyDn: (aty * 12 + 6) * wScale + yExtra,
+            },
+            d16: pv.pos.d16,
+            extraVertPx: 3.0,
+            draw(targetCtx, drawCam) {
+              draw3DCar(targetCtx, drawCam, pv.pos, 4, wScale, mode, tSec, pv.signals);
+            },
+          });
+        }
+      }
+
+      const postalScooters = veh.postalScooters || [];
+      for (let i = 0; i < postalScooters.length; i++) {
+        const ps = postalScooters[i];
+        if (!hasDepth && ps.pos.occ) continue;
+        counts.postal++;
+        inspectables.push({
+          kind: 'postal',
+          id: ps.id,
+          wx: ps.pos.wx,
+          wy: ps.pos.wy,
+          radiusCss: 11,
+          title: ps.tripLabel || `Die Post E-Scooter · ${ps.sector}`,
+          sub: ps.isDwelling
+            ? `Mailbox delivery stop at ${ps.currentStop}`
+            : `Next mailbox cluster: ${ps.nextStop}`,
+          specs: [
+            ['Operator', 'Die Post · Filiale 8802'],
+            ['Vehicle', 'KYBURZ DXP E-Scooter'],
+            ['Sector', ps.sector || 'Kilchberg'],
+            ['Status', ps.isDwelling ? 'Mailbox Dwell' : 'Letter Delivery Round'],
+          ],
+        });
+
+        if (s < 0.35) {
+          drawables.push({
+            layer: 'ground_y',
+            sortY: ps.pos.wy,
+            depthMasked: false,
+            draw(targetCtx, drawCam) {
+              const sx = ps.pos.wx * drawCam.scale + drawCam.offsetX;
+              const sy = ps.pos.wy * drawCam.scale + drawCam.offsetY;
+              if (sx < -10 || sx > drawCam.width + 10 || sy < -10 || sy > drawCam.height + 10) return;
+              const sz = Math.max(2, Math.round(3.5 * s));
+              targetCtx.fillStyle = '#f6c216';
+              targetCtx.fillRect(Math.round(sx - sz * 0.5), Math.round(sy - sz * 0.5), sz, sz);
+            },
+          });
+        } else {
+          drawables.push({
+            layer: 'ground_y',
+            sortY: ps.pos.wy,
+            depthMasked: true,
+            wx: ps.pos.wx,
+            wy: ps.pos.wy,
+            bounds: { ex: 8 * wScale, eyUp: 11 * wScale, eyDn: 5 * wScale },
+            d16: ps.pos.d16,
+            extraVertPx: 2.5,
+            draw(targetCtx, drawCam) {
+              draw3DPostalScooter(targetCtx, drawCam, ps.pos, wScale, mode, tSec, ps.signals);
+            },
+          });
+        }
+      }
+
+      // 5. Citizen-Driven Cars & Bikes (synced via trafficSim.syncCitizenVehicles)
+      const citizenCars = veh.citizenCars || [];
+      for (let i = 0; i < citizenCars.length; i++) {
+        const cc = citizenCars[i];
+        if (!hasDepth && cc.pos.occ) continue;
+        counts.cars++;
+        inspectables.push({
+          kind: 'citizen',
+          id: cc.citizenId || cc.id,
+          citizenId: cc.citizenId || null,
+          wx: cc.pos.wx,
+          wy: cc.pos.wy,
+          radiusCss: 11,
+          title: cc.tripLabel || `${cc.name || 'Kilchberg Resident'} (Car)`,
+          sub: cc.signals && cc.signals.isDwelling ? 'Parked at destination' : 'Driving in Kilchberg',
+          specs: [
+            ['Driver', cc.name || 'Kilchberg Resident'],
+            ['Mode', 'Private Car'],
+            ['Status', cc.signals && cc.signals.isDwelling ? 'Parked' : 'En Route'],
+          ],
+        });
+
+        if (s < 0.35) {
+          const col = LOD_CAR_COLS[Math.abs(cc.colorIdx || 0) % LOD_CAR_COLS.length];
+          drawables.push({
+            layer: 'ground_y',
+            sortY: cc.pos.wy,
+            depthMasked: false,
+            draw(targetCtx, drawCam) {
+              const sx = cc.pos.wx * drawCam.scale + drawCam.offsetX;
+              const sy = cc.pos.wy * drawCam.scale + drawCam.offsetY;
+              if (sx < -12 || sx > drawCam.width + 12 || sy < -12 || sy > drawCam.height + 12) return;
+              const w = Math.max(2, Math.round(5.0 * s));
+              const h = Math.max(2, Math.round(3.2 * s));
+              targetCtx.fillStyle = col;
+              targetCtx.fillRect(Math.round(sx - w * 0.5), Math.round(sy - h * 0.5), w, h);
+            },
+          });
+        } else {
+          const atx = Math.abs(cc.pos.tx);
+          const aty = Math.abs(cc.pos.ty);
+          const nExtra = isNight ? 24 * wScale : (isSunset ? 16 * wScale : 4 * wScale);
+          const yExtra = isNight ? 14 * wScale : (isSunset ? 10 * wScale : 2 * wScale);
+          drawables.push({
+            layer: 'ground_y',
+            sortY: cc.pos.wy,
+            depthMasked: true,
+            wx: cc.pos.wx,
+            wy: cc.pos.wy,
+            bounds: {
+              ex: (atx * 12 + 7) * wScale + nExtra,
+              eyUp: (aty * 12 + 11) * wScale + yExtra,
+              eyDn: (aty * 12 + 6) * wScale + yExtra,
+            },
+            d16: cc.pos.d16,
+            extraVertPx: 3.0,
+            draw(targetCtx, drawCam) {
+              draw3DCar(targetCtx, drawCam, cc.pos, cc.colorIdx, wScale, mode, tSec, cc.signals);
+            },
+          });
+        }
+      }
+
+      if (s >= 0.35) {
+        const citizenBikes = veh.citizenBikes || [];
+        for (let i = 0; i < citizenBikes.length; i++) {
+          const cb = citizenBikes[i];
+          if (!hasDepth && cb.pos.occ) continue;
+          counts.cyclists++;
+          inspectables.push({
+            kind: 'citizen',
+            id: cb.citizenId || cb.id,
+            citizenId: cb.citizenId || null,
+            wx: cb.pos.wx,
+            wy: cb.pos.wy,
+            radiusCss: 10,
+            title: cb.tripLabel || `${cb.name || 'Kilchberg Resident'} (Bicycle)`,
+            sub: 'Cycling in Kilchberg',
+            specs: [
+              ['Rider', cb.name || 'Kilchberg Resident'],
+              ['Mode', 'Bicycle'],
+              ['Status', 'Active Ride'],
+            ],
+          });
+          drawables.push({
+            layer: 'ground_y',
+            sortY: cb.pos.wy,
+            depthMasked: true,
+            wx: cb.pos.wx,
+            wy: cb.pos.wy,
+            bounds: { ex: (isNight ? 14 : 7) * wScale, eyUp: 11 * wScale, eyDn: (isNight ? 9 : 4) * wScale },
+            d16: cb.pos.d16,
+            extraVertPx: 2.0,
+            draw(targetCtx, drawCam) {
+              draw3DCyclist(targetCtx, drawCam, cb.pos, cb.colorIdx, wScale, mode, tSec);
+            },
+          });
+        }
+      }
+
       cachedInspectables = inspectables;
       return drawables;
     },
@@ -352,8 +726,11 @@ export function createTrafficPlugin() {
     },
 
     getFollowTarget(kind, ctx) {
-      if (kind !== 'bus' || !trafficSim) return null;
-      return trafficSim.getFollowTarget('bus', ctx.worldW, ctx.worldH);
+      if (!trafficSim) return null;
+      if (kind === 'bus' || kind === 'postal') {
+        return trafficSim.getFollowTarget(kind, ctx.worldW, ctx.worldH);
+      }
+      return null;
     },
 
     getAudioSignals(ctx) {
@@ -407,10 +784,22 @@ export function createTrafficPlugin() {
       return trafficSim ? trafficSim.getTransitSnapshot() : null;
     },
 
+    getBusTelemetry() {
+      return trafficSim ? trafficSim.getBusTelemetry() : [];
+    },
+
+    getPostalTelemetry() {
+      return trafficSim ? trafficSim.getPostalTelemetry() : [];
+    },
+
     destroy() {
       if (unsubBusSpecs) {
         unsubBusSpecs();
         unsubBusSpecs = null;
+      }
+      if (unsubPostalSpecs) {
+        unsubPostalSpecs();
+        unsubPostalSpecs = null;
       }
       trafficSim = null;
       cachedInspectables = [];

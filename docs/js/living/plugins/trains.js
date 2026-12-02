@@ -58,24 +58,39 @@ function evalClockMinutesTrainState(spec, track, clockSnap) {
   const stopFrac = stop0 && typeof stop0.frac === 'number' ? stop0.frac : (track.stop_frac ?? 0.5);
   const dwellSec = stop0 && typeof stop0.dwellSec === 'number' ? stop0.dwellSec : 0;
 
-  const secOfDay = clockSnap.zurichSecOfDay || 0;
-  const hour = Math.floor(secOfDay / 3600) % 24;
+  const rawSec = (clockSnap && typeof clockSnap.zurichSecOfDay === 'number' && Number.isFinite(clockSnap.zurichSecOfDay))
+    ? clockSnap.zurichSecOfDay
+    : 0;
+  const secOfDay = ((rawSec % 86400) + 86400) % 86400;
+  const curHour = Math.floor(secOfDay / 3600);
   const firstHour = typeof tt.firstHour === 'number' ? tt.firstHour : 5;
   const lastHour = typeof tt.lastHour === 'number' ? tt.lastHour : 24;
-  if (hour < firstHour || hour >= lastHour || mins.length === 0) {
+  if (mins.length === 0) {
     return { headFrac: -1, midFrac: -1, speedRatio: 0, isDwelling: false, dwellProgress: 0 };
   }
 
-  const minInHour = (secOfDay % 3600) / 60;
   let bestDeltaSec = Infinity;
-  for (let i = 0; i < mins.length; i++) {
-    let diffMin = minInHour - mins[i];
-    if (diffMin > 30) diffMin -= 60;
-    if (diffMin < -30) diffMin += 60;
-    const dSec = diffMin * 60;
-    if (Math.abs(dSec) < Math.abs(bestDeltaSec)) {
-      bestDeltaSec = dSec;
+  for (let dh = -1; dh <= 1; dh++) {
+    const candH = curHour + dh;
+    const effHour = ((candH % 24) + 24) % 24;
+    const inOperatingWindow = lastHour <= 24
+      ? (effHour >= firstHour && effHour < lastHour)
+      : (effHour >= firstHour || effHour < (lastHour - 24));
+    if (!inOperatingWindow) continue;
+
+    for (let i = 0; i < mins.length; i++) {
+      const m = mins[i];
+      if (typeof m !== 'number' || !Number.isFinite(m)) continue;
+      const schedSec = candH * 3600 + m * 60;
+      const dSec = secOfDay - schedSec;
+      if (Math.abs(dSec) < Math.abs(bestDeltaSec)) {
+        bestDeltaSec = dSec;
+      }
     }
+  }
+
+  if (!Number.isFinite(bestDeltaSec)) {
+    return { headFrac: -1, midFrac: -1, speedRatio: 0, isDwelling: false, dwellProgress: 0 };
   }
 
   const transitSec = lengthM / Math.max(5, speedMps);

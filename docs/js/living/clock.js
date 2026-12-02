@@ -238,6 +238,30 @@ export function computeDiurnalActivity(zurichSecOfDay, dayOfWeek = 3) {
   };
 }
 
+function seasonFromMonth(month) {
+  if (month >= 3 && month <= 5) return 'spring';
+  if (month >= 6 && month <= 8) return 'summer';
+  if (month >= 9 && month <= 11) return 'autumn';
+  return 'winter';
+}
+
+function computeDayOfYear(year, month, dayOfMonth) {
+  const m = clamp(month, 1, 12);
+  const leapBonus = (m > 2 && isLeapYear(year)) ? 1 : 0;
+  return (MONTH_CUM_DAYS[m] || 0) + dayOfMonth + leapBonus;
+}
+
+function addDaysUTC(year, month, dayOfMonth, dayDelta) {
+  if (!dayDelta) {
+    return { year, month, dayOfMonth, dayOfYear: computeDayOfYear(year, month, dayOfMonth) };
+  }
+  const d = new Date(Date.UTC(year, month - 1, dayOfMonth + dayDelta));
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth() + 1;
+  const dom = d.getUTCDate();
+  return { year: y, month: m, dayOfMonth: dom, dayOfYear: computeDayOfYear(y, m, dom) };
+}
+
 function presetFromSolarElevation(elevDeg) {
   if (elevDeg > 6.0) return 'day';
   if (elevDeg >= -4.0) return 'sunset';
@@ -248,32 +272,90 @@ function normalizePreset(p, fallback = 'day') {
   return (p === 'day' || p === 'sunset' || p === 'night') ? p : fallback;
 }
 
+function normalizeSeason(s) {
+  return (s === 'spring' || s === 'summer' || s === 'autumn' || s === 'winter') ? s : null;
+}
+
 export function createKilchbergClock(opts = {}) {
   const safeOpts = (opts && typeof opts === 'object') ? opts : {};
   let clockMode = (safeOpts.mode === 'live' || safeOpts.mode === 'manual' || safeOpts.mode === 'deterministic')
     ? safeOpts.mode
-    : 'deterministic';
+    : 'live';
   let manualMinutes = (typeof safeOpts.manualMinutes === 'number' && Number.isFinite(safeOpts.manualMinutes))
     ? safeMod(safeOpts.manualMinutes, 1440)
     : (14 * 60 + 22);
+  let manualYear = 2026;
+  let manualMonth = 6;
+  let manualDayOfMonth = 21;
+  let manualDayOfWeek = 3;
+  let manualTzLabel = 'CEST';
   let manualAnchorTSec = null;
   let lastSampleTSec = null;
+  let lastSampleNowMs = null;
+  let lastZurichSec = null;
   let presetOverride = (safeOpts.presetOverride === 'day' || safeOpts.presetOverride === 'sunset' || safeOpts.presetOverride === 'night')
     ? safeOpts.presetOverride
     : 'auto';
+  let dayOfWeekOverride = (typeof safeOpts.dayOfWeekOverride === 'number' && Number.isFinite(safeOpts.dayOfWeekOverride))
+    ? (((Math.floor(safeOpts.dayOfWeekOverride) % 7) + 7) % 7)
+    : null;
+  let seasonOverride = normalizeSeason(safeOpts.seasonOverride);
   let detPreset = normalizePreset(safeOpts.preset, 'day');
   let detBaseTSec = (typeof safeOpts.tSec === 'number' && Number.isFinite(safeOpts.tSec)) ? safeOpts.tSec : 0;
-  let speedMultiplier = (typeof safeOpts.speedMultiplier === 'number' && Number.isFinite(safeOpts.speedMultiplier) && safeOpts.speedMultiplier >= 0)
-    ? safeOpts.speedMultiplier
+  let speedMultiplier = (typeof safeOpts.speedMultiplier === 'number' && Number.isFinite(safeOpts.speedMultiplier))
+    ? clamp(safeOpts.speedMultiplier, -120, 120)
     : 1;
+  let jumpNonce = 0;
+  let lastJumpDeltaSec = 0;
+
+  function anchorManualFromLive(nowMs, anchorT) {
+    const parts = getZurichTimeParts(nowMs);
+    manualMinutes = parts.zurichSecOfDay / 60;
+    manualYear = parts.year;
+    manualMonth = parts.month;
+    manualDayOfMonth = parts.day;
+    manualDayOfWeek = parts.dayOfWeek;
+    manualTzLabel = parts.tzLabel;
+    manualAnchorTSec = (typeof anchorT === 'number' && Number.isFinite(anchorT)) ? anchorT : null;
+  }
+
+  function advanceManualByMinutes(deltaMin) {
+    const totalMin = manualMinutes + deltaMin;
+    const dayDelta = Math.floor(totalMin / 1440);
+    manualMinutes = safeMod(totalMin, 1440);
+    if (dayDelta !== 0) {
+      manualDayOfWeek = (((manualDayOfWeek + dayDelta) % 7) + 7) % 7;
+      const nextDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
+      manualYear = nextDate.year;
+      manualMonth = nextDate.month;
+      manualDayOfMonth = nextDate.dayOfMonth;
+    }
+  }
+
+  function commitManualElapsed() {
+    if (clockMode === 'manual' && manualAnchorTSec !== null && lastSampleTSec !== null) {
+      const elapsedSec = (lastSampleTSec - manualAnchorTSec) * speedMultiplier;
+      advanceManualByMinutes(elapsedSec / 60);
+      manualAnchorTSec = lastSampleTSec;
+    }
+  }
 
   return {
     setMode(mode) {
       if (mode === 'live' || mode === 'manual' || mode === 'deterministic') {
+        const prevMode = clockMode;
+        if (mode === 'manual' && prevMode === 'live') {
+          anchorManualFromLive(lastSampleNowMs !== null ? lastSampleNowMs : Date.now(), null);
+        } else if (mode === 'manual' && prevMode === 'manual') {
+          commitManualElapsed();
+        }
         clockMode = mode;
         if (mode === 'manual') {
           manualAnchorTSec = null;
           lastSampleTSec = null;
+        }
+        if (mode !== prevMode) {
+          jumpNonce++;
         }
       }
       return clockMode;
@@ -281,11 +363,98 @@ export function createKilchbergClock(opts = {}) {
 
     setManualMinutes(minutesOfDay) {
       if (typeof minutesOfDay === 'number' && Number.isFinite(minutesOfDay)) {
-        manualMinutes = safeMod(minutesOfDay, 1440);
+        if (clockMode === 'live') {
+          anchorManualFromLive(lastSampleNowMs !== null ? lastSampleNowMs : Date.now(), null);
+        } else if (clockMode === 'manual') {
+          commitManualElapsed();
+        }
+        const prevSec = lastZurichSec !== null ? lastZurichSec : manualMinutes * 60;
+        clockMode = 'manual';
+        const dayDelta = Math.floor(minutesOfDay / 1440);
+        const wrappedMin = safeMod(minutesOfDay, 1440);
+        if (dayDelta !== 0) {
+          manualDayOfWeek = (((manualDayOfWeek + dayDelta) % 7) + 7) % 7;
+          const nextDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
+          manualYear = nextDate.year;
+          manualMonth = nextDate.month;
+          manualDayOfMonth = nextDate.dayOfMonth;
+        }
+        manualMinutes = wrappedMin;
         manualAnchorTSec = null;
         lastSampleTSec = null;
+        const newSec = wrappedMin * 60;
+        lastJumpDeltaSec = dayDelta * 86400 + (newSec - prevSec);
+        lastZurichSec = newSec;
+        jumpNonce++;
       }
       return manualMinutes;
+    },
+
+    jumpToHour(hour, minute = 0) {
+      if (typeof hour === 'number' && Number.isFinite(hour)) {
+        const safeMin = (typeof minute === 'number' && Number.isFinite(minute)) ? minute : 0;
+        if (clockMode === 'live') {
+          anchorManualFromLive(lastSampleNowMs !== null ? lastSampleNowMs : Date.now(), null);
+        } else if (clockMode === 'manual') {
+          commitManualElapsed();
+        }
+        const prevSec = lastZurichSec !== null ? lastZurichSec : manualMinutes * 60;
+        clockMode = 'manual';
+        const rawMinutes = hour * 60 + safeMin;
+        const dayDelta = Math.floor(rawMinutes / 1440);
+        const wrappedMin = safeMod(rawMinutes, 1440);
+        if (dayDelta !== 0) {
+          manualDayOfWeek = (((manualDayOfWeek + dayDelta) % 7) + 7) % 7;
+          const nextDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
+          manualYear = nextDate.year;
+          manualMonth = nextDate.month;
+          manualDayOfMonth = nextDate.dayOfMonth;
+        }
+        manualMinutes = wrappedMin;
+        manualAnchorTSec = null;
+        lastSampleTSec = null;
+        const newSec = wrappedMin * 60;
+        lastJumpDeltaSec = dayDelta * 86400 + (newSec - prevSec);
+        lastZurichSec = newSec;
+        jumpNonce++;
+      }
+      return manualMinutes;
+    },
+
+    returnToPresent() {
+      const prevSec = lastZurichSec !== null ? lastZurichSec : manualMinutes * 60;
+      clockMode = 'live';
+      speedMultiplier = 1;
+      presetOverride = 'auto';
+      dayOfWeekOverride = null;
+      seasonOverride = null;
+      manualAnchorTSec = null;
+      const nowParts = getZurichTimeParts(Date.now());
+      lastJumpDeltaSec = nowParts.zurichSecOfDay - prevSec;
+      lastZurichSec = nowParts.zurichSecOfDay;
+      jumpNonce++;
+      return clockMode;
+    },
+
+    setDayOfWeekOverride(dow) {
+      if (dow === null || dow === undefined) {
+        dayOfWeekOverride = null;
+        jumpNonce++;
+      } else if (typeof dow === 'number' && Number.isFinite(dow)) {
+        dayOfWeekOverride = (((Math.floor(dow) % 7) + 7) % 7);
+        jumpNonce++;
+      }
+      return dayOfWeekOverride;
+    },
+
+    setSeasonOverride(season) {
+      if (season === null || season === undefined || season === 'auto') {
+        seasonOverride = null;
+      } else {
+        const norm = normalizeSeason(season);
+        if (norm) seasonOverride = norm;
+      }
+      return seasonOverride;
     },
 
     setPresetOverride(preset) {
@@ -303,13 +472,15 @@ export function createKilchbergClock(opts = {}) {
     },
 
     setSpeedMultiplier(mult) {
-      if (typeof mult === 'number' && Number.isFinite(mult) && mult >= 0) {
-        if (clockMode === 'manual' && manualAnchorTSec !== null && lastSampleTSec !== null) {
-          const elapsedSec = (lastSampleTSec - manualAnchorTSec) * speedMultiplier;
-          manualMinutes = safeMod(manualMinutes + elapsedSec / 60, 1440);
-          manualAnchorTSec = lastSampleTSec;
+      if (typeof mult === 'number' && Number.isFinite(mult)) {
+        const clamped = clamp(mult, -120, 120);
+        if (clockMode === 'live' && clamped !== 1) {
+          anchorManualFromLive(lastSampleNowMs !== null ? lastSampleNowMs : Date.now(), lastSampleTSec);
+          clockMode = 'manual';
+        } else if (clockMode === 'manual') {
+          commitManualElapsed();
         }
-        speedMultiplier = mult;
+        speedMultiplier = clamped;
       }
       return speedMultiplier;
     },
@@ -318,6 +489,8 @@ export function createKilchbergClock(opts = {}) {
       let zurichSecOfDay = 0;
       let dayOfWeek = 3;
       let tzLabel = 'CEST';
+      let month = 6;
+      let dayOfMonth = 21;
       let dayOfYear = 172;
       let utcHours = 12;
       let solarElevationDeg = 45;
@@ -325,10 +498,16 @@ export function createKilchbergClock(opts = {}) {
       let effectivePreset = 'day';
 
       if (clockMode === 'live') {
-        const parts = getZurichTimeParts(nowMs);
+        lastSampleNowMs = (typeof nowMs === 'number' && Number.isFinite(nowMs)) ? nowMs : Date.now();
+        if (typeof tSec === 'number' && Number.isFinite(tSec)) {
+          lastSampleTSec = tSec;
+        }
+        const parts = getZurichTimeParts(lastSampleNowMs);
         zurichSecOfDay = parts.zurichSecOfDay;
-        dayOfWeek = parts.dayOfWeek;
+        dayOfWeek = dayOfWeekOverride !== null ? dayOfWeekOverride : parts.dayOfWeek;
         tzLabel = parts.tzLabel;
+        month = parts.month;
+        dayOfMonth = parts.day;
         dayOfYear = parts.dayOfYear;
         utcHours = parts.utcHours;
         solarElevationDeg = computeSolarElevationDeg(dayOfYear, utcHours, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG);
@@ -341,11 +520,18 @@ export function createKilchbergClock(opts = {}) {
         }
         lastSampleTSec = safeT;
         const elapsed = (safeT - manualAnchorTSec) * speedMultiplier;
-        zurichSecOfDay = safeMod(manualMinutes * 60 + elapsed, 86400);
-        dayOfWeek = 3;
-        tzLabel = 'CEST';
-        dayOfYear = 172;
-        utcHours = safeMod(zurichSecOfDay / 3600 - 2, 24);
+        const totalSec = manualMinutes * 60 + elapsed;
+        const dayDelta = Math.floor(totalSec / 86400);
+        zurichSecOfDay = safeMod(totalSec, 86400);
+        const effDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
+        month = effDate.month;
+        dayOfMonth = effDate.dayOfMonth;
+        dayOfYear = effDate.dayOfYear;
+        const computedDow = (((manualDayOfWeek + dayDelta) % 7) + 7) % 7;
+        dayOfWeek = dayOfWeekOverride !== null ? dayOfWeekOverride : computedDow;
+        tzLabel = manualTzLabel;
+        const tzOffsetH = tzLabel === 'CET' ? 1 : 2;
+        utcHours = safeMod(zurichSecOfDay / 3600 - tzOffsetH, 24);
         solarElevationDeg = computeSolarElevationDeg(dayOfYear, utcHours, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG);
         autoPreset = presetFromSolarElevation(solarElevationDeg);
         effectivePreset = presetOverride !== 'auto' ? presetOverride : autoPreset;
@@ -354,15 +540,23 @@ export function createKilchbergClock(opts = {}) {
         const anchorPreset = presetOverride !== 'auto' ? presetOverride : detPreset;
         const baseSec = PRESET_ANCHOR_SEC[anchorPreset] ?? PRESET_ANCHOR_SEC.day;
         const safeT = (typeof tSec === 'number' && Number.isFinite(tSec)) ? tSec : detBaseTSec;
-        zurichSecOfDay = safeMod(baseSec + safeT * speedMultiplier, 86400);
-        dayOfWeek = 3;
+        const totalSec = baseSec + safeT * speedMultiplier;
+        const dayDelta = Math.floor(totalSec / 86400);
+        zurichSecOfDay = safeMod(totalSec, 86400);
+        const effDate = addDaysUTC(2026, 6, 21, dayDelta);
+        month = effDate.month;
+        dayOfMonth = effDate.dayOfMonth;
+        dayOfYear = effDate.dayOfYear;
+        const computedDow = (((3 + dayDelta) % 7) + 7) % 7;
+        dayOfWeek = dayOfWeekOverride !== null ? dayOfWeekOverride : computedDow;
         tzLabel = 'CEST';
-        dayOfYear = 172;
         utcHours = safeMod(zurichSecOfDay / 3600 - 2, 24);
         solarElevationDeg = computeSolarElevationDeg(dayOfYear, utcHours, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG);
         autoPreset = presetFromSolarElevation(solarElevationDeg);
         effectivePreset = anchorPreset;
       }
+
+      lastZurichSec = zurichSecOfDay;
 
       const wholeSec = Math.floor(zurichSecOfDay);
       const hours = Math.floor(wholeSec / 3600) % 24;
@@ -370,6 +564,7 @@ export function createKilchbergClock(opts = {}) {
       const seconds = wholeSec % 60;
       const formattedHHMM = `${pad2(hours)}:${pad2(minutes)}`;
       const diurnalActivity = computeDiurnalActivity(zurichSecOfDay, dayOfWeek);
+      const season = seasonOverride !== null ? seasonOverride : seasonFromMonth(month);
 
       return {
         clockMode,
@@ -380,6 +575,17 @@ export function createKilchbergClock(opts = {}) {
         tzLabel,
         formattedHHMM,
         dayOfWeek,
+        month,
+        dayOfMonth,
+        season,
+        isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
+        isSunday: dayOfWeek === 0,
+        isWednesday: dayOfWeek === 3,
+        speedMultiplier,
+        isPaused: speedMultiplier === 0,
+        isRewinding: speedMultiplier < 0,
+        jumpNonce,
+        lastJumpDeltaSec: Math.round(lastJumpDeltaSec * 100) / 100,
         solarElevationDeg: Math.round(solarElevationDeg * 100) / 100,
         autoPreset,
         effectivePreset,

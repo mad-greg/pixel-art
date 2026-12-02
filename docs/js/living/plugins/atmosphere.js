@@ -128,16 +128,27 @@ export function createAtmospherePlugin() {
       const vig = amb.vignettes || {};
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
 
+      const weather = ctx.weather || null;
+      const weatherActive = !!(weather && !(weather.season === 'summer' && weather.condition === 'sunny'));
+      const wSeason = weatherActive ? (weather.season || 'summer') : 'summer';
+      const wCond = weatherActive ? (weather.condition || 'sunny') : 'sunny';
+      const wTemp = (weatherActive && Number.isFinite(weather.temperatureC)) ? weather.temperatureC : null;
+
+      const showVineyard = !isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'snow'));
+      const showChimneys = isSunset || isNight || (weatherActive && (wSeason === 'winter' || wCond === 'snow' || (wTemp !== null && wTemp <= 6)));
+      const showLaundry = !isNight && !(weatherActive && (wCond === 'rain' || wCond === 'snow'));
+      const showFireflies = isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
+
       const drawables = [];
       const inspectables = [];
       counts = {
-        vineyardWorkers: isNight ? 0 : VINEYARD_WORKERS.length,
-        fireflies: isNight ? 36 : 0,
-        laundryLines: isNight ? 0 : LAUNDRY_LINES.length,
+        vineyardWorkers: showVineyard ? VINEYARD_WORKERS.length : 0,
+        fireflies: showFireflies ? 36 : 0,
+        laundryLines: showLaundry ? LAUNDRY_LINES.length : 0,
       };
 
       // ── 1. GROUND_Y: Terraced Vineyard Workers (Day & Sunset, depth-masked, inspectable) ──
-      if (!isNight && s >= 0.35) {
+      if (showVineyard && s >= 0.35) {
         for (let vi = 0; vi < VINEYARD_WORKERS.length; vi++) {
           const vw = VINEYARD_WORKERS[vi];
           const p = 0.5 + 0.5 * Math.sin(tSec * vw.spd * Math.PI * 2 + vw.ph * Math.PI * 2);
@@ -281,8 +292,8 @@ export function createAtmospherePlugin() {
             }
           }
 
-          // 3c. Village chimney smoke curls (sunset & night)
-          if ((isSunset || isNight) && s >= 0.22 && Array.isArray(amb.village_chimneys)) {
+          // 3c. Village chimney smoke curls (sunset, night, or cold/winter/snow daytime)
+          if (showChimneys && s >= 0.22 && Array.isArray(amb.village_chimneys)) {
             const chimneys = amb.village_chimneys;
             for (let ci = 0; ci < chimneys.length; ci++) {
               const c = chimneys[ci];
@@ -304,8 +315,8 @@ export function createAtmospherePlugin() {
             }
           }
 
-          // 3d. New v13.0 Fluttering Wind-Synced Village Laundry Lines (day & sunset)
-          if (!isNight && s >= 0.55) {
+          // 3d. New v13.0 Fluttering Wind-Synced Village Laundry Lines (day & sunset, hidden in rain/snow)
+          if (showLaundry && s >= 0.55) {
             for (let li = 0; li < LAUNDRY_LINES.length; li++) {
               const ln = LAUNDRY_LINES[li];
               const x0 = ctx.toX(ln.u0);
@@ -335,8 +346,8 @@ export function createAtmospherePlugin() {
             }
           }
 
-          // 3e. Nighttime Park Fireflies
-          if (isNight) {
+          // 3e. Nighttime Park Fireflies (suppressed in winter/rain/snow)
+          if (showFireflies) {
             const dot = Math.max(1.5, 1.4 * s);
             targetCtx.save();
             for (let i = 0; i < 36; i++) {
@@ -472,9 +483,25 @@ export function createAtmospherePlugin() {
 
           // 4d. Soft Drifting Swiss Cloud Shadows (SW->NE wind-aligned, day & sunset)
           if (!isNight) {
-            targetCtx.fillStyle = isSunset ? 'rgba(34, 24, 52, 0.062)' : 'rgba(22, 38, 66, 0.052)';
+            let cloudCount = 6;
+            let cloudAlpha = isSunset ? 0.062 : 0.052;
+            if (weatherActive) {
+              if (wCond === 'cloudy') {
+                cloudCount = 11;
+                cloudAlpha = isSunset ? 0.115 : 0.105;
+              } else if (wCond === 'rain') {
+                cloudCount = 11;
+                cloudAlpha = isSunset ? 0.10 : 0.09;
+              } else if (wCond === 'snow') {
+                cloudCount = 11;
+                cloudAlpha = isSunset ? 0.085 : 0.075;
+              }
+            }
+            targetCtx.fillStyle = isSunset
+              ? `rgba(34, 24, 52, ${cloudAlpha})`
+              : `rgba(22, 38, 66, ${cloudAlpha})`;
             const windSpeedMul = 0.85 + 0.15 * wind.strength;
-            for (let c = 0; c < 6; c++) {
+            for (let c = 0; c < cloudCount; c++) {
               const cu = (((tSec * 0.0042 * windSpeedMul + c * 0.19 + hash01(c * 11.3) * 0.08) % 1.35) + 1.35) % 1.35 - 0.18;
               const cv = 0.16 + (c % 3) * 0.24 + Math.sin(tSec * 0.05 + c) * 0.03 - cu * 0.24;
               const sx = ctx.toX(cu);

@@ -11,6 +11,209 @@
  *   - Clean settle within < 650 ms (waitForCameraSettled budget = 950 ms)
  */
 
+import {
+  KILCHBERG_BOUNDS_POLY,
+  isInsideKilchberg,
+  clampUvToKilchberg,
+} from './render/surroundings.js';
+
+export {
+  KILCHBERG_BOUNDS_POLY,
+  isInsideKilchberg,
+  clampUvToKilchberg,
+};
+
+function sanitizeBounds(bounds) {
+  const b = bounds && typeof bounds === 'object' ? bounds : null;
+  const vpW = (b && Number.isFinite(b.vpW) && b.vpW > 0) ? b.vpW : 1280;
+  const vpH = (b && Number.isFinite(b.vpH) && b.vpH > 0) ? b.vpH : 800;
+  const worldW = (b && Number.isFinite(b.worldW) && b.worldW > 0) ? b.worldW : 28024;
+  const worldH = (b && Number.isFinite(b.worldH) && b.worldH > 0) ? b.worldH : 12373;
+  const dpr = (b && Number.isFinite(b.dpr) && b.dpr > 0) ? b.dpr : 1;
+  return { vpW, vpH, worldW, worldH, dpr };
+}
+
+export function getFitScale(bounds) {
+  const { vpW, vpH, worldW, worldH, dpr } = sanitizeBounds(bounds);
+  const pad = 20 * dpr;
+  const sx = (vpW - pad * 2) / Math.max(1, worldW);
+  const sy = (vpH - pad * 2) / Math.max(1, worldH);
+  const fit = Math.min(sx, sy);
+  return (Number.isFinite(fit) && fit > 1e-4) ? fit : 1e-4;
+}
+
+export function clampScale(sc, bounds) {
+  const safeBounds = sanitizeBounds(bounds);
+  const minScale = getFitScale(safeBounds);
+  const rawMax = 8.0 * safeBounds.dpr;
+  const maxScale = Number.isFinite(rawMax) ? Math.max(minScale, rawMax) : Math.max(minScale, 8.0);
+  if (typeof sc !== 'number' || Number.isNaN(sc)) return minScale;
+  if (sc === Infinity) return maxScale;
+  if (sc === -Infinity) return minScale;
+  return Math.min(maxScale, Math.max(minScale, sc));
+}
+
+function getPolyVRangeAtU(u) {
+  let minV = Infinity;
+  let maxV = -Infinity;
+  const n = KILCHBERG_BOUNDS_POLY.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const x1 = KILCHBERG_BOUNDS_POLY[j][0];
+    const y1 = KILCHBERG_BOUNDS_POLY[j][1];
+    const x2 = KILCHBERG_BOUNDS_POLY[i][0];
+    const y2 = KILCHBERG_BOUNDS_POLY[i][1];
+    if ((x1 <= u && x2 >= u) || (x2 <= u && x1 >= u)) {
+      const dx = x2 - x1;
+      if (Math.abs(dx) < 1e-12) {
+        if (y1 < minV) minV = y1;
+        if (y1 > maxV) maxV = y1;
+        if (y2 < minV) minV = y2;
+        if (y2 > maxV) maxV = y2;
+      } else {
+        const t = (u - x1) / dx;
+        if (t >= 0 && t <= 1) {
+          const y = y1 + (y2 - y1) * t;
+          if (y < minV) minV = y;
+          if (y > maxV) maxV = y;
+        }
+      }
+    }
+  }
+  return minV <= maxV ? { minV, maxV } : null;
+}
+
+function getPolyURangeAtV(v) {
+  let minU = Infinity;
+  let maxU = -Infinity;
+  const n = KILCHBERG_BOUNDS_POLY.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const x1 = KILCHBERG_BOUNDS_POLY[j][0];
+    const y1 = KILCHBERG_BOUNDS_POLY[j][1];
+    const x2 = KILCHBERG_BOUNDS_POLY[i][0];
+    const y2 = KILCHBERG_BOUNDS_POLY[i][1];
+    if ((y1 <= v && y2 >= v) || (y2 <= v && y1 >= v)) {
+      const dy = y2 - y1;
+      if (Math.abs(dy) < 1e-12) {
+        if (x1 < minU) minU = x1;
+        if (x1 > maxU) maxU = x1;
+        if (x2 < minU) minU = x2;
+        if (x2 > maxU) maxU = x2;
+      } else {
+        const t = (v - y1) / dy;
+        if (t >= 0 && t <= 1) {
+          const x = x1 + (x2 - x1) * t;
+          if (x < minU) minU = x;
+          if (x > maxU) maxU = x;
+        }
+      }
+    }
+  }
+  return minU <= maxU ? { minU, maxU } : null;
+}
+
+export function clampOffsets(stateObj, bounds, opts = {}) {
+  const safeBounds = sanitizeBounds(bounds);
+  const { vpW, vpH, worldW, worldH } = safeBounds;
+  const glideActive = !!(opts && opts.glideActive);
+
+  if (!Number.isFinite(stateObj.scale) || stateObj.scale <= 0
+    || !Number.isFinite(worldW * stateObj.scale) || !Number.isFinite(worldH * stateObj.scale)) {
+    stateObj.scale = clampScale(stateObj.scale, safeBounds);
+  }
+  if (glideActive) {
+    if (!Number.isFinite(stateObj.vx)) stateObj.vx = 0;
+    if (!Number.isFinite(stateObj.vy)) stateObj.vy = 0;
+  }
+
+  const scaledW = worldW * stateObj.scale;
+  const scaledH = worldH * stateObj.scale;
+  const fitX = scaledW <= vpW;
+  const fitY = scaledH <= vpH;
+
+  if (fitX && fitY) {
+    stateObj.offsetX = (vpW - scaledW) * 0.5;
+    stateObj.offsetY = (vpH - scaledH) * 0.5;
+    if (glideActive) {
+      stateObj.vx = 0;
+      stateObj.vy = 0;
+    }
+    return { clamped: true, clampedX: true, clampedY: true };
+  }
+
+  let clampedX = false;
+  let clampedY = false;
+
+  if (fitX) {
+    stateObj.offsetX = (vpW - scaledW) * 0.5;
+    clampedX = true;
+    if (glideActive) stateObj.vx = 0;
+  }
+  if (fitY) {
+    stateObj.offsetY = (vpH - scaledH) * 0.5;
+    clampedY = true;
+    if (glideActive) stateObj.vy = 0;
+  }
+
+  const prevOffsetX = stateObj.offsetX;
+  const prevOffsetY = stateObj.offsetY;
+  const cu = (vpW * 0.5 - stateObj.offsetX) / Math.max(1e-6, scaledW);
+  const cv = (vpH * 0.5 - stateObj.offsetY) / Math.max(1e-6, scaledH);
+
+  if (!isInsideKilchberg(cu, cv)) {
+    if (!fitX && !fitY) {
+      const proj = clampUvToKilchberg(cu, cv);
+      stateObj.offsetX = vpW * 0.5 - proj.u * scaledW;
+      stateObj.offsetY = vpH * 0.5 - proj.v * scaledH;
+      clampedX = true;
+      clampedY = true;
+
+      if (glideActive) {
+        // Zero only the outward velocity component along the clamping normal for smooth diagonal sliding
+        const inX = stateObj.offsetX - prevOffsetX;
+        const inY = stateObj.offsetY - prevOffsetY;
+        const inLen = Math.hypot(inX, inY);
+        if (Number.isFinite(inLen) && inLen > 1e-9) {
+          const outX = -inX / inLen;
+          const outY = -inY / inLen;
+          const dot = stateObj.vx * outX + stateObj.vy * outY;
+          if (Number.isFinite(dot) && dot > 0) {
+            stateObj.vx -= dot * outX;
+            stateObj.vy -= dot * outY;
+          }
+        }
+      }
+    } else if (fitX && !fitY) {
+      // X stays centered; clamp Y to the polygon's vertical chord at cu
+      const vRange = getPolyVRangeAtU(cu);
+      let pv = cv;
+      if (vRange && Number.isFinite(cv)) {
+        const eps = Math.min(1e-6, (vRange.maxV - vRange.minV) * 0.25);
+        pv = Math.max(vRange.minV + eps, Math.min(vRange.maxV - eps, cv));
+      } else {
+        pv = clampUvToKilchberg(cu, cv).v;
+      }
+      stateObj.offsetY = vpH * 0.5 - pv * scaledH;
+      clampedY = true;
+      if (glideActive) stateObj.vy = 0;
+    } else if (!fitX && fitY) {
+      // Y stays centered; clamp X to the polygon's horizontal chord at cv
+      const uRange = getPolyURangeAtV(cv);
+      let pu = cu;
+      if (uRange && Number.isFinite(cu)) {
+        const eps = Math.min(1e-6, (uRange.maxU - uRange.minU) * 0.25);
+        pu = Math.max(uRange.minU + eps, Math.min(uRange.maxU - eps, cu));
+      } else {
+        pu = clampUvToKilchberg(cu, cv).u;
+      }
+      stateObj.offsetX = vpW * 0.5 - pu * scaledW;
+      clampedX = true;
+      if (glideActive) stateObj.vx = 0;
+    }
+  }
+
+  return { clamped: clampedX || clampedY, clampedX, clampedY };
+}
+
 export function createCameraController(opts = {}) {
   const getViewportSize = opts.getViewportSize || (() => ({ width: 1280, height: 800 }));
   const getWorldSize = opts.getWorldSize || (() => ({ width: 28024, height: 12373 }));
@@ -72,68 +275,25 @@ export function createCameraController(opts = {}) {
   }
 
   function resolveBounds(bounds) {
-    if (bounds && bounds.vpW && bounds.vpH && bounds.worldW && bounds.worldH) {
-      return {
-        vpW: bounds.vpW,
-        vpH: bounds.vpH,
-        worldW: bounds.worldW,
-        worldH: bounds.worldH,
-        dpr: bounds.dpr || getDpr(),
-      };
-    }
-    const vp = getViewportSize();
-    const ws = getWorldSize();
-    return {
-      vpW: vp.width || 1,
-      vpH: vp.height || 1,
-      worldW: ws.width || 1,
-      worldH: ws.height || 1,
-      dpr: getDpr(),
-    };
+    const vp = getViewportSize() || {};
+    const ws = getWorldSize() || {};
+    const b = bounds && typeof bounds === 'object' ? bounds : null;
+    const rawDpr = (b && Number.isFinite(b.dpr) && b.dpr > 0) ? b.dpr : getDpr();
+    return sanitizeBounds({
+      vpW: (b && Number.isFinite(b.vpW) && b.vpW > 0) ? b.vpW : vp.width,
+      vpH: (b && Number.isFinite(b.vpH) && b.vpH > 0) ? b.vpH : vp.height,
+      worldW: (b && Number.isFinite(b.worldW) && b.worldW > 0) ? b.worldW : ws.width,
+      worldH: (b && Number.isFinite(b.worldH) && b.worldH > 0) ? b.worldH : ws.height,
+      dpr: rawDpr,
+    });
   }
 
-  function clampScale(sc, b) {
-    const { vpW, worldW, dpr } = b || resolveBounds();
-    const minScale = Math.min(0.06 * dpr, (vpW * 0.5) / Math.max(1, worldW));
-    const maxScale = 8.0 * dpr;
-    return Math.min(maxScale, Math.max(minScale, sc));
+  function clampScaleInternal(sc, b) {
+    return clampScale(sc, b || resolveBounds());
   }
 
-  function clampOffsets(b) {
-    const { vpW, vpH, worldW, worldH } = b || resolveBounds();
-    const scaledW = worldW * state.scale;
-    const scaledH = worldH * state.scale;
-    const marginX = Math.max(120, vpW * 0.25);
-    const marginY = Math.max(120, vpH * 0.25);
-    const minX = vpW - scaledW - marginX;
-    const maxX = marginX;
-    const minY = vpH - scaledH - marginY;
-    const maxY = marginY;
-
-    let hitX = false;
-    let hitY = false;
-    if (scaledW + marginX * 2 <= vpW) {
-      state.offsetX = (vpW - scaledW) * 0.5;
-      hitX = true;
-    } else {
-      const clampedX = Math.min(maxX, Math.max(minX, state.offsetX));
-      if (clampedX !== state.offsetX) {
-        state.offsetX = clampedX;
-        hitX = true;
-      }
-    }
-    if (scaledH + marginY * 2 <= vpH) {
-      state.offsetY = (vpH - scaledH) * 0.5;
-      hitY = true;
-    } else {
-      const clampedY = Math.min(maxY, Math.max(minY, state.offsetY));
-      if (clampedY !== state.offsetY) {
-        state.offsetY = clampedY;
-        hitY = true;
-      }
-    }
-    if (hitX && glideActive) state.vx = 0;
-    if (hitY && glideActive) state.vy = 0;
+  function clampOffsetsInternal(b) {
+    return clampOffsets(state, b || resolveBounds(), { glideActive });
   }
 
   function getCenterUV(b) {
@@ -185,16 +345,22 @@ export function createCameraController(opts = {}) {
   function setView(u, v, targetScale, viewOpts = {}) {
     const b = resolveBounds();
     cancelMotion();
-    const nextScale = viewOpts.unclamped ? targetScale : clampScale(targetScale, b);
+    const nextScale = (viewOpts.unclamped && Number.isFinite(targetScale) && targetScale > 0)
+      ? targetScale
+      : clampScaleInternal(targetScale, b);
+    const fallbackUv = (!Number.isFinite(u) || !Number.isFinite(v)) ? clampUvToKilchberg(u, v) : null;
+    const safeU = Number.isFinite(u) ? u : fallbackUv.u;
+    const safeV = Number.isFinite(v) ? v : fallbackUv.v;
     state.scale = nextScale;
     state.targetScale = nextScale;
-    state.offsetX = b.vpW * 0.5 - u * b.worldW * state.scale;
-    state.offsetY = b.vpH * 0.5 - v * b.worldH * state.scale;
-    if (!viewOpts.skipClamp) clampOffsets(b);
+    state.offsetX = b.vpW * 0.5 - safeU * b.worldW * state.scale;
+    state.offsetY = b.vpH * 0.5 - safeV * b.worldH * state.scale;
+    if (!viewOpts.skipClamp) clampOffsetsInternal(b);
     updateMovingFlag();
   }
 
   function panBy(dxDev, dyDev) {
+    if (!Number.isFinite(dxDev) || !Number.isFinite(dyDev)) return;
     fly = null;
     glideActive = false;
     glideElapsed = 0;
@@ -207,7 +373,7 @@ export function createCameraController(opts = {}) {
     }
     state.offsetX += dxDev;
     state.offsetY += dyDev;
-    clampOffsets();
+    clampOffsetsInternal();
     updateMovingFlag();
   }
 
@@ -237,7 +403,7 @@ export function createCameraController(opts = {}) {
 
     state.offsetX += dx;
     state.offsetY += dy;
-    clampOffsets();
+    clampOffsetsInternal();
 
     dragTrail.push({ x, y, t: nowMs });
     // Keep pointer trail over last ~90 ms
@@ -340,13 +506,21 @@ export function createCameraController(opts = {}) {
     state.vy = 0;
 
     const baseTarget = zoomActive ? state.targetScale : state.scale;
-    const nextTarget = clampScale(baseTarget * factor, b);
+    const nextTarget = clampScaleInternal(baseTarget * factor, b);
 
-    // Lock exact world coordinate under cursor
-    zoomAnchorX = cxDev;
-    zoomAnchorY = cyDev;
-    zoomAnchorWx = (cxDev - state.offsetX) / state.scale;
-    zoomAnchorWy = (cyDev - state.offsetY) / state.scale;
+    // Clamp zoom anchor into KILCHBERG_BOUNDS_POLY so scrolling over blurred surroundings zooms into Kilchberg
+    const rawU = (cxDev - state.offsetX) / (b.worldW * state.scale);
+    const rawV = (cyDev - state.offsetY) / (b.worldH * state.scale);
+    const anchor = clampUvToKilchberg(rawU, rawV);
+    zoomAnchorWx = anchor.u * b.worldW;
+    zoomAnchorWy = anchor.v * b.worldH;
+    if (anchor.clamped) {
+      zoomAnchorX = state.offsetX + zoomAnchorWx * state.scale;
+      zoomAnchorY = state.offsetY + zoomAnchorWy * state.scale;
+    } else {
+      zoomAnchorX = cxDev;
+      zoomAnchorY = cyDev;
+    }
     state.targetScale = nextTarget;
 
     if (isInstantMode()) {
@@ -354,7 +528,7 @@ export function createCameraController(opts = {}) {
       state.offsetX = zoomAnchorX - zoomAnchorWx * state.scale;
       state.offsetY = zoomAnchorY - zoomAnchorWy * state.scale;
       zoomActive = false;
-      clampOffsets(b);
+      clampOffsetsInternal(b);
       updateMovingFlag();
       return;
     }
@@ -364,7 +538,7 @@ export function createCameraController(opts = {}) {
       state.scale = state.targetScale;
       state.offsetX = zoomAnchorX - zoomAnchorWx * state.scale;
       state.offsetY = zoomAnchorY - zoomAnchorWy * state.scale;
-      clampOffsets(b);
+      clampOffsetsInternal(b);
     }
     updateMovingFlag();
   }
@@ -373,7 +547,10 @@ export function createCameraController(opts = {}) {
     const b = resolveBounds();
     if (!b.worldW || !b.worldH) return;
 
-    const s1 = clampScale(targetScale, b);
+    const s1 = clampScaleInternal(targetScale, b);
+    const clampedTarget = clampUvToKilchberg(targetU, targetV);
+    const clampedU = clampedTarget.u;
+    const clampedV = clampedTarget.v;
     const keepCentre = !!flyOpts.keepCentre;
     const ms = typeof flyOpts.ms === 'number' ? flyOpts.ms : 520;
     const instant = !!flyOpts.instant || !(ms > 0) || isInstantMode();
@@ -388,8 +565,9 @@ export function createCameraController(opts = {}) {
     if (instant) {
       fly = null;
       if (keepCentre) {
-        const wx = (b.vpW * 0.5 - state.offsetX) / state.scale;
-        const wy = (b.vpH * 0.5 - state.offsetY) / state.scale;
+        const curScale = (Number.isFinite(state.scale) && state.scale > 0) ? state.scale : s1;
+        const wx = (b.vpW * 0.5 - state.offsetX) / curScale;
+        const wy = (b.vpH * 0.5 - state.offsetY) / curScale;
         state.scale = s1;
         state.targetScale = s1;
         state.offsetX = b.vpW * 0.5 - wx * state.scale;
@@ -397,28 +575,29 @@ export function createCameraController(opts = {}) {
       } else {
         state.scale = s1;
         state.targetScale = s1;
-        state.offsetX = b.vpW * 0.5 - targetU * b.worldW * state.scale;
-        state.offsetY = b.vpH * 0.5 - targetV * b.worldH * state.scale;
+        state.offsetX = b.vpW * 0.5 - clampedU * b.worldW * state.scale;
+        state.offsetY = b.vpH * 0.5 - clampedV * b.worldH * state.scale;
       }
-      clampOffsets(b);
+      clampOffsetsInternal(b);
       updateMovingFlag();
       return;
     }
 
     const c0 = getCenterUV(b);
     const preserveDest = keepCentre && fly && !fly.keepCentre;
-    const destU = preserveDest ? fly.u1 : targetU;
-    const destV = preserveDest ? fly.v1 : targetV;
+    const destU = preserveDest ? fly.u1 : clampedU;
+    const destV = preserveDest ? fly.v1 : clampedV;
     const effectiveKeepCentre = keepCentre && !preserveDest;
     const distUV = effectiveKeepCentre ? 0 : Math.hypot(destU - c0.u, destV - c0.v);
     // Subtle parabolic zoom-out apex on cross-town flights (matches tinyrj.com)
     const bump = (effectiveKeepCentre || flyOpts.noArc) ? 0 : Math.min(0.40, distUV * 1.05);
 
+    const safeS0 = (Number.isFinite(state.scale) && state.scale > 0) ? state.scale : s1;
     state.targetScale = s1;
     fly = {
       t0: performance.now(),
       ms: Math.min(ms, 520),
-      s0: state.scale,
+      s0: safeS0,
       s1,
       u0: c0.u,
       v0: c0.v,
@@ -474,7 +653,7 @@ export function createCameraController(opts = {}) {
     const k = 1 - Math.exp(-9.0 * safeDt);
     state.offsetX += (desiredX - state.offsetX) * k;
     state.offsetY += (desiredY - state.offsetY) * k;
-    clampOffsets();
+    clampOffsetsInternal();
     updateMovingFlag();
   }
 
@@ -489,7 +668,7 @@ export function createCameraController(opts = {}) {
       const e = 1 - Math.pow(1 - k, 3);
       const logS = Math.log(fly.s0) + (Math.log(fly.s1) - Math.log(fly.s0)) * e
         - fly.bump * Math.sin(Math.PI * k);
-      const nextS = k >= 1 ? fly.s1 : clampScale(Math.exp(logS), b);
+      const nextS = k >= 1 ? fly.s1 : clampScaleInternal(Math.exp(logS), b);
 
       if (fly.keepCentre) {
         const wx = (b.vpW * 0.5 - state.offsetX) / state.scale;
@@ -504,7 +683,7 @@ export function createCameraController(opts = {}) {
         state.offsetX = b.vpW * 0.5 - cu * b.worldW * state.scale;
         state.offsetY = b.vpH * 0.5 - cv * b.worldH * state.scale;
       }
-      clampOffsets(b);
+      clampOffsetsInternal(b);
       changed = true;
       if (k >= 1) {
         state.scale = fly.s1;
@@ -527,7 +706,7 @@ export function createCameraController(opts = {}) {
       }
       state.offsetX = zoomAnchorX - zoomAnchorWx * state.scale;
       state.offsetY = zoomAnchorY - zoomAnchorWy * state.scale;
-      clampOffsets(b);
+      clampOffsetsInternal(b);
       changed = true;
     }
 
@@ -549,7 +728,7 @@ export function createCameraController(opts = {}) {
       state.vy *= decay;
       state.offsetX += (prevVx + state.vx) * 0.5 * safeDt;
       state.offsetY += (prevVy + state.vy) * 0.5 * safeDt;
-      clampOffsets(b);
+      clampOffsetsInternal(b);
       changed = true;
 
       const speed = Math.hypot(state.vx, state.vy);
@@ -580,7 +759,7 @@ export function createCameraController(opts = {}) {
       keyVy += (targetVy - keyVy) * accelK;
       state.offsetX += keyVx * safeDt;
       state.offsetY += keyVy * safeDt;
-      clampOffsets(b);
+      clampOffsetsInternal(b);
       changed = true;
     } else if (Math.abs(keyVx) > 0 || Math.abs(keyVy) > 0) {
       const damp = Math.exp(-12 * safeDt);
@@ -588,7 +767,7 @@ export function createCameraController(opts = {}) {
       keyVy *= damp;
       state.offsetX += keyVx * safeDt;
       state.offsetY += keyVy * safeDt;
-      clampOffsets(b);
+      clampOffsetsInternal(b);
       changed = true;
       if (Math.hypot(keyVx, keyVy) < GLIDE_STOP_PX_SEC) {
         keyVx = 0;
@@ -617,5 +796,11 @@ export function createCameraController(opts = {}) {
     step,
     cancelMotion,
     getTargetScale,
+    getFitScale: (b) => getFitScale(resolveBounds(b)),
+    clampScale: (sc, b) => clampScaleInternal(sc, b),
+    clampOffsets: (b) => clampOffsetsInternal(b),
+    isInsideKilchberg,
+    clampUvToKilchberg,
+    KILCHBERG_BOUNDS_POLY,
   };
 }

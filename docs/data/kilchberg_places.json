@@ -1,0 +1,159 @@
+{
+  "schemaVersion": "1.0.0",
+  "municipality": "Kilchberg ZH",
+  "places": [
+    {
+      "id": "poi_coop_kilchberg",
+      "name": "Coop Supermarkt Kilchberg",
+      "addr": "Bahnhofstrasse 11",
+      "neighborhood": "Bendlikon",
+      "buildingId": 953,
+      "altBuildingIds": [1567],
+      "uv": [0.53793, 0.53536],
+      "lv95": [2683944, 1241955],
+      "d16": 30715,
+      "kind": "supermarket",
+      "hours": {
+        "days": [1, 2, 3, 4, 5, 6],
+        "openMin": 420,
+        "closeMin": 1200,
+        "sundayClosed": true
+      }
+    },
+    {
+      "id": "poi_post_kilchberg",
+      "name": "Post Filiale 8802 Kilchberg ZH & VOI Migros Partner",
+      "addr": "Bahnhofstrasse 3",
+      "neighborhood": "Bendlikon",
+      "buildingId": 23,
+      "uv": [0.56002, 0.52149],
+      "lv95": [2683917, 1242030],
+      "d16": 31140,
+      "kind": "post_retail",
+      "hours": {
+        "days": [1, 2, 3, 4, 5, 6],
+        "openMin": 420,
+        "closeMin": 1200,
+        "sundayClosed": true
+      }
+    },
+    {
+      "id": "poi_hallenbad_hochweid",
+      "name": "Hallenbad Hochweid",
+      "addr": "Hochweidstrasse 10",
+      "neighborhood": "Lebern",
+      "buildingId": 1448,
+      "uv": [0.31192, 0.21922],
+      "lv95": [2683140, 1241415],
+      "d16": 38200,
+      "kind": "swimming",
+      "hours": {
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "openMin": 420,
+        "closeMin": 1260,
+        "sundayClosed": false
+      }
+    },
+    {
+      "id": "poi_tc_kilchberg",
+      "name": "TC Kilchberg (Villa Spinnergut)",
+      "addr": "Nidelbadstrasse 49",
+      "neighborhood": "Tüchel",
+      "buildingId": 1601,
+      "uv": [0.16052, 0.37888],
+      "lv95": [2683440, 1240875],
+      "d16": 33400,
+      "kind": "tennis",
+      "hours": {
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "openMin": 480,
+        "closeMin": 1260,
+        "sundayClosed": false
+      }
+    },
+    {
+      "id": "poi_sportplatz_hochweid",
+      "name": "Sportplatz Hochweid",
+      "addr": "Hochweidstrasse",
+      "neighborhood": "Lebern",
+      "uv": [0.32695, 0.18039],
+      "lv95": [2683060, 1241490],
+      "d16": 39218,
+      "kind": "football",
+      "hours": {
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "openMin": 540,
+        "closeMin": 1290,
+        "sundayClosed": false
+      }
+    },
+    {
+      "id": "poi_stockengut",
+      "name": "Stockengut Hofladen",
+      "addr": "Uf Stocken 86.1",
+      "neighborhood": "Stocken",
+      "buildingId": 807,
+      "uv": [0.51432, 0.19945],
+      "lv95": [2683207, 1242037],
+      "d16": 39230,
+      "kind": "farm_shop",
+      "hours": {
+        "days": [1, 2, 3, 4, 5, 6],
+        "openMin": 540,
+        "closeMin": 1080,
+        "sundayClosed": true
+      }
+    },
+    {
+      "id": "poi_bakery_dorf",
+      "name": "Bäckerei & Kafi Dorfplatz",
+      "addr": "Weihersteig 145",
+      "neighborhood": "Schwelle",
+      "buildingId": 1876,
+      "uv": [0.46222, 0.40555],
+      "lv95": [2683667, 1241776],
+      "d16": 32826,
+      "kind": "bakery",
+      "hours": {
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "openMin": 390,
+        "closeMin": 1080,
+        "sundayClosed": false
+      }
+    },
+    {
+      "id": "poi_cafe_chez_fritz",
+      "name": "Restaurant & Café Chez Fritz",
+      "addr": "Seestrasse 195b",
+      "neighborhood": "Schooren",
+      "buildingId": 1660,
+      "uv": [0.42539, 0.69417],
+      "lv95": [2684258, 1241534],
+      "d16": 26534,
+      "kind": "restaurant",
+      "hours": {
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "openMin": 720,
+        "closeMin": 1380,
+        "sundayClosed": false
+      }
+    },
+    {
+      "id": "poi_cf_meyer_haus",
+      "name": "C.F. Meyer-Haus",
+      "addr": "Alte Landstrasse 170",
+      "neighborhood": "Schwelle",
+      "buildingId": 1033,
+      "uv": [0.35929, 0.43439],
+      "lv95": [2683714, 1241442],
+      "d16": 31126,
+      "kind": "culture",
+      "hours": {
+        "days": [0, 2, 3, 4, 5, 6],
+        "openMin": 600,
+        "closeMin": 1020,
+        "sundayClosed": false
+      }
+    }
+  ]
+}

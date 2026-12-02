@@ -11,8 +11,9 @@ import { ZVV_KILCHBERG_ROUTES } from './zvv_kilchberg.js';
 import { KILCHBERG_INHABITANTS } from './inhabitants_kilchberg.js';
 import { KILCHBERG_VESSELS } from './vessels_kilchberg.js';
 import { KILCHBERG_SPORTS_SCHEDULES } from './sports_kilchberg.js';
+import { SWISS_POST_KILCHBERG_ROUTES } from './postal_kilchberg.js';
 
-const DOMAINS = Object.freeze(['rail', 'bus', 'inhabitants', 'vessels', 'sports']);
+const DOMAINS = Object.freeze(['rail', 'bus', 'inhabitants', 'vessels', 'sports', 'postal']);
 const VALID_LISTENER_DOMAINS = new Set([...DOMAINS, '*']);
 
 function assertPlainObject(val, ctx) {
@@ -95,8 +96,9 @@ function validateInhabitant(spec) {
     if (!step || typeof step !== 'object'
       || typeof step.startMin !== 'number' || !Number.isFinite(step.startMin)
       || typeof step.endMin !== 'number' || !Number.isFinite(step.endMin)
+      || step.startMin > step.endMin
       || typeof step.activity !== 'string' || !step.activity.trim()) {
-      throw new Error(`SpecRegistry.${ctx}: routine[${i}] must have finite "startMin", finite "endMin", and non-empty string "activity"`);
+      throw new Error(`SpecRegistry.${ctx}: routine[${i}] must have finite "startMin" <= "endMin" and non-empty string "activity"`);
     }
   }
   return { ...spec, id: spec.id.trim() };
@@ -126,6 +128,34 @@ function validateSportsSchedule(spec) {
   return { ...spec, id: spec.id.trim() };
 }
 
+function validatePostalRoute(spec) {
+  const ctx = 'registerPostalRoute';
+  assertPlainObject(spec, ctx);
+  assertNonEmptyString(spec.id, 'id', ctx);
+  assertNonEmptyString(spec.name, 'name', ctx);
+  assertNonEmptyString(spec.depotPoi, 'depotPoi', ctx);
+  assertNonEmptyString(spec.vehicleType, 'vehicleType', ctx);
+  if (!Array.isArray(spec.activeDays) || spec.activeDays.length === 0) {
+    throw new Error(`SpecRegistry.${ctx}: required non-empty array field "activeDays" is missing or invalid`);
+  }
+  for (let i = 0; i < spec.activeDays.length; i++) {
+    const d = spec.activeDays[i];
+    if (!Number.isInteger(d) || d < 0 || d > 6) {
+      throw new Error(`SpecRegistry.${ctx}: activeDays[${i}] must be an integer in 0..6`);
+    }
+  }
+  if (!Array.isArray(spec.waypoints) || spec.waypoints.length === 0) {
+    throw new Error(`SpecRegistry.${ctx}: required non-empty array field "waypoints" is missing or invalid`);
+  }
+  for (let i = 0; i < spec.waypoints.length; i++) {
+    const wp = spec.waypoints[i];
+    if (!wp || typeof wp !== 'object' || typeof wp.poiId !== 'string' || !wp.poiId.trim()) {
+      throw new Error(`SpecRegistry.${ctx}: waypoints[${i}] must have a non-empty string "poiId"`);
+    }
+  }
+  return { ...spec, id: spec.id.trim() };
+}
+
 export function createSpecRegistry(initialPacks = {}) {
   const stores = {
     rail: new Map(),
@@ -133,6 +163,7 @@ export function createSpecRegistry(initialPacks = {}) {
     inhabitants: new Map(),
     vessels: new Map(),
     sports: new Map(),
+    postal: new Map(),
   };
 
   const listeners = {
@@ -141,6 +172,7 @@ export function createSpecRegistry(initialPacks = {}) {
     inhabitants: new Set(),
     vessels: new Set(),
     sports: new Set(),
+    postal: new Set(),
     '*': new Set(),
   };
 
@@ -239,6 +271,54 @@ export function createSpecRegistry(initialPacks = {}) {
       return getFromDomain('sports');
     },
 
+    registerPostalRoute(spec) {
+      return registerInDomain('postal', validatePostalRoute, spec);
+    },
+    removePostalRoute(id) {
+      return removeFromDomain('postal', id);
+    },
+    getPostalRoutes() {
+      return getFromDomain('postal');
+    },
+
+    loadCitizensJson(data, { replace = false } = {}) {
+      const list = Array.isArray(data)
+        ? data
+        : (data && typeof data === 'object' && Array.isArray(data.citizens) ? data.citizens : null);
+      if (!list) {
+        return {
+          loaded: 0,
+          skipped: 0,
+          errors: [{ index: -1, id: null, error: 'SpecRegistry.loadCitizensJson: expected an array or { citizens: [...] } payload' }],
+        };
+      }
+      if (replace) {
+        stores.inhabitants.clear();
+      }
+      let loaded = 0;
+      let skipped = 0;
+      const errors = [];
+      for (let i = 0; i < list.length; i++) {
+        const raw = list[i];
+        try {
+          const normalized = validateInhabitant(raw);
+          stores.inhabitants.set(normalized.id, normalized);
+          loaded++;
+        } catch (err) {
+          skipped++;
+          errors.push({
+            index: i,
+            id: raw && typeof raw === 'object' && typeof raw.id === 'string' ? raw.id : null,
+            error: err && err.message ? err.message : String(err),
+          });
+        }
+      }
+      if (loaded > 0 || replace) {
+        emit('inhabitants', 'bulk_load', null, { loaded, skipped, total: stores.inhabitants.size });
+      }
+      return { loaded, skipped, errors };
+    },
+
     onChange(domain, listener) {
       if (!VALID_LISTENER_DOMAINS.has(domain)) {
         throw new Error(`SpecRegistry.onChange: invalid domain "${domain}" (expected one of ${[...VALID_LISTENER_DOMAINS].join(', ')})`);
@@ -259,6 +339,7 @@ export function createSpecRegistry(initialPacks = {}) {
         inhabitants: stores.inhabitants.size,
         vessels: stores.vessels.size,
         sports: stores.sports.size,
+        postal: stores.postal.size,
       };
     },
   };
@@ -289,6 +370,11 @@ export function createSpecRegistry(initialPacks = {}) {
         registry.registerSportsSchedule(initialPacks.sports[i]);
       }
     }
+    if (Array.isArray(initialPacks.postal)) {
+      for (let i = 0; i < initialPacks.postal.length; i++) {
+        registry.registerPostalRoute(initialPacks.postal[i]);
+      }
+    }
   }
 
   return registry;
@@ -301,5 +387,6 @@ export function createDefaultKilchbergRegistry() {
     inhabitants: KILCHBERG_INHABITANTS,
     vessels: KILCHBERG_VESSELS,
     sports: KILCHBERG_SPORTS_SCHEDULES,
+    postal: SWISS_POST_KILCHBERG_ROUTES,
   });
 }

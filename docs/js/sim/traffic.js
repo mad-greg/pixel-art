@@ -185,6 +185,296 @@ function checkVehicleOBBOverlap(a, b) {
   return { fwdA, latA, depth: Math.min(rFwdA - Math.abs(fwdA), rFwdB - Math.abs(fwdB)) };
 }
 
+const SAFE_CITIZEN_CAR_COLORS = [0, 1, 2, 5, 6, 8, 10, 12, 14, 16];
+
+const DEFAULT_POSTAL_ROUTES = Object.freeze([
+  Object.freeze({
+    id: 'post_scooter_bendlikon',
+    sector: 'Bendlikon / Seestrasse',
+    vehicleType: 'letter_scooter',
+    depotPoiId: 'poi_post_kilchberg',
+    depotAddress: 'Bahnhofstrasse 3',
+    speedMps: 6.4,
+    windowsSec: Object.freeze([[7.5 * 3600, 12.5 * 3600], [13.5 * 3600, 16.5 * 3600]]),
+    segments: Object.freeze(['feeder_bahnhofstrasse', 'seestrasse_sb', 'seestrasse_nb']),
+    stopNames: Object.freeze([
+      'Post Filiale 8802 · Bahnhofstrasse 3',
+      'Bendlikon Briefkästen',
+      'Seestrasse Süd Briefkästen',
+      'Mönchhof Briefkästen',
+      'Seestrasse Nord Briefkästen',
+    ]),
+    dwellSec: 7.5,
+    phaseOffsetSec: 0,
+  }),
+  Object.freeze({
+    id: 'post_scooter_dorf',
+    sector: 'Kilchberg Dorf / Alte Landstrasse',
+    vehicleType: 'letter_scooter',
+    depotPoiId: 'poi_post_kilchberg',
+    depotAddress: 'Bahnhofstrasse 3',
+    speedMps: 6.1,
+    windowsSec: Object.freeze([[7.5 * 3600, 12.5 * 3600], [13.5 * 3600, 16.5 * 3600]]),
+    segments: Object.freeze(['feeder_bahnhofstrasse', 'dorfstrasse_viaduct_up', 'alte_landstrasse_eb']),
+    stopNames: Object.freeze([
+      'Post Filiale 8802 · Bahnhofstrasse 3',
+      'Dorfstrasse Briefkästen',
+      'Schulhaus Briefkästen',
+      'Schwelle / Gemeindehaus',
+      'Alte Landstrasse Ost',
+    ]),
+    dwellSec: 8.0,
+    phaseOffsetSec: 185,
+  }),
+  Object.freeze({
+    id: 'post_scooter_stocken',
+    sector: 'Stocken / Weinberg',
+    vehicleType: 'letter_scooter',
+    depotPoiId: 'poi_post_kilchberg',
+    depotAddress: 'Bahnhofstrasse 3',
+    speedMps: 5.9,
+    windowsSec: Object.freeze([[7.75 * 3600, 12.25 * 3600], [13.5 * 3600, 16.0 * 3600]]),
+    segments: Object.freeze(['feeder_weinbergstrasse', 'feeder_stockenstrasse', 'feeder_schlimbergstrasse']),
+    stopNames: Object.freeze([
+      'Weinbergstrasse Briefkästen',
+      'Kirche / Stocken Briefkästen',
+      'Stockenstrasse Quartier',
+      'Schlimbergstrasse Briefkästen',
+    ]),
+    dwellSec: 7.0,
+    phaseOffsetSec: 340,
+  }),
+  Object.freeze({
+    id: 'post_van_nord',
+    sector: 'Nord / Mönchhof / Paradies',
+    vehicleType: 'parcel_van',
+    depotPoiId: 'poi_post_kilchberg',
+    depotAddress: 'Bahnhofstrasse 3',
+    speedMps: 7.4,
+    windowsSec: Object.freeze([[8.0 * 3600, 12.0 * 3600], [13.25 * 3600, 17.5 * 3600]]),
+    segments: Object.freeze(['feeder_bahnhofstrasse', 'dorfstrasse_viaduct_up', 'alte_landstrasse_eb', 'feeder_paradiesstrasse']),
+    stopNames: Object.freeze([
+      'Post Filiale 8802 · Paketrampe',
+      'Dorfstrasse Paketstopp',
+      'Gemeindehaus Paketstopp',
+      'Sanatorium Paketstopp',
+      'Paradiesstrasse Paketstopp',
+    ]),
+    dwellSec: 9.0,
+    phaseOffsetSec: 95,
+  }),
+  Object.freeze({
+    id: 'post_van_sued',
+    sector: 'Süd / Schooren / Lindt',
+    vehicleType: 'parcel_van',
+    depotPoiId: 'poi_post_kilchberg',
+    depotAddress: 'Bahnhofstrasse 3',
+    speedMps: 7.4,
+    windowsSec: Object.freeze([[8.0 * 3600, 12.0 * 3600], [13.25 * 3600, 17.5 * 3600]]),
+    segments: Object.freeze(['feeder_bahnhofstrasse', 'dorfstrasse_viaduct_dn', 'seestrasse_sb', 'feeder_schoorenstrasse']),
+    stopNames: Object.freeze([
+      'Post Filiale 8802 · Paketrampe',
+      'Bendlikon Paketstopp',
+      'Lindt & Sprüngli Paketstopp',
+      'Schoorenstrasse Paketstopp',
+    ]),
+    dwellSec: 9.5,
+    phaseOffsetSec: 260,
+  }),
+]);
+
+function pad2(n) {
+  return n < 10 ? `0${n}` : `${n}`;
+}
+
+function isWeekdayRushHour(depHourFrac, dayOfWeek) {
+  const isWeekday = dayOfWeek >= 1 && dayOfWeek <= 5;
+  if (!isWeekday) return false;
+  return (depHourFrac >= 6.5 && depHourFrac < 9.0) || (depHourFrac >= 16.5 && depHourFrac < 19.0);
+}
+
+/**
+ * Evaluate exact active ZVV bus departures on a corridor at `zurichSecOfDay`.
+ * Supports weekday peak extra departures, overnight `nightActive: false` suspension (00:00-05:30),
+ * and piecewise cruise + exact per-stop dwell timing.
+ */
+function evalZvvRouteTrips(spec, rd, stopsM, zurichSecOfDay, dayOfWeek) {
+  if (!spec || !rd || !rd.length_m) return [];
+  const tt = spec.timetable || {};
+  const baseMins = Array.isArray(tt.minutesPastHour) ? tt.minutesPastHour : [];
+  if (baseMins.length === 0) return [];
+
+  const secOfDay = (((typeof zurichSecOfDay === 'number' && Number.isFinite(zurichSecOfDay)) ? zurichSecOfDay : 0) % 86400 + 86400) % 86400;
+  const nightActive = tt.nightActive !== false;
+  // Suspend non-night routes strictly between 00:00 and 05:30
+  if (!nightActive && secOfDay < 5.5 * 3600) {
+    return [];
+  }
+
+  const L = rd.length_m;
+  const vCruise = Math.max(2.5, (rd.speed_mps || 9.0) * 0.88);
+  const sortedStops = Array.isArray(stopsM) ? stopsM : [];
+
+  // Precompute piecewise timeline segments along [0, L]
+  const timeline = [];
+  let cursorS = 0;
+  let cursorT = 0;
+  for (let i = 0; i < sortedStops.length; i++) {
+    const st = sortedStops[i];
+    const targetS = clamp(st.sM, cursorS, L);
+    const travelSec = (targetS - cursorS) / vCruise;
+    timeline.push({
+      kind: 'cruise',
+      t0: cursorT,
+      t1: cursorT + travelSec,
+      s0: cursorS,
+      s1: targetS,
+      nextStopIdx: i,
+      nextStopName: st.name || `Stop ${i + 1}`,
+    });
+    cursorT += travelSec;
+    const dwell = (typeof st.dwellSec === 'number' && st.dwellSec > 0) ? st.dwellSec : 4.5;
+    timeline.push({
+      kind: 'dwell',
+      t0: cursorT,
+      t1: cursorT + dwell,
+      s0: targetS,
+      s1: targetS,
+      stopIdx: st.idx != null ? st.idx : i,
+      nextStopIdx: (i + 1) % Math.max(1, sortedStops.length),
+      nextStopName: st.name || `Stop ${i + 1}`,
+    });
+    cursorT += dwell;
+    cursorS = targetS;
+  }
+  if (cursorS < L) {
+    const tailTravelSec = (L - cursorS) / vCruise;
+    timeline.push({
+      kind: 'cruise',
+      t0: cursorT,
+      t1: cursorT + tailTravelSec,
+      s0: cursorS,
+      s1: L,
+      nextStopIdx: 0,
+      nextStopName: sortedStops.length > 0 ? (sortedStops[0].name || 'Terminus') : 'Terminus',
+    });
+    cursorT += tailTravelSec;
+  }
+  const tripDurSec = Math.max(30, cursorT);
+
+  // Build candidate peak extra minutes
+  let peakExtras = [];
+  if (Array.isArray(tt.peakExtraMinutes) && tt.peakExtraMinutes.length > 0) {
+    peakExtras = tt.peakExtraMinutes;
+  } else if (
+    typeof tt.peakHeadwayMin === 'number'
+    && typeof tt.offPeakHeadwayMin === 'number'
+    && tt.peakHeadwayMin > 0
+    && tt.peakHeadwayMin < tt.offPeakHeadwayMin - 0.5
+  ) {
+    const offset = tt.peakHeadwayMin;
+    for (let i = 0; i < baseMins.length; i++) {
+      peakExtras.push((baseMins[i] + offset) % 60);
+    }
+  }
+
+  const curHour = Math.floor(secOfDay / 3600);
+  const firstHour = typeof tt.firstHour === 'number' ? tt.firstHour : (nightActive ? 0 : 5.5);
+  const lastHour = typeof tt.lastHour === 'number' ? tt.lastHour : 24;
+  const activeTrips = [];
+  const seenDepKeys = new Set();
+
+  for (let dh = -1; dh <= 0; dh++) {
+    const candH = curHour + dh;
+    const effH = ((candH % 24) + 24) % 24;
+    const depMins = baseMins.slice();
+    // Check if any part of this hour overlaps weekday peak
+    if (peakExtras.length > 0 && (isWeekdayRushHour(effH + 0.1, dayOfWeek) || isWeekdayRushHour(effH + 0.9, dayOfWeek))) {
+      for (let pi = 0; pi < peakExtras.length; pi++) depMins.push(peakExtras[pi]);
+    }
+    for (let mi = 0; mi < depMins.length; mi++) {
+      const m = depMins[mi];
+      if (typeof m !== 'number' || !Number.isFinite(m)) continue;
+      const depHourFrac = effH + m / 60;
+      if (!nightActive && (depHourFrac < firstHour || depHourFrac >= lastHour)) continue;
+      const isPeakExtra = mi >= baseMins.length;
+      if (isPeakExtra && !isWeekdayRushHour(depHourFrac, dayOfWeek)) continue;
+
+      const depSec = candH * 3600 + m * 60;
+      const elapsed = secOfDay - depSec;
+      if (elapsed < 0 || elapsed > tripDurSec) continue;
+
+      const depKey = `${effH}_${Math.round(m * 10)}`;
+      if (seenDepKeys.has(depKey)) continue;
+      seenDepKeys.add(depKey);
+
+      let s = 0;
+      let v = vCruise;
+      let speedRatio = 1.0;
+      let isDwelling = false;
+      let dwellingStopIdx = -1;
+      let dwellRemaining = 0;
+      let nextStopIdx = 0;
+      let nextStopName = sortedStops.length > 0 ? (sortedStops[0].name || 'Terminus') : 'Terminus';
+
+      for (let ti = 0; ti < timeline.length; ti++) {
+        const seg = timeline[ti];
+        if (elapsed >= seg.t0 && elapsed <= seg.t1 + 1e-6) {
+          if (seg.kind === 'dwell') {
+            s = seg.s0;
+            v = 0;
+            speedRatio = 0;
+            isDwelling = true;
+            dwellingStopIdx = seg.stopIdx;
+            dwellRemaining = Math.max(0, seg.t1 - elapsed);
+            nextStopIdx = seg.nextStopIdx;
+            nextStopName = seg.nextStopName;
+          } else {
+            const dur = Math.max(0.01, seg.t1 - seg.t0);
+            const u = clamp((elapsed - seg.t0) / dur, 0, 1);
+            s = seg.s0 + (seg.s1 - seg.s0) * u;
+            // Smooth visual decel/accel near stops
+            const timeToEnd = seg.t1 - elapsed;
+            const timeFromStart = elapsed - seg.t0;
+            let sr = 1.0;
+            if (timeToEnd < 2.0 && ti < timeline.length - 1) sr = Math.min(sr, clamp(timeToEnd / 2.0, 0.25, 1.0));
+            if (timeFromStart < 2.0 && ti > 0) sr = Math.min(sr, clamp(timeFromStart / 2.0, 0.25, 1.0));
+            speedRatio = sr;
+            v = vCruise * sr;
+            isDwelling = false;
+            dwellingStopIdx = -1;
+            dwellRemaining = 0;
+            nextStopIdx = seg.nextStopIdx;
+            nextStopName = seg.nextStopName;
+          }
+          break;
+        }
+      }
+
+      const wholeMin = Math.floor(m);
+      const depHHMM = `${pad2(effH)}:${pad2(wholeMin)}`;
+      activeTrips.push({
+        depKey,
+        depSec,
+        depHHMM,
+        s: clamp(s, 0.5, L - 0.5),
+        frac: clamp(s / L, 0.001, 0.999),
+        v,
+        vCruise,
+        speedRatio,
+        isDwelling,
+        dwellingStopIdx,
+        dwellRemaining,
+        nextStopIdx,
+        nextStopName,
+        tripDurSec,
+      });
+    }
+  }
+
+  return activeTrips;
+}
+
 export function createTrafficSim(animData) {
   const masterW = (animData && animData.canvas_width) ? animData.canvas_width : 28024;
   const masterH = (animData && animData.canvas_height) ? animData.canvas_height : 12373;
@@ -316,6 +606,9 @@ export function createTrafficSim(animData) {
     };
   });
 
+  const feederById = new Map();
+  feederDefs.forEach((fd) => feederById.set(fd.id, fd));
+
   // 2D Spatial Hash Grid (16 m cells, zero-allocation steady-state)
   const spatialGrid = createSpatialGrid(16);
   const queryBuf = [];
@@ -333,8 +626,14 @@ export function createTrafficSim(animData) {
   let crosswalkStates = [];
   let dwellingStops = new Set();
 
-  // Optional v14 Spec & External Hooks
+  // Optional v14/v15 Spec, Postal, Citizen & Clock Hooks
   let busRouteSpecs = null; // Array<BusRouteSpec> | null
+  let postalSpecs = null; // Array<PostalRouteSpec> | null (falls back to DEFAULT_POSTAL_ROUTES)
+  let postalVehicles = []; // Active Swiss Post scooters & parcel vans
+  let citizenCars = []; // Active citizen-driven cars synced via syncCitizenVehicles
+  let citizenBikes = []; // Active citizen bikes synced via syncCitizenVehicles
+  let lastClockSnap = null;
+  let lastClockJumpNonce = -1;
   let useExternalCrosswalks = false;
   const externalCrosswalkMap = new Map();
   let externalPedStats = null;
@@ -408,10 +707,25 @@ export function createTrafficSim(animData) {
       const fv = feederVehicles[i];
       spatialGrid.insert(fv.id, fv.xM, fv.yM, 0.5 * fv.lengthM + 1.5, 'veh', fv);
     }
+    for (let i = 0; i < postalVehicles.length; i++) {
+      const pv = postalVehicles[i];
+      if (!pv.active) continue;
+      spatialGrid.insert(pv.id, pv.xM, pv.yM, 0.5 * pv.lengthM + 1.5, 'veh', pv);
+    }
+    for (let i = 0; i < citizenCars.length; i++) {
+      const cc = citizenCars[i];
+      if (!cc.active) continue;
+      spatialGrid.insert(cc.id, cc.xM, cc.yM, 0.5 * cc.lengthM + 1.5, 'veh', cc);
+    }
     if (includePedsAndCyclists) {
       for (let i = 0; i < cyclists.length; i++) {
         const cyc = cyclists[i];
         spatialGrid.insert(cyc.id, cyc.xM, cyc.yM, 1.0, 'cyclist', cyc);
+      }
+      for (let i = 0; i < citizenBikes.length; i++) {
+        const cb = citizenBikes[i];
+        if (!cb.active) continue;
+        spatialGrid.insert(cb.id, cb.xM, cb.yM, 1.0, 'cyclist', cb);
       }
       if (Array.isArray(externalPedestrians)) {
         for (let i = 0; i < externalPedestrians.length; i++) {
@@ -580,7 +894,7 @@ export function createTrafficSim(animData) {
             // 2. If other is ahead of me (fwdA > 0.2), me backs up
             // 3. Otherwise lower priority (or tie-break by id) backs up
             let meShouldBackUp = false;
-            if (other.isFeeder) {
+            if (other.isFeeder || other.isPostal || other.isCitizen) {
               meShouldBackUp = false;
             } else if (ov.fwdA > 0.25) {
               meShouldBackUp = true;
@@ -1893,6 +2207,82 @@ export function createTrafficSim(animData) {
       }
     }
 
+    for (let i = 0; i < postalVehicles.length; i++) {
+      const pv = postalVehicles[i];
+      if (!pv.active) continue;
+      totalVehicles++;
+      if (pv.braking) brakingCount++;
+      if (pv.yielding) yieldingCount++;
+
+      // True 2D postal-vs-vehicle OBB overlap check (including postal-vs-postal)
+      spatialGrid.queryRadius(pv.xM, pv.yM, pv.lengthM + 10.0, 'veh', queryBuf);
+      for (let q = 0; q < queryBuf.length; q++) {
+        const other = queryBuf[q].data;
+        if (!other || other === pv || other.isMotorway) continue;
+        const key = pv.id < other.id ? `${pv.id}|${other.id}` : `${other.id}|${pv.id}`;
+        if (countedPairs.has(key)) continue;
+        if (checkVehicleOBBOverlap(pv, other)) {
+          countedPairs.add(key);
+          overlapCount++;
+          if (other.kind === 'bus' || other.kind === 'bus_artic') {
+            clippingCount++;
+          }
+        }
+      }
+
+      // True 2D postal-vs-pedestrian overlap check
+      spatialGrid.queryRadius(pv.xM, pv.yM, 0.5 * pv.lengthM + 2.0, 'ped', queryBuf);
+      for (let q = 0; q < queryBuf.length; q++) {
+        const ped = queryBuf[q].data;
+        if (!ped) continue;
+        const dx = ped.xM - pv.xM;
+        const dy = ped.yM - pv.yM;
+        const fwd = Math.abs(dx * pv.txM + dy * pv.tyM);
+        const lat = Math.abs(-dx * pv.tyM + dy * pv.txM);
+        if (fwd < 0.5 * pv.lengthM + 0.1 && lat < 0.95) {
+          pedVehicleOverlapCount++;
+        }
+      }
+    }
+
+    for (let i = 0; i < citizenCars.length; i++) {
+      const cc = citizenCars[i];
+      if (!cc.active) continue;
+      totalVehicles++;
+      if (cc.braking) brakingCount++;
+      if (cc.yielding) yieldingCount++;
+
+      // True 2D citizen-car-vs-vehicle OBB overlap check (including citizen-vs-citizen)
+      spatialGrid.queryRadius(cc.xM, cc.yM, cc.lengthM + 10.0, 'veh', queryBuf);
+      for (let q = 0; q < queryBuf.length; q++) {
+        const other = queryBuf[q].data;
+        if (!other || other === cc || other.isMotorway) continue;
+        const key = cc.id < other.id ? `${cc.id}|${other.id}` : `${other.id}|${cc.id}`;
+        if (countedPairs.has(key)) continue;
+        if (checkVehicleOBBOverlap(cc, other)) {
+          countedPairs.add(key);
+          overlapCount++;
+          if (other.kind === 'bus' || other.kind === 'bus_artic') {
+            clippingCount++;
+          }
+        }
+      }
+
+      // True 2D citizen-car-vs-pedestrian overlap check
+      spatialGrid.queryRadius(cc.xM, cc.yM, 0.5 * cc.lengthM + 2.0, 'ped', queryBuf);
+      for (let q = 0; q < queryBuf.length; q++) {
+        const ped = queryBuf[q].data;
+        if (!ped) continue;
+        const dx = ped.xM - cc.xM;
+        const dy = ped.yM - cc.yM;
+        const fwd = Math.abs(dx * cc.txM + dy * cc.tyM);
+        const lat = Math.abs(-dx * cc.tyM + dy * cc.txM);
+        if (fwd < 0.5 * cc.lengthM + 0.1 && lat < 0.95) {
+          pedVehicleOverlapCount++;
+        }
+      }
+    }
+
     let activeTrainTrips = 0;
     for (const tr of trains) {
       const st = evalTrainState(tr, tNow);
@@ -1907,7 +2297,7 @@ export function createTrafficSim(animData) {
     const bell = evalBellState(tNow, currentMode);
     const baselinePeds = computeBaselinePedestrianCount(currentMode);
     const baselineBoarding = dwellingStops.size * (currentMode === 'night' ? 1 : 2);
-    const baselineTrips = busCount + activeTrainTrips + activeShipTrips + feederVehicles.length + Math.min(20, Math.round(baselinePeds * 0.25));
+    const baselineTrips = busCount + activeTrainTrips + activeShipTrips + feederVehicles.length + postalVehicles.length + citizenCars.length + Math.min(20, Math.round(baselinePeds * 0.25));
 
     stats = {
       vehicles: totalVehicles,
@@ -1928,24 +2318,720 @@ export function createTrafficSim(animData) {
       overlapCount,
       pedVehicleOverlapCount,
       cyclistVehicleOverlapCount,
-      cyclists: cyclists.length,
+      cyclists: cyclists.length + citizenBikes.length,
     };
   }
 
-  function updateToTime(tSec, mode = 'day', externalCrosswalkOcc = null, liveMode = false) {
+  function resolveSpecStopsM(spec, rd, laneStopsM) {
+    if (spec && Array.isArray(spec.stops) && spec.stops.length > 0) {
+      const specStops = spec.stops
+        .filter((st) => (!st.roadId || st.roadId === rd.id) && typeof st.frac === 'number' && st.frac > 0.01 && st.frac < 0.99)
+        .map((st, sIdx) => ({
+          idx: sIdx,
+          frac: st.frac,
+          sM: st.frac * rd.length_m,
+          name: st.name || `Stop ${sIdx + 1}`,
+          dwellSec: (typeof st.dwellSec === 'number' && st.dwellSec > 0) ? Math.min(8.0, st.dwellSec) : 4.5,
+        }))
+        .sort((a, b) => a.sM - b.sM);
+      if (specStops.length > 0) return specStops;
+    }
+    return laneStopsM;
+  }
+
+  function makeScheduledBusEntity(rd, stopsM, spec, trip, profile) {
+    const isArtic = spec.vehicleType === 'bus_artic';
+    const routeNum = spec.line ? String(spec.line) : (rd.kind === 'seestrasse' ? '161' : '165');
+    const vFree = Math.max(2.5, (rd.speed_mps || 9.0) * 0.88 * (profile ? profile.speedFactor : 1.0));
+    const busLabel = spec.name
+      ? (spec.name.includes('ZVV') ? spec.name : `ZVV Bus ${routeNum} · ${spec.name}`)
+      : `ZVV Bus ${routeNum} · ${formatRoadName(rd)}`;
+
+    const veh = {
+      id: `bus:${spec.id}:${trip.depKey}`,
+      specId: spec.id,
+      specSig: busRouteSpecSignature(spec),
+      scheduledDepKey: trip.depKey,
+      scheduledDepartureHHMM: trip.depHHMM,
+      nextStopName: trip.nextStopName,
+      direction: spec.direction || 'forward',
+      kind: isArtic ? 'bus_artic' : 'bus',
+      routeNum,
+      busIdx: 0,
+      roadId: rd.id,
+      roadKind: rd.kind,
+      priority: roadKindPriority(rd.kind),
+      isMotorway: rd.kind === 'motorway',
+      isFeeder: false,
+      s: trip.s,
+      v: trip.isDwelling ? 0 : trip.v,
+      a: 0,
+      v0: vFree,
+      baseV0: vFree,
+      lengthM: isArtic ? 19.0 : 12.0,
+      aMax: isArtic ? 1.3 : 1.4,
+      bComf: 2.4,
+      bEmerg: 5.8,
+      s0: isArtic ? 8.5 : 8.0,
+      T: 1.5,
+      stopsM,
+      nextStopIdx: trip.nextStopIdx,
+      dwellTimer: trip.isDwelling ? Math.max(0.2, trip.dwellRemaining) : 0,
+      departBlinkerTimer: 0,
+      stopCooldown: 0,
+      isDwelling: trip.isDwelling,
+      dwellingStopIdx: trip.dwellingStopIdx,
+      pullInFrac: trip.isDwelling ? 1.0 : (1.0 - trip.speedRatio),
+      braking: trip.isDwelling,
+      yielding: false,
+      blinker: trip.isDwelling ? 'hazard' : 'none',
+      headlightDim: 1.0,
+      tripLabel: busLabel,
+      xM: 0,
+      yM: 0,
+      txM: 1,
+      tyM: 0,
+      u: 0.5,
+      vCoord: 0.5,
+      _pedHardStop: false,
+    };
+    updateVehicleMeters(veh, rd);
+    return veh;
+  }
+
+  function syncScheduledBuses(clockSnap, forceAnalytical) {
+    if (!clockSnap || !Array.isArray(busRouteSpecs) || busRouteSpecs.length === 0 || lanes.length === 0) {
+      return;
+    }
+    const profile = getDiurnalProfile(currentMode);
+    const zurichSec = typeof clockSnap.zurichSecOfDay === 'number' ? clockSnap.zurichSecOfDay : 0;
+    const dow = typeof clockSnap.dayOfWeek === 'number' ? clockSnap.dayOfWeek : 3;
+
+    const expectedById = new Map();
+    const expectedEntries = [];
+    for (let si = 0; si < busRouteSpecs.length; si++) {
+      const spec = busRouteSpecs[si];
+      if (!spec || !spec.id) continue;
+      const lane = resolveLaneForBusSpec(spec);
+      if (!lane) continue;
+      const stopsM = resolveSpecStopsM(spec, lane.rd, lane.stopsM);
+      const trips = evalZvvRouteTrips(spec, lane.rd, stopsM, zurichSec, dow);
+      for (let ti = 0; ti < trips.length; ti++) {
+        const trip = trips[ti];
+        const id = `bus:${spec.id}:${trip.depKey}`;
+        expectedById.set(id, { spec, lane, stopsM, trip });
+        expectedEntries.push({ id, spec, lane, stopsM, trip });
+      }
+    }
+
+    let topologyChanged = false;
+    const existingById = new Map();
+
+    // Remove buses no longer active on timetable
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      for (let i = lane.vehicles.length - 1; i >= 0; i--) {
+        const v = lane.vehicles[i];
+        if (v.kind !== 'bus' && v.kind !== 'bus_artic') continue;
+        if (!expectedById.has(v.id)) {
+          lane.vehicles.splice(i, 1);
+          topologyChanged = true;
+        } else {
+          existingById.set(v.id, { bus: v, lane });
+        }
+      }
+    }
+
+    // Spawn or update active scheduled buses
+    for (let ei = 0; ei < expectedEntries.length; ei++) {
+      const { id, spec, lane, stopsM, trip } = expectedEntries[ei];
+      const hit = existingById.get(id);
+      if (!hit) {
+        const bus = makeScheduledBusEntity(lane.rd, stopsM, spec, trip, profile);
+        bus.s = findClearSOnLane(lane, trip.s, bus.lengthM);
+        updateVehicleMeters(bus, lane.rd);
+        lane.vehicles.push(bus);
+        topologyChanged = true;
+      } else {
+        const bus = hit.bus;
+        bus.scheduledDepartureHHMM = trip.depHHMM;
+        bus.nextStopName = trip.nextStopName;
+        if (forceAnalytical) {
+          bus.s = trip.s;
+          bus.v = trip.isDwelling ? 0 : trip.v;
+          bus.isDwelling = trip.isDwelling;
+          bus.dwellingStopIdx = trip.dwellingStopIdx;
+          bus.dwellTimer = trip.isDwelling ? Math.max(0.2, trip.dwellRemaining) : 0;
+          bus.nextStopIdx = trip.nextStopIdx;
+          bus.braking = trip.isDwelling;
+          bus.blinker = trip.isDwelling ? 'hazard' : 'none';
+          bus.pullInFrac = trip.isDwelling ? 1.0 : (1.0 - trip.speedRatio);
+          updateVehicleMeters(bus, lane.rd);
+        } else {
+          // Gentle schedule pacing while letting IDM guarantee full car/crosswalk/ped safety
+          const baseV0 = bus.baseV0 || bus.v0;
+          const lagM = trip.s - bus.s;
+          if (Math.abs(lagM) < lane.rd.length_m * 0.4) {
+            const factor = clamp(1.0 + lagM * 0.004, 0.85, 1.12);
+            bus.v0 = baseV0 * factor;
+          } else {
+            bus.v0 = baseV0;
+          }
+        }
+      }
+    }
+
+    if (topologyChanged || forceAnalytical) {
+      enforce1DSameLaneClearance();
+      resolve2DOverlapsPostStep();
+    }
+  }
+
+  function enforce1DSameLaneClearance() {
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      const L = lane.rd.length_m;
+      const vehs = lane.vehicles;
+      const N = vehs.length;
+      if (N <= 1) continue;
+      vehs.sort((a, b) => a.s - b.s);
+      const minHardGap = lane.isMotorway ? 8.0 : 4.5;
+      for (let pass = 0; pass < 3; pass++) {
+        let moved = false;
+        for (let i = N - 1; i >= 0; i--) {
+          const me = vehs[i];
+          const j = (i + 1) % N;
+          const leader = vehs[j];
+          const rawDs = j > i ? (leader.s - me.s) : (L - me.s + leader.s);
+          const minCenter = 0.5 * (leader.lengthM + me.lengthM) + minHardGap;
+          if (rawDs < minCenter) {
+            me.s = (((me.s - (minCenter - rawDs)) % L) + L) % L;
+            me.v = Math.min(me.v, leader.v * 0.9);
+            if (me.v < 0.05) me.v = 0;
+            updateVehicleMeters(me, lane.rd);
+            moved = true;
+          }
+        }
+        vehs.sort((a, b) => a.s - b.s);
+        if (!moved) break;
+      }
+    }
+  }
+
+  function resolveSegmentDef(segId) {
+    if (roadById.has(segId)) {
+      const rd = roadById.get(segId).rd;
+      return { id: rd.id, pts: rd.pts, lengthM: Math.max(25, rd.length_m || 200), isFeeder: false };
+    }
+    if (feederById.has(segId)) {
+      const fd = feederById.get(segId);
+      return { id: fd.id, pts: fd.pts, lengthM: Math.max(25, fd.lengthM || 80), isFeeder: true };
+    }
+    return null;
+  }
+
+  function fallbackSegmentsForPostalRoute(raw, idx) {
+    const key = `${raw.id || ''} ${raw.sector || ''} ${raw.name || ''}`.toLowerCase();
+    if (key.includes('lakeside') || key.includes('bendlikon') || key.includes('seestrasse')) {
+      return DEFAULT_POSTAL_ROUTES[0].segments;
+    }
+    if (key.includes('village') || key.includes('schwelle') || key.includes('dorf')) {
+      return DEFAULT_POSTAL_ROUTES[1].segments;
+    }
+    if (key.includes('hilltop') || key.includes('stocken') || key.includes('weinberg')) {
+      return DEFAULT_POSTAL_ROUTES[2].segments;
+    }
+    if (key.includes('commercial') || key.includes('sued') || key.includes('schooren') || key.includes('lindt')) {
+      return DEFAULT_POSTAL_ROUTES[4].segments;
+    }
+    if (key.includes('residential') || key.includes('nord') || key.includes('paradies')) {
+      return DEFAULT_POSTAL_ROUTES[3].segments;
+    }
+    return DEFAULT_POSTAL_ROUTES[idx % DEFAULT_POSTAL_ROUTES.length].segments;
+  }
+
+  function normalizePostalRoute(raw, idx, dow) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (Array.isArray(raw.activeDays) && raw.activeDays.length > 0 && !raw.activeDays.includes(dow)) {
+      return null;
+    }
+    let segIds = Array.isArray(raw.segments)
+      ? raw.segments
+      : (Array.isArray(raw.roadIds) ? raw.roadIds : (Array.isArray(raw.routeSegments) ? raw.routeSegments : []));
+    if (segIds.length === 0) {
+      segIds = fallbackSegmentsForPostalRoute(raw, idx);
+    }
+    const resolvedSegs = [];
+    for (let i = 0; i < segIds.length; i++) {
+      const sId = typeof segIds[i] === 'string' ? segIds[i] : (segIds[i] && (segIds[i].roadId || segIds[i].feederId || segIds[i].id));
+      const def = sId ? resolveSegmentDef(sId) : null;
+      if (def && def.pts && def.pts.length >= 2) resolvedSegs.push(def);
+    }
+    if (resolvedSegs.length === 0) return null;
+
+    let windowsSec = raw.windowsSec;
+    if (!Array.isArray(windowsSec) || windowsSec.length === 0) {
+      if (Array.isArray(raw.windows) && raw.windows.length > 0) {
+        windowsSec = raw.windows
+          .filter((w) => !Array.isArray(w.days) || w.days.length === 0 || w.days.includes(dow))
+          .map((w) => [
+            (typeof w.startMin === 'number' ? w.startMin * 60 : (w.startHour || 8) * 3600),
+            (typeof w.endMin === 'number' ? w.endMin * 60 : (w.endHour || 16) * 3600),
+          ]);
+      } else if (Array.isArray(raw.shifts) && raw.shifts.length > 0) {
+        windowsSec = raw.shifts.map((sh) => [
+          (typeof sh.startMin === 'number' ? sh.startMin * 60 : (sh.startHour || 8) * 3600),
+          (typeof sh.endMin === 'number' ? sh.endMin * 60 : (sh.endHour || 16) * 3600),
+        ]);
+      } else {
+        windowsSec = [[7.5 * 3600, 12.5 * 3600], [13.5 * 3600, 16.5 * 3600]];
+      }
+    }
+    if (!Array.isArray(windowsSec) || windowsSec.length === 0) return null;
+
+    const rawType = String(raw.vehicleType || raw.kind || '').toLowerCase();
+    const vType = (rawType.includes('van') || rawType.includes('parcel')) ? 'parcel_van' : 'letter_scooter';
+    const rawWaypoints = Array.isArray(raw.waypoints) ? raw.waypoints : [];
+    const stopNames = Array.isArray(raw.stopNames) && raw.stopNames.length > 0
+      ? raw.stopNames
+      : (rawWaypoints.length > 0
+        ? rawWaypoints.map((wp, si) => wp.label || wp.name || `Briefkasten ${si + 1}`)
+        : (Array.isArray(raw.stops) && raw.stops.length > 0
+          ? raw.stops.map((st, si) => (typeof st === 'string' ? st : (st.name || `Briefkasten ${si + 1}`)))
+          : ['Post Filiale 8802 · Bahnhofstrasse 3', 'Briefkasten Stopp 1', 'Briefkasten Stopp 2', 'Briefkasten Stopp 3']));
+
+    let avgDwell = (typeof raw.dwellSec === 'number' && raw.dwellSec >= 4) ? raw.dwellSec : null;
+    if (avgDwell === null && rawWaypoints.length > 0) {
+      let sum = 0;
+      let cnt = 0;
+      for (let wi = 0; wi < rawWaypoints.length; wi++) {
+        if (typeof rawWaypoints[wi].dwellSec === 'number' && rawWaypoints[wi].dwellSec > 0) {
+          sum += rawWaypoints[wi].dwellSec;
+          cnt++;
+        }
+      }
+      if (cnt > 0) avgDwell = clamp(sum / cnt, 5.0, 12.0);
+    }
+
+    return {
+      id: raw.id || `post_veh_${idx}`,
+      sector: raw.sector || raw.name || `Kilchberg Sektor ${idx + 1}`,
+      vehicleType: vType,
+      speedMps: (typeof raw.speedMps === 'number' && raw.speedMps > 1) ? raw.speedMps : (vType === 'parcel_van' ? 7.2 : 6.0),
+      windowsSec,
+      segments: resolvedSegs,
+      stopNames,
+      dwellSec: avgDwell !== null ? avgDwell : (vType === 'parcel_van' ? 9.0 : 7.5),
+      phaseOffsetSec: (typeof raw.phaseOffsetSec === 'number' && Number.isFinite(raw.phaseOffsetSec)) ? raw.phaseOffsetSec : idx * 110,
+    };
+  }
+
+  function has2DCollision(cand, checkVehs, checkPeds) {
+    if (checkVehs) {
+      spatialGrid.queryRadius(cand.xM, cand.yM, cand.lengthM + 6.0, 'veh', queryBuf);
+      for (let q = 0; q < queryBuf.length; q++) {
+        const other = queryBuf[q].data;
+        if (!other || other.id === cand.id || other.isMotorway) continue;
+        if (checkVehicleOBBOverlap(cand, other)) return true;
+      }
+    }
+    if (checkPeds) {
+      spatialGrid.queryRadius(cand.xM, cand.yM, 0.5 * cand.lengthM + 2.0, 'ped', queryBuf);
+      for (let q = 0; q < queryBuf.length; q++) {
+        const ped = queryBuf[q].data;
+        if (!ped) continue;
+        const dx = ped.xM - cand.xM;
+        const dy = ped.yM - cand.yM;
+        const fwd = Math.abs(dx * cand.txM + dy * cand.tyM);
+        const lat = Math.abs(-dx * cand.tyM + dy * cand.txM);
+        if (fwd < 0.5 * cand.lengthM + 0.35 && lat < 1.15) return true;
+      }
+    }
+    return false;
+  }
+
+  function updatePostalVehicles(clockSnap) {
+    const dow = clockSnap && typeof clockSnap.dayOfWeek === 'number' ? clockSnap.dayOfWeek : 3;
+    const isSunday = clockSnap ? (clockSnap.isSunday === true || dow === 0) : false;
+    if (isSunday) {
+      postalVehicles = [];
+      return;
+    }
+
+    const secOfDay = clockSnap && typeof clockSnap.zurichSecOfDay === 'number' && Number.isFinite(clockSnap.zurichSecOfDay)
+      ? (((clockSnap.zurichSecOfDay % 86400) + 86400) % 86400)
+      : (currentMode === 'night' ? 22.25 * 3600 : (currentMode === 'sunset' ? 19.7 * 3600 : 14.37 * 3600));
+
+    const sourceSpecs = (Array.isArray(postalSpecs) && postalSpecs.length > 0) ? postalSpecs : DEFAULT_POSTAL_ROUTES;
+    const nextPostal = [];
+
+    // Clear stale previous-frame postal vehicles before rebuilding spatialGrid
+    postalVehicles = [];
+    rebuildSpatialGrid(true);
+
+    for (let i = 0; i < sourceSpecs.length; i++) {
+      const route = normalizePostalRoute(sourceSpecs[i], i, dow);
+      if (!route) continue;
+
+      let activeWindow = null;
+      for (let wi = 0; wi < route.windowsSec.length; wi++) {
+        const [w0, w1] = route.windowsSec[wi];
+        if (secOfDay >= w0 && secOfDay <= w1) {
+          activeWindow = route.windowsSec[wi];
+          break;
+        }
+      }
+      if (!activeWindow) continue;
+
+      const segs = route.segments;
+      let totalLenM = 0;
+      for (let si = 0; si < segs.length; si++) totalLenM += segs[si].lengthM;
+      const nStops = Math.max(2, route.stopNames.length);
+      const travelCycleSec = totalLenM / Math.max(2.0, route.speedMps);
+      const dwellCycleSec = nStops * route.dwellSec;
+      const fullCycleSec = Math.max(60, travelCycleSec + dwellCycleSec);
+
+      const elapsedInWindow = (secOfDay - activeWindow[0]) + route.phaseOffsetSec;
+      const cycT = ((elapsedInWindow % fullCycleSec) + fullCycleSec) % fullCycleSec;
+      const segSlotSec = fullCycleSec / nStops;
+      const stopSlotIdx = Math.floor(cycT / segSlotSec) % nStops;
+      const slotLocalT = cycT - stopSlotIdx * segSlotSec;
+      const moveSlotSec = Math.max(1.0, segSlotSec - route.dwellSec);
+
+      const isDwelling = slotLocalT >= moveSlotSec;
+      const moveFracInSlot = isDwelling ? 1.0 : clamp(slotLocalT / moveSlotSec, 0, 1);
+      const overallFrac = clamp((stopSlotIdx + moveFracInSlot) / nStops, 0.005, 0.995);
+
+      // Map overallFrac onto concatenated segments
+      let distM = overallFrac * totalLenM;
+      let segIdx = 0;
+      while (segIdx < segs.length - 1 && distM > segs[segIdx].lengthM) {
+        distM -= segs[segIdx].lengthM;
+        segIdx++;
+      }
+      const seg = segs[segIdx];
+      let segFrac = clamp(distM / Math.max(1, seg.lengthM), 0.02, 0.98);
+      const isScooter = route.vehicleType === 'letter_scooter';
+      const lengthM = isScooter ? 2.2 : 5.4;
+
+      const pv = {
+        id: route.id,
+        sector: route.sector,
+        vehicleType: route.vehicleType,
+        kind: route.vehicleType,
+        roadId: seg.id,
+        roadKind: seg.isFeeder ? 'feeder' : 'village',
+        priority: 0,
+        isMotorway: false,
+        isFeeder: seg.isFeeder,
+        isPostal: true,
+        colorIdx: 4, // Die Post yellow + red stripe in draw3DCar
+        lengthM,
+        frac: overallFrac,
+        segFrac,
+        segPts: seg.pts,
+        currentStop: route.stopNames[stopSlotIdx] || route.sector,
+        nextStop: route.stopNames[(stopSlotIdx + 1) % nStops] || route.sector,
+        isDwelling,
+        dwell: isDwelling ? Math.max(0, segSlotSec - slotLocalT) : 0,
+        speedMps: isDwelling ? 0 : route.speedMps,
+        v: isDwelling ? 0 : route.speedMps,
+        braking: isDwelling,
+        yielding: false,
+        blinker: isDwelling ? 'hazard' : 'none',
+        headlightDim: 1.0,
+        active: true,
+        tripLabel: isScooter
+          ? `Die Post E-Scooter · ${route.sector}`
+          : `Die Post Paketwagen · ${route.sector}`,
+        xM: 0,
+        yM: 0,
+        txM: 1,
+        tyM: 0,
+        u: 0.5,
+        vCoord: 0.5,
+      };
+
+      const samplePostalAt = (f) => {
+        samplePtsMeters(seg.pts, clamp(f, 0.02, 0.98), false, pv);
+        if (isScooter) {
+          // Hug right-hand curb/mailbox shoulder
+          const shoulderM = 1.45;
+          pv.xM += pv.tyM * shoulderM;
+          pv.yM -= pv.txM * shoulderM;
+          const uvOut = metersToUv(pv.xM, pv.yM);
+          pv.u = uvOut.u;
+          pv.vCoord = uvOut.v;
+        }
+      };
+
+      samplePostalAt(segFrac);
+      if (!Number.isFinite(pv.xM) || !Number.isFinite(pv.yM) || !Number.isFinite(pv.u) || !Number.isFinite(pv.vCoord)) {
+        continue;
+      }
+
+      // 2D clearance check against vehicles (including already-placed postal vehicles) and pedestrians
+      if (has2DCollision(pv, true, true)) {
+        let cleared = false;
+        const stepFrac = 4.5 / Math.max(25, seg.lengthM);
+        for (let tries = 1; tries <= 4; tries++) {
+          const candF = clamp(segFrac - tries * stepFrac, 0.02, 0.98);
+          samplePostalAt(candF);
+          if (Number.isFinite(pv.xM) && Number.isFinite(pv.yM) && !has2DCollision(pv, true, true)) {
+            pv.segFrac = candF;
+            pv.yielding = true;
+            pv.braking = true;
+            pv.v = 0;
+            cleared = true;
+            break;
+          }
+        }
+        if (!cleared) {
+          pv.yielding = true;
+          pv.braking = true;
+          pv.v = 0;
+          pv.active = false;
+        }
+      }
+
+      if (pv.active) {
+        nextPostal.push(pv);
+        spatialGrid.insert(pv.id, pv.xM, pv.yM, 0.5 * pv.lengthM + 1.5, 'veh', pv);
+      }
+    }
+
+    postalVehicles = nextPostal;
+  }
+
+  function evaluateCitizenTripPos(trip) {
+    if (!trip || typeof trip !== 'object') return null;
+    const pts = (trip.route && Array.isArray(trip.route.pts)) ? trip.route.pts : (Array.isArray(trip.pts) ? trip.pts : null);
+    if (pts && pts.length >= 2) {
+      const frac = clamp(typeof trip.frac === 'number' && Number.isFinite(trip.frac) ? trip.frac : 0.5, 0.001, 0.999);
+      const out = { xM: 0, yM: 0, txM: 1, tyM: 0, u: 0.5, vCoord: 0.5 };
+      samplePtsMeters(pts, frac, false, out);
+      const n = pts.length;
+      const i0 = Math.min(n - 2, Math.floor(frac * (n - 1)));
+      const d16 = pts[i0] && typeof pts[i0][3] === 'number' ? pts[i0][3] : 32000;
+      return { u: out.u, v: out.vCoord, xM: out.xM, yM: out.yM, txM: out.txM, tyM: out.tyM, d16, pts, frac };
+    }
+    if (typeof trip.u === 'number' && typeof trip.v === 'number' && Number.isFinite(trip.u) && Number.isFinite(trip.v)) {
+      const mPos = uvToMeters(trip.u, trip.v);
+      let txM = 1;
+      let tyM = 0;
+      if (typeof trip.tx === 'number' && typeof trip.ty === 'number' && Math.hypot(trip.tx, trip.ty) > 1e-4) {
+        const mag = Math.hypot(trip.tx, trip.ty);
+        txM = trip.tx / mag;
+        tyM = trip.ty / mag;
+      } else if (typeof trip.headingRad === 'number' && Number.isFinite(trip.headingRad)) {
+        txM = Math.cos(trip.headingRad);
+        tyM = Math.sin(trip.headingRad);
+      }
+      return {
+        u: trip.u,
+        v: trip.v,
+        xM: mPos.xM,
+        yM: mPos.yM,
+        txM,
+        tyM,
+        d16: typeof trip.d16 === 'number' ? trip.d16 : 32000,
+        pts: null,
+        frac: typeof trip.frac === 'number' ? trip.frac : 0.5,
+      };
+    }
+    return null;
+  }
+
+  function syncCitizenVehicles(activeCarTrips = [], activeBikeTrips = [], clockSnap = null) {
+    const nextCars = [];
+    const nextBikes = [];
+
+    // Clear stale previous-frame citizen vehicles before rebuilding spatialGrid
+    citizenCars = [];
+    citizenBikes = [];
+
+    if (initialized) {
+      rebuildSpatialGrid(true);
+    }
+
+    if (Array.isArray(activeCarTrips)) {
+      for (let i = 0; i < activeCarTrips.length; i++) {
+        const trip = activeCarTrips[i];
+        const ev = evaluateCitizenTripPos(trip);
+        if (!ev) continue;
+        const rawIdx = typeof trip.colorIdx === 'number' ? Math.abs(Math.floor(trip.colorIdx)) : i;
+        const safeColorIdx = SAFE_CITIZEN_CAR_COLORS[rawIdx % SAFE_CITIZEN_CAR_COLORS.length];
+        const car = {
+          id: trip.id || `citizen_car:${trip.citizenId || i}`,
+          citizenId: trip.citizenId || null,
+          name: trip.name || trip.label || 'Kilchberg Resident',
+          label: trip.label || `${trip.name || 'Resident'} · Car`,
+          kind: 'citizen_car',
+          roadId: trip.roadId || 'citizen_route',
+          roadKind: 'village',
+          priority: 0,
+          isMotorway: false,
+          isFeeder: false,
+          isCitizen: true,
+          lengthM: 4.5,
+          colorIdx: safeColorIdx,
+          isParked: !!trip.isParked,
+          v: trip.isParked ? 0 : (typeof trip.speedMps === 'number' ? trip.speedMps : 7.0),
+          braking: !!trip.isParked,
+          yielding: false,
+          blinker: 'none',
+          headlightDim: 1.0,
+          active: true,
+          u: ev.u,
+          vCoord: ev.v,
+          xM: ev.xM,
+          yM: ev.yM,
+          txM: ev.txM,
+          tyM: ev.tyM,
+          d16: ev.d16,
+          pts: ev.pts,
+          frac: ev.frac,
+        };
+
+        if (initialized && has2DCollision(car, true, true)) {
+          // Nudge back along heading to avoid vehicle/ped overlap
+          car.xM -= car.txM * 5.0;
+          car.yM -= car.tyM * 5.0;
+          const nudgedUv = metersToUv(car.xM, car.yM);
+          car.u = nudgedUv.u;
+          car.vCoord = nudgedUv.v;
+          car.yielding = true;
+          car.braking = true;
+          car.v = 0;
+          if (has2DCollision(car, true, true)) {
+            car.active = false;
+          }
+        }
+        if (car.active) {
+          nextCars.push(car);
+          if (initialized) {
+            spatialGrid.insert(car.id, car.xM, car.yM, 0.5 * car.lengthM + 1.5, 'veh', car);
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(activeBikeTrips)) {
+      for (let i = 0; i < activeBikeTrips.length; i++) {
+        const trip = activeBikeTrips[i];
+        const ev = evaluateCitizenTripPos(trip);
+        if (!ev) continue;
+        const bike = {
+          id: trip.id || `citizen_bike:${trip.citizenId || i}`,
+          citizenId: trip.citizenId || null,
+          name: trip.name || trip.label || 'Kilchberg Cyclist',
+          label: trip.label || `${trip.name || 'Resident'} · Bicycle`,
+          kind: 'citizen_bike',
+          colorIdx: typeof trip.colorIdx === 'number' ? Math.abs(Math.floor(trip.colorIdx)) : (i % 8),
+          lengthM: 1.8,
+          isMotorway: false,
+          isCitizen: true,
+          v: typeof trip.speedMps === 'number' ? trip.speedMps : 5.0,
+          yielding: false,
+          active: true,
+          u: ev.u,
+          vCoord: ev.v,
+          xM: ev.xM,
+          yM: ev.yM,
+          txM: ev.txM,
+          tyM: ev.tyM,
+          d16: ev.d16,
+          pts: ev.pts,
+          frac: ev.frac,
+        };
+        if (initialized && has2DCollision(bike, true, false)) {
+          // Offset onto right shoulder to clear roadway vehicles
+          bike.xM += bike.tyM * 1.8;
+          bike.yM -= bike.txM * 1.8;
+          const nudgedUv = metersToUv(bike.xM, bike.yM);
+          bike.u = nudgedUv.u;
+          bike.vCoord = nudgedUv.v;
+          bike.yielding = true;
+          if (has2DCollision(bike, true, false)) {
+            bike.active = false;
+          }
+        }
+        if (bike.active) {
+          nextBikes.push(bike);
+          if (initialized) {
+            spatialGrid.insert(bike.id, bike.xM, bike.yM, 1.0, 'cyclist', bike);
+          }
+        }
+      }
+    }
+
+    citizenCars = nextCars;
+    citizenBikes = nextBikes;
+    if (clockSnap) lastClockSnap = clockSnap;
+    if (initialized) {
+      recomputeStats(lastTargetT);
+    }
+    return { cars: citizenCars.length, bikes: citizenBikes.length };
+  }
+
+  function stepRewindBackground(dt) {
+    const stepDt = clamp(dt, 0.01, 0.25);
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      const L = lane.rd.length_m;
+      const vehs = lane.vehicles;
+      for (let i = 0; i < vehs.length; i++) {
+        const v = vehs[i];
+        if (v.kind === 'bus' || v.kind === 'bus_artic') continue;
+        const speed = Math.max(2.0, v.v0 * 0.75);
+        v.s = (((v.s - speed * stepDt) % L) + L) % L;
+        v.v = speed;
+        updateVehicleMeters(v, lane.rd);
+      }
+      vehs.sort((a, b) => a.s - b.s);
+    }
+    for (let i = 0; i < cyclists.length; i++) {
+      const cyc = cyclists[i];
+      const lane = lanes[cyc.laneIdx];
+      if (!lane) continue;
+      const L = lane.rd.length_m;
+      cyc.s = (((cyc.s - cyc.vBase * stepDt) % L) + L) % L;
+      updateCyclistMeters(cyc, lane.rd);
+    }
+    enforce1DSameLaneClearance();
+    resolve2DOverlapsPostStep();
+  }
+
+  function updateToTime(tSec, mode = 'day', externalCrosswalkOcc = null, liveMode = false, clockSnap = null) {
     const safeT = Number.isFinite(tSec) ? Math.max(0, Math.min(MAX_SIM_TIME, tSec)) : 0;
     const normMode = (mode === 'sunset' || mode === 'night') ? mode : 'day';
+
+    const hasClock = !!(clockSnap && typeof clockSnap === 'object');
+    const jumpChanged = hasClock && typeof clockSnap.jumpNonce === 'number' && clockSnap.jumpNonce !== lastClockJumpNonce;
+    const isPaused = hasClock && clockSnap.isPaused === true;
+    const isRewinding = hasClock && (clockSnap.isRewinding === true || (typeof clockSnap.speedMultiplier === 'number' && clockSnap.speedMultiplier < 0));
+    const speedMag = hasClock && typeof clockSnap.speedMultiplier === 'number' ? Math.abs(clockSnap.speedMultiplier) : 1;
+
+    if (hasClock) {
+      lastClockSnap = clockSnap;
+      if (typeof clockSnap.jumpNonce === 'number') {
+        lastClockJumpNonce = clockSnap.jumpNonce;
+      }
+    }
 
     const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= simTime - 1e-6);
     const needReset = !initialized
       || normMode !== currentMode
-      || safeT < simTime - 1e-6
-      || (!canLiveCatchup && (safeT - simTime) > 2.0);
+      || (!isRewinding && !isPaused && safeT < simTime - 1e-6)
+      || (!canLiveCatchup && !isRewinding && !isPaused && (safeT - simTime) > 2.0);
 
     if (needReset) {
       const tStart = safeT <= 60 ? 0 : Math.floor(safeT - 60);
       const prevUseExternal = useExternalCrosswalks;
       resetState(normMode, tStart);
+      if (hasClock) {
+        syncScheduledBuses(clockSnap, true);
+      }
       let guard = 0;
       while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 2400) {
         if (safeT - simTime > 2.0) {
@@ -1958,6 +3044,18 @@ export function createTrafficSim(animData) {
         guard++;
       }
       useExternalCrosswalks = prevUseExternal || !!externalCrosswalkOcc;
+      if (hasClock) {
+        syncScheduledBuses(clockSnap, true);
+      }
+    } else if (isPaused) {
+      if (jumpChanged) {
+        syncScheduledBuses(clockSnap, true);
+      }
+    } else if (isRewinding) {
+      const dtAbs = Math.min(0.25, Math.max(FIXED_DT, Math.abs(safeT - simTime) * Math.min(4, speedMag)));
+      stepRewindBackground(dtAbs);
+      simTime = safeT;
+      syncScheduledBuses(clockSnap, true);
     } else if (canLiveCatchup) {
       let guard = 0;
       while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 2) {
@@ -1967,15 +3065,25 @@ export function createTrafficSim(animData) {
       if (safeT - simTime > 0.10) {
         simTime = safeT;
       }
+      if (hasClock) {
+        syncScheduledBuses(clockSnap, jumpChanged || speedMag > 4);
+      }
     } else {
       let guard = 0;
       while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 80) {
         step(FIXED_DT, externalCrosswalkOcc);
         guard++;
       }
+      if (hasClock) {
+        syncScheduledBuses(clockSnap, jumpChanged || speedMag > 4);
+      }
     }
 
-    subStepRem = Math.max(0, Math.min(FIXED_DT, safeT - simTime));
+    if (hasClock) {
+      updatePostalVehicles(clockSnap);
+    }
+
+    subStepRem = isPaused ? 0 : Math.max(0, Math.min(FIXED_DT, safeT - simTime));
     lastTargetT = safeT;
     recomputeStats(safeT);
     return getTransitSnapshot();
@@ -1983,6 +3091,70 @@ export function createTrafficSim(animData) {
 
   function getStats() {
     return { ...stats };
+  }
+
+  function getBusTelemetry() {
+    const out = [];
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      const L = Math.max(1, lane.rd.length_m);
+      for (let i = 0; i < lane.vehicles.length; i++) {
+        const v = lane.vehicles[i];
+        if (v.kind !== 'bus' && v.kind !== 'bus_artic') continue;
+        const frac = clamp(v.s / L, 0, 1);
+        out.push({
+          id: v.id,
+          specId: v.specId || null,
+          lineId: v.routeNum || '161',
+          line: v.routeNum || '161',
+          direction: v.direction || 'forward',
+          roadId: v.roadId,
+          vehicleType: v.kind === 'bus_artic' ? 'bus_artic' : 'bus_rigid',
+          scheduledDepartureHHMM: v.scheduledDepartureHHMM || null,
+          nextStop: v.nextStopName || (v.stopsM && v.stopsM[v.nextStopIdx % Math.max(1, v.stopsM.length)] ? v.stopsM[v.nextStopIdx % v.stopsM.length].name : null),
+          frac: Math.round(frac * 10000) / 10000,
+          u: Math.round((v.u || 0) * 100000) / 100000,
+          v: Math.round((v.vCoord || 0) * 100000) / 100000,
+          dwell: v.isDwelling ? Math.round(Math.max(0, v.dwellTimer) * 10) / 10 : 0,
+          isDwelling: !!v.isDwelling,
+          speedKmh: Math.round((v.v || 0) * 3.6),
+          active: true,
+        });
+      }
+    }
+    return out;
+  }
+
+  function getPostalTelemetry() {
+    const out = [];
+    for (let i = 0; i < postalVehicles.length; i++) {
+      const pv = postalVehicles[i];
+      if (!pv.active) continue;
+      out.push({
+        id: pv.id,
+        sector: pv.sector,
+        vehicleType: pv.vehicleType,
+        kind: pv.vehicleType,
+        roadId: pv.roadId,
+        currentStop: pv.currentStop,
+        nextStop: pv.nextStop,
+        frac: Math.round((pv.frac || 0) * 10000) / 10000,
+        u: Math.round((pv.u || 0) * 100000) / 100000,
+        v: Math.round((pv.vCoord || 0) * 100000) / 100000,
+        dwell: pv.isDwelling ? Math.round((pv.dwell || 0) * 10) / 10 : 0,
+        isDwelling: !!pv.isDwelling,
+        active: true,
+      });
+    }
+    return out;
+  }
+
+  function setPostalSpecs(specs) {
+    postalSpecs = Array.isArray(specs) && specs.length > 0 ? specs.slice() : null;
+    if (initialized && lastClockSnap) {
+      updatePostalVehicles(lastClockSnap);
+      recomputeStats(lastTargetT);
+    }
   }
 
   function getActiveVehiclePositions() {
@@ -2014,6 +3186,32 @@ export function createTrafficSim(animData) {
         tyM: fv.tyM,
         v: fv.v,
         lengthM: fv.lengthM,
+      });
+    }
+    for (let i = 0; i < postalVehicles.length; i++) {
+      const pv = postalVehicles[i];
+      if (!pv.active) continue;
+      out.push({
+        id: pv.id,
+        xM: pv.xM,
+        yM: pv.yM,
+        txM: pv.txM,
+        tyM: pv.tyM,
+        v: pv.v,
+        lengthM: pv.lengthM,
+      });
+    }
+    for (let i = 0; i < citizenCars.length; i++) {
+      const cc = citizenCars[i];
+      if (!cc.active) continue;
+      out.push({
+        id: cc.id,
+        xM: cc.xM,
+        yM: cc.yM,
+        txM: cc.txM,
+        tyM: cc.tyM,
+        v: cc.v,
+        lengthM: cc.lengthM,
       });
     }
     return out;
@@ -2267,10 +3465,128 @@ export function createTrafficSim(animData) {
       }
     }
 
+    const postalVans = [];
+    const postalScooters = [];
+    for (let i = 0; i < postalVehicles.length; i++) {
+      const pv = postalVehicles[i];
+      if (!pv.active || !pv.segPts) continue;
+      const base = samplePathAt(pv.segPts, pv.segFrac, worldW, worldH, 2);
+      if (!base) continue;
+      const pos = pv.vehicleType === 'letter_scooter'
+        ? { ...base, wx: pv.u * worldW, wy: pv.vCoord * worldH }
+        : base;
+      const item = {
+        type: pv.vehicleType,
+        id: pv.id,
+        sector: pv.sector,
+        roadId: pv.roadId,
+        pos,
+        colorIdx: 4,
+        currentStop: pv.currentStop,
+        nextStop: pv.nextStop,
+        isDwelling: pv.isDwelling,
+        tripLabel: pv.tripLabel,
+        signals: {
+          braking: pv.braking,
+          blinker: pv.blinker,
+          headlightDim: pv.headlightDim,
+          isDwelling: pv.isDwelling,
+          speedRatio: pv.isDwelling ? 0 : 0.75,
+          isDeliveryStop: pv.isDwelling,
+        },
+      };
+      if (pv.vehicleType === 'parcel_van') {
+        postalVans.push(item);
+      } else {
+        postalScooters.push(item);
+      }
+    }
+
+    const drawCitizenCars = [];
+    for (let i = 0; i < citizenCars.length; i++) {
+      const cc = citizenCars[i];
+      if (!cc.active) continue;
+      let pos = null;
+      if (cc.pts && cc.pts.length >= 2) {
+        pos = samplePathAt(cc.pts, cc.frac, worldW, worldH, 2);
+      }
+      if (!pos) {
+        const isoTx = cc.txM;
+        const isoTy = cc.tyM * 0.55;
+        const mag = Math.hypot(isoTx, isoTy) || 1;
+        pos = {
+          wx: cc.u * worldW,
+          wy: cc.vCoord * worldH,
+          tx: isoTx / mag,
+          ty: isoTy / mag,
+          occ: false,
+          d16: cc.d16 || 32000,
+        };
+      } else {
+        pos = { ...pos, wx: cc.u * worldW, wy: cc.vCoord * worldH };
+      }
+      drawCitizenCars.push({
+        type: 'citizen_car',
+        id: cc.id,
+        citizenId: cc.citizenId,
+        name: cc.name,
+        roadId: cc.roadId,
+        pos,
+        colorIdx: cc.colorIdx,
+        tripLabel: cc.label,
+        signals: {
+          braking: cc.braking,
+          blinker: cc.blinker,
+          headlightDim: cc.headlightDim,
+          isDwelling: cc.isParked,
+          speedRatio: cc.isParked ? 0 : 0.75,
+          isDeliveryStop: false,
+        },
+      });
+    }
+
+    const drawCitizenBikes = [];
+    for (let i = 0; i < citizenBikes.length; i++) {
+      const cb = citizenBikes[i];
+      if (!cb.active) continue;
+      let pos = null;
+      if (cb.pts && cb.pts.length >= 2) {
+        pos = samplePathAt(cb.pts, cb.frac, worldW, worldH, 2);
+      }
+      if (!pos) {
+        const isoTx = cb.txM;
+        const isoTy = cb.tyM * 0.55;
+        const mag = Math.hypot(isoTx, isoTy) || 1;
+        pos = {
+          wx: cb.u * worldW,
+          wy: cb.vCoord * worldH,
+          tx: isoTx / mag,
+          ty: isoTy / mag,
+          occ: false,
+          d16: cb.d16 || 32000,
+        };
+      } else {
+        pos = { ...pos, wx: cb.u * worldW, wy: cb.vCoord * worldH };
+      }
+      drawCitizenBikes.push({
+        type: 'citizen_bike',
+        id: cb.id,
+        citizenId: cb.citizenId,
+        name: cb.name,
+        pos,
+        colorIdx: cb.colorIdx,
+        tripLabel: cb.label,
+      });
+    }
+
     return {
       buses,
       cars,
       cyclists: drawCyclists,
+      postalVans,
+      postalScooters,
+      citizenCars: drawCitizenCars,
+      citizenBikes: drawCitizenBikes,
       crosswalkWalkers,
       dwellingStops: new Set(dwellingStops),
     };
@@ -2316,6 +3632,11 @@ export function createTrafficSim(animData) {
           const f = clamp(sVis / L, 0.01, 0.99);
           return samplePathAt(viaductLane.rd.pts, f, worldW, worldH, 2);
         }
+      }
+    } else if (kind === 'postal' && postalVehicles.length > 0) {
+      const pv = postalVehicles.find((p) => p.active);
+      if (pv) {
+        return { wx: pv.u * worldW, wy: pv.vCoord * worldH };
       }
     }
     return null;
@@ -2439,7 +3760,11 @@ export function createTrafficSim(animData) {
     setCrosswalkOverrideMode,
     setExternalPedestrianStats,
     setBusRouteSpecs,
+    setPostalSpecs,
     setExternalPedestrians,
+    syncCitizenVehicles,
+    getBusTelemetry,
+    getPostalTelemetry,
     getActiveVehiclePositions,
     getSpatialGrid() {
       return spatialGrid;
