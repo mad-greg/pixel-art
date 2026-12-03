@@ -52,6 +52,18 @@ function humanizeSportsFieldName(fld, idx) {
   return `Kilchberg Village Sports Court #${idx + 1}`;
 }
 
+function isOutdoorSportsSuppressedByWeather(ctx) {
+  const w = ctx && ctx.weather;
+  if (!w || !w.condition) return false;
+  if (w.source === 'deterministic' && w.condition === 'sunny') return false;
+  if (w.condition === 'snow') return true;
+  if (w.condition === 'rain') {
+    const intensity = Number.isFinite(w.precipIntensity) ? w.precipIntensity : 0.72;
+    return intensity >= 0.5;
+  }
+  return false;
+}
+
 export function createSportsPlugin() {
   let counts = { sportsPlayers: 0, sportsSpectators: 0 };
   let cachedInspectables = [];
@@ -98,6 +110,7 @@ export function createSportsPlugin() {
     getDrawables(cam, ctx) {
       const sim = ensureSim(ctx);
       const { animData, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s } = ctx;
+      const weatherSuppressed = isOutdoorSportsSuppressedByWeather(ctx);
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
 
@@ -156,8 +169,10 @@ export function createSportsPlugin() {
         ];
 
       let activeTcCourts = 0;
-      for (let ci = 0; ci < tcSrc.length; ci++) {
-        if (!isNight && sim.isVenueActive(`tc_kilchberg_court_${ci}`)) activeTcCourts++;
+      if (!weatherSuppressed) {
+        for (let ci = 0; ci < tcSrc.length; ci++) {
+          if (!isNight && sim.isVenueActive(`tc_kilchberg_court_${ci}`)) activeTcCourts++;
+        }
       }
       if (activeTcCourts > 0) {
         counts.sportsPlayers += activeTcCourts * 2;
@@ -182,7 +197,7 @@ export function createSportsPlugin() {
               }
             },
           });
-        } else {
+        } else if (!weatherSuppressed) {
           const whiteKit = isSunset ? '#ffe8d4' : '#f4f7fa';
 
           if (activeTcCourts > 0) {
@@ -309,7 +324,7 @@ export function createSportsPlugin() {
       };
       const fCU = spVig.center[0];
       const fCV = spVig.center[1];
-      const hochweidActive = !isNight && sim.isVenueActive('sportplatz_hochweid');
+      const hochweidActive = !isNight && !weatherSuppressed && sim.isVenueActive('sportplatz_hochweid');
       if (hochweidActive) {
         counts.sportsPlayers += 12;
         counts.sportsSpectators += 4;
@@ -426,7 +441,7 @@ export function createSportsPlugin() {
       const extraSports = (animData && animData.network && Array.isArray(animData.network.extra_sports))
         ? animData.network.extra_sports
         : [];
-      if (!isNight && extraSports.length > 0) {
+      if (!isNight && !weatherSuppressed && extraSports.length > 0) {
         for (let fi = 0; fi < extraSports.length; fi++) {
           const fld = extraSports[fi];
           const fid = fld.id || `extra_sport_${fi}`;

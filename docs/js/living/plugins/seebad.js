@@ -20,6 +20,7 @@
  */
 
 import { shadeHex } from '../../render/vehicles.js';
+import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js';
 import {
   blitGlow,
   drawMiniPersonV2,
@@ -64,6 +65,7 @@ export function createSeebadPlugin() {
 
     getDrawables(cam, ctx) {
       const { animData, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s } = ctx;
+      const safeTSec = Number.isFinite(tSec) ? tSec : 0;
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       const seebadPool = (vig.seebad_kilchberg && vig.seebad_kilchberg.pool) || [0.40901, 0.70921];
       const seebadJetty = (vig.seebad_kilchberg && vig.seebad_kilchberg.jetty) || [[0.4126, 0.71361], [0.4216, 0.7232]];
@@ -73,19 +75,18 @@ export function createSeebadPlugin() {
 
       const drawables = [];
       const inspectables = [];
-      counts = { seebadDivers: 0, seebadSwimmers: 0 };
-
-      if (!isNight) {
-        counts.seebadDivers = 1;
-        counts.seebadSwimmers = 5; // 3 pool lane swimmers + 2 open-lake swimmers
-      }
+      const leisure = computeLakeLeisureProfile(ctx.clock, ctx.weather, mode);
+      counts = {
+        seebadDivers: leisure.seebadDiver ? 1 : 0,
+        seebadSwimmers: leisure.seebadPoolSwimmers + leisure.seebadLakeSwimmers,
+      };
 
       if (!ctx.boxInView(0.388, 0.672, seebadJetty[1][0] + 0.014, seebadJetty[1][1] + 0.014)) {
         cachedInspectables = inspectables;
         return drawables;
       }
 
-      // ── 1. Pool Glow (night) OR Pool Lane Swimmers + Umbrellas (day & sunset) ──
+      // ── 1. Pool Glow (night) OR Pool Lane Swimmers + Umbrellas (day & sunset, weather/season reactive) ──
       if (isNight) {
         if (ctx.boxInView(seebadPool[0] - 0.005, seebadPool[1] - 0.006, seebadPool[0] + 0.006, seebadPool[1] + 0.007)) {
           drawables.push({
@@ -97,8 +98,9 @@ export function createSeebadPlugin() {
           });
         }
       } else {
-        // Pool lane swimmers
-        if (ctx.boxInView(seebadPool[0] - 0.004, seebadPool[1] - 0.005, seebadPool[0] + 0.005, seebadPool[1] + 0.006)) {
+        // Pool lane swimmers (0..3)
+        const poolSwimmerCount = Math.min(3, Math.max(0, leisure.seebadPoolSwimmers));
+        if (poolSwimmerCount > 0 && ctx.boxInView(seebadPool[0] - 0.004, seebadPool[1] - 0.005, seebadPool[0] + 0.005, seebadPool[1] + 0.006)) {
           inspectables.push({
             kind: 'vignette',
             id: 'seebad:pool_swimmers',
@@ -110,8 +112,8 @@ export function createSeebadPlugin() {
             specs: [
               ['Facility', 'Seebad Kilchberg (Schooren)'],
               ['Activity', '25m Lane Swimming'],
-              ['Swimmers', '3 Active Lanes'],
-              ['Season', 'Lake & Pool Open'],
+              ['Swimmers', `${poolSwimmerCount} Active Lanes`],
+              ['Season', leisure.season === 'summer' ? 'Lake & Pool Open' : 'Heated Pool Open'],
             ],
           });
 
@@ -120,9 +122,9 @@ export function createSeebadPlugin() {
             sortY: seebadPool[1] * worldH,
             draw(targetCtx) {
               const px = Math.max(1.2, 1.3 * s);
-              for (let sw = 0; sw < 3; sw++) {
+              for (let sw = 0; sw < poolSwimmerCount; sw++) {
                 // Realistic 0.85–1.05 m/s pool lap swimming
-                const prog = 0.5 + 0.5 * Math.sin(tSec * (0.16 + sw * 0.024) + sw * 2.1);
+                const prog = 0.5 + 0.5 * Math.sin(safeTSec * (0.16 + sw * 0.024) + sw * 2.1);
                 const su = seebadPool[0] - 0.0019 + prog * 0.0028 + sw * 0.0005;
                 const sv = seebadPool[1] - 0.0023 + (1 - prog) * 0.0018 + sw * 0.0013;
                 const sx = ctx.toX(su);
@@ -136,15 +138,16 @@ export function createSeebadPlugin() {
           });
         }
 
-        // Beach umbrellas on Seebad lawn
-        if (ctx.boxInView(0.401, 0.699, 0.409, 0.706)) {
+        // Beach umbrellas on Seebad lawn (0..3)
+        const umbrellaCount = Math.min(UMBRELLAS.length, Math.max(0, leisure.seebadUmbrellas));
+        if (umbrellaCount > 0 && ctx.boxInView(0.401, 0.699, 0.409, 0.706)) {
           drawables.push({
             layer: 'landmark',
             sortY: 0.702 * worldH,
             draw(targetCtx) {
               const p = Math.max(1.0, s);
               const w = (n) => Math.max(1, Math.round(n * p));
-              for (let i = 0; i < UMBRELLAS.length; i++) {
+              for (let i = 0; i < umbrellaCount; i++) {
                 const um = UMBRELLAS[i];
                 const ux = Math.round(ctx.toX(um.u));
                 const uy = Math.round(ctx.toY(um.v));
@@ -168,8 +171,9 @@ export function createSeebadPlugin() {
           });
         }
 
-        // Jetty bathers (ground_y, depth-masked, extraVertPx: 2.0)
-        if (ctx.boxInView(seebadJetty[0][0] - 0.003, seebadJetty[0][1] - 0.003, seebadJetty[1][0] + 0.004, seebadJetty[1][1] + 0.004)) {
+        // Jetty bathers (ground_y, depth-masked, extraVertPx: 2.0) (0..4)
+        const batherCount = Math.min(4, Math.max(0, leisure.seebadBathers));
+        if (batherCount > 0 && ctx.boxInView(seebadJetty[0][0] - 0.003, seebadJetty[0][1] - 0.003, seebadJetty[1][0] + 0.004, seebadJetty[1][1] + 0.004)) {
           // Non-overlapping stroll zones along jetty so bathers maintain personal space
           const batherBands = [
             [0.10, 0.24],
@@ -177,9 +181,9 @@ export function createSeebadPlugin() {
             [0.48, 0.62],
             [0.67, 0.80],
           ];
-          for (let jb = 0; jb < 4; jb++) {
+          for (let jb = 0; jb < batherCount; jb++) {
             const [bMin, bMax] = batherBands[jb];
-            const phaseAng = tSec * (0.14 + jb * 0.025) + jb * 1.7;
+            const phaseAng = safeTSec * (0.14 + jb * 0.025) + jb * 1.7;
             const f = bMin + (bMax - bMin) * (0.5 + 0.5 * Math.sin(phaseAng));
             const ju = seebadJetty[0][0] + (seebadJetty[1][0] - seebadJetty[0][0]) * f;
             const jv = seebadJetty[0][1] + (seebadJetty[1][1] - seebadJetty[0][1]) * f;
@@ -190,7 +194,7 @@ export function createSeebadPlugin() {
               : 0;
             const coat = shadeHex(COATS[(jb + 2) % COATS.length], 1.0, mode);
             const hair = HAIRS[jb % HAIRS.length];
-            const stride = Math.abs(Math.cos(phaseAng)) > 0.15 ? (tSec * 3.8 + jb) : 0;
+            const stride = Math.abs(Math.cos(phaseAng)) > 0.15 ? (safeTSec * 3.8 + jb) : 0;
 
             drawables.push({
               layer: 'ground_y',
@@ -216,9 +220,10 @@ export function createSeebadPlugin() {
           }
         }
 
-        // ── 2. Animated 3m Sprungturm Diving-Board Diver ──
+        // ── 2. Animated 3m Sprungturm Diving-Board Diver (warm summer days) ──
+        if (leisure.seebadDiver) {
         // Cycle: 0..0.28 walkout -> 0.28..0.40 bounce -> 0.40..0.56 parabolic dive -> 0.56..0.78 splash & ripples -> 0.78..1.00 swim back
-        const diveCycle = (((tSec / 11.5) % 1) + 1) % 1;
+        const diveCycle = (((safeTSec / 11.5) % 1) + 1) % 1;
         const boardStartU = seebadJetty[0][0] + (seebadJetty[1][0] - seebadJetty[0][0]) * 0.80;
         const boardStartV = seebadJetty[0][1] + (seebadJetty[1][1] - seebadJetty[0][1]) * 0.80;
         const boardTipU = seebadJetty[1][0];
@@ -301,7 +306,7 @@ export function createSeebadPlugin() {
                 pantsCol: '#0f172a',
                 hairCol: '#2d241c',
                 isNight: false,
-                phase: isBounce ? 0 : tSec * 7.5,
+                phase: isBounce ? 0 : safeTSec * 7.5,
                 canvasW: cam.width,
                 canvasH: cam.height,
               });
@@ -382,12 +387,14 @@ export function createSeebadPlugin() {
             },
           });
         }
+        }
 
-        // ── 3. Open-Lake Swimmers (isWaterUV-strict) ──
-        if (ctx.boxInView(0.421, 0.721, 0.432, 0.734)) {
-          for (let ls = 0; ls < 2; ls++) {
+        // ── 3. Open-Lake Swimmers (isWaterUV-strict, 0..2) ──
+        const lakeSwimmerCount = Math.min(2, Math.max(0, leisure.seebadLakeSwimmers));
+        if (lakeSwimmerCount > 0 && ctx.boxInView(0.421, 0.721, 0.432, 0.734)) {
+          for (let ls = 0; ls < lakeSwimmerCount; ls++) {
             // Realistic 0.75–0.90 m/s open-lake swimming
-            const ang = tSec * (0.115 + ls * 0.016) + ls * 3.1;
+            const ang = safeTSec * (0.115 + ls * 0.016) + ls * 3.1;
             const lsu = 0.4275 + Math.cos(ang) * 0.0022;
             const lsv = 0.7272 + Math.sin(ang) * 0.0024;
             if (!isStrictWater(lsu, lsv)) continue;
@@ -420,7 +427,7 @@ export function createSeebadPlugin() {
                 const ly = ctx.toY(lsv);
                 if (!ctx.inView(lx, ly, 24)) return;
                 const px = Math.max(1.2, 1.3 * s);
-                drawWaterRipples(targetCtx, lx, ly, px * 0.55, tSec, {
+                drawWaterRipples(targetCtx, lx, ly, px * 0.55, safeTSec, {
                   count: 2,
                   speed: 0.48,
                   phaseOff: ls * 0.45,
@@ -451,7 +458,7 @@ export function createSeebadPlugin() {
                 const sx = ctx.toX(tipRipU);
                 const sy = ctx.toY(tipRipV);
                 if (!ctx.inView(sx, sy, 28)) return;
-                drawWaterRipples(targetCtx, sx, sy, s, tSec, {
+                drawWaterRipples(targetCtx, sx, sy, s, safeTSec, {
                   count: 2,
                   speed: 0.36,
                   phaseOff: 0.15,

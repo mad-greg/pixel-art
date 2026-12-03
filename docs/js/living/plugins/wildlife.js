@@ -1,10 +1,10 @@
 /**
- * Swiss & Lake Zurich Wildlife Plugin (Kilchberg v13.0).
+ * Swiss & Lake Zurich Wildlife & Micro-Nature Plugin (Kilchberg v15.0).
  *
  * Layers:
  *   - 'water'    (isWaterUV-strict):
- *       * Mute Swans (Höckerschwan) + 1–2 trailing fluffy cygnets + foraging head-dip + ripples
- *       * Mallard duck pairs (Stockente) with periodic tip-up diving ripples
+ *       * Mute Swans (Höckerschwan) + 1–2 trailing fluffy cygnets + foraging head-dip + V-ripples
+ *       * Mallard duck pairs (Stockente) with periodic tip-up diving ripples + V-ripples
  *       * Wading Grey Heron (Graureiher) stalking the Morfanlage / Sulzergut reed edge
  *   - 'ground_y' (depthMasked: true, extraVertPx: 2.0):
  *       * Stockengut horned Rhätisches Grauvieh cattle with tail flick & grazing head-bob
@@ -13,11 +13,16 @@
  *       * Darting Barn Swallows (Rauchschwalben) skimming meadows & shoreline
  *       * Soaring Red Kites (Rotmilan) with forked rufous tail & ground shadow
  *       * Bell-triggered flocking church pigeons (Stadttauben) circling Reformierte Kirche belfry
+ *       * Dawn & dusk occasional V-formation bird flocks (suppressed in heavy rain/snow)
+ *       * Seasonal drifting autumn leaves (Oct–Nov / autumn), spring blossoms (April / spring),
+ *         and warm summer night fireflies near Kilchberg woods & lakeside reeds
  *
- * All wildlife is inspectable via getInspectables().
+ * 100% deterministic (seeded PRNG only, zero non-deterministic RNG), pre-allocated typed pools, viewport-culled.
+ * All major wildlife is inspectable via getInspectables().
  */
 
 import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js';
+import { createRng } from '../../sim/rng.js';
 import { metersToUv, uvToMeters } from '../../sim/spatial.js';
 import { drawWaterRipples } from '../draw.js';
 
@@ -72,6 +77,156 @@ const SWALLOW_LOOPS = [
   { id: 'swallow:shore_2', cu: 0.452, cv: 0.695, ru: 0.013, rv: 0.009, spd: 0.22, ph: 4.0 },
 ];
 
+// Authentic Kilchberg park & tree canopy zones for drifting autumn leaves
+const AUTUMN_LEAF_ZONES = [
+  [0.316, 0.793], // Sulzergut Park
+  [0.449, 0.653], // Navillepark
+  [0.662, 0.487], // Morfanlage
+  [0.656, 0.292], // Sanatorium Park/Woods
+  [0.514, 0.200], // Stockengut Ridge
+  [0.297, 0.324], // Reformierte Kirche
+  [0.359, 0.442], // C.F. Meyer-Haus
+  [0.301, 0.480], // Brölberggut
+  [0.155, 0.385], // Villa Spinnergut
+];
+const AUTUMN_LEAF_COLORS = ['#d9822b', '#c4521c', '#e6b33d', '#9e3b18', '#d46a28'];
+const LEAF_COUNT = 72;
+
+// Authentic Kilchberg orchards & park zones for spring cherry/orchard blossoms
+const SPRING_BLOSSOM_ZONES = [
+  [0.514, 0.200], // Stockengut Orchards
+  [0.316, 0.793], // Sulzergut Park
+  [0.359, 0.442], // C.F. Meyer-Haus
+  [0.449, 0.653], // Navillepark
+  [0.662, 0.487], // Morfanlage
+  [0.297, 0.324], // Kirchhügel
+  [0.301, 0.480], // Brölberggut
+];
+const SPRING_BLOSSOM_COLORS = ['#ffd6e5', '#fff2f7', '#f8b4cc', '#ffffff'];
+const BLOSSOM_COUNT = 63;
+
+// Lakeside reeds & woodland edge zones for warm summer night fireflies (distinct from atmosphere.js groves)
+const SUMMER_FIREFLY_ZONES = [
+  [0.669, 0.500], // Morfanlage reeds
+  [0.322, 0.794], // Sulzergut Park/reeds
+  [0.656, 0.292], // Sanatorium woods
+  [0.514, 0.200], // Stockengut wood edge
+  [0.301, 0.480], // Brölberggut grove
+  [0.155, 0.385], // Villa Spinnergut woods
+  [0.452, 0.662], // Navillepark shore
+];
+const SUMMER_FIREFLY_COLORS = ['#d8ff72', '#b8f55a', '#eefc8a'];
+const FIREFLY_COUNT = 42;
+
+// Dawn (05:30–08:00) & Dusk (18:00–20:30) occasional V-formation bird flock corridors
+const DAWN_START_SEC = 5.5 * 3600; // 19800
+const DAWN_END_SEC = 8.0 * 3600;   // 28800
+const DUSK_START_SEC = 18.0 * 3600; // 64800
+const DUSK_END_SEC = 20.5 * 3600;   // 73800
+
+const BIRD_FLOCK_SLOTS = [
+  { id: 'flock:lake_shore', u0: 0.22, v0: 0.84, u1: 0.88, v1: 0.28, period: 48, activeDur: 34, phaseOff: 0, birds: 7 },
+  { id: 'flock:ridge_glide', u0: 0.14, v0: 0.46, u1: 0.78, v1: 0.18, period: 56, activeDur: 38, phaseOff: 14, birds: 5 },
+  { id: 'flock:seebad_cross', u0: 0.32, v0: 0.88, u1: 0.74, v1: 0.36, period: 64, activeDur: 42, phaseOff: 29, birds: 9 },
+  { id: 'flock:morfanlage_arc', u0: 0.44, v0: 0.72, u1: 0.92, v1: 0.24, period: 52, activeDur: 36, phaseOff: 41, birds: 6 },
+];
+
+// Pre-allocated deterministic particle pools (zero per-frame heap allocation)
+const SEASONAL_POOLS = (() => {
+  const rng = createRng('kilchberg:wildlife:micro-nature:v15');
+
+  const leafBaseU = new Float32Array(LEAF_COUNT);
+  const leafBaseV = new Float32Array(LEAF_COUNT);
+  const leafPhase = new Float32Array(LEAF_COUNT);
+  const leafSpeed = new Float32Array(LEAF_COUNT);
+  const leafDrift = new Float32Array(LEAF_COUNT);
+  const leafSize = new Float32Array(LEAF_COUNT);
+  const leafColorIdx = new Uint8Array(LEAF_COUNT);
+  for (let i = 0; i < LEAF_COUNT; i++) {
+    const z = AUTUMN_LEAF_ZONES[i % AUTUMN_LEAF_ZONES.length];
+    leafBaseU[i] = z[0] + rng.range(-0.026, 0.026);
+    leafBaseV[i] = z[1] + rng.range(-0.022, 0.022);
+    leafPhase[i] = rng.next();
+    leafSpeed[i] = rng.range(0.045, 0.095);
+    leafDrift[i] = rng.range(0.014, 0.030);
+    leafSize[i] = rng.range(1.1, 1.8);
+    leafColorIdx[i] = i % AUTUMN_LEAF_COLORS.length;
+  }
+
+  const blossomBaseU = new Float32Array(BLOSSOM_COUNT);
+  const blossomBaseV = new Float32Array(BLOSSOM_COUNT);
+  const blossomPhase = new Float32Array(BLOSSOM_COUNT);
+  const blossomSpeed = new Float32Array(BLOSSOM_COUNT);
+  const blossomDrift = new Float32Array(BLOSSOM_COUNT);
+  const blossomSize = new Float32Array(BLOSSOM_COUNT);
+  const blossomColorIdx = new Uint8Array(BLOSSOM_COUNT);
+  for (let i = 0; i < BLOSSOM_COUNT; i++) {
+    const z = SPRING_BLOSSOM_ZONES[i % SPRING_BLOSSOM_ZONES.length];
+    blossomBaseU[i] = z[0] + rng.range(-0.024, 0.024);
+    blossomBaseV[i] = z[1] + rng.range(-0.020, 0.020);
+    blossomPhase[i] = rng.next();
+    blossomSpeed[i] = rng.range(0.038, 0.082);
+    blossomDrift[i] = rng.range(0.012, 0.026);
+    blossomSize[i] = rng.range(1.0, 1.6);
+    blossomColorIdx[i] = i % SPRING_BLOSSOM_COLORS.length;
+  }
+
+  const ffBaseU = new Float32Array(FIREFLY_COUNT);
+  const ffBaseV = new Float32Array(FIREFLY_COUNT);
+  const ffOrbitU = new Float32Array(FIREFLY_COUNT);
+  const ffOrbitV = new Float32Array(FIREFLY_COUNT);
+  const ffPhase = new Float32Array(FIREFLY_COUNT);
+  const ffDriftFreq = new Float32Array(FIREFLY_COUNT);
+  const ffPulseFreq = new Float32Array(FIREFLY_COUNT);
+  const ffPulsePhase = new Float32Array(FIREFLY_COUNT);
+  const ffColorIdx = new Uint8Array(FIREFLY_COUNT);
+  for (let i = 0; i < FIREFLY_COUNT; i++) {
+    const z = SUMMER_FIREFLY_ZONES[i % SUMMER_FIREFLY_ZONES.length];
+    ffBaseU[i] = z[0] + rng.range(-0.018, 0.018);
+    ffBaseV[i] = z[1] + rng.range(-0.015, 0.015);
+    ffOrbitU[i] = rng.range(0.0022, 0.0052);
+    ffOrbitV[i] = rng.range(0.0018, 0.0044);
+    ffPhase[i] = rng.range(0, Math.PI * 2);
+    ffDriftFreq[i] = rng.range(0.28, 0.62);
+    ffPulseFreq[i] = rng.range(1.3, 2.6);
+    ffPulsePhase[i] = rng.range(0, Math.PI * 2);
+    ffColorIdx[i] = i % SUMMER_FIREFLY_COLORS.length;
+  }
+
+  // Pre-allocated per-bird formation jitter for max 9 birds x 4 slots
+  const flockJitterBack = new Float32Array(BIRD_FLOCK_SLOTS.length * 9);
+  const flockJitterSide = new Float32Array(BIRD_FLOCK_SLOTS.length * 9);
+  for (let i = 0; i < flockJitterBack.length; i++) {
+    flockJitterBack[i] = rng.range(-0.00055, 0.00055);
+    flockJitterSide[i] = rng.range(-0.00055, 0.00055);
+  }
+
+  return {
+    leafBaseU, leafBaseV, leafPhase, leafSpeed, leafDrift, leafSize, leafColorIdx,
+    blossomBaseU, blossomBaseV, blossomPhase, blossomSpeed, blossomDrift, blossomSize, blossomColorIdx,
+    ffBaseU, ffBaseV, ffOrbitU, ffOrbitV, ffPhase, ffDriftFreq, ffPulseFreq, ffPulsePhase, ffColorIdx,
+    flockJitterBack, flockJitterSide,
+  };
+})();
+
+function wrapPos(val, period) {
+  return ((val % period) + period) % period;
+}
+
+function resolveSeason(weather, clock) {
+  if (weather && typeof weather.season === 'string' && weather.season) {
+    return weather.season;
+  }
+  if (clock && typeof clock.season === 'string' && clock.season) {
+    return clock.season;
+  }
+  const month = (clock && Number.isFinite(clock.month)) ? clock.month : null;
+  if (month === 10 || month === 11 || month === 9) return 'autumn';
+  if (month === 3 || month === 4 || month === 5) return 'spring';
+  if (month === 12 || month === 1 || month === 2) return 'winter';
+  return 'summer';
+}
+
 function avoidVesselsUV(u, v, vessels, isWater) {
   if (!vessels || vessels.length === 0) return { u, v };
   const p = uvToMeters(u, v);
@@ -103,22 +258,40 @@ function avoidVesselsUV(u, v, vessels, isWater) {
 }
 
 function drawWaterfowlWake(ctx, sx, sy, vx, vy, px, isNight, scaleMul = 1.0) {
-  const vm = Math.hypot(vx, vy) || 1;
-  const tx = vx / vm;
-  const ty = vy / vm;
+  const vm = Math.hypot(vx, vy);
+  const inv = vm > 1e-4 ? (1 / vm) : 1;
+  const tx = vm > 1e-4 ? vx * inv : 1;
+  const ty = vm > 1e-4 ? vy * inv : 0;
   const nx = -ty;
   const ny = tx;
-  ctx.fillStyle = isNight ? 'rgba(130, 174, 218, 0.26)' : 'rgba(232, 248, 255, 0.48)';
-  for (let k = 1; k <= 2; k++) {
-    const back = (2.1 + k * 1.7) * px * scaleMul;
-    const spread = (0.7 + k * 0.95) * px * scaleMul;
-    const sz = Math.max(1, Math.round((1.4 - k * 0.25) * px * scaleMul));
+  const spdAlpha = Math.max(0.45, Math.min(1.0, vm / 110));
+  const baseAlpha = (isNight ? 0.28 : 0.50) * spdAlpha;
+  const rgb = isNight ? '130, 174, 218' : '232, 248, 255';
+
+  // Subtle trailing tail foam pixel
+  ctx.fillStyle = `rgba(${rgb}, ${(baseAlpha * 0.85).toFixed(3)})`;
+  const tailSz = Math.max(1, Math.round(1.1 * px * scaleMul));
+  ctx.fillRect(
+    Math.round(sx - tx * 1.9 * px * scaleMul),
+    Math.round(sy - ty * 1.9 * px * scaleMul),
+    tailSz,
+    Math.max(1, Math.round(0.75 * px * scaleMul)),
+  );
+
+  // Subtle pixel-art V-ripple chevron wake arms trailing behind heading vector
+  for (let k = 1; k <= 3; k++) {
+    const fade = 1.0 - (k - 1) * 0.28;
+    ctx.fillStyle = `rgba(${rgb}, ${(baseAlpha * fade).toFixed(3)})`;
+    const back = (2.0 + k * 1.65) * px * scaleMul;
+    const spread = (0.65 + k * 1.05) * px * scaleMul;
+    const szW = Math.max(1, Math.round((1.45 - k * 0.22) * px * scaleMul));
+    const szH = Math.max(1, Math.round(0.8 * px * scaleMul));
     const ax = sx - tx * back + nx * spread;
     const ay = sy - ty * back + ny * spread;
     const bx = sx - tx * back - nx * spread;
     const by = sy - ty * back - ny * spread;
-    ctx.fillRect(Math.round(ax), Math.round(ay), sz, Math.max(1, Math.round(0.8 * px)));
-    ctx.fillRect(Math.round(bx), Math.round(by), sz, Math.max(1, Math.round(0.8 * px)));
+    ctx.fillRect(Math.round(ax), Math.round(ay), szW, szH);
+    ctx.fillRect(Math.round(bx), Math.round(by), szW, szH);
   }
 }
 
@@ -132,7 +305,32 @@ export function createWildlifePlugin() {
     swallows: 0,
     pigeons: 0,
     cattle: 0,
+    birdFlocks: 0,
+    autumnLeaves: 0,
+    springBlossoms: 0,
+    summerFireflies: 0,
   };
+  const natureTelemetry = {
+    swans: 0,
+    ducks: 0,
+    birdFlocks: 0,
+    autumnLeaves: 0,
+    springBlossoms: 0,
+    fireflies: 0,
+    season: 'summer',
+  };
+  // Pre-allocated active flock state buffer (max BIRD_FLOCK_SLOTS.length)
+  const activeFlocks = BIRD_FLOCK_SLOTS.map(() => ({
+    active: false,
+    slotIdx: 0,
+    u: 0,
+    v: 0,
+    du: 0,
+    dv: 0,
+    birds: 0,
+    alpha: 0,
+    isDawn: false,
+  }));
   let cachedInspectables = [];
 
   return {
@@ -144,18 +342,62 @@ export function createWildlifePlugin() {
     enabledByDefault: true,
 
     init() {
-      counts = { swans: 0, ducks: 0, gulls: 0, redKites: 0, herons: 0, swallows: 0, pigeons: 0, cattle: 0 };
+      counts = {
+        swans: 0,
+        ducks: 0,
+        gulls: 0,
+        redKites: 0,
+        herons: 0,
+        swallows: 0,
+        pigeons: 0,
+        cattle: 0,
+        birdFlocks: 0,
+        autumnLeaves: 0,
+        springBlossoms: 0,
+        summerFireflies: 0,
+      };
+      natureTelemetry.swans = 0;
+      natureTelemetry.ducks = 0;
+      natureTelemetry.birdFlocks = 0;
+      natureTelemetry.autumnLeaves = 0;
+      natureTelemetry.springBlossoms = 0;
+      natureTelemetry.fireflies = 0;
+      natureTelemetry.season = 'summer';
       cachedInspectables = [];
     },
 
     getDrawables(cam, ctx) {
-      const { worldW, worldH, wScale, tSec, mode, isNight, isSunset, s, bell, depthMgr, animData } = ctx;
+      const { mode, isNight, isSunset, bell, depthMgr, animData } = ctx;
+      const worldW = (Number.isFinite(ctx.worldW) && ctx.worldW > 0) ? ctx.worldW : 1;
+      const worldH = (Number.isFinite(ctx.worldH) && ctx.worldH > 0) ? ctx.worldH : 1;
+      const wScale = (Number.isFinite(ctx.wScale) && ctx.wScale > 0) ? ctx.wScale : 1;
+      const tSec = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
+      const s = (Number.isFinite(ctx.s) && ctx.s > 0) ? ctx.s : 1;
       const isWater = (u, v) => (!depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v));
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
+      const weather = ctx.weather || null;
+      const clock = ctx.clock || null;
+      const season = resolveSeason(weather, clock);
+      const condition = (weather && weather.condition) ? weather.condition : 'sunny';
+      const wind = ctx.wind || { dx: 0.72, dy: -0.28 };
+      const windSpeedKmh = (weather && Number.isFinite(weather.windSpeedKmh)) ? weather.windSpeedKmh : 8;
 
       const drawables = [];
       const inspectables = [];
-      counts = { swans: 0, ducks: 0, gulls: 0, redKites: 0, herons: 0, swallows: 0, pigeons: 0, cattle: 0 };
+      counts = {
+        swans: 0,
+        ducks: 0,
+        gulls: 0,
+        redKites: 0,
+        herons: 0,
+        swallows: 0,
+        pigeons: 0,
+        cattle: 0,
+        birdFlocks: 0,
+        autumnLeaves: 0,
+        springBlossoms: 0,
+        summerFireflies: 0,
+      };
 
       const activeVessels = (ctx.shared && ctx.shared.vesselSim && typeof ctx.shared.vesselSim.getVessels === 'function')
         ? ctx.shared.vesselSim.getVessels()
@@ -168,9 +410,16 @@ export function createWildlifePlugin() {
         const rawSu = sw.cu + Math.cos(ang) * sw.ru;
         const rawSv = sw.cv + Math.sin(ang) * sw.rv;
         const adj = avoidVesselsUV(rawSu, rawSv, activeVessels, isWater);
-        const su = adj.u;
-        const sv = adj.v;
-        if (!isWater(su, sv)) continue;
+        let su = adj.u;
+        let sv = adj.v;
+        if (!isWater(su, sv)) {
+          if (isWater(sw.cu, sw.cv)) {
+            su = sw.cu;
+            sv = sw.cv;
+          } else {
+            continue;
+          }
+        }
         counts.swans++;
 
         const wx = su * worldW;
@@ -242,6 +491,7 @@ export function createWildlifePlugin() {
                 if (!isWater(cu, cv)) continue;
                 const cx = ctx.toX(cu);
                 const cy = ctx.toY(cv);
+                if (!ctx.inView(cx, cy, 18)) continue;
                 targetCtx.fillStyle = isSunset ? '#dfd4c4' : '#d6d3cd';
                 targetCtx.fillRect(Math.round(cx - 0.9 * px), Math.round(cy - 0.5 * px), Math.max(1, Math.round(1.8 * px)), Math.max(1, Math.round(1.1 * px)));
                 targetCtx.fillStyle = '#a8a29e';
@@ -261,9 +511,16 @@ export function createWildlifePlugin() {
             const rawDu = dp.cu + Math.cos(ang) * dp.ru;
             const rawDv = dp.cv + Math.sin(ang) * dp.rv;
             const adjD = avoidVesselsUV(rawDu, rawDv, activeVessels, isWater);
-            const du = adjD.u;
-            const dv = adjD.v;
-            if (!isWater(du, dv)) continue;
+            let du = adjD.u;
+            let dv = adjD.v;
+            if (!isWater(du, dv)) {
+              if (isWater(dp.cu, dp.cv)) {
+                du = dp.cu;
+                dv = dp.cv;
+              } else {
+                continue;
+              }
+            }
             counts.ducks++;
 
             const wx = du * worldW;
@@ -729,6 +986,271 @@ export function createWildlifePlugin() {
             }
           },
         });
+      }
+
+      // 9. AIR: Occasional Dawn & Dusk V-Formation Bird Flocks (suppressed in heavy rain/snow)
+      const hasClockSec = !!(clock && Number.isFinite(clock.zurichSecOfDay));
+      const secOfDay = hasClockSec ? wrapPos(clock.zurichSecOfDay, 86400) : -1;
+      const isDawnWindow = hasClockSec && secOfDay >= DAWN_START_SEC && secOfDay <= DAWN_END_SEC;
+      const isDuskWindow = hasClockSec
+        ? (secOfDay >= DUSK_START_SEC && secOfDay <= DUSK_END_SEC)
+        : !!isSunset;
+      const isHeavyRain = condition === 'rain' && (
+        !weather ||
+        !Number.isFinite(weather.precipIntensity) ||
+        weather.precipIntensity >= 0.25 ||
+        (Number.isFinite(weather.precipMm) && weather.precipMm >= 0.8)
+      );
+      const suppressFlocks = condition === 'snow' || isHeavyRain;
+
+      let activeFlockCount = 0;
+      if ((isDawnWindow || isDuskWindow) && !suppressFlocks) {
+        const flockClock = hasClockSec ? (secOfDay * 0.25 + tSec) : tSec;
+        for (let fi = 0; fi < BIRD_FLOCK_SLOTS.length; fi++) {
+          const slot = BIRD_FLOCK_SLOTS[fi];
+          const af = activeFlocks[fi];
+          const cyclePos = wrapPos(flockClock + slot.phaseOff, slot.period);
+          if (cyclePos >= slot.activeDur) {
+            af.active = false;
+            continue;
+          }
+          const frac = cyclePos / slot.activeDur;
+          // Dawn flocks head inland/NE; dusk flocks return toward Lake Zurich
+          const uStart = isDawnWindow ? slot.u0 : slot.u1;
+          const vStart = isDawnWindow ? slot.v0 : slot.v1;
+          const uEnd = isDawnWindow ? slot.u1 : slot.u0;
+          const vEnd = isDawnWindow ? slot.v1 : slot.v0;
+          const leadU = uStart + (uEnd - uStart) * frac;
+          const leadV = vStart + (vEnd - vStart) * frac + Math.sin(frac * Math.PI * 2 + fi) * 0.008;
+          const du = uEnd - uStart;
+          const dv = vEnd - vStart;
+          const fadeIn = Math.min(1.0, frac / 0.12);
+          const fadeOut = Math.min(1.0, (1.0 - frac) / 0.12);
+
+          af.active = true;
+          af.slotIdx = fi;
+          af.u = leadU;
+          af.v = leadV;
+          af.du = du;
+          af.dv = dv;
+          af.birds = slot.birds;
+          af.alpha = Math.max(0.0, Math.min(1.0, fadeIn * fadeOut));
+          af.isDawn = isDawnWindow;
+          activeFlockCount++;
+
+          inspectables.push({
+            kind: 'wildlife',
+            id: slot.id,
+            wx: leadU * worldW,
+            wy: leadV * worldH,
+            radiusCss: 14,
+            title: isDawnWindow ? 'Dawn Bird Flock · Lake Zurich' : 'Dusk Bird Flock · Kilchberg Sky',
+            sub: `${slot.birds} birds gliding in loose V-formation`,
+            specs: [
+              ['Formation', 'V-Formation Echelon'],
+              ['Flock Size', `${slot.birds} Birds`],
+              ['Window', isDawnWindow ? 'Dawn Flight (05:30–08:00)' : 'Dusk Roost Flight (18:00–20:30)'],
+              ['Airspace', 'Kilchberg / Lake Zurich'],
+            ],
+          });
+        }
+      } else {
+        for (let fi = 0; fi < activeFlocks.length; fi++) {
+          activeFlocks[fi].active = false;
+        }
+      }
+      counts.birdFlocks = activeFlockCount;
+
+      if (activeFlockCount > 0) {
+        drawables.push({
+          layer: 'air',
+          sortY: 0.48 * worldH,
+          draw(targetCtx) {
+            const p = Math.max(0.85, s * 0.9);
+            const wingCol = isDawnWindow ? '#433850' : '#3a2d3d';
+            const edgeCol = isDawnWindow ? '#e2a88c' : '#d48a6a';
+            const { flockJitterBack, flockJitterSide } = SEASONAL_POOLS;
+
+            targetCtx.save();
+            for (let fi = 0; fi < activeFlocks.length; fi++) {
+              const af = activeFlocks[fi];
+              if (!af.active || af.alpha <= 0.02) continue;
+              const dLen = Math.hypot(af.du, af.dv) || 1;
+              const tx = af.du / dLen;
+              const ty = af.dv / dLen;
+              const nx = -ty;
+              const ny = tx;
+
+              targetCtx.globalAlpha = 0.86 * af.alpha;
+              for (let bi = 0; bi < af.birds; bi++) {
+                const rank = Math.ceil(bi / 2);
+                const side = (bi === 0) ? 0 : ((bi % 2 === 1) ? 1 : -1);
+                const jIdx = fi * 9 + bi;
+                const sway = Math.sin(tSec * 1.4 + bi * 1.3 + fi) * 0.0004;
+                const backDist = rank * 0.0024 + flockJitterBack[jIdx];
+                const sideDist = side * rank * 0.0020 + flockJitterSide[jIdx] + sway;
+                const bu = af.u - tx * backDist + nx * sideDist;
+                const bv = af.v - ty * backDist + ny * sideDist;
+                const sx = ctx.toX(bu);
+                const sy = ctx.toY(bv);
+                if (!ctx.inView(sx, sy, 20)) continue;
+
+                const flap = Math.sin(tSec * 9.5 + bi * 1.65 + fi * 2.1);
+                const wyOff = (flap > 0.2 ? -1.15 : (flap < -0.2 ? 0.95 : 0)) * p;
+                const wWing = Math.max(1, Math.round(1.5 * p));
+                const hWing = Math.max(1, Math.round(0.85 * p));
+
+                // Pixel-art V-silhouette flapping wings
+                targetCtx.fillStyle = wingCol;
+                targetCtx.fillRect(Math.round(sx - 2.1 * p), Math.round(sy + wyOff), wWing, hWing);
+                targetCtx.fillRect(Math.round(sx - 0.6 * p), Math.round(sy - 0.2 * p), Math.max(1, Math.round(1.2 * p)), Math.max(1, Math.round(0.9 * p)));
+                targetCtx.fillRect(Math.round(sx + 0.7 * p), Math.round(sy + wyOff), wWing, hWing);
+                // Subtle dawn/dusk backlit rim pixel
+                targetCtx.fillStyle = edgeCol;
+                targetCtx.fillRect(Math.round(sx - 0.3 * p), Math.round(sy - 0.6 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(0.5 * p)));
+              }
+            }
+            targetCtx.restore();
+          },
+        });
+      }
+
+      // 10. AIR: Seasonal Autumn Leaves (Oct–Nov / autumn) — 1 batched drawable
+      const showAutumnLeaves = (season === 'autumn');
+      if (showAutumnLeaves) {
+        counts.autumnLeaves = LEAF_COUNT;
+        const windLen = Math.hypot(wind.dx || 0, wind.dy || 0) || 1;
+        const wDx = (wind.dx != null ? wind.dx : 0.72) / windLen;
+        const wDy = (wind.dy != null ? wind.dy : -0.28) / windLen;
+        const windMul = 0.6 + Math.min(2.4, Math.max(0, windSpeedKmh) / 14);
+        const leafAlphaBase = isNight ? 0.45 : (isSunset ? 0.78 : 0.84);
+
+        drawables.push({
+          layer: 'air',
+          sortY: 0.56 * worldH,
+          draw(targetCtx) {
+            const { leafBaseU, leafBaseV, leafPhase, leafSpeed, leafDrift, leafSize, leafColorIdx } = SEASONAL_POOLS;
+            targetCtx.save();
+            for (let i = 0; i < LEAF_COUNT; i++) {
+              const ph = leafPhase[i];
+              const life = wrapPos(tSec * leafSpeed[i] * windMul + ph, 1.0);
+              const drift = leafDrift[i] * life;
+              const flutterU = Math.sin(tSec * 2.3 + ph * 17.0 + i) * 0.0022;
+              const flutterV = Math.cos(tSec * 1.9 + ph * 13.0 + i) * 0.0018 + life * 0.0085;
+              const lu = leafBaseU[i] + wDx * drift + flutterU;
+              const lv = leafBaseV[i] + wDy * drift * 0.6 + flutterV;
+              const sx = ctx.toX(lu);
+              const sy = ctx.toY(lv);
+              if (!ctx.inView(sx, sy, 16)) continue;
+
+              const fade = Math.min(1.0, life / 0.14) * Math.min(1.0, (1.0 - life) / 0.16);
+              if (fade <= 0.02) continue;
+              const tumble = Math.sin(tSec * 5.2 + ph * 29.0 + i);
+              const sz = leafSize[i] * Math.max(0.85, s * 0.95);
+              const rw = Math.max(1, Math.round(tumble >= 0 ? sz * 1.35 : sz * 0.8));
+              const rh = Math.max(1, Math.round(tumble >= 0 ? sz * 0.8 : sz * 1.35));
+
+              targetCtx.globalAlpha = leafAlphaBase * fade;
+              targetCtx.fillStyle = AUTUMN_LEAF_COLORS[leafColorIdx[i]];
+              targetCtx.fillRect(Math.round(sx), Math.round(sy), rw, rh);
+            }
+            targetCtx.restore();
+          },
+        });
+      }
+
+      // 11. AIR: Seasonal Spring Blossoms (April / spring) — 1 batched drawable
+      const showSpringBlossoms = (season === 'spring');
+      if (showSpringBlossoms) {
+        counts.springBlossoms = BLOSSOM_COUNT;
+        const windLen = Math.hypot(wind.dx || 0, wind.dy || 0) || 1;
+        const wDx = (wind.dx != null ? wind.dx : 0.72) / windLen;
+        const wDy = (wind.dy != null ? wind.dy : -0.28) / windLen;
+        const windMul = 0.5 + Math.min(2.0, Math.max(0, windSpeedKmh) / 16);
+        const blossomAlphaBase = isNight ? 0.38 : (isSunset ? 0.80 : 0.86);
+
+        drawables.push({
+          layer: 'air',
+          sortY: 0.57 * worldH,
+          draw(targetCtx) {
+            const { blossomBaseU, blossomBaseV, blossomPhase, blossomSpeed, blossomDrift, blossomSize, blossomColorIdx } = SEASONAL_POOLS;
+            targetCtx.save();
+            for (let i = 0; i < BLOSSOM_COUNT; i++) {
+              const ph = blossomPhase[i];
+              const life = wrapPos(tSec * blossomSpeed[i] * windMul + ph, 1.0);
+              const drift = blossomDrift[i] * life;
+              const swayU = Math.sin(tSec * 1.85 + ph * 19.0 + i) * 0.0024;
+              const swayV = Math.cos(tSec * 1.55 + ph * 15.0 + i) * 0.0016 + life * 0.0072;
+              const bu = blossomBaseU[i] + wDx * drift + swayU;
+              const bv = blossomBaseV[i] + wDy * drift * 0.55 + swayV;
+              const sx = ctx.toX(bu);
+              const sy = ctx.toY(bv);
+              if (!ctx.inView(sx, sy, 14)) continue;
+
+              const fade = Math.min(1.0, life / 0.15) * Math.min(1.0, (1.0 - life) / 0.18);
+              if (fade <= 0.02) continue;
+              const sz = Math.max(1, Math.round(blossomSize[i] * Math.max(0.8, s * 0.85)));
+
+              targetCtx.globalAlpha = blossomAlphaBase * fade;
+              targetCtx.fillStyle = SPRING_BLOSSOM_COLORS[blossomColorIdx[i]];
+              targetCtx.fillRect(Math.round(sx), Math.round(sy), sz, Math.max(1, Math.round(sz * 0.85)));
+            }
+            targetCtx.restore();
+          },
+        });
+      }
+
+      // 12. AIR: Warm Summer Night Fireflies near Kilchberg woods & lakeside reeds — 1 batched drawable
+      const showSummerFireflies = (season === 'summer') && (mode === 'night' || !!isNight) && condition !== 'rain' && condition !== 'snow';
+      if (showSummerFireflies) {
+        counts.summerFireflies = FIREFLY_COUNT;
+        drawables.push({
+          layer: 'air',
+          sortY: 0.62 * worldH,
+          draw(targetCtx) {
+            const { ffBaseU, ffBaseV, ffOrbitU, ffOrbitV, ffPhase, ffDriftFreq, ffPulseFreq, ffPulsePhase, ffColorIdx } = SEASONAL_POOLS;
+            const p = Math.max(0.85, s * 0.9);
+            const haloSz = Math.max(2, Math.round(2.8 * p));
+            const coreSz = Math.max(1, Math.round(1.15 * p));
+            const haloOff = Math.round(haloSz * 0.5);
+
+            targetCtx.save();
+            for (let i = 0; i < FIREFLY_COUNT; i++) {
+              const rawPulse = Math.sin(tSec * ffPulseFreq[i] + ffPulsePhase[i]);
+              if (rawPulse <= 0.15) continue;
+              const norm = (rawPulse - 0.15) / 0.85;
+              const glow = norm * norm;
+              if (glow <= 0.04) continue;
+
+              const ang = tSec * ffDriftFreq[i] + ffPhase[i];
+              const fu = ffBaseU[i] + Math.sin(ang) * ffOrbitU[i];
+              const fv = ffBaseV[i] + Math.sin(ang * 1.6 + ffPhase[i]) * ffOrbitV[i];
+              const sx = ctx.toX(fu);
+              const sy = ctx.toY(fv);
+              if (!ctx.inView(sx, sy, 14)) continue;
+
+              const col = SUMMER_FIREFLY_COLORS[ffColorIdx[i]];
+              targetCtx.fillStyle = col;
+              targetCtx.globalAlpha = glow * 0.26;
+              targetCtx.fillRect(Math.round(sx) - haloOff, Math.round(sy) - haloOff, haloSz, haloSz);
+              targetCtx.globalAlpha = Math.min(0.95, glow * 0.92);
+              targetCtx.fillRect(Math.round(sx), Math.round(sy), coreSz, coreSz);
+            }
+            targetCtx.restore();
+          },
+        });
+      }
+
+      // Populate pre-allocated natureTelemetry on ctx.shared
+      natureTelemetry.swans = counts.swans;
+      natureTelemetry.ducks = counts.ducks;
+      natureTelemetry.birdFlocks = counts.birdFlocks;
+      natureTelemetry.autumnLeaves = counts.autumnLeaves;
+      natureTelemetry.springBlossoms = counts.springBlossoms;
+      natureTelemetry.fireflies = counts.summerFireflies;
+      natureTelemetry.season = season;
+      if (ctx.shared) {
+        ctx.shared.natureTelemetry = natureTelemetry;
       }
 
       cachedInspectables = inspectables;

@@ -27,10 +27,141 @@ import {
 
 export const FIXED_DT = 0.05; // 20 Hz fixed simulation step
 const MAX_SIM_TIME = 1e9;
+const SEC_PER_DAY = 86400;
+const SEC_PER_WEEK = 604800;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
+
+function wrapSecOfDay(sec) {
+  if (typeof sec !== 'number' || !Number.isFinite(sec)) return 0;
+  return ((sec % SEC_PER_DAY) + SEC_PER_DAY) % SEC_PER_DAY;
+}
+
+function smoothstep01(t) {
+  const x = t < 0 ? 0 : (t > 1 ? 1 : t);
+  return x * x * (3 - 2 * x);
+}
+
+function evalPeriodicCurve(hourOfDay, knots) {
+  const h = ((hourOfDay % 24) + 24) % 24;
+  for (let i = 0; i < knots.length - 1; i++) {
+    const h0 = knots[i][0];
+    const h1 = knots[i + 1][0];
+    if (h >= h0 && h <= h1) {
+      const span = h1 - h0;
+      const t = span > 1e-9 ? smoothstep01((h - h0) / span) : 0;
+      return knots[i][1] + (knots[i + 1][1] - knots[i][1]) * t;
+    }
+  }
+  return knots[0][1];
+}
+
+// Swiss A3 Motorway (Zürich <-> Chur) diurnal volume curves (C^0-continuous, periodic over 86400s)
+const A3_WEEKDAY_KNOTS = Object.freeze([
+  [0.0, 0.21],
+  [3.0, 0.18],
+  [5.0, 0.24],
+  [7.0, 1.00],
+  [8.0, 1.24],
+  [9.0, 1.00],
+  [10.0, 0.78],
+  [13.0, 0.84],
+  [15.5, 0.80],
+  [16.5, 1.05],
+  [17.75, 1.28],
+  [19.0, 1.05],
+  [21.0, 0.56],
+  [23.0, 0.24],
+  [24.0, 0.21],
+]);
+
+const A3_WEEKEND_KNOTS = Object.freeze([
+  [0.0, 0.20],
+  [3.5, 0.16],
+  [7.5, 0.28],
+  [10.0, 0.68],
+  [14.0, 0.84],
+  [18.0, 0.68],
+  [20.5, 0.40],
+  [23.0, 0.20],
+  [24.0, 0.20],
+]);
+
+// Seestrasse regional transit (Wollishofen <-> Rüschlikon/Thalwil) diurnal volume curves
+const SEESTRASSE_WEEKDAY_KNOTS = Object.freeze([
+  [0.0, 0.16],
+  [3.0, 0.13],
+  [5.5, 0.20],
+  [7.0, 0.95],
+  [8.0, 1.14],
+  [9.0, 0.95],
+  [10.0, 0.68],
+  [12.5, 0.74],
+  [15.5, 0.70],
+  [16.5, 1.00],
+  [17.75, 1.15],
+  [19.0, 1.00],
+  [21.0, 0.50],
+  [23.0, 0.18],
+  [24.0, 0.16],
+]);
+
+const SEESTRASSE_WEEKEND_KNOTS = Object.freeze([
+  [0.0, 0.15],
+  [3.5, 0.13],
+  [8.5, 0.25],
+  [10.5, 0.68],
+  [14.5, 0.82],
+  [18.5, 0.66],
+  [21.0, 0.36],
+  [23.0, 0.16],
+  [24.0, 0.15],
+]);
+
+/**
+ * Pure, deterministic, C^0-continuous Swiss A3 motorway traffic volume factor.
+ * Periodic over 86400s midnight wrap; zero Math.random().
+ */
+export function evalA3VolumeFactor(zurichSecOfDay, isWeekend = false, isSunday = false) {
+  const sec = wrapSecOfDay(zurichSecOfDay);
+  const hour = sec / 3600;
+  if (isWeekend || isSunday) {
+    const base = evalPeriodicCurve(hour, A3_WEEKEND_KNOTS);
+    return isSunday ? base * 0.90 : base;
+  }
+  return evalPeriodicCurve(hour, A3_WEEKDAY_KNOTS);
+}
+
+/**
+ * Pure, deterministic, C^0-continuous Seestrasse regional transit volume factor.
+ * Periodic over 86400s midnight wrap; zero Math.random().
+ */
+export function evalSeestrasseVolumeFactor(zurichSecOfDay, isWeekend = false, isSunday = false) {
+  const sec = wrapSecOfDay(zurichSecOfDay);
+  const hour = sec / 3600;
+  if (isWeekend || isSunday) {
+    const base = evalPeriodicCurve(hour, SEESTRASSE_WEEKEND_KNOTS);
+    return isSunday ? base * 0.92 : base;
+  }
+  return evalPeriodicCurve(hour, SEESTRASSE_WEEKDAY_KNOTS);
+}
+
+// Deterministic 32-bit integer hash for analytical slot vehicle class & livery selection
+function transitHash32(a, b, c) {
+  let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 2147483647)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0);
+}
+
+// Bit-reversed / evenly-spread slot priority ranks so active vehicles never clump at low volume
+const A3_RIGHT_SLOT_RANK = Object.freeze([0, 6, 2, 8, 4, 1, 7, 3, 9, 5]); // 10 slots
+const A3_LEFT_SLOT_RANK = Object.freeze([0, 4, 2, 6, 1, 5, 3, 7]);        // 8 slots
+const SEESTRASSE_SLOT_RANK = Object.freeze([0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]); // 16 slots
+const TRANSIT_VAN_COLORS = Object.freeze([7, 9, 11, 3]);
+const A3_TRUCK_COLORS = Object.freeze([0, 1, 2, 3, 4]);
+
 
 function roadKindPriority(kind) {
   if (kind === 'seestrasse') return 3;
@@ -634,6 +765,17 @@ export function createTrafficSim(animData) {
   let citizenBikes = []; // Active citizen bikes synced via syncCitizenVehicles
   let lastClockSnap = null;
   let lastClockJumpNonce = -1;
+  let lastClockWeekSec = null;
+  let seestrasseTransitInitialized = false;
+  let transitTelemetry = {
+    a3Count: 0,
+    seestrasseCount: 0,
+    totalTransit: 0,
+    byClass: { car: 0, van: 0, truck: 0 },
+    volumeFactor: 0,
+    a3VolumeFactor: 0,
+    seestrasseVolumeFactor: 0,
+  };
   let useExternalCrosswalks = false;
   const externalCrosswalkMap = new Map();
   let externalPedStats = null;
@@ -667,10 +809,19 @@ export function createTrafficSim(animData) {
     return Math.max(mode === 'night' ? 10 : 40, sidewalkBase + stopBase + cwWalkers);
   }
 
+  const _vehLatUv = { u: 0.5, v: 0.5 };
   function updateVehicleMeters(v, rd) {
     const L = rd.length_m;
     const frac = (((v.s % L) + L) % L) / L;
     samplePtsMeters(rd.pts, frac, false, v);
+    if (v.laneOffsetM) {
+      // Starboard (right-hand) unit normal in ground-plane meters: (tyM, -txM)
+      v.xM += v.tyM * v.laneOffsetM;
+      v.yM -= v.txM * v.laneOffsetM;
+      metersToUv(v.xM, v.yM, _vehLatUv);
+      v.u = _vehLatUv.u;
+      v.vCoord = _vehLatUv.v;
+    }
   }
 
   function updateFeederMeters(fv) {
@@ -860,7 +1011,7 @@ export function createTrafficSim(animData) {
   }
 
   function resolve2DOverlapsPostStep() {
-    for (let pass = 0; pass < 4; pass++) {
+    for (let pass = 0; pass < 6; pass++) {
       // Refresh positions
       for (let li = 0; li < lanes.length; li++) {
         const lane = lanes[li];
@@ -889,16 +1040,25 @@ export function createTrafficSim(animData) {
             const ov = checkVehicleOBBOverlap(me, other);
             if (!ov) continue;
 
-            // Decide which vehicle should back up:
-            // 1. If other is a feeder van, feeder yields (not main road) unless me is behind feeder
-            // 2. If other is ahead of me (fwdA > 0.2), me backs up
-            // 3. Otherwise lower priority (or tie-break by id) backs up
+            // Decide which vehicle should resolve the overlap without symmetric deadlocks:
+            // 1. Feeders & postal vans yield to main-road vehicles.
+            // 2. Non-bus lane vehicles yield to citizen cars ahead of them; citizenCars pass resolves any remaining overlap.
+            // 3. If strictly one vehicle has the other ahead (fwd > 0.25), that trailing vehicle backs up.
+            // 4. Otherwise (both ahead or both tail-overlapping with fwd < -0.25), break symmetry by priority then id.
+            const fwdB = (me.xM - other.xM) * other.txM + (me.yM - other.yM) * other.tyM;
             let meShouldBackUp = false;
-            if (other.isFeeder || other.isPostal || other.isCitizen) {
+            if (other.isFeeder || other.isPostal) {
               meShouldBackUp = false;
-            } else if (ov.fwdA > 0.25) {
+            } else if (other.isCitizen) {
+              const meIsBus = me.kind === 'bus' || me.kind === 'bus_artic';
+              meShouldBackUp = !meIsBus && ov.fwdA > 0.25;
+            } else if (!checkVehicleOBBOverlap(other, me)) {
+              // Asymmetric opposing-lane overlap (other does not see this overlap from its own loop):
+              // me must resolve it rather than deferring to other.
               meShouldBackUp = true;
-            } else if (ov.fwdA < -0.25) {
+            } else if (ov.fwdA > 0.25 && fwdB <= 0.25) {
+              meShouldBackUp = true;
+            } else if (fwdB > 0.25 && ov.fwdA <= 0.25) {
               meShouldBackUp = false;
             } else if (me.priority !== other.priority) {
               meShouldBackUp = me.priority < other.priority;
@@ -907,8 +1067,10 @@ export function createTrafficSim(animData) {
             }
 
             if (meShouldBackUp) {
+              // If other is behind me (tail-overlap after crossing), nudge forward away from other instead of reversing into it
+              const pushSign = ov.fwdA < -0.25 ? 1 : -1;
               const pushM = Math.max(1.5, ov.depth + 1.25);
-              me.s = (((me.s - pushM) % L) + L) % L;
+              me.s = (((me.s + pushSign * pushM) % L) + L) % L;
               me.v = Math.min(me.v, other.v * 0.6);
               if (me.v < 0.1) me.v = 0;
               me.yielding = true;
@@ -1056,6 +1218,132 @@ export function createTrafficSim(animData) {
         }
       }
 
+      // Citizen cars 2D clearance guard (handles both syncCitizenVehicles->updateToTime and LivingEngine order)
+      if (citizenCars.length > 0) {
+        if (anyPushed) rebuildSpatialGrid(true);
+        for (let i = 0; i < citizenCars.length; i++) {
+          const cc = citizenCars[i];
+          if (!cc.active) continue;
+          let collided = false;
+          spatialGrid.queryRadius(cc.xM, cc.yM, cc.lengthM + 10.0, 'veh', queryBuf);
+          for (let q = 0; q < queryBuf.length; q++) {
+            const other = queryBuf[q].data;
+            if (!other || other === cc || other.isMotorway) continue;
+            if (checkVehicleOBBOverlap(cc, other)) {
+              collided = true;
+              break;
+            }
+          }
+          if (!collided) {
+            spatialGrid.queryRadius(cc.xM, cc.yM, 0.5 * cc.lengthM + 2.0, 'ped', queryBuf);
+            for (let q = 0; q < queryBuf.length; q++) {
+              const ped = queryBuf[q].data;
+              if (!ped) continue;
+              const dx = ped.xM - cc.xM;
+              const dy = ped.yM - cc.yM;
+              const fwd = Math.abs(dx * cc.txM + dy * cc.tyM);
+              const lat = Math.abs(-dx * cc.tyM + dy * cc.txM);
+              if (fwd < 0.5 * cc.lengthM + 0.15 && lat < 0.98) {
+                collided = true;
+                break;
+              }
+            }
+          }
+          if (collided) {
+            const origX = cc.xM;
+            const origY = cc.yM;
+            const shifts = [
+              [-cc.txM * 5.0, -cc.tyM * 5.0],
+              [-cc.txM * 10.0, -cc.tyM * 10.0],
+              [cc.tyM * 2.2, -cc.txM * 2.2],
+              [-cc.tyM * 2.2, cc.txM * 2.2],
+            ];
+            let cleared = false;
+            for (let si = 0; si < shifts.length; si++) {
+              cc.xM = origX + shifts[si][0];
+              cc.yM = origY + shifts[si][1];
+              if (!has2DCollision(cc, true, true)) {
+                const nudgedUv = metersToUv(cc.xM, cc.yM);
+                cc.u = nudgedUv.u;
+                cc.vCoord = nudgedUv.v;
+                cc.yielding = true;
+                cc.braking = true;
+                cc.v = 0;
+                cleared = true;
+                break;
+              }
+            }
+            if (!cleared) {
+              cc.xM = origX;
+              cc.yM = origY;
+              cc.active = false;
+            }
+            anyPushed = true;
+          }
+        }
+      }
+
+      // Citizen bikes & built-in road cyclists 2D clearance guard
+      if (citizenBikes.length > 0 || cyclists.length > 0) {
+        if (anyPushed) rebuildSpatialGrid(true);
+        for (let i = 0; i < citizenBikes.length; i++) {
+          const cb = citizenBikes[i];
+          if (!cb.active) continue;
+          let hit = false;
+          spatialGrid.queryRadius(cb.xM, cb.yM, 12.0, 'veh', queryBuf);
+          for (let q = 0; q < queryBuf.length; q++) {
+            const v = queryBuf[q].data;
+            if (!v || v.isMotorway) continue;
+            const dx = cb.xM - v.xM;
+            const dy = cb.yM - v.yM;
+            const fwd = Math.abs(dx * v.txM + dy * v.tyM);
+            const lat = Math.abs(-dx * v.tyM + dy * v.txM);
+            if (fwd < 0.5 * v.lengthM + 0.45 && lat < 1.25) {
+              hit = true;
+              break;
+            }
+          }
+          if (hit) {
+            const origX = cb.xM;
+            const origY = cb.yM;
+            cb.xM = origX + cb.tyM * 2.0;
+            cb.yM = origY - cb.txM * 2.0;
+            if (has2DCollision(cb, true, false)) {
+              cb.xM = origX;
+              cb.yM = origY;
+              cb.active = false;
+            } else {
+              const nudgedUv = metersToUv(cb.xM, cb.yM);
+              cb.u = nudgedUv.u;
+              cb.vCoord = nudgedUv.v;
+              cb.yielding = true;
+            }
+            anyPushed = true;
+          }
+        }
+        for (let i = 0; i < cyclists.length; i++) {
+          const cyc = cyclists[i];
+          const lane = lanes[cyc.laneIdx];
+          if (!lane || lane.isMotorway) continue;
+          const L = lane.rd.length_m;
+          spatialGrid.queryRadius(cyc.xM, cyc.yM, 12.0, 'veh', queryBuf);
+          for (let q = 0; q < queryBuf.length; q++) {
+            const v = queryBuf[q].data;
+            if (!v || v.isMotorway) continue;
+            const dx = cyc.xM - v.xM;
+            const dy = cyc.yM - v.yM;
+            const fwd = Math.abs(dx * v.txM + dy * v.tyM);
+            const lat = Math.abs(-dx * v.tyM + dy * v.txM);
+            if (fwd < 0.5 * v.lengthM + 0.45 && lat < 1.25) {
+              cyc.s = (((cyc.s - (0.5 * v.lengthM + 2.5)) % L) + L) % L;
+              updateCyclistMeters(cyc, lane.rd);
+              anyPushed = true;
+              break;
+            }
+          }
+        }
+      }
+
       if (!anyPushed) break;
 
       // Re-enforce 1D same-lane non-overlap clamp after any 2D push-back
@@ -1078,6 +1366,7 @@ export function createTrafficSim(animData) {
             me.s = (((me.s - (minCenter - rawDs)) % L) + L) % L;
             me.v = Math.min(me.v, leader.v * 0.9);
             if (me.v < 0.05) me.v = 0;
+            updateVehicleMeters(me, lane.rd);
           }
         }
         vehs.sort((a, b) => a.s - b.s);
@@ -1089,6 +1378,9 @@ export function createTrafficSim(animData) {
     currentMode = mode;
     simTime = tStart;
     subStepRem = 0;
+    lastClockWeekSec = null;
+    seestrasseTransitInitialized = false;
+    postalVehicles = [];
     const profile = getDiurnalProfile(mode);
     const rootRng = createRng(`kilchberg-sim-v8:${mode}:${Math.round(tStart * 100)}`);
 
@@ -1484,6 +1776,8 @@ export function createTrafficSim(animData) {
 
     // 1. Step all main road lanes (1D + 2D cross-corridor IDM + 6 junctions + bidirectional crosswalks + 2D ped/cyclist cone)
     for (const lane of lanes) {
+      // A3 motorway uses 100% analytical 2-sub-lane flow (synced via syncA3MotorwayTraffic)
+      if (lane.isMotorway) continue;
       const L = lane.rd.length_m;
       const vehs = lane.vehicles;
       const N = vehs.length;
@@ -2112,6 +2406,51 @@ export function createTrafficSim(animData) {
       const L = lane.rd.length_m;
       const vehs = lane.vehicles;
       const N = vehs.length;
+      if (lane.isMotorway) {
+        // Check 1D same-sub-lane clearance AND true 2D OBB clearance across both sub-lanes & carriageways
+        const subLanes = [[], []];
+        for (let i = 0; i < N; i++) {
+          const v = vehs[i];
+          totalVehicles++;
+          if (v.braking) brakingCount++;
+          if (v.yielding) yieldingCount++;
+          subLanes[(v.laneOffsetM || 0) < 0 ? 1 : 0].push(v);
+
+          spatialGrid.queryRadius(v.xM, v.yM, v.lengthM + 10.0, 'veh', queryBuf);
+          for (let q = 0; q < queryBuf.length; q++) {
+            const other = queryBuf[q].data;
+            if (!other || other === v || !other.isMotorway) continue;
+            const key = v.id < other.id ? `${v.id}|${other.id}` : `${other.id}|${v.id}`;
+            if (countedPairs.has(key)) continue;
+            if (checkVehicleOBBOverlap(v, other)) {
+              countedPairs.add(key);
+              overlapCount++;
+            }
+          }
+        }
+        for (let sl = 0; sl < 2; sl++) {
+          const sv = subLanes[sl];
+          const sn = sv.length;
+          if (sn <= 1) continue;
+          sv.sort((a, b) => a.s - b.s);
+          for (let i = 0; i < sn; i++) {
+            const v = sv[i];
+            const j = (i + 1) % sn;
+            const leader = sv[j];
+            const rawDs = j > i ? (leader.s - v.s) : (L - v.s + leader.s);
+            const gap = rawDs - 0.5 * (leader.lengthM + v.lengthM);
+            if (gap < 0.0) {
+              const key = v.id < leader.id ? `${v.id}|${leader.id}` : `${leader.id}|${v.id}`;
+              if (!countedPairs.has(key)) {
+                countedPairs.add(key);
+                overlapCount++;
+              }
+            }
+          }
+        }
+        continue;
+      }
+
       for (let i = 0; i < N; i++) {
         const v = vehs[i];
         totalVehicles++;
@@ -2140,48 +2479,46 @@ export function createTrafficSim(animData) {
         }
 
         // True 2D cross-corridor / junction / feeder OBB overlap check
-        if (!lane.isMotorway) {
-          spatialGrid.queryRadius(v.xM, v.yM, v.lengthM + 10.0, 'veh', queryBuf);
-          for (let q = 0; q < queryBuf.length; q++) {
-            const other = queryBuf[q].data;
-            if (!other || other === v || other.roadId === v.roadId || other.isMotorway) continue;
-            const key = v.id < other.id ? `${v.id}|${other.id}` : `${other.id}|${v.id}`;
-            if (countedPairs.has(key)) continue;
-            if (checkVehicleOBBOverlap(v, other)) {
-              countedPairs.add(key);
-              overlapCount++;
-              if (isBus || other.kind === 'bus' || other.kind === 'bus_artic') {
-                clippingCount++;
-              }
+        spatialGrid.queryRadius(v.xM, v.yM, v.lengthM + 10.0, 'veh', queryBuf);
+        for (let q = 0; q < queryBuf.length; q++) {
+          const other = queryBuf[q].data;
+          if (!other || other === v || other.roadId === v.roadId || other.isMotorway) continue;
+          const key = v.id < other.id ? `${v.id}|${other.id}` : `${other.id}|${v.id}`;
+          if (countedPairs.has(key)) continue;
+          if (checkVehicleOBBOverlap(v, other)) {
+            countedPairs.add(key);
+            overlapCount++;
+            if (isBus || other.kind === 'bus' || other.kind === 'bus_artic') {
+              clippingCount++;
             }
           }
+        }
 
-          // True 2D vehicle–pedestrian overlap check
-          spatialGrid.queryRadius(v.xM, v.yM, 0.5 * v.lengthM + 2.0, 'ped', queryBuf);
-          for (let q = 0; q < queryBuf.length; q++) {
-            const ped = queryBuf[q].data;
-            if (!ped) continue;
-            const dx = ped.xM - v.xM;
-            const dy = ped.yM - v.yM;
-            const fwd = Math.abs(dx * v.txM + dy * v.tyM);
-            const lat = Math.abs(-dx * v.tyM + dy * v.txM);
-            if (fwd < 0.5 * v.lengthM + 0.1 && lat < 0.95) {
-              pedVehicleOverlapCount++;
-            }
+        // True 2D vehicle–pedestrian overlap check
+        spatialGrid.queryRadius(v.xM, v.yM, 0.5 * v.lengthM + 2.0, 'ped', queryBuf);
+        for (let q = 0; q < queryBuf.length; q++) {
+          const ped = queryBuf[q].data;
+          if (!ped) continue;
+          const dx = ped.xM - v.xM;
+          const dy = ped.yM - v.yM;
+          const fwd = Math.abs(dx * v.txM + dy * v.tyM);
+          const lat = Math.abs(-dx * v.tyM + dy * v.txM);
+          if (fwd < 0.5 * v.lengthM + 0.1 && lat < 0.95) {
+            pedVehicleOverlapCount++;
           }
+        }
 
-          // True 2D vehicle–cyclist OBB overlap check
-          spatialGrid.queryRadius(v.xM, v.yM, 0.5 * v.lengthM + 2.5, 'cyclist', queryBuf);
-          for (let q = 0; q < queryBuf.length; q++) {
-            const cyc = queryBuf[q].data;
-            if (!cyc) continue;
-            const dx = cyc.xM - v.xM;
-            const dy = cyc.yM - v.yM;
-            const fwd = Math.abs(dx * v.txM + dy * v.tyM);
-            const lat = Math.abs(-dx * v.tyM + dy * v.txM);
-            if (fwd < 0.5 * v.lengthM + 0.35 && lat < 1.15) {
-              cyclistVehicleOverlapCount++;
-            }
+        // True 2D vehicle–cyclist OBB overlap check
+        spatialGrid.queryRadius(v.xM, v.yM, 0.5 * v.lengthM + 2.5, 'cyclist', queryBuf);
+        for (let q = 0; q < queryBuf.length; q++) {
+          const cyc = queryBuf[q].data;
+          if (!cyc) continue;
+          const dx = cyc.xM - v.xM;
+          const dy = cyc.yM - v.yM;
+          const fwd = Math.abs(dx * v.txM + dy * v.tyM);
+          const lat = Math.abs(-dx * v.tyM + dy * v.txM);
+          if (fwd < 0.5 * v.lengthM + 0.35 && lat < 1.15) {
+            cyclistVehicleOverlapCount++;
           }
         }
       }
@@ -2490,12 +2827,13 @@ export function createTrafficSim(animData) {
   function enforce1DSameLaneClearance() {
     for (let li = 0; li < lanes.length; li++) {
       const lane = lanes[li];
+      if (lane.isMotorway) continue;
       const L = lane.rd.length_m;
       const vehs = lane.vehicles;
       const N = vehs.length;
       if (N <= 1) continue;
       vehs.sort((a, b) => a.s - b.s);
-      const minHardGap = lane.isMotorway ? 8.0 : 4.5;
+      const minHardGap = 4.5;
       for (let pass = 0; pass < 3; pass++) {
         let moved = false;
         for (let i = N - 1; i >= 0; i--) {
@@ -2626,12 +2964,17 @@ export function createTrafficSim(animData) {
     };
   }
 
-  function has2DCollision(cand, checkVehs, checkPeds) {
+  function has2DCollision(cand, checkVehs, checkPeds, checkCyclists = checkPeds, clockDetOnly = false) {
     if (checkVehs) {
       spatialGrid.queryRadius(cand.xM, cand.yM, cand.lengthM + 6.0, 'veh', queryBuf);
       for (let q = 0; q < queryBuf.length; q++) {
         const other = queryBuf[q].data;
         if (!other || other.id === cand.id || other.isMotorway) continue;
+        if (clockDetOnly) {
+          const isDet = other.kind === 'bus' || other.kind === 'bus_artic'
+            || other.isRegionalTransit || other.isCitizen;
+          if (!isDet) continue;
+        }
         if (checkVehicleOBBOverlap(cand, other)) return true;
       }
     }
@@ -2645,6 +2988,19 @@ export function createTrafficSim(animData) {
         const fwd = Math.abs(dx * cand.txM + dy * cand.tyM);
         const lat = Math.abs(-dx * cand.tyM + dy * cand.txM);
         if (fwd < 0.5 * cand.lengthM + 0.35 && lat < 1.15) return true;
+      }
+    }
+    if (checkCyclists) {
+      spatialGrid.queryRadius(cand.xM, cand.yM, 0.5 * cand.lengthM + 2.5, 'cyclist', queryBuf);
+      for (let q = 0; q < queryBuf.length; q++) {
+        const cyc = queryBuf[q].data;
+        if (!cyc || cyc.id === cand.id) continue;
+        if (clockDetOnly && !cyc.isCitizen) continue;
+        const dx = cyc.xM - cand.xM;
+        const dy = cyc.yM - cand.yM;
+        const fwd = Math.abs(dx * cand.txM + dy * cand.tyM);
+        const lat = Math.abs(-dx * cand.tyM + dy * cand.txM);
+        if (fwd < 0.5 * cand.lengthM + 0.45 && lat < 1.25) return true;
       }
     }
     return false;
@@ -2974,10 +3330,459 @@ export function createTrafficSim(animData) {
     return { cars: citizenCars.length, bikes: citizenBikes.length };
   }
 
+  function resolveTransitClockParams(clockSnap, fallbackTSec, fallbackMode) {
+    if (clockSnap && typeof clockSnap === 'object') {
+      const secOfDay = wrapSecOfDay(
+        typeof clockSnap.zurichSecOfDay === 'number' && Number.isFinite(clockSnap.zurichSecOfDay)
+          ? clockSnap.zurichSecOfDay
+          : 12 * 3600,
+      );
+      const dow = (typeof clockSnap.dayOfWeek === 'number' && Number.isFinite(clockSnap.dayOfWeek))
+        ? (((Math.floor(clockSnap.dayOfWeek) % 7) + 7) % 7)
+        : 3;
+      const isSunday = clockSnap.isSunday === true || dow === 0;
+      const isWeekend = clockSnap.isWeekend === true || dow === 0 || dow === 6;
+      return { secOfDay, dow, isWeekend, isSunday, weekSec: dow * SEC_PER_DAY + secOfDay };
+    }
+    const baseHour = fallbackMode === 'night' ? 2.5 : (fallbackMode === 'sunset' ? 19.5 : 12.5);
+    const secOfDay = wrapSecOfDay(baseHour * 3600 + (Number.isFinite(fallbackTSec) ? fallbackTSec : 0));
+    const dow = 3; // Wednesday fallback
+    return { secOfDay, dow, isWeekend: false, isSunday: false, weekSec: dow * SEC_PER_DAY + secOfDay };
+  }
+
+  /**
+   * 100% Analytical 2-sub-lane A3 Motorway through-traffic (NB & SB).
+   * Pure function of (zurichSecOfDay, dayOfWeek) — bit-for-bit identical on rewind/FF/jump.
+   * Respects Swiss Sonntagsfahrverbot & Nachtfahrverbot (22:00-05:00) for heavy trucks.
+   */
+  function syncA3MotorwayTraffic(clockSnap, fallbackTSec, fallbackMode) {
+    const params = resolveTransitClockParams(clockSnap, fallbackTSec, fallbackMode);
+    const { weekSec } = params;
+
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      if (!lane.isMotorway) continue;
+      const rd = lane.rd;
+      const L = Math.max(100, rd.length_m || 955);
+      const dirIdx = rd.id === 'a3_motorway_1' ? 1 : 0;
+      const nextVehs = [];
+
+      // Two authentic Swiss Autobahn sub-lanes per carriageway:
+      // Right cruising lane (+1.95 m, 23.5 m/s ≈ 85 km/h): cars, delivery vans, Swiss LKW trucks
+      // Left overtaking lane (-1.95 m, 31.0 m/s ≈ 112 km/h): fast passenger cars
+      const subLaneDefs = [
+        { code: 'r', offsetM: 1.95, speedMps: 23.5, slots: 10, ranks: A3_RIGHT_SLOT_RANK, volScale: 8.2 },
+        { code: 'l', offsetM: -1.95, speedMps: 31.0, slots: 8, ranks: A3_LEFT_SLOT_RANK, volScale: 6.5 },
+      ];
+
+      for (let sIdx = 0; sIdx < subLaneDefs.length; sIdx++) {
+        const sl = subLaneDefs[sIdx];
+        const lapsPerWeek = Math.max(1, Math.round(SEC_PER_WEEK / (L / sl.speedMps)));
+        const lapSec = SEC_PER_WEEK / lapsPerWeek;
+        const subVehs = [];
+
+        for (let k = 0; k < sl.slots; k++) {
+          const basePhase = (k + (dirIdx * 0.37) + (sIdx * 0.19)) / sl.slots;
+          const uRaw = (weekSec / lapSec) + basePhase;
+          const cycleIdx = Math.floor(uRaw);
+          const frac = uRaw - cycleIdx;
+          const wrappedCycleIdx = ((cycleIdx % lapsPerWeek) + lapsPerWeek) % lapsPerWeek;
+
+          // Evaluate volume & vehicle class strictly at tEntry so vehicles NEVER pop in/out mid-highway
+          const tEntryWeekSec = ((((wrappedCycleIdx - basePhase) * lapSec) % SEC_PER_WEEK) + SEC_PER_WEEK) % SEC_PER_WEEK;
+          const entryDow = Math.floor(tEntryWeekSec / SEC_PER_DAY) % 7;
+          const entrySecOfDay = tEntryWeekSec - entryDow * SEC_PER_DAY;
+          const entryHour = entrySecOfDay / 3600;
+          const isSundayAtEntry = entryDow === 0;
+          const isWeekendAtEntry = entryDow === 0 || entryDow === 6;
+
+          const volAtEntry = evalA3VolumeFactor(entrySecOfDay, isWeekendAtEntry, isSundayAtEntry);
+          const activeSlots = Math.max(1, Math.min(sl.slots, Math.round(volAtEntry * sl.volScale)));
+          if (sl.ranks[k] >= activeSlots) continue;
+
+          const h = transitHash32(dirIdx * 31 + sIdx * 17 + 7, wrappedCycleIdx, k);
+          // Small deterministic per-cycle longitudinal jitter (±6 m max; slot spacing >= 95 m)
+          const jitterM = (((h & 0xff) / 255) - 0.5) * 12.0;
+          const s = clamp(frac * L + jitterM, 0.8, L - 0.8);
+
+          let vehicleClass = 'car';
+          let lengthM = 4.6;
+          let colorIdx = SAFE_CITIZEN_CAR_COLORS[(h >>> 8) % SAFE_CITIZEN_CAR_COLORS.length];
+          let label = 'A3 Motorway Car';
+
+          if (sl.code === 'r') {
+            const clsRoll = ((h >>> 16) % 100);
+            const truckBanned = isSundayAtEntry || entryHour >= 22.0 || entryHour < 5.0;
+            if (!truckBanned && clsRoll < 18) {
+              vehicleClass = 'truck';
+              lengthM = 11.2;
+              colorIdx = A3_TRUCK_COLORS[(h >>> 8) % A3_TRUCK_COLORS.length];
+              label = 'A3 Motorway Truck';
+            } else if (clsRoll < (truckBanned ? 32 : 45)) {
+              vehicleClass = 'van';
+              lengthM = 5.8;
+              colorIdx = TRANSIT_VAN_COLORS[(h >>> 8) % TRANSIT_VAN_COLORS.length];
+              label = 'A3 Motorway Van';
+            }
+          }
+
+          const veh = {
+            id: `transit:${rd.id}:${sl.code}:${k}`,
+            kind: vehicleClass,
+            vehicleClass,
+            corridor: 'a3_motorway',
+            isRegionalTransit: true,
+            isAnalytical: true,
+            subLane: sl.code,
+            laneOffsetM: sl.offsetM,
+            colorIdx,
+            roadId: rd.id,
+            roadKind: 'motorway',
+            priority: 0,
+            isMotorway: true,
+            isFeeder: false,
+            s,
+            v: sl.speedMps,
+            a: 0,
+            v0: sl.speedMps,
+            lengthM,
+            aMax: 2.0,
+            bComf: 2.8,
+            bEmerg: 6.5,
+            s0: 18.0,
+            T: 1.6,
+            isDwelling: false,
+            braking: false,
+            yielding: false,
+            blinker: 'none',
+            headlightDim: 1.0,
+            tripLabel: label,
+            xM: 0,
+            yM: 0,
+            txM: 1,
+            tyM: 0,
+            u: 0.5,
+            vCoord: 0.5,
+            _pedHardStop: false,
+          };
+          subVehs.push(veh);
+        }
+
+        // Guarantee strict 1D minimum headway (>= 14 m) within each sub-lane
+        if (subVehs.length > 1) {
+          subVehs.sort((a, b) => a.s - b.s);
+          const minHeadway = 14.0;
+          for (let i = subVehs.length - 1; i >= 0; i--) {
+            const me = subVehs[i];
+            const j = (i + 1) % subVehs.length;
+            const leader = subVehs[j];
+            const rawDs = j > i ? (leader.s - me.s) : (L - me.s + leader.s);
+            const minCenter = 0.5 * (leader.lengthM + me.lengthM) + minHeadway;
+            if (rawDs < minCenter) {
+              me.s = (((me.s - (minCenter - rawDs)) % L) + L) % L;
+            }
+          }
+        }
+
+        for (let i = 0; i < subVehs.length; i++) {
+          updateVehicleMeters(subVehs[i], rd);
+          nextVehs.push(subVehs[i]);
+        }
+      }
+
+      lane.vehicles = nextVehs;
+    }
+  }
+
+  function makeSeestrasseTransitVehicle(lane, slot, s, speedMps, hashVal, profileSpeedFactor) {
+    const rd = lane.rd;
+    const isVan = ((hashVal >>> 16) % 100) < 25; // ~75% cars, ~25% delivery vans (NO heavy trucks on Seestrasse)
+    const vehicleClass = isVan ? 'van' : 'car';
+    const lengthM = isVan ? 5.8 : 4.6;
+    const colorIdx = isVan
+      ? TRANSIT_VAN_COLORS[(hashVal >>> 8) % TRANSIT_VAN_COLORS.length]
+      : SAFE_CITIZEN_CAR_COLORS[(hashVal >>> 8) % SAFE_CITIZEN_CAR_COLORS.length];
+    const v0 = Math.max(4.5, speedMps * profileSpeedFactor);
+    const veh = {
+      id: `transit:${rd.id}:${slot}`,
+      transitSlot: slot,
+      kind: vehicleClass,
+      vehicleClass,
+      corridor: 'seestrasse',
+      isRegionalTransit: true,
+      colorIdx,
+      roadId: rd.id,
+      roadKind: rd.kind,
+      priority: roadKindPriority(rd.kind),
+      isMotorway: false,
+      isFeeder: false,
+      s,
+      v: v0 * 0.84,
+      a: 0,
+      v0,
+      lengthM,
+      aMax: isVan ? 1.9 : 2.1,
+      bComf: 2.8,
+      bEmerg: 6.5,
+      s0: 8.0,
+      T: 1.4,
+      isDwelling: false,
+      braking: false,
+      yielding: false,
+      blinker: 'none',
+      headlightDim: 1.0,
+      tripLabel: isVan ? 'Seestrasse Transit Van' : 'Seestrasse Transit Car',
+      xM: 0,
+      yM: 0,
+      txM: 1,
+      tyM: 0,
+      u: 0.5,
+      vCoord: 0.5,
+      _pedHardStop: false,
+    };
+    updateVehicleMeters(veh, rd);
+    return veh;
+  }
+
+  /**
+   * Bidirectional Seestrasse regional transit traffic (Wollishofen <-> Rüschlikon/Thalwil),
+   * independent of local citizens and obeying full IDM, crosswalk, bus & pedestrian safety.
+   */
+  function syncSeestrasseRegionalTraffic(clockSnap, forceAnalytical) {
+    if (!clockSnap || lanes.length === 0) return;
+    const params = resolveTransitClockParams(clockSnap, lastTargetT, currentMode);
+    const { secOfDay, isWeekend, isSunday, weekSec } = params;
+    const seestrasseVol = evalSeestrasseVolumeFactor(secOfDay, isWeekend, isSunday);
+    const targetPerDir = Math.max(2, Math.min(16, Math.round(13 * seestrasseVol)));
+    const profile = getDiurnalProfile(currentMode);
+    const doAnalytical = !!forceAnalytical || !seestrasseTransitInitialized;
+
+    let anyModified = false;
+
+    if (doAnalytical) {
+      // Strip stale non-bus vehicles from ALL Seestrasse lanes BEFORE analytical placement
+      // so neither lane collides with stale vehicles from the previous timestamp.
+      for (let li = 0; li < lanes.length; li++) {
+        const lane = lanes[li];
+        if (lane.rd.id !== 'seestrasse_sb' && lane.rd.id !== 'seestrasse_nb') continue;
+        const kept = [];
+        for (let i = 0; i < lane.vehicles.length; i++) {
+          const v = lane.vehicles[i];
+          if (v.kind === 'bus' || v.kind === 'bus_artic') kept.push(v);
+        }
+        lane.vehicles = kept;
+      }
+      // Clear stale previous-timestamp postalVehicles (re-projected immediately after by updatePostalVehicles)
+      postalVehicles = [];
+      // Keep built-in crosswalk occupancy strictly clock-deterministic on analytical jumps
+      if (!useExternalCrosswalks) {
+        updateCrosswalkOccupancy(weekSec);
+      }
+      // Rebuild spatial grid once after stripping all stale Seestrasse vehicles
+      rebuildSpatialGrid(true);
+    }
+
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      if (lane.rd.id !== 'seestrasse_sb' && lane.rd.id !== 'seestrasse_nb') continue;
+      const rd = lane.rd;
+      const L = Math.max(200, rd.length_m || 2432);
+      const dirIdx = rd.id === 'seestrasse_nb' ? 1 : 0;
+
+      if (doAnalytical) {
+        const vNominal = 10.6;
+        const lapsPerWeek = Math.max(1, Math.round(SEC_PER_WEEK / (L / vNominal)));
+        const lapSec = SEC_PER_WEEK / lapsPerWeek;
+        const nSlots = 16;
+
+        for (let k = 0; k < nSlots; k++) {
+          if (SEESTRASSE_SLOT_RANK[k] >= targetPerDir) continue;
+          const phase = (k + dirIdx * 0.43 + 0.11) / nSlots;
+          const uRaw = (weekSec / lapSec) + phase;
+          const cycleIdx = Math.floor(uRaw);
+          const frac = uRaw - cycleIdx;
+          const wrappedCycleIdx = ((cycleIdx % lapsPerWeek) + lapsPerWeek) % lapsPerWeek;
+          const h = transitHash32(101 + dirIdx * 29, wrappedCycleIdx, k);
+          const speedVar = 0.92 + ((h & 0x3f) / 63) * 0.14;
+          const desiredS = clamp(frac * L, 12.0, L - 12.0);
+          const veh = makeSeestrasseTransitVehicle(lane, k, desiredS, vNominal * speedVar, h, profile.speedFactor);
+
+          // Find clear 1D position around buses and already-placed regional transit vehicles
+          veh.s = findClearSOnLane(lane, veh.s, veh.lengthM);
+          updateVehicleMeters(veh, rd);
+
+          // Nudge behind any occupied crosswalk so we never spawn inside a zebra crossing
+          for (let ci = 0; ci < lane.crosswalks.length; ci++) {
+            const cwBind = lane.crosswalks[ci];
+            const cwSt = crosswalkStates[cwBind.cwIdx];
+            if (!cwSt || !cwSt.occupied) continue;
+            let dCw = cwBind.sM - veh.s;
+            if (dCw < -L * 0.5) dCw += L;
+            if (dCw > L * 0.5) dCw -= L;
+            if (Math.abs(dCw) < 0.5 * veh.lengthM + 4.2) {
+              veh.s = (((cwBind.sM - 0.5 * veh.lengthM - 5.0) % L) + L) % L;
+              veh.v = 0;
+              veh.braking = true;
+              veh.yielding = true;
+              updateVehicleMeters(veh, rd);
+            }
+          }
+
+          // Check 2D clearance against clock-deterministic vehicles (buses, Seestrasse transit, citizen cars),
+          // pedestrians, and citizen bikes (simTime-driven feeders/local cars/road cyclists yield in resolve2DOverlapsPostStep)
+          if (has2DCollision(veh, true, true, true, true)) {
+            let cleared = false;
+            for (let tries = 1; tries <= 6; tries++) {
+              veh.s = (((veh.s - 6.5) % L) + L) % L;
+              updateVehicleMeters(veh, rd);
+              if (!has2DCollision(veh, true, true, true, true)) {
+                veh.v = 0;
+                veh.braking = true;
+                veh.yielding = true;
+                cleared = true;
+                break;
+              }
+            }
+            if (!cleared) continue;
+          }
+
+          lane.vehicles.push(veh);
+          spatialGrid.insert(veh.id, veh.xM, veh.yM, 0.5 * veh.lengthM + 1.5, 'veh', veh);
+        }
+        lane.vehicles.sort((a, b) => a.s - b.s);
+        anyModified = true;
+      } else {
+        // Normal forward stepping: strip any leftover legacy cars, then smoothly reconcile count at corridor ends
+        let transitCount = 0;
+        const usedSlots = new Set();
+        for (let i = lane.vehicles.length - 1; i >= 0; i--) {
+          const v = lane.vehicles[i];
+          if (v.kind === 'bus' || v.kind === 'bus_artic') continue;
+          if (!v.isRegionalTransit) {
+            lane.vehicles.splice(i, 1);
+            anyModified = true;
+            continue;
+          }
+          transitCount++;
+          if (typeof v.transitSlot === 'number') usedSlots.add(v.transitSlot);
+        }
+
+        if (transitCount < targetPerDir) {
+          // Spawn at most 1 regional transit vehicle at corridor entry when clear by >= 22 m
+          const entryS = 14.0;
+          let entryClear = true;
+          for (let i = 0; i < lane.vehicles.length; i++) {
+            const other = lane.vehicles[i];
+            let d = Math.abs(other.s - entryS);
+            d = Math.min(d, L - d);
+            if (d < 22.0 + 0.5 * other.lengthM) {
+              entryClear = false;
+              break;
+            }
+          }
+          if (entryClear) {
+            let freeSlot = -1;
+            for (let k = 0; k < 16; k++) {
+              if (!usedSlots.has(k)) {
+                freeSlot = k;
+                break;
+              }
+            }
+            if (freeSlot >= 0) {
+              const h = transitHash32(211 + dirIdx * 37, Math.floor(weekSec / 15), freeSlot);
+              const speedVar = 0.92 + ((h & 0x3f) / 63) * 0.14;
+              const cand = makeSeestrasseTransitVehicle(lane, freeSlot, entryS, 10.6 * speedVar, h, profile.speedFactor);
+              rebuildSpatialGrid(true);
+              if (!has2DCollision(cand, true, true)) {
+                lane.vehicles.push(cand);
+                lane.vehicles.sort((a, b) => a.s - b.s);
+                anyModified = true;
+              }
+            }
+          }
+        } else if (transitCount > targetPerDir) {
+          // Retire excess regional transit vehicles cleanly as they exit/wrap the corridor
+          for (let i = lane.vehicles.length - 1; i >= 0 && transitCount > targetPerDir; i--) {
+            const v = lane.vehicles[i];
+            if (!v.isRegionalTransit) continue;
+            if (v.s > L - 42.0 || v.s < 22.0) {
+              lane.vehicles.splice(i, 1);
+              transitCount--;
+              anyModified = true;
+            }
+          }
+        }
+      }
+    }
+
+    seestrasseTransitInitialized = true;
+    if (anyModified) {
+      enforce1DSameLaneClearance();
+      resolve2DOverlapsPostStep();
+    }
+  }
+
+  function updateTransitTelemetry(clockSnap, fallbackTSec, fallbackMode) {
+    const params = resolveTransitClockParams(clockSnap, fallbackTSec, fallbackMode);
+    const a3Vol = evalA3VolumeFactor(params.secOfDay, params.isWeekend, params.isSunday);
+    const seeVol = evalSeestrasseVolumeFactor(params.secOfDay, params.isWeekend, params.isSunday);
+
+    let a3Count = 0;
+    let seestrasseCount = 0;
+    let car = 0;
+    let van = 0;
+    let truck = 0;
+
+    for (let li = 0; li < lanes.length; li++) {
+      const lane = lanes[li];
+      const vehs = lane.vehicles;
+      for (let i = 0; i < vehs.length; i++) {
+        const v = vehs[i];
+        if (!v.isRegionalTransit) continue;
+        if (v.corridor === 'a3_motorway' || lane.isMotorway) {
+          a3Count++;
+        } else if (v.corridor === 'seestrasse') {
+          seestrasseCount++;
+        } else {
+          continue;
+        }
+        const cls = v.vehicleClass || v.kind;
+        if (cls === 'truck') truck++;
+        else if (cls === 'van') van++;
+        else car++;
+      }
+    }
+
+    const totalTransit = a3Count + seestrasseCount;
+    const round4 = (x) => Math.round(x * 10000) / 10000;
+    transitTelemetry = {
+      a3Count,
+      seestrasseCount,
+      totalTransit,
+      byClass: { car, van, truck },
+      volumeFactor: round4((a3Vol + seeVol) * 0.5),
+      a3VolumeFactor: round4(a3Vol),
+      seestrasseVolumeFactor: round4(seeVol),
+    };
+  }
+
+  function getTransitTrafficTelemetry() {
+    return {
+      a3Count: transitTelemetry.a3Count,
+      seestrasseCount: transitTelemetry.seestrasseCount,
+      totalTransit: transitTelemetry.totalTransit,
+      byClass: { ...transitTelemetry.byClass },
+      volumeFactor: transitTelemetry.volumeFactor,
+      a3VolumeFactor: transitTelemetry.a3VolumeFactor,
+      seestrasseVolumeFactor: transitTelemetry.seestrasseVolumeFactor,
+    };
+  }
+
   function stepRewindBackground(dt) {
     const stepDt = clamp(dt, 0.01, 0.25);
     for (let li = 0; li < lanes.length; li++) {
       const lane = lanes[li];
+      if (lane.isMotorway) continue;
       const L = lane.rd.length_m;
       const vehs = lane.vehicles;
       for (let i = 0; i < vehs.length; i++) {
@@ -3012,7 +3817,19 @@ export function createTrafficSim(animData) {
     const isRewinding = hasClock && (clockSnap.isRewinding === true || (typeof clockSnap.speedMultiplier === 'number' && clockSnap.speedMultiplier < 0));
     const speedMag = hasClock && typeof clockSnap.speedMultiplier === 'number' ? Math.abs(clockSnap.speedMultiplier) : 1;
 
+    let clockDiscontinuity = false;
+    let curClockWeekSec = null;
     if (hasClock) {
+      curClockWeekSec = resolveTransitClockParams(clockSnap, safeT, normMode).weekSec;
+      if (lastClockWeekSec !== null) {
+        let dWeekSec = curClockWeekSec - lastClockWeekSec;
+        if (dWeekSec > SEC_PER_WEEK * 0.5) dWeekSec -= SEC_PER_WEEK;
+        if (dWeekSec < -SEC_PER_WEEK * 0.5) dWeekSec += SEC_PER_WEEK;
+        const allowedDrift = Math.max(5.0, Math.abs(safeT - simTime) * Math.max(2, speedMag) + 3.0);
+        if (Math.abs(dWeekSec) > allowedDrift) {
+          clockDiscontinuity = true;
+        }
+      }
       lastClockSnap = clockSnap;
       if (typeof clockSnap.jumpNonce === 'number') {
         lastClockJumpNonce = clockSnap.jumpNonce;
@@ -3028,9 +3845,11 @@ export function createTrafficSim(animData) {
     if (needReset) {
       const tStart = safeT <= 60 ? 0 : Math.floor(safeT - 60);
       const prevUseExternal = useExternalCrosswalks;
+      seestrasseTransitInitialized = false;
       resetState(normMode, tStart);
       if (hasClock) {
         syncScheduledBuses(clockSnap, true);
+        syncSeestrasseRegionalTraffic(clockSnap, true);
       }
       let guard = 0;
       while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 2400) {
@@ -3046,16 +3865,19 @@ export function createTrafficSim(animData) {
       useExternalCrosswalks = prevUseExternal || !!externalCrosswalkOcc;
       if (hasClock) {
         syncScheduledBuses(clockSnap, true);
+        syncSeestrasseRegionalTraffic(clockSnap, true);
       }
     } else if (isPaused) {
-      if (jumpChanged) {
+      if (jumpChanged || clockDiscontinuity) {
         syncScheduledBuses(clockSnap, true);
+        syncSeestrasseRegionalTraffic(clockSnap, true);
       }
     } else if (isRewinding) {
       const dtAbs = Math.min(0.25, Math.max(FIXED_DT, Math.abs(safeT - simTime) * Math.min(4, speedMag)));
       stepRewindBackground(dtAbs);
       simTime = safeT;
       syncScheduledBuses(clockSnap, true);
+      syncSeestrasseRegionalTraffic(clockSnap, true);
     } else if (canLiveCatchup) {
       let guard = 0;
       while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 2) {
@@ -3066,7 +3888,9 @@ export function createTrafficSim(animData) {
         simTime = safeT;
       }
       if (hasClock) {
-        syncScheduledBuses(clockSnap, jumpChanged || speedMag > 4);
+        const forceSync = jumpChanged || clockDiscontinuity || speedMag > 4;
+        syncScheduledBuses(clockSnap, forceSync);
+        syncSeestrasseRegionalTraffic(clockSnap, forceSync);
       }
     } else {
       let guard = 0;
@@ -3075,16 +3899,26 @@ export function createTrafficSim(animData) {
         guard++;
       }
       if (hasClock) {
-        syncScheduledBuses(clockSnap, jumpChanged || speedMag > 4);
+        const forceSync = jumpChanged || clockDiscontinuity || speedMag > 4;
+        syncScheduledBuses(clockSnap, forceSync);
+        syncSeestrasseRegionalTraffic(clockSnap, forceSync);
       }
     }
+
+    lastClockWeekSec = hasClock ? curClockWeekSec : null;
+
+    // Always sync analytical A3 motorway through-traffic (works both with clockSnap and legacy mode fallback)
+    syncA3MotorwayTraffic(hasClock ? clockSnap : null, safeT, normMode);
 
     if (hasClock) {
       updatePostalVehicles(clockSnap);
     }
 
-    subStepRem = isPaused ? 0 : Math.max(0, Math.min(FIXED_DT, safeT - simTime));
+    subStepRem = (isPaused || needReset || jumpChanged || clockDiscontinuity)
+      ? 0
+      : Math.max(0, Math.min(FIXED_DT, safeT - simTime));
     lastTargetT = safeT;
+    updateTransitTelemetry(hasClock ? clockSnap : null, safeT, normMode);
     recomputeStats(safeT);
     return getTransitSnapshot();
   }
@@ -3280,11 +4114,16 @@ export function createTrafficSim(animData) {
       return { ...p, wx: p.wx + rx * px, wy: p.wy + ry * px };
     };
 
+    const _laneVisM = { xM: 0, yM: 0, txM: 1, tyM: 0 };
+    const _laneVisUv = { u: 0, v: 0 };
+
     for (const lane of lanes) {
       const rd = lane.rd;
       const L = rd.length_m;
       for (const v of lane.vehicles) {
-        const sVis = (((v.s + v.v * subStepRem) % L) + L) % L;
+        const sVis = v.isAnalytical
+          ? clamp(v.s, 0.5, L - 0.5)
+          : ((((v.s + v.v * subStepRem) % L) + L) % L);
         const frac = sVis / L;
         if (frac < 0.001 || frac > 0.999) continue;
 
@@ -3294,6 +4133,8 @@ export function createTrafficSim(animData) {
           headlightDim: v.headlightDim,
           isDwelling: v.isDwelling,
           speedRatio: v.v / Math.max(0.1, v.v0),
+          speedKmh: Math.round((v.v || 0) * 3.6),
+          maxSpeedKmh: Math.round((v.v0 || 12) * 3.6),
           isDeliveryStop: false,
         };
 
@@ -3368,10 +4209,25 @@ export function createTrafficSim(animData) {
             });
           }
         } else {
-          const pos = samplePathAt(rd.pts, frac, worldW, worldH, 3);
-          if (pos) {
+          const base = samplePathAt(rd.pts, frac, worldW, worldH, 3);
+          if (base) {
+            let pos = base;
+            if (v.laneOffsetM) {
+              samplePtsMeters(rd.pts, frac, false, _laneVisM);
+              metersToUv(
+                _laneVisM.xM + _laneVisM.tyM * v.laneOffsetM,
+                _laneVisM.yM - _laneVisM.txM * v.laneOffsetM,
+                _laneVisUv,
+              );
+              pos = { ...base, wx: _laneVisUv.u * worldW, wy: _laneVisUv.v * worldH };
+            }
+            const vehicleClass = v.vehicleClass || (v.kind === 'truck' ? 'truck' : (v.kind === 'van' ? 'van' : 'car'));
+            const corridor = v.corridor || (lane.isMotorway ? 'a3_motorway' : (rd.kind === 'seestrasse' ? 'seestrasse' : rd.kind));
             cars.push({
-              type: 'car',
+              type: vehicleClass,
+              vehicleClass,
+              corridor,
+              isRegionalTransit: !!v.isRegionalTransit,
               id: v.id,
               roadId: v.roadId,
               pos,
@@ -3765,6 +4621,8 @@ export function createTrafficSim(animData) {
     syncCitizenVehicles,
     getBusTelemetry,
     getPostalTelemetry,
+    getTransitTrafficTelemetry,
+    getTransitTelemetry: getTransitTrafficTelemetry,
     getActiveVehiclePositions,
     getSpatialGrid() {
       return spatialGrid;

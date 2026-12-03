@@ -41,6 +41,7 @@ from tests.lib.report import (
 TIER_SUITES: dict[int, List[Tuple[str, List[str], Path]]] = {
     1: [
         ("tier1_assets_data", [sys.executable], REPO_ROOT / "tests" / "tier1_assets_data.py"),
+        ("test_v15_citizens_data", [sys.executable], REPO_ROOT / "tests" / "test_v15_citizens_data.py"),
         ("tier1_browser_features", ["node"], REPO_ROOT / "tests" / "tier1_browser_features.mjs"),
     ],
     2: [
@@ -54,6 +55,7 @@ TIER_SUITES: dict[int, List[Tuple[str, List[str], Path]]] = {
         ("tier2_smoothness", ["node"], REPO_ROOT / "tests" / "tier2_smoothness.mjs"),
         ("tier2_v13_living", ["node"], REPO_ROOT / "tests" / "tier2_v13_living.mjs"),
         ("tier2_v14_simulation", ["node"], REPO_ROOT / "tests" / "tier2_v14_simulation.mjs"),
+        ("tier2_v15_reallife", ["node"], REPO_ROOT / "tests" / "tier2_v15_reallife.mjs"),
     ],
     3: [
         ("tier3_combinations", ["node"], REPO_ROOT / "tests" / "tier3_combinations.mjs"),

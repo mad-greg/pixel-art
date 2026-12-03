@@ -40,8 +40,23 @@ const DEFAULT_VESSEL_TELEMETRY = Object.freeze({
   maxSupSpeedMps: 0,
 });
 
+function createEmptyCitizensTelemetry() {
+  return {
+    total: 0,
+    activeOutdoor: 0,
+    indoor: 0,
+    offmap: 0,
+    idleSkipped: 0,
+    evaluatedPerFrame: 0,
+    byMode: { walk: 0, bike: 0, car: 0, bus: 0, train: 0, postal: 0, sports: 0 },
+    sample: () => null,
+    search: () => [],
+    select: () => null,
+  };
+}
+
 /**
- * Bootstrap a fully wired Kilchberg v14 living runtime.
+ * Bootstrap a fully wired Kilchberg v15 living runtime.
  * @param {object} [opts]
  * @param {object} [opts.specs]       Optional pre-built SpecRegistry
  * @param {object} [opts.clock]       Optional pre-built KilchbergClock
@@ -56,6 +71,7 @@ export function createKilchbergLivingRuntime(opts = {}) {
   const clock = safeOpts.clock || createKilchbergClock(safeOpts.clockOpts || {});
   const spatialGrid = safeOpts.spatialGrid || createSpatialGrid(16);
   const initialTSec = Number.isFinite(safeOpts.initialTSec) ? safeOpts.initialTSec : 0;
+  let lastWarmupJumpNonce = -1;
 
   if (engine && engine._ctx) {
     engine._ctx.specs = specs;
@@ -65,6 +81,9 @@ export function createKilchbergLivingRuntime(opts = {}) {
     }
     engine._ctx.shared.spatialGrid = spatialGrid;
     engine._ctx.clock = clock.sample(Date.now(), initialTSec);
+    if (engine._ctx.clock && Number.isFinite(engine._ctx.clock.jumpNonce)) {
+      lastWarmupJumpNonce = engine._ctx.clock.jumpNonce;
+    }
   }
 
   function getClockSnapshot(tSec = 0) {
@@ -116,12 +135,63 @@ export function createKilchbergLivingRuntime(opts = {}) {
     return { ...DEFAULT_VESSEL_TELEMETRY };
   }
 
+  function getCitizensTelemetry() {
+    const shared = engine && engine._ctx && engine._ctx.shared;
+    if (shared && shared.citizenSim && typeof shared.citizenSim.getTelemetry === 'function') {
+      return shared.citizenSim.getTelemetry();
+    }
+    if (shared && shared.citizensTelemetry && typeof shared.citizensTelemetry === 'object') {
+      return shared.citizensTelemetry;
+    }
+    return createEmptyCitizensTelemetry();
+  }
+
+  function getBusTelemetry() {
+    const shared = engine && engine._ctx && engine._ctx.shared;
+    if (shared && Array.isArray(shared.busTelemetry)) {
+      return shared.busTelemetry;
+    }
+    if (shared && shared.trafficSim && typeof shared.trafficSim.getBusTelemetry === 'function') {
+      return shared.trafficSim.getBusTelemetry();
+    }
+    return [];
+  }
+
+  function getPostalTelemetry() {
+    const shared = engine && engine._ctx && engine._ctx.shared;
+    if (shared && Array.isArray(shared.postalTelemetry)) {
+      return shared.postalTelemetry;
+    }
+    if (shared && shared.trafficSim && typeof shared.trafficSim.getPostalTelemetry === 'function') {
+      return shared.trafficSim.getPostalTelemetry();
+    }
+    return [];
+  }
+
   /**
    * Deterministically warm up coupled simulations (pedestrians <-> traffic) in 0.5 s steps
    * up to targetTSec so crosswalk yielding and vehicle/pedestrian avoidance co-evolve cleanly.
+   * Uses instant analytical seek when in manual time-travel mode, after a jumpNonce change,
+   * or when warmupOpts.analytical === true.
    */
-  function warmupToTime(targetTSec, mode) {
+  function warmupToTime(targetTSec, mode, warmupOpts = {}) {
     const safeTarget = Number.isFinite(targetTSec) ? Math.max(0, targetTSec) : 0;
+    const snap = clock && typeof clock.sample === 'function' ? clock.sample(Date.now(), safeTarget) : null;
+    const curJumpNonce = (snap && Number.isFinite(snap.jumpNonce)) ? snap.jumpNonce : lastWarmupJumpNonce;
+    const jumpChanged = lastWarmupJumpNonce >= 0 && curJumpNonce !== lastWarmupJumpNonce;
+    lastWarmupJumpNonce = curJumpNonce;
+
+    const isManual = !!(
+      (snap && snap.clockMode === 'manual')
+      || (clock && typeof clock.getMode === 'function' && clock.getMode() === 'manual')
+    );
+    const useAnalytical = !!(isManual || jumpChanged || (warmupOpts && warmupOpts.analytical === true));
+
+    if (useAnalytical) {
+      engine.update(safeTarget, 0.016, mode);
+      return;
+    }
+
     const stepSec = 0.5;
     if (safeTarget > stepSec) {
       const startSec = safeTarget > 120 ? (safeTarget - 30) : stepSec;
@@ -143,5 +213,8 @@ export function createKilchbergLivingRuntime(opts = {}) {
     getRailTelemetry,
     getSportsTelemetry,
     getVesselTelemetry,
+    getCitizensTelemetry,
+    getBusTelemetry,
+    getPostalTelemetry,
   };
 }

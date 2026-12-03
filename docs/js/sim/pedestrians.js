@@ -140,8 +140,8 @@ export function drawPedestrianEntity(targetCtx, cam, item, wScale, mode, tSec = 
 
   // Deterministic role-authentic accessories (hats, scarves, sun parasols, Lindt gold bags, jogger sweatbands)
   let hatCol = item.hatCol ? shadeHex(item.hatCol, 1.0, mode) : null;
-  let scarfCol = null;
-  let umbrellaCol = null;
+  let scarfCol = item.scarfCol ? shadeHex(item.scarfCol, 1.0, mode) : null;
+  let umbrellaCol = item.umbrellaCol ? shadeHex(item.umbrellaCol, 1.0, mode) : null;
   let sweatbandCol = null;
   let bagCol = item.bagCol || null;
 
@@ -149,13 +149,13 @@ export function drawPedestrianEntity(targetCtx, cam, item, wScale, mode, tSec = 
     sweatbandCol = '#f8fafc';
   } else if (item.role === 'lindt_visitor' && !bagCol && (idHash % 3 === 0)) {
     bagCol = shadeHex('#e5b94c', 1.05, mode);
-  } else if (!isNight && (item.role === 'seebad_bather' || item.role === 'village_walker') && (idHash % 9 === 0)) {
+  } else if (!umbrellaCol && !isNight && (item.role === 'seebad_bather' || item.role === 'village_walker') && (idHash % 9 === 0)) {
     const parasolPalette = ['#f43f5e', '#38bdf8', '#fbbf24', '#10b981'];
     umbrellaCol = shadeHex(parasolPalette[idHash % parasolPalette.length], 1.0, mode);
   } else if (!hatCol && (idHash % 5) === 1 && item.role !== 'schoolkid') {
     const hatPalette = ['#475569', '#78350f', '#1e293b', '#92400e'];
     hatCol = shadeHex(hatPalette[(idHash >>> 3) % hatPalette.length], 1.0, mode);
-  } else if ((isNight || mode === 'sunset') && (idHash % 4) === 2) {
+  } else if (!scarfCol && (isNight || mode === 'sunset') && (idHash % 4) === 2) {
     const scarfPalette = ['#dc2626', '#f59e0b', '#e2e8f0', '#0284c7'];
     scarfCol = shadeHex(scarfPalette[(idHash >>> 4) % scarfPalette.length], 1.0, mode);
   }
@@ -209,6 +209,12 @@ export function drawPedestrianEntity(targetCtx, cam, item, wScale, mode, tSec = 
 
   // Primary person
   drawMiniPersonV2(targetCtx, sx, sy, sBase, baseOpts);
+
+  // Crisp 2px pixel-art scarf accent at neck height when explicitly requested at lower zoom
+  if (item.scarfCol && scarfCol && px < 0.95) {
+    targetCtx.fillStyle = scarfCol;
+    targetCtx.fillRect(Math.round(sx - 1), Math.round(sy - 4.5 * px), 2, 1);
+  }
 
   // Dog walker: subtle leash + expressive trotting dog with wagging tail ahead
   if (item.hasDog) {
@@ -529,10 +535,13 @@ export function createPedestrianSim(animData) {
   const prevStopDwelling = new Map();
   let prevShipDocked = false;
 
-  // v14 spec-driven named inhabitants, clock, and vehicle safety state
+  // v14/v15 spec-driven named inhabitants, clock, spatial grid, and vehicle safety state
   let inhabitantSpecs = null;
   let clockSnapshot = null;
   let lastVehiclePositions = null;
+  let spatialGrid = null;
+  let extraPedestrianPositions = null;
+  const _vehQueryBuf = [];
 
   function getCurrentMinOfDay() {
     if (clockSnapshot && Number.isFinite(clockSnapshot.zurichSecOfDay)) {
@@ -601,11 +610,20 @@ export function createPedestrianSim(animData) {
     return map[activity] || String(activity || 'Walking').replace(/_/g, ' ');
   }
 
+  function hasActiveSpatialGrid() {
+    return !!(spatialGrid && typeof spatialGrid.queryRadius === 'function' && spatialGrid.getCount() > 0);
+  }
+
   function isOncomingVehicleUnsafeAt(u, v, radiusM = 16.0, nearOnly = false) {
-    if (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0) return false;
+    const useGrid = hasActiveSpatialGrid();
+    if (!useGrid && (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0)) return false;
     const pm = uvToMeters(u, v);
-    for (let i = 0; i < lastVehiclePositions.length; i++) {
-      const veh = lastVehiclePositions[i];
+    const hits = useGrid ? spatialGrid.queryRadius(pm.xM, pm.yM, radiusM + 10.0, 'veh', _vehQueryBuf) : null;
+    const count = useGrid ? hits.length : lastVehiclePositions.length;
+
+    for (let i = 0; i < count; i++) {
+      const veh = useGrid ? hits[i].data : lastVehiclePositions[i];
+      if (!veh || veh.isMotorway) continue;
       const dx = pm.xM - veh.xM;
       const dy = pm.yM - veh.yM;
       const maxR = radiusM + 0.5 * veh.lengthM;
@@ -627,18 +645,35 @@ export function createPedestrianSim(animData) {
   }
 
   function isVehicleOccupyingSpot(u, v) {
-    if (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0) return false;
+    const useGrid = hasActiveSpatialGrid();
+    if (!useGrid && (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0)) return false;
     const pm = uvToMeters(u, v);
-    for (let i = 0; i < lastVehiclePositions.length; i++) {
-      const veh = lastVehiclePositions[i];
+    const hits = useGrid ? spatialGrid.queryRadius(pm.xM, pm.yM, 12.0, 'veh', _vehQueryBuf) : null;
+    const count = useGrid ? hits.length : lastVehiclePositions.length;
+
+    for (let i = 0; i < count; i++) {
+      const veh = useGrid ? hits[i].data : lastVehiclePositions[i];
+      if (!veh || veh.isMotorway) continue;
       const dx = pm.xM - veh.xM;
       const dy = pm.yM - veh.yM;
       const maxR = 0.5 * veh.lengthM + 3.0;
       if (dx * dx + dy * dy > maxR * maxR) continue;
       const fwd = dx * veh.txM + dy * veh.tyM;
       const lat = Math.abs(-dx * veh.tyM + dy * veh.txM);
+      const isFeeder = !!(veh.roadKind === 'feeder' || (veh.id && String(veh.id).startsWith('feeder:')));
+      const isCitCar = !!(veh.kind === 'citizen_car' || (veh.id && String(veh.id).startsWith('cit_car:')));
       const isStopped = (veh.v || 0) < 0.45;
-      if (isStopped) {
+      if (isFeeder) {
+        // Stay strictly outside traffic.js's feeder clearance clamp (halfLen + 0.5, lat < 1.35) even when stopped
+        const fwdMax = isStopped ? 0.85 : 2.6;
+        if (fwd > -0.5 * veh.lengthM - 0.85 && fwd < 0.5 * veh.lengthM + fwdMax && lat < 1.55) {
+          return true;
+        }
+      } else if (isCitCar) {
+        if (fwd > -0.5 * veh.lengthM - 0.8 && fwd < 0.5 * veh.lengthM + 3.0 && lat < 1.45) {
+          return true;
+        }
+      } else if (isStopped) {
         // Yielding/stopped vehicle: only block the physical body so pedestrians cross cleanly without deadlocking
         if (fwd > -0.5 * veh.lengthM - 0.25 && fwd < 0.5 * veh.lengthM + 0.35 && lat < 1.05) {
           return true;
@@ -651,25 +686,33 @@ export function createPedestrianSim(animData) {
   }
 
   function findOverlappingVehicle(u, v, padFwd = 0.35, padLat = 1.35) {
-    if (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0) return null;
+    const useGrid = hasActiveSpatialGrid();
+    if (!useGrid && (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0)) return null;
     const pm = uvToMeters(u, v);
     let best = null;
     let bestPen = -1;
-    for (let i = 0; i < lastVehiclePositions.length; i++) {
-      const veh = lastVehiclePositions[i];
+    const hits = useGrid ? spatialGrid.queryRadius(pm.xM, pm.yM, padFwd + 12.0, 'veh', _vehQueryBuf) : null;
+    const count = useGrid ? hits.length : lastVehiclePositions.length;
+
+    for (let i = 0; i < count; i++) {
+      const veh = useGrid ? hits[i].data : lastVehiclePositions[i];
+      if (!veh || veh.isMotorway) continue;
       const halfLen = 0.5 * veh.lengthM;
+      const isFeeder = !!(veh.roadKind === 'feeder' || (veh.id && String(veh.id).startsWith('feeder:')));
+      const effPadFwd = isFeeder ? Math.max(padFwd, 0.85) : padFwd;
+      const effPadLat = isFeeder ? Math.max(padLat, 1.55) : padLat;
       const dx = pm.xM - veh.xM;
       const dy = pm.yM - veh.yM;
-      const maxR = halfLen + padFwd + 2.5;
+      const maxR = halfLen + effPadFwd + 2.5;
       if (dx * dx + dy * dy > maxR * maxR) continue;
       const fwd = dx * veh.txM + dy * veh.tyM;
       const signedLat = -dx * veh.tyM + dy * veh.txM;
       const lat = Math.abs(signedLat);
-      if (Math.abs(fwd) < halfLen + padFwd && lat < padLat) {
-        const pen = (padLat - lat) + (halfLen + padFwd - Math.abs(fwd));
+      if (Math.abs(fwd) < halfLen + effPadFwd && lat < effPadLat) {
+        const pen = (effPadLat - lat) + (halfLen + effPadFwd - Math.abs(fwd));
         if (pen > bestPen) {
           bestPen = pen;
-          best = { veh, xM: pm.xM, yM: pm.yM, fwd, signedLat, lat, halfLen };
+          best = { veh, xM: pm.xM, yM: pm.yM, fwd, signedLat, lat, halfLen, effPadLat };
         }
       }
     }
@@ -688,11 +731,11 @@ export function createPedestrianSim(animData) {
     if (!isGroundVehicleCheckable(ag)) return false;
     const hit = findOverlappingVehicle(ag.u, ag.v, 0.3, 1.35);
     if (!hit) return false;
-    const { veh, xM, yM, fwd, signedLat, lat, halfLen } = hit;
+    const { veh, xM, yM, fwd, signedLat, lat, halfLen, effPadLat } = hit;
     const sideSign = signedLat >= 0 ? 1 : -1;
     const nx = -veh.tyM;
     const ny = veh.txM;
-    const targetLat = 1.85;
+    const targetLat = Math.max(1.85, (effPadLat || 1.35) + 0.45);
     const shiftOut = Math.max(0.4, targetLat - lat);
     const shiftOpp = targetLat + lat;
     const fwdSign = fwd >= 0 ? 1 : -1;
@@ -721,7 +764,7 @@ export function createPedestrianSim(animData) {
   }
 
   function resolveAllVehicleOverlaps() {
-    if (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0) return;
+    if (!hasActiveSpatialGrid() && (!Array.isArray(lastVehiclePositions) || lastVehiclePositions.length === 0)) return;
     for (let pass = 0; pass < 2; pass++) {
       let anyEscaped = false;
       for (let i = 0; i < agents.length; i++) {
@@ -2437,6 +2480,11 @@ export function createPedestrianSim(animData) {
         onElevatedDeck: !!ag.onElevatedDeck,
       });
     }
+    if (Array.isArray(extraPedestrianPositions) && extraPedestrianPositions.length > 0) {
+      for (let i = 0; i < extraPedestrianPositions.length; i++) {
+        out.push(extraPedestrianPositions[i]);
+      }
+    }
     return out;
   }
 
@@ -2482,6 +2530,14 @@ export function createPedestrianSim(animData) {
     clockSnapshot = snap || null;
   }
 
+  function setSpatialGrid(grid) {
+    spatialGrid = grid || null;
+  }
+
+  function setExtraPedestrianPositions(list) {
+    extraPedestrianPositions = Array.isArray(list) ? list : null;
+  }
+
   return {
     updateToTime,
     getOccupiedCrosswalks,
@@ -2491,5 +2547,7 @@ export function createPedestrianSim(animData) {
     getActivePedestrianPositions,
     setInhabitantSpecs,
     setClockSnapshot,
+    setSpatialGrid,
+    setExtraPedestrianPositions,
   };
 }

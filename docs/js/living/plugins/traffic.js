@@ -27,6 +27,202 @@ import { drawMiniPerson } from '../draw.js';
 const CW_COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20'];
 const CW_HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const LOD_CAR_COLS = ['#e2e8f0', '#cbd5e1', '#94a3b8', '#475569', '#dc2626', '#2563eb', '#1e293b', '#f59e0b'];
+const TRUCK_LIVERIES = Object.freeze([
+  { box: '#f4f6f9', stripe: '#dc2626', cab: '#e2e8f0' }, // Crisp Swiss white + red stripe
+  { box: '#e2e8f0', stripe: '#2563eb', cab: '#cbd5e1' }, // Silver-grey + blue logistics stripe
+  { box: '#1d4ed8', stripe: '#f8fafc', cab: '#1e3a8a' }, // Swiss logistics blue
+  { box: '#c81e1e', stripe: '#f8fafc', cab: '#991b1b' }, // Swiss cargo red
+  { box: '#15803d', stripe: '#facc15', cab: '#166534' }, // Alpine green logistics
+]);
+
+/**
+ * Draw a 3D isometric Swiss LKW / box semi-truck (length ~11.2 m) with ground shadow,
+ * tractor cab, tinted windshield, roof wind deflector, logistics box trailer, wheels,
+ * and sunset/night headlight cones & red taillights.
+ */
+function draw3DTruck(targetCtx, cam, pos, colorIdx, wScale, mode, _tSec = 0, signals = null) {
+  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale);
+  const { proj, dirShade, s } = b;
+  if (s < 0.25) return;
+  if (b.cx < -80 || b.cx > cam.width + 80 || b.cy < -80 || b.cy > cam.height + 80) return;
+
+  const isNight = mode === 'night';
+  const isSunset = mode === 'sunset';
+  const liv = TRUCK_LIVERIES[Math.abs(colorIdx || 0) % TRUCK_LIVERIES.length];
+
+  const hl = 19.5;
+  const hw = 4.9;
+  const zBot = 1.6;
+  const zBoxBot = 2.6;
+  const zBoxTop = 12.6;
+  const zCabTop = 11.4;
+  const sideSign = b.ry >= 0 ? 1 : -1;
+  const frontVis = b.ty >= 0;
+  const endSign = frontVis ? 1 : -1;
+  const sideShade = dirShade(0, sideSign);
+  const endShade = dirShade(endSign, 0);
+  const outlineCol = isNight ? 'rgba(10,16,28,0.88)' : 'rgba(26,30,38,0.74)';
+  const lw = Math.max(0.7, Math.min(1.4, s * 0.45));
+
+  // 1. Soft ground shadow
+  const shOffX = 3.2 * s;
+  const shOffY = 2.4 * s;
+  const shPts = [
+    proj(hl + 1.4, -hw - 0.9, 0),
+    proj(hl + 1.4, hw + 0.9, 0),
+    proj(-hl - 1.4, hw + 0.9, 0),
+    proj(-hl - 1.4, -hw - 0.9, 0),
+  ].map(([x, y]) => [x + shOffX, y + shOffY]);
+  fillPoly(targetCtx, shPts, isNight ? 'rgba(6,10,20,0.62)' : 'rgba(18,24,34,0.42)');
+
+  // 2. Dark chassis & tires under trailer + tractor
+  const tireCol = shadeHex('#1f2937', 0.85, mode);
+  fillPoly(targetCtx, [
+    proj(-hl + 1.0, sideSign * hw, 0.5),
+    proj(hl - 1.0, sideSign * hw, 0.5),
+    proj(hl - 1.0, sideSign * hw, zBoxBot),
+    proj(-hl + 1.0, sideSign * hw, zBoxBot),
+  ], tireCol);
+  const wheelL = [-14.5, -9.5, 4.5, 14.5];
+  for (let wi = 0; wi < wheelL.length; wi++) {
+    const wl = wheelL[wi];
+    fillPoly(targetCtx, [
+      proj(wl - 1.6, sideSign * (hw + 0.15), 0.2),
+      proj(wl + 1.6, sideSign * (hw + 0.15), 0.2),
+      proj(wl + 1.6, sideSign * (hw + 0.15), 2.5),
+      proj(wl - 1.6, sideSign * (hw + 0.15), 2.5),
+    ], shadeHex('#111827', 0.9, mode));
+  }
+
+  // 3. Draw rear-to-front or front-to-rear depending on camera facing
+  const drawTrailer = () => {
+    const tL0 = -hl;
+    const tL1 = 8.4;
+    // Trailer visible side
+    fillPoly(targetCtx, [
+      proj(tL0, sideSign * hw, zBoxBot),
+      proj(tL1, sideSign * hw, zBoxBot),
+      proj(tL1, sideSign * hw, zBoxTop),
+      proj(tL0, sideSign * hw, zBoxTop),
+    ], shadeHex(liv.box, sideShade * 0.95, mode), outlineCol, lw);
+    // Swiss logistics side accent stripe
+    fillPoly(targetCtx, [
+      proj(tL0 + 1.2, sideSign * (hw + 0.05), 6.2),
+      proj(tL1 - 1.2, sideSign * (hw + 0.05), 6.2),
+      proj(tL1 - 1.2, sideSign * (hw + 0.05), 8.2),
+      proj(tL0 + 1.2, sideSign * (hw + 0.05), 8.2),
+    ], shadeHex(liv.stripe, sideShade * 0.98, mode));
+    // Trailer visible end (rear doors if facing rear, bulkhead if facing front)
+    const tEndL = frontVis ? tL1 : tL0;
+    fillPoly(targetCtx, [
+      proj(tEndL, -hw, zBoxBot),
+      proj(tEndL, hw, zBoxBot),
+      proj(tEndL, hw, zBoxTop),
+      proj(tEndL, -hw, zBoxTop),
+    ], shadeHex(liv.box, endShade * 0.88, mode), outlineCol, lw);
+    // Trailer roof
+    fillPoly(targetCtx, [
+      proj(tL0, -hw, zBoxTop),
+      proj(tL1, -hw, zBoxTop),
+      proj(tL1, hw, zBoxTop),
+      proj(tL0, hw, zBoxTop),
+    ], shadeHex('#f8fafc', 1.04, mode), outlineCol, lw * 0.8);
+  };
+
+  const drawCab = () => {
+    const cL0 = 9.4;
+    const cL1 = hl;
+    const cw = hw * 0.95;
+    // Cab visible side
+    fillPoly(targetCtx, [
+      proj(cL0, sideSign * cw, zBot),
+      proj(cL1, sideSign * cw, zBot),
+      proj(cL1 - 0.5, sideSign * cw, zCabTop),
+      proj(cL0, sideSign * cw, zCabTop),
+    ], shadeHex(liv.cab, sideShade * 0.94, mode), outlineCol, lw);
+    // Side cab window
+    fillPoly(targetCtx, [
+      proj(cL0 + 2.2, sideSign * (cw + 0.06), 6.4),
+      proj(cL1 - 1.0, sideSign * (cw + 0.06), 6.4),
+      proj(cL1 - 1.4, sideSign * (cw + 0.06), 10.2),
+      proj(cL0 + 2.2, sideSign * (cw + 0.06), 10.2),
+    ], isNight ? '#1e293b' : '#334155');
+    // Cab front/rear end
+    const cEndL = frontVis ? cL1 : cL0;
+    fillPoly(targetCtx, [
+      proj(cEndL, -cw, zBot),
+      proj(cEndL, cw, zBot),
+      proj(cEndL - (frontVis ? 0.5 : 0), cw, zCabTop),
+      proj(cEndL - (frontVis ? 0.5 : 0), -cw, zCabTop),
+    ], shadeHex(liv.cab, endShade * 0.92, mode), outlineCol, lw);
+    if (frontVis) {
+      // Tinted front windshield
+      fillPoly(targetCtx, [
+        proj(cL1 - 0.15, -cw * 0.84, 6.2),
+        proj(cL1 - 0.15, cw * 0.84, 6.2),
+        proj(cL1 - 0.45, cw * 0.80, 10.3),
+        proj(cL1 - 0.45, -cw * 0.80, 10.3),
+      ], isNight ? '#1e293b' : '#475569');
+      // Dark radiator grille
+      fillPoly(targetCtx, [
+        proj(cL1 + 0.05, -cw * 0.72, 2.5),
+        proj(cL1 + 0.05, cw * 0.72, 2.5),
+        proj(cL1 + 0.05, cw * 0.72, 5.2),
+        proj(cL1 + 0.05, -cw * 0.72, 5.2),
+      ], shadeHex('#1f2937', endShade, mode));
+    }
+    // Cab roof + aerodynamic wind deflector
+    fillPoly(targetCtx, [
+      proj(cL0, -cw, zCabTop),
+      proj(cL1 - 0.5, -cw, zCabTop),
+      proj(cL1 - 0.5, cw, zCabTop),
+      proj(cL0, cw, zCabTop),
+    ], shadeHex(liv.cab, 1.06, mode), outlineCol, lw * 0.8);
+    fillPoly(targetCtx, [
+      proj(cL0, -cw * 0.88, zBoxTop),
+      proj(cL0 + 3.8, -cw * 0.82, zCabTop),
+      proj(cL0 + 3.8, cw * 0.82, zCabTop),
+      proj(cL0, cw * 0.88, zBoxTop),
+    ], shadeHex('#f1f5f9', 1.02, mode));
+  };
+
+  if (frontVis) {
+    drawTrailer();
+    drawCab();
+  } else {
+    drawCab();
+    drawTrailer();
+  }
+
+  // 4. Sunset / Night headlights & red taillights
+  const braking = !!(signals && signals.braking);
+  if (isNight || isSunset) {
+    const dim = (signals && typeof signals.headlightDim === 'number') ? signals.headlightDim : 1.0;
+    const beamA = (isNight ? 0.24 : 0.14) * dim;
+    const beamLen = isNight ? 28.0 : 18.0;
+    fillPoly(targetCtx, [
+      proj(hl, -hw * 0.75, 1.8),
+      proj(hl, hw * 0.75, 1.8),
+      proj(hl + beamLen, hw * 1.9, 0.2),
+      proj(hl + beamLen, -hw * 1.9, 0.2),
+    ], `rgba(255, 245, 200, ${beamA.toFixed(3)})`);
+
+    const hlL = proj(hl + 0.2, -hw * 0.7, 2.8);
+    const hlR = proj(hl + 0.2, hw * 0.7, 2.8);
+    const hSz = Math.max(1.5, 1.2 * s);
+    targetCtx.fillStyle = '#fef9c3';
+    targetCtx.fillRect(hlL[0] - hSz * 0.5, hlL[1] - hSz * 0.5, hSz, hSz);
+    targetCtx.fillRect(hlR[0] - hSz * 0.5, hlR[1] - hSz * 0.5, hSz, hSz);
+  }
+  if (isNight || isSunset || braking) {
+    const tlL = proj(-hl - 0.2, -hw * 0.72, 3.0);
+    const tlR = proj(-hl - 0.2, hw * 0.72, 3.0);
+    const tSz = Math.max(1.5, (braking ? 1.5 : 1.1) * s);
+    targetCtx.fillStyle = braking ? '#ff2424' : '#ef4444';
+    targetCtx.fillRect(tlL[0] - tSz * 0.5, tlL[1] - tSz * 0.5, tSz, tSz);
+    targetCtx.fillRect(tlR[0] - tSz * 0.5, tlR[1] - tSz * 0.5, tSz, tSz);
+  }
+}
 
 /**
  * Draw a 3D isometric Swiss Post 3-wheel electric letter scooter (KYBURZ DXP)
@@ -232,6 +428,7 @@ export function createTrafficPlugin() {
       );
       ctx.shared.busTelemetry = trafficSim.getBusTelemetry();
       ctx.shared.postalTelemetry = trafficSim.getPostalTelemetry();
+      ctx.shared.transitTrafficTelemetry = trafficSim.getTransitTrafficTelemetry();
     },
 
     getDrawables(cam, ctx) {
@@ -344,35 +541,75 @@ export function createTrafficPlugin() {
         }
       }
 
-      // 2. Passenger Cars & Swiss Delivery Vans (extraVertPx = 3.0)
+      // 2. Passenger Cars, Swiss Delivery Vans & A3 Motorway Trucks (viewport-culled)
+      const hasCamViewport = !!(cam && typeof cam.scale === 'number' && typeof cam.width === 'number' && typeof cam.height === 'number');
+      const cullMargin = Math.max(64, 48 * s);
+
       for (let i = 0; i < veh.cars.length; i++) {
         const cItem = veh.cars[i];
         if (!hasDepth && cItem.pos.occ) continue;
         counts.cars++;
+
+        if (hasCamViewport) {
+          let sx;
+          let sy;
+          if (typeof cam.worldToScreen === 'function') {
+            const pt = cam.worldToScreen(cItem.pos.wx, cItem.pos.wy);
+            sx = pt.x;
+            sy = pt.y;
+          } else {
+            sx = cItem.pos.wx * cam.scale + cam.offsetX;
+            sy = cItem.pos.wy * cam.scale + cam.offsetY;
+          }
+          if (sx < -cullMargin || sx > cam.width + cullMargin || sy < -cullMargin || sy > cam.height + cullMargin) {
+            continue;
+          }
+        }
+
         const sig = cItem.signals || {};
-        const isMotorway = !!(cItem.id && cItem.id.includes('motorway'));
+        const isMotorway = cItem.corridor === 'a3_motorway' || !!(cItem.id && cItem.id.includes('motorway'));
+        const isTruck = cItem.vehicleClass === 'truck' || cItem.type === 'truck';
+        const isVan = cItem.vehicleClass === 'van' || cItem.type === 'van' || !!sig.isDeliveryStop;
+        const isSeestrasseTransit = !!(cItem.isRegionalTransit && cItem.corridor === 'seestrasse');
         const roadLabel = formatRoadName(cItem.roadId || (isMotorway ? 'a3_motorway' : 'seestrasse'));
+        const speedKmh = typeof sig.speedKmh === 'number' ? Math.round(sig.speedKmh) : Math.round((sig.speedRatio || 0) * 50);
+
+        let defaultTitle;
+        let vehicleTypeLabel;
+        if (isMotorway) {
+          defaultTitle = isTruck ? 'A3 Motorway Truck' : (isVan ? 'A3 Motorway Van' : 'A3 Motorway Car');
+          vehicleTypeLabel = isTruck ? 'Heavy Truck (LKW)' : (isVan ? 'Delivery Van' : 'Highway Passenger Car');
+        } else if (isSeestrasseTransit) {
+          defaultTitle = isVan ? 'Seestrasse Transit Van' : 'Seestrasse Transit Car';
+          vehicleTypeLabel = isVan ? 'Regional Delivery Van' : 'Regional Transit Car';
+        } else {
+          defaultTitle = `Local Traffic · ${roadLabel}`;
+          vehicleTypeLabel = isVan ? 'Delivery Van' : 'Passenger Vehicle';
+        }
+
         inspectables.push({
           kind: 'car',
           id: cItem.id,
           wx: cItem.pos.wx,
           wy: cItem.pos.wy,
-          radiusCss: 10,
-          title: cItem.tripLabel || `Local Traffic · ${roadLabel}`,
+          radiusCss: isTruck ? 13 : 10,
+          title: cItem.tripLabel || defaultTitle,
           sub: sig.isDeliveryStop
             ? 'Curbside delivery pause (hazard flashers)'
-            : (sig.braking ? 'Braking / yielding to traffic or zebra crossing' : `En route along ${roadLabel}`),
+            : (sig.braking ? 'Braking / yielding to traffic or zebra crossing' : `En route along ${isMotorway ? 'A3 Motorway' : roadLabel}`),
           specs: [
-            ['Type', sig.isDeliveryStop ? 'Delivery Van' : 'Passenger Vehicle'],
+            ['Type', vehicleTypeLabel],
             ['Status', sig.isDeliveryStop ? 'Delivery Stop' : (sig.braking ? 'Yielding / Braking' : 'Cruising')],
-            ['Speed', `${Math.round((sig.speedRatio || 0) * 50)} km/h`],
+            ['Speed', `${speedKmh} km/h`],
             ['Corridor', isMotorway ? 'A3 Motorway' : roadLabel],
           ],
         });
 
         if (s < 0.35) {
           // Lightweight Fit-zoom LOD marker (skips offscreen depthMasked readbacks at s < 0.35)
-          const col = LOD_CAR_COLS[Math.abs(cItem.colorIdx || 0) % LOD_CAR_COLS.length];
+          const col = isTruck
+            ? TRUCK_LIVERIES[Math.abs(cItem.colorIdx || 0) % TRUCK_LIVERIES.length].box
+            : LOD_CAR_COLS[Math.abs(cItem.colorIdx || 0) % LOD_CAR_COLS.length];
           drawables.push({
             layer: 'ground_y',
             sortY: cItem.pos.wy,
@@ -380,9 +617,9 @@ export function createTrafficPlugin() {
             draw(targetCtx, drawCam) {
               const sx = cItem.pos.wx * drawCam.scale + drawCam.offsetX;
               const sy = cItem.pos.wy * drawCam.scale + drawCam.offsetY;
-              if (sx < -12 || sx > drawCam.width + 12 || sy < -12 || sy > drawCam.height + 12) return;
-              const w = Math.max(2, Math.round(5.0 * s));
-              const h = Math.max(2, Math.round(3.2 * s));
+              if (sx < -16 || sx > drawCam.width + 16 || sy < -16 || sy > drawCam.height + 16) return;
+              const w = Math.max(isTruck ? 4 : 2, Math.round((isTruck ? 9.5 : 5.0) * s));
+              const h = Math.max(2, Math.round((isTruck ? 3.8 : 3.2) * s));
               const x0 = Math.round(sx - w * 0.5);
               const y0 = Math.round(sy - h * 0.5);
               targetCtx.fillStyle = col;
@@ -398,11 +635,17 @@ export function createTrafficPlugin() {
           const aty = Math.abs(cItem.pos.ty);
           const nExtra = isNight ? 24 * wScale : (isSunset ? 16 * wScale : 4 * wScale);
           const yExtra = isNight ? 14 * wScale : (isSunset ? 10 * wScale : 2 * wScale);
-          const bounds = {
-            ex: (atx * 12 + 7) * wScale + nExtra,
-            eyUp: (aty * 12 + 11) * wScale + yExtra,
-            eyDn: (aty * 12 + 6) * wScale + yExtra,
-          };
+          const bounds = isTruck
+            ? {
+              ex: (atx * 22 + 9) * wScale + nExtra,
+              eyUp: (aty * 22 + 15) * wScale + yExtra,
+              eyDn: (aty * 22 + 8) * wScale + yExtra,
+            }
+            : {
+              ex: (atx * 12 + 7) * wScale + nExtra,
+              eyUp: (aty * 12 + 11) * wScale + yExtra,
+              eyDn: (aty * 12 + 6) * wScale + yExtra,
+            };
 
           drawables.push({
             layer: 'ground_y',
@@ -412,9 +655,13 @@ export function createTrafficPlugin() {
             wy: cItem.pos.wy,
             bounds,
             d16: cItem.pos.d16,
-            extraVertPx: 3.0,
+            extraVertPx: isTruck ? 4.5 : 3.0,
             draw(targetCtx, drawCam) {
-              draw3DCar(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, cItem.signals);
+              if (isTruck) {
+                draw3DTruck(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, cItem.signals);
+              } else {
+                draw3DCar(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, cItem.signals);
+              }
             },
           });
         }
@@ -756,7 +1003,7 @@ export function createTrafficPlugin() {
 
       for (let i = 0; i < veh.cars.length; i++) {
         const c = veh.cars[i];
-        const isMotorway = !!(c.id && c.id.includes('motorway'));
+        const isMotorway = c.corridor === 'a3_motorway' || !!(c.id && c.id.includes('motorway'));
         const spd = (c.signals && typeof c.signals.speedRatio === 'number') ? c.signals.speedRatio : 0.7;
         signals.push({
           channel: isMotorway ? 'traffic' : 'town_traffic',
@@ -790,6 +1037,14 @@ export function createTrafficPlugin() {
 
     getPostalTelemetry() {
       return trafficSim ? trafficSim.getPostalTelemetry() : [];
+    },
+
+    getTransitTrafficTelemetry() {
+      return trafficSim ? trafficSim.getTransitTrafficTelemetry() : null;
+    },
+
+    getTransitTelemetry() {
+      return trafficSim ? trafficSim.getTransitTrafficTelemetry() : null;
     },
 
     destroy() {
