@@ -331,6 +331,8 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
     const vMask = new Uint8Array(total);
     const cMask = new Uint8Array(total);
     const sMask = new Uint8Array(total);
+    const occRun = new Uint16Array(w);
+    const canopyRun = new Uint16Array(w);
 
     const { hasWaterMask, hasOccMask, sampleWater, sampleOcc } = resolveMaskAccessors(masks);
 
@@ -360,13 +362,78 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
         const cls = classifyDayPixel(r, g, b, isWater, isOcc);
         vMask[idx] = cls.veg;
         cMask[idx] = cls.canopy;
-        sMask[idx] = cls.snow;
+
+        if (isOcc) {
+          occRun[x]++;
+        } else {
+          occRun[x] = 0;
+        }
+        if (cls.canopy > 0) {
+          canopyRun[x]++;
+        } else {
+          canopyRun[x] = 0;
+        }
+
+        // Top-surface-only snow filter (calibrated to 1748x768 overview pixel scale):
+        // Never paint snow onto vertical building facades or the sides of trees.
+        let snowVal = 0;
+        if (!isWater) {
+          if (cls.canopy > 0) {
+            // Only the top-most rim (1 px at overview scale) of tree crowns catches snow
+            if (canopyRun[x] <= 1) {
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              snowVal = luma >= 95 ? 165 : 0;
+            }
+          } else if (isOcc) {
+            // Building pixels: only the top roof cap (<=2 px at overview scale), NEVER facades
+            const isWarmRoof = (r > b + 16) && (r > g + 4);
+            const run = occRun[x];
+            if (run <= 2 || (isWarmRoof && run <= 3)) {
+              const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+              snowVal = luma >= 85 ? 175 : 0;
+            }
+          } else if (cls.veg > 0) {
+            // Horizontal grass, meadows & parks
+            const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+            snowVal = luma < 68 ? 95 : 225;
+          } else {
+            // Horizontal roads, sidewalks & plazas: light semitransparent winter dusting
+            snowVal = 130;
+          }
+        }
+
+        sMask[idx] = snowVal;
 
         if (cls.veg > 0) vCount++;
         if (cls.canopy > 0) cCount++;
-        if (cls.snow > 0) sCount++;
+        if (snowVal > 0) sCount++;
       }
     }
+
+    // Gentle 3x3 feathering pass on sMask (keeping water & deep facade interiors at 0)
+    // Eliminates giant blocky pixel steps when zoomed in to 2x-4x.
+    const smoothSnow = new Uint8Array(total);
+    for (let y = 1; y < h - 1; y++) {
+      const rowOff = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = rowOff + x;
+        // Preserve hard zero on water and deep occluded walls
+        if (sMask[idx] === 0 && vMask[idx] === 0) {
+          // Only lightly feather right at roof/ground borders
+          const nb = (sMask[idx - 1] + sMask[idx + 1] + sMask[idx - w] + sMask[idx + w]) >> 2;
+          smoothSnow[idx] = nb > 160 ? (nb >> 2) : 0;
+          continue;
+        }
+        const sum =
+          sMask[idx] * 4 +
+          sMask[idx - 1] * 2 + sMask[idx + 1] * 2 +
+          sMask[idx - w] * 2 + sMask[idx + w] * 2 +
+          sMask[idx - w - 1] + sMask[idx - w + 1] +
+          sMask[idx + w - 1] + sMask[idx + w + 1];
+        smoothSnow[idx] = sum >> 4;
+      }
+    }
+    sMask.set(smoothSnow);
 
     width = w;
     height = h;
@@ -490,20 +557,20 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
           const sVal = snowMask[idx];
           if (sVal > 0) {
             const cov = (sVal / 255) * snowCover;
-            // Multi-octave organic snow drift field (no harsh 2x2 checkerboard static)
+            // Multi-octave organic snow drift field
             const macro = smoothNoise2D(x, y, 22, 0x31a5);
             const meso = smoothNoise2D(x, y, 6, 0x7c91);
             const drift = macro * 0.68 + meso * 0.32;
-            const threshold = 0.18 + drift * 0.42;
-            const depth = (cov - threshold * (1 - snowCover * 0.48)) / 0.36;
+            const threshold = 0.14 + drift * 0.36;
+            const depth = (cov - threshold * (1 - snowCover * 0.55)) / 0.34;
             if (depth > 0.04) {
               const t = depth >= 1 ? 1 : depth * depth * (3 - 2 * depth);
-              // Cool alpine shadow fringe on shallow drift edges, crisp bright white on deeper snow
               const edgeBlue = 1 - t;
-              const sr = Math.round(snowR - edgeBlue * (mode === 'night' ? 18 : 24));
-              const sg = Math.round(snowG - edgeBlue * (mode === 'night' ? 10 : 12));
+              const sr = Math.round(snowR - edgeBlue * (mode === 'night' ? 16 : 20));
+              const sg = Math.round(snowG - edgeBlue * (mode === 'night' ? 8 : 10));
               const sb = Math.min(255, Math.round(snowB + edgeBlue * (mode === 'night' ? 4 : 3)));
-              const maxAlpha = sVal >= 200 ? 0.62 : 0.48;
+              // Semitransparent snow: meadows ~0.56, roof/tree tops ~0.50, roads ~0.28
+              const maxAlpha = sVal >= 210 ? 0.56 : (sVal >= 170 ? 0.50 : 0.28);
               outR = sr;
               outG = sg;
               outB = sb;
@@ -561,6 +628,8 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
     if (!hasColor && !hasAccent) return;
 
     ctx2d.save();
+    ctx2d.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx2d) ctx2d.imageSmoothingQuality = 'high';
     if (hasColor && colorCanvas) {
       ctx2d.globalCompositeOperation = 'color';
       ctx2d.drawImage(colorCanvas, dx, dy, dw, dh);
