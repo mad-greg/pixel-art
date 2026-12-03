@@ -3169,7 +3169,10 @@ export function createTrafficSim(animData) {
       const n = pts.length;
       const i0 = Math.min(n - 2, Math.floor(frac * (n - 1)));
       const d16 = pts[i0] && typeof pts[i0][3] === 'number' ? pts[i0][3] : 32000;
-      return { u: out.u, v: out.vCoord, xM: out.xM, yM: out.yM, txM: out.txM, tyM: out.tyM, d16, pts, frac };
+      const pA = pts[i0];
+      const pB = pts[i0 + 1];
+      const headingRad = (pA && pB) ? Math.atan2(pB[1] - pA[1], pB[0] - pA[0]) : 0;
+      return { u: out.u, v: out.vCoord, xM: out.xM, yM: out.yM, txM: out.txM, tyM: out.tyM, headingRad, d16, pts, frac };
     }
     if (typeof trip.u === 'number' && typeof trip.v === 'number' && Number.isFinite(trip.u) && Number.isFinite(trip.v)) {
       const mPos = uvToMeters(trip.u, trip.v);
@@ -3183,6 +3186,9 @@ export function createTrafficSim(animData) {
         txM = Math.cos(trip.headingRad);
         tyM = Math.sin(trip.headingRad);
       }
+      const headingRad = (typeof trip.headingRad === 'number' && Number.isFinite(trip.headingRad))
+        ? trip.headingRad
+        : null;
       return {
         u: trip.u,
         v: trip.v,
@@ -3190,6 +3196,7 @@ export function createTrafficSim(animData) {
         yM: mPos.yM,
         txM,
         tyM,
+        headingRad,
         d16: typeof trip.d16 === 'number' ? trip.d16 : 32000,
         pts: null,
         frac: typeof trip.frac === 'number' ? trip.frac : 0.5,
@@ -3244,6 +3251,7 @@ export function createTrafficSim(animData) {
           yM: ev.yM,
           txM: ev.txM,
           tyM: ev.tyM,
+          headingRad: ev.headingRad,
           d16: ev.d16,
           pts: ev.pts,
           frac: ev.frac,
@@ -3296,6 +3304,7 @@ export function createTrafficSim(animData) {
           yM: ev.yM,
           txM: ev.txM,
           tyM: ev.tyM,
+          headingRad: ev.headingRad,
           d16: ev.d16,
           pts: ev.pts,
           frac: ev.frac,
@@ -4358,6 +4367,21 @@ export function createTrafficSim(animData) {
       }
     }
 
+    const computeScreenTangent = (veh) => {
+      if (typeof veh.headingRad === 'number' && Number.isFinite(veh.headingRad)) {
+        const gx = Math.cos(veh.headingRad) * worldW;
+        const gy = Math.sin(veh.headingRad) * worldH;
+        const mag = Math.hypot(gx, gy) || 1;
+        return { tx: gx / mag, ty: gy / mag };
+      }
+      // Fallback: project a 1-meter step along (txM, tyM) from LV95 meters back into screen UV space
+      const p1 = metersToUv(veh.xM + veh.txM, veh.yM + veh.tyM);
+      const gx = (p1.u - veh.u) * worldW;
+      const gy = (p1.v - veh.vCoord) * worldH;
+      const mag = Math.hypot(gx, gy) || 1;
+      return { tx: gx / mag, ty: gy / mag };
+    };
+
     const drawCitizenCars = [];
     for (let i = 0; i < citizenCars.length; i++) {
       const cc = citizenCars[i];
@@ -4367,14 +4391,12 @@ export function createTrafficSim(animData) {
         pos = samplePathAt(cc.pts, cc.frac, worldW, worldH, 2);
       }
       if (!pos) {
-        const isoTx = cc.txM;
-        const isoTy = cc.tyM * 0.55;
-        const mag = Math.hypot(isoTx, isoTy) || 1;
+        const tan = computeScreenTangent(cc);
         pos = {
           wx: cc.u * worldW,
           wy: cc.vCoord * worldH,
-          tx: isoTx / mag,
-          ty: isoTy / mag,
+          tx: tan.tx,
+          ty: tan.ty,
           occ: false,
           d16: cc.d16 || 32000,
         };
@@ -4410,14 +4432,12 @@ export function createTrafficSim(animData) {
         pos = samplePathAt(cb.pts, cb.frac, worldW, worldH, 2);
       }
       if (!pos) {
-        const isoTx = cb.txM;
-        const isoTy = cb.tyM * 0.55;
-        const mag = Math.hypot(isoTx, isoTy) || 1;
+        const tan = computeScreenTangent(cb);
         pos = {
           wx: cb.u * worldW,
           wy: cb.vCoord * worldH,
-          tx: isoTx / mag,
-          ty: isoTy / mag,
+          tx: tan.tx,
+          ty: tan.ty,
           occ: false,
           d16: cb.d16 || 32000,
         };

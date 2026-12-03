@@ -239,7 +239,7 @@ function findNearestFracOnPts(pts, tu, tv) {
  * rear salt spreader hopper, flashing amber beacon, and pixel snow-spray plume.
  */
 function draw3DSnowplow(targetCtx, cam, pos, wScale, mode, tSec) {
-  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale);
+  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale * 1.38);
   const { proj, dirShade, s } = b;
   if (s < 0.25) return;
 
@@ -376,7 +376,7 @@ function draw3DSnowplow(targetCtx, cam, pos, wScale, mode, tSec) {
  * white/green compactor body, rear hopper, and hazard blinkers when dwelling.
  */
 function draw3DGarbageTruck(targetCtx, cam, pos, wScale, mode, tSec, dwelling) {
-  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale);
+  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale * 1.35);
   const { proj, dirShade, s } = b;
   if (s < 0.25) return;
 
@@ -475,7 +475,7 @@ function draw3DGarbageTruck(targetCtx, cam, pos, wScale, mode, tSec, dwelling) {
  * visibly rotating front circular side-brushes, and subtle amber beacon.
  */
 function draw3DStreetSweeper(targetCtx, cam, pos, wScale, mode, tSec) {
-  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale);
+  const b = makeScreenIsoBasis(cam, pos.wx, pos.wy, pos.tx, pos.ty, wScale * 1.45);
   const { proj, dirShade, s } = b;
   if (s < 0.25) return;
 
