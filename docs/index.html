@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=14.0" />
+  <link rel="stylesheet" href="styles.css?v=15.0" />
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -85,19 +85,70 @@
         </svg>
       </div>
 
-      <div id="kilchberg-clock" class="kilchberg-clock viewport-ui" data-clock-hud role="region" aria-label="Kilchberg real-time clock">
-        <button id="clock-pill-toggle" class="clock-pill-btn" type="button" aria-expanded="false" title="Kilchberg live time — click to scrub time of day">
-          <span id="clock-dot" class="clock-dot live" aria-hidden="true"></span>
-          <span class="clock-place">Kilchberg</span>
-          <span id="clock-time" class="clock-time">--:--</span>
-          <span id="clock-tz" class="clock-tz">CET</span>
-        </button>
+      <div id="kilchberg-clock" class="kilchberg-clock viewport-ui" data-clock-hud role="region" aria-label="Kilchberg real-time clock and weather">
+        <div class="hud-pill-row">
+          <button id="clock-pill-toggle" class="clock-pill-btn" type="button" aria-expanded="false" title="Kilchberg live time — click for time-travel controls">
+            <span id="clock-dot" class="clock-dot live" aria-hidden="true"></span>
+            <span class="clock-place">Kilchberg</span>
+            <span id="clock-time" class="clock-time">--:--</span>
+            <span id="clock-tz" class="clock-tz">CET</span>
+            <span id="clock-speed-badge" class="clock-speed-badge hidden"></span>
+          </button>
+          <button id="weather-pill-toggle" class="clock-pill-btn weather-pill-btn" type="button" aria-expanded="false" title="Kilchberg season &amp; weather — click to preview seasons or weather">
+            <span id="weather-season-label" class="weather-season-label">Summer</span>
+            <span class="weather-sep" aria-hidden="true">·</span>
+            <span id="weather-cond-label" class="weather-cond-label">Sunny</span>
+          </button>
+          <button id="btn-timelapse" class="clock-pill-btn timelapse-pill-btn" type="button" aria-pressed="false" title="Run 24-hour Kilchberg time-lapse sweep (~30s)">24h</button>
+        </div>
+
         <div id="clock-scrub-panel" class="clock-scrub-panel hidden">
-          <div class="clock-scrub-row">
-            <span class="clock-scrub-label">Time</span>
-            <input id="clock-scrub" type="range" min="0" max="1439" step="1" value="720" aria-label="Scrub Kilchberg time of day" />
-            <button id="btn-clock-live" class="clock-live-btn" type="button" title="Return to live Europe/Zurich time">Live</button>
+          <div class="clock-speed-row" role="group" aria-label="Time-travel speed">
+            <button class="clock-mini-btn" type="button" data-clock-speed="-60" title="Rewind 60×">−60×</button>
+            <button class="clock-mini-btn" type="button" data-clock-speed="-10" title="Rewind 10×">−10×</button>
+            <button class="clock-mini-btn" type="button" data-clock-speed="-1" title="Rewind 1×">−1×</button>
+            <button class="clock-mini-btn" type="button" data-clock-speed="0" title="Pause time">❚❚</button>
+            <button class="clock-mini-btn active" type="button" data-clock-speed="1" title="Play 1×">1×</button>
+            <button class="clock-mini-btn" type="button" data-clock-speed="10" title="Fast-forward 10×">10×</button>
+            <button class="clock-mini-btn" type="button" data-clock-speed="60" title="Fast-forward 60×">60×</button>
           </div>
+          <div class="clock-scrub-row">
+            <span class="clock-scrub-label">Hour</span>
+            <input id="clock-scrub" type="range" min="0" max="1439" step="1" value="720" aria-label="Scrub Kilchberg time of day" />
+            <button id="btn-clock-live" class="clock-live-btn" type="button" title="Return to Kilchberg Present (live Europe/Zurich time)">Present</button>
+          </div>
+          <div class="clock-dow-row" role="group" aria-label="Day type">
+            <span class="clock-scrub-label">Day</span>
+            <div class="clock-chip-group">
+              <button class="clock-mini-btn active" type="button" data-dow-override="auto">Auto</button>
+              <button class="clock-mini-btn" type="button" data-dow-override="weekday">Weekday</button>
+              <button class="clock-mini-btn" type="button" data-dow-override="weekend">Weekend</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="weather-override-panel" class="clock-scrub-panel weather-override-panel hidden" role="group" aria-label="Season and weather overrides">
+          <div class="clock-dow-row">
+            <span class="clock-scrub-label">Season</span>
+            <div class="clock-chip-group">
+              <button class="clock-mini-btn active" type="button" data-season-override="auto">Auto</button>
+              <button class="clock-mini-btn" type="button" data-season-override="spring">Spring</button>
+              <button class="clock-mini-btn" type="button" data-season-override="summer">Summer</button>
+              <button class="clock-mini-btn" type="button" data-season-override="autumn">Autumn</button>
+              <button class="clock-mini-btn" type="button" data-season-override="winter">Winter</button>
+            </div>
+          </div>
+          <div class="clock-dow-row">
+            <span class="clock-scrub-label">Sky</span>
+            <div class="clock-chip-group">
+              <button class="clock-mini-btn active" type="button" data-weather-override="live">Live</button>
+              <button class="clock-mini-btn" type="button" data-weather-override="sunny">Sunny</button>
+              <button class="clock-mini-btn" type="button" data-weather-override="cloudy">Cloudy</button>
+              <button class="clock-mini-btn" type="button" data-weather-override="rain">Rain</button>
+              <button class="clock-mini-btn" type="button" data-weather-override="snow">Snow</button>
+            </div>
+          </div>
+          <div id="weather-meta" class="weather-meta">Kilchberg ZH · Live</div>
         </div>
       </div>
 
@@ -153,6 +204,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=14.0"></script>
+  <script type="module" src="app.js?v=15.0"></script>
 </body>
 </html>

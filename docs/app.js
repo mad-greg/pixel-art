@@ -4,6 +4,10 @@ import { createTileManager } from './js/tiles.js';
 import { createDepthManager } from './js/render/depth.js';
 import { evalBellState } from './js/sim/schedule.js';
 import { createKilchbergLivingRuntime } from './js/living/index.js';
+import { createWeatherService } from './js/living/weather.js';
+import { createSurroundingsRenderer } from './js/render/surroundings.js';
+import { createSeasonOverlay } from './js/render/seasons.js';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -26,7 +30,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
     ? (['day', 'sunset', 'night'].includes(rawModeParam) ? rawModeParam : 'day')
     : null;
 
-  const ASSET_VER = '14.0';
+  const ASSET_VER = '15.0';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -38,6 +42,10 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
   const overviewImages = {};
   const tileManifests = {};   // mode -> { width, height, tileSize, cols, rows, mpp, z1? } | null
   const depthMgr = createDepthManager();
+  const weatherService = createWeatherService({ deterministic: fixedAnimTime !== null });
+  const surroundingsRenderer = createSurroundingsRenderer();
+  const seasonOverlay = createSeasonOverlay();
+  const surroundingsBuiltModes = new Set();
 
   function formatMppCm(mpp) {
     return `${(mpp * 100).toFixed(1).replace(/\.0$/, '')} cm/px`;
@@ -67,6 +75,14 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
     }
   }
   const initClockSnap = livingRuntime.getClockSnapshot(fixedAnimTime !== null ? fixedAnimTime : 0);
+  const initWeatherSnap = weatherService.getSnapshot(initClockSnap);
+  if (livingEngine._ctx) {
+    livingEngine._ctx._weatherSource = weatherService;
+    livingEngine._ctx.weather = initWeatherSnap;
+    if (livingEngine._ctx.shared) {
+      livingEngine._ctx.shared.weather = initWeatherSnap;
+    }
+  }
   let livingInitialized = false;
   let liveAnimSec = 0;
 
@@ -211,25 +227,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
   }
 
   function clampOffsets() {
-    const { width, height } = getWorldSize();
-    const scaledW = width * camState.scale;
-    const scaledH = height * camState.scale;
-    const marginX = Math.max(120, canvas.width * 0.25);
-    const marginY = Math.max(120, canvas.height * 0.25);
-    const minX = canvas.width - scaledW - marginX;
-    const maxX = marginX;
-    const minY = canvas.height - scaledH - marginY;
-    const maxY = marginY;
-    if (scaledW + marginX * 2 <= canvas.width) {
-      camState.offsetX = (canvas.width - scaledW) * 0.5;
-    } else {
-      camState.offsetX = Math.min(maxX, Math.max(minX, camState.offsetX));
-    }
-    if (scaledH + marginY * 2 <= canvas.height) {
-      camState.offsetY = (canvas.height - scaledH) * 0.5;
-    } else {
-      camState.offsetY = Math.min(maxY, Math.max(minY, camState.offsetY));
-    }
+    return camCtrl.clampOffsets();
   }
 
   function resizeViewport(skipDraw = false) {
@@ -273,10 +271,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
   }
 
   function clampScale(sc) {
-    const { width } = getWorldSize();
-    const minScale = Math.min(0.06 * dpr, (canvas.width * 0.5) / Math.max(1, width));
-    const maxScale = 8.0 * dpr;
-    return Math.min(maxScale, Math.max(minScale, sc));
+    return camCtrl.clampScale(sc);
   }
 
   function animateCamera(targetScale, cu, cv, ms, keepCentre = false) {
@@ -481,8 +476,27 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
       }
     }
 
+    const animSec = simTimeSec !== null ? simTimeSec : getAnimTimeSec();
+    const clockSnap = livingRuntime.getClockSnapshot(animSec);
+    const weatherSnap = weatherService.getSnapshot(clockSnap);
+    if (livingEngine._ctx) {
+      livingEngine._ctx.clock = clockSnap;
+      livingEngine._ctx.weather = weatherSnap;
+      if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = weatherSnap;
+    }
+
+    // 3. Draw 4-season vegetation & snow cover overlay over base tiles (0.0 ms no-op in summer/clear)
+    seasonOverlay.draw(ctx, { dx: destX, dy: destY, dw: destW, dh: destH }, weatherSnap, currentMode);
+
+    // 4. Draw blurred fake-continuation surroundings (transparent inside Kilchberg, opaque outside)
+    if (ov && !surroundingsBuiltModes.has(currentMode) && surroundingsRenderer.getDebugState().maskReady) {
+      surroundingsRenderer.buildForMode(currentMode, ov, { weatherSnap });
+      surroundingsBuiltModes.add(currentMode);
+    }
+    surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, weatherSnap);
+
+    // 5. Draw Living Engine (18 plugins across 8 layers)
     if (animData) {
-      const animSec = simTimeSec !== null ? simTimeSec : getAnimTimeSec();
       // If draw() was called synchronously outside frameTick (e.g. boot/resize), ensure sim is up to date
       if (simTimeSec === null && livingInitialized) {
         livingEngine.update(animSec, 0.016, currentMode);
@@ -1281,15 +1295,86 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
   const clockTimeEl = document.getElementById('clock-time');
   const clockTzEl = document.getElementById('clock-tz');
   const clockDotEl = document.getElementById('clock-dot');
+  const clockSpeedBadgeEl = document.getElementById('clock-speed-badge');
   const clockScrubEl = document.getElementById('clock-scrub');
   const btnClockLiveEl = document.getElementById('btn-clock-live');
   const clockToggleBtn = document.getElementById('clock-pill-toggle');
   const clockScrubPanel = document.getElementById('clock-scrub-panel');
+  const weatherToggleBtn = document.getElementById('weather-pill-toggle');
+  const weatherOverridePanel = document.getElementById('weather-override-panel');
+  const weatherSeasonLabelEl = document.getElementById('weather-season-label');
+  const weatherCondLabelEl = document.getElementById('weather-cond-label');
+  const weatherMetaEl = document.getElementById('weather-meta');
+  const btnTimelapseEl = document.getElementById('btn-timelapse');
+  let lastWeatherHudKey = '';
+
+  const SEASON_LABELS = {
+    spring: 'Spring',
+    summer: 'Summer',
+    autumn: 'Autumn',
+    winter: 'Winter',
+  };
+  const WEATHER_LABELS = {
+    sunny: 'Sunny',
+    cloudy: 'Cloudy',
+    rain: 'Rain',
+    snow: 'Snow',
+  };
+
+  function updateWeatherHud(force = false, weatherSnapOverride = null) {
+    const snap = weatherSnapOverride || weatherService.getSnapshot(livingRuntime.getClockSnapshot(getAnimTimeSec()));
+    if (!snap) return;
+    const wKey = `${snap.season}|${snap.condition}|${snap.seasonMode}|${snap.weatherMode}|${snap.source}|${Math.round(snap.temperatureC ?? 0)}`;
+    if (!force && wKey === lastWeatherHudKey) return;
+    lastWeatherHudKey = wKey;
+    if (weatherSeasonLabelEl) weatherSeasonLabelEl.textContent = SEASON_LABELS[snap.season] || snap.season;
+    if (weatherCondLabelEl) weatherCondLabelEl.textContent = WEATHER_LABELS[snap.condition] || snap.condition;
+    if (weatherMetaEl) {
+      const tempStr = Number.isFinite(snap.temperatureC) ? `${Math.round(snap.temperatureC)}°C` : '';
+      const srcStr = snap.source === 'override' ? 'Preview' : (snap.source === 'deterministic' ? 'Deterministic' : 'Live');
+      weatherMetaEl.textContent = tempStr ? `Kilchberg ZH · ${tempStr} · ${srcStr}` : `Kilchberg ZH · ${srcStr}`;
+    }
+    document.querySelectorAll('[data-season-override]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.seasonOverride === (snap.seasonMode || 'auto'));
+    });
+    document.querySelectorAll('[data-weather-override]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.weatherOverride === (snap.weatherMode || 'live'));
+    });
+  }
+
+  function updateTimelapseHud(tlState) {
+    if (!btnTimelapseEl || !tlState) return;
+    const running = !!tlState.running;
+    btnTimelapseEl.classList.toggle('active', running);
+    btnTimelapseEl.setAttribute('aria-pressed', running ? 'true' : 'false');
+    btnTimelapseEl.textContent = running ? 'Stop' : '24h';
+  }
+
+  const timelapseCtrl = createTimelapseController({
+    clock: kilchbergClock,
+    durationSec: 30,
+    loop: true,
+    returnToPresentOnStop: true,
+    getClockSnapshot: () => livingRuntime.getClockSnapshot(getAnimTimeSec()),
+    getAnimTimeSec: () => getAnimTimeSec(),
+    onStateChange: (tlState) => {
+      updateTimelapseHud(tlState);
+      if (tlState && tlState.running && fixedAnimTime === null) {
+        if (!showAnimations) {
+          showAnimations = true;
+          const ba = document.getElementById('btn-toggle-anim');
+          if (ba) { ba.textContent = 'Live: On'; ba.classList.add('active'); }
+        }
+        startAnimLoop();
+      }
+    },
+  });
 
   function updateClockHud(force = false, snapOverride = null) {
     const snap = snapOverride || livingRuntime.getClockSnapshot(getAnimTimeSec());
     if (!snap) return;
-    const hudKey = `${snap.formattedHHMM}|${snap.tzLabel}|${snap.clockMode}`;
+    const speed = Number.isFinite(snap.speedMultiplier) ? snap.speedMultiplier : 1;
+    const hudKey = `${snap.formattedHHMM}|${snap.tzLabel}|${snap.clockMode}|${speed}|${snap.isWeekend ? 'wknd' : 'wkdy'}`;
     if (!force && hudKey === lastClockHudKey) return;
     lastClockHudKey = hudKey;
     if (clockTimeEl) clockTimeEl.textContent = snap.formattedHHMM;
@@ -1299,19 +1384,37 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
       clockDotEl.classList.toggle('manual', snap.clockMode === 'manual');
       clockDotEl.classList.toggle('deterministic', snap.clockMode === 'deterministic');
     }
+    if (clockSpeedBadgeEl) {
+      if (speed === 0) {
+        clockSpeedBadgeEl.textContent = '❚❚';
+        clockSpeedBadgeEl.classList.remove('hidden');
+      } else if (speed !== 1) {
+        clockSpeedBadgeEl.textContent = `${speed > 0 ? '' : '−'}${Math.abs(speed)}×`;
+        clockSpeedBadgeEl.classList.remove('hidden');
+      } else {
+        clockSpeedBadgeEl.classList.add('hidden');
+      }
+    }
     if (clockScrubEl && document.activeElement !== clockScrubEl) {
       clockScrubEl.value = String((snap.hours * 60) + snap.minutes);
     }
     if (btnClockLiveEl) {
       btnClockLiveEl.classList.toggle('active', snap.clockMode === 'live');
     }
+    document.querySelectorAll('[data-clock-speed]').forEach((btn) => {
+      const val = Number(btn.dataset.clockSpeed);
+      btn.classList.toggle('active', val === speed);
+    });
   }
 
   function syncClockMutation(triggerAutoPreset = true) {
     const tNow = getAnimTimeSec();
     const snap = kilchbergClock.sample(Date.now(), tNow);
+    const wSnap = weatherService.getSnapshot(snap);
     if (livingEngine._ctx) {
       livingEngine._ctx.clock = snap;
+      livingEngine._ctx.weather = wSnap;
+      if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = wSnap;
     }
     if (triggerAutoPreset && fixedAnimTime === null && snap.effectivePreset && snap.effectivePreset !== currentMode) {
       switchLightingMode(snap.effectivePreset);
@@ -1319,18 +1422,120 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
       livingEngine.update(tNow, 0.016, currentMode);
     }
     updateClockHud(true, snap);
-    scheduleDraw();
+    updateWeatherHud(true, wSnap);
+    if (fixedAnimTime !== null) {
+      draw(performance.now(), tNow);
+    } else {
+      scheduleDraw();
+    }
     return snap;
+  }
+
+  function applyWeatherOverride(mode) {
+    const res = weatherService.setWeatherOverride(mode);
+    const tNow = getAnimTimeSec();
+    const snap = kilchbergClock.sample(Date.now(), tNow);
+    const wSnap = weatherService.getSnapshot(snap);
+    if (livingEngine._ctx) {
+      livingEngine._ctx.weather = wSnap;
+      if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = wSnap;
+    }
+    if (animData && livingInitialized) {
+      livingEngine.update(tNow, 0.016, currentMode);
+    }
+    updateWeatherHud(true, wSnap);
+    if (fixedAnimTime !== null) {
+      draw(performance.now(), tNow);
+    } else {
+      scheduleDraw();
+    }
+    return res;
+  }
+
+  function applySeasonOverride(season) {
+    const res = weatherService.setSeasonOverride(season);
+    kilchbergClock.setSeasonOverride(season === 'auto' ? null : season);
+    const tNow = getAnimTimeSec();
+    const snap = kilchbergClock.sample(Date.now(), tNow);
+    const wSnap = weatherService.getSnapshot(snap);
+    if (livingEngine._ctx) {
+      livingEngine._ctx.clock = snap;
+      livingEngine._ctx.weather = wSnap;
+      if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = wSnap;
+    }
+    if (animData && livingInitialized) {
+      livingEngine.update(tNow, 0.016, currentMode);
+    }
+    updateClockHud(true, snap);
+    updateWeatherHud(true, wSnap);
+    if (fixedAnimTime !== null) {
+      draw(performance.now(), tNow);
+    } else {
+      scheduleDraw();
+    }
+    return res;
   }
 
   if (clockToggleBtn && clockScrubPanel) {
     clockToggleBtn.addEventListener('click', () => {
       const hidden = clockScrubPanel.classList.toggle('hidden');
       clockToggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+      if (!hidden && weatherOverridePanel && !weatherOverridePanel.classList.contains('hidden')) {
+        weatherOverridePanel.classList.add('hidden');
+        if (weatherToggleBtn) weatherToggleBtn.setAttribute('aria-expanded', 'false');
+      }
     });
   }
+  if (weatherToggleBtn && weatherOverridePanel) {
+    weatherToggleBtn.addEventListener('click', () => {
+      const hidden = weatherOverridePanel.classList.toggle('hidden');
+      weatherToggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+      if (!hidden && clockScrubPanel && !clockScrubPanel.classList.contains('hidden')) {
+        clockScrubPanel.classList.add('hidden');
+        if (clockToggleBtn) clockToggleBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+  if (btnTimelapseEl) {
+    btnTimelapseEl.addEventListener('click', () => {
+      timelapseCtrl.toggle();
+      syncClockMutation(true);
+    });
+  }
+  document.querySelectorAll('[data-clock-speed]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const speed = Number(btn.dataset.clockSpeed);
+      if (!Number.isFinite(speed)) return;
+      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+      if (speed !== 1) kilchbergClock.setMode('manual');
+      kilchbergClock.setSpeedMultiplier(speed);
+      syncClockMutation(true);
+    });
+  });
+  document.querySelectorAll('[data-dow-override]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.dowOverride;
+      const dow = mode === 'weekday' ? 2 : (mode === 'weekend' ? 6 : null);
+      kilchbergClock.setDayOfWeekOverride(dow);
+      document.querySelectorAll('[data-dow-override]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.dowOverride === mode);
+      });
+      syncClockMutation(true);
+    });
+  });
+  document.querySelectorAll('[data-season-override]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applySeasonOverride(btn.dataset.seasonOverride || 'auto');
+    });
+  });
+  document.querySelectorAll('[data-weather-override]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyWeatherOverride(btn.dataset.weatherOverride || 'live');
+    });
+  });
   if (clockScrubEl) {
     clockScrubEl.addEventListener('input', () => {
+      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
       kilchbergClock.setMode('manual');
       kilchbergClock.setPresetOverride('auto');
       kilchbergClock.setManualMinutes(Number(clockScrubEl.value));
@@ -1339,8 +1544,11 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
   }
   if (btnClockLiveEl) {
     btnClockLiveEl.addEventListener('click', () => {
-      kilchbergClock.setMode('live');
-      kilchbergClock.setPresetOverride('auto');
+      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+      kilchbergClock.returnToPresent();
+      document.querySelectorAll('[data-dow-override]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.dowOverride === 'auto');
+      });
       syncClockMutation(true);
     });
   }
@@ -1395,6 +1603,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
 
   const audioEngine = createAudioEngine({
     assetVer: ASSET_VER,
+    defaultEnabled: true,
     getCamera: () => getCamState(),
     getMode: () => currentMode,
     getWorldSize: () => getWorldSize(),
@@ -1404,6 +1613,9 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
       livingInitialized ? livingEngine.getAudioSignals(worldW, worldH, tSec, mode) : []
     ),
     getAnimTimeSec: () => getAnimTimeSec(),
+    getClockSnapshot: () => livingRuntime.getClockSnapshot(getAnimTimeSec()),
+    getWeatherSnapshot: () => weatherService.getSnapshot(livingRuntime.getClockSnapshot(getAnimTimeSec())),
+    getRailTelemetry: () => livingRuntime.getRailTelemetry(),
   });
 
   let followTarget = null; // null | 'train' | 'boat' | 'bus'
@@ -1561,16 +1773,24 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
       updateZoomReadout();
     }
 
-    // Step modular LivingEngine ONCE per frame (pedestrians -> traffic -> remaining plugins)
+    // Step 24h Time-Lapse controller & modular LivingEngine ONCE per frame
     let animSec = null;
     if (animData && livingInitialized) {
       if (fixedAnimTime === null && showAnimations) {
         liveAnimSec += dt;
+        timelapseCtrl.tick(dt);
       }
       animSec = getAnimTimeSec();
-      livingEngine.update(animSec, dt, currentMode);
       const clockSnap = livingRuntime.getClockSnapshot(animSec);
+      const weatherSnap = weatherService.getSnapshot(clockSnap);
+      if (livingEngine._ctx) {
+        livingEngine._ctx.clock = clockSnap;
+        livingEngine._ctx.weather = weatherSnap;
+        if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = weatherSnap;
+      }
+      livingEngine.update(animSec, dt, currentMode);
       updateClockHud(false, clockSnap);
+      updateWeatherHud(false, weatherSnap);
       if (fixedAnimTime === null && clockSnap && clockSnap.effectivePreset && clockSnap.effectivePreset !== currentMode) {
         switchLightingMode(clockSnap.effectivePreset);
       }
@@ -1583,6 +1803,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
     recordFrameTiming(frameMs);
 
     const keepRunning = (showAnimations && !!animData && fixedAnimTime === null)
+      || timelapseCtrl.isRunning()
       || camCtrl.isAnimating()
       || activeFades
       || needsDraw;
@@ -1687,6 +1908,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
   document.body.dataset.mode = currentMode;
   document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === currentMode));
   updateClockHud(true, initClockSnap);
+  updateWeatherHud(true, initWeatherSnap);
   resizeViewport();
 
   // ---------------------------------------------------------------------------
@@ -1896,47 +2118,22 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
 
   const btnPostcard = document.getElementById('btn-postcard');
   if (btnPostcard) {
-    btnPostcard.addEventListener('click', () => {
-      const border = Math.round(26 * dpr);
-      const foot = Math.round(52 * dpr);
-      const out = document.createElement('canvas');
-      out.width = canvas.width + border * 2;
-      out.height = canvas.height + border + foot;
-      const o = out.getContext('2d');
-      o.fillStyle = '#f2ede2';
-      o.fillRect(0, 0, out.width, out.height);
-      o.drawImage(canvas, border, border);
-      o.strokeStyle = '#1a2230';
-      o.lineWidth = Math.max(1, dpr);
-      o.strokeRect(border - 0.5, border - 0.5, canvas.width + 1, canvas.height + 1);
-      // Swiss cross + cartographic caption
-      const cx = border;
-      const cy = canvas.height + border + Math.round(10 * dpr);
-      const cs = Math.round(26 * dpr);
-      o.fillStyle = '#d62828';
-      o.fillRect(cx, cy, cs, cs);
-      o.fillStyle = '#faf9f6';
-      o.fillRect(cx + cs * 0.42, cy + cs * 0.17, cs * 0.16, cs * 0.66);
-      o.fillRect(cx + cs * 0.17, cy + cs * 0.42, cs * 0.66, cs * 0.16);
-      o.fillStyle = '#1a2230';
-      o.textBaseline = 'middle';
-      o.font = `600 ${Math.round(14 * dpr)}px 'IBM Plex Mono', monospace`;
-      o.fillText('KILCHBERG ZH · BFS #0135', cx + cs + Math.round(12 * dpr), cy + cs * 0.32);
-      o.font = `${Math.round(11 * dpr)}px 'IBM Plex Mono', monospace`;
-      const modeName = { day: 'Midday', sunset: 'Alpenglow', night: 'Night' }[currentMode] || currentMode;
-      o.fillText(`swisstopo · ${modeName} · ${document.getElementById('scale-bar-label')?.textContent || ''} scale bar`, cx + cs + Math.round(12 * dpr), cy + cs * 0.78);
-      out.toBlob((blob) => {
-        if (!blob) { showToast('Postcard export unavailable'); return; }
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `kilchberg-${currentMode}-postcard.png`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        showToast('Postcard saved');
-      }, 'image/png');
+    btnPostcard.addEventListener('click', async () => {
+      const clockSnap = livingRuntime.getClockSnapshot(getAnimTimeSec());
+      const weatherSnap = weatherService.getSnapshot(clockSnap);
+      const citizensTelemetry = livingRuntime.getCitizensTelemetry();
+      try {
+        const res = await downloadPixelPostcard({
+          sourceCanvas: canvas,
+          clockSnap,
+          weatherSnap,
+          citizensTelemetry,
+          title: 'KILCHBERG ZH',
+        });
+        showToast(res && res.ok ? 'Postcard saved' : 'Postcard export unavailable');
+      } catch (_) {
+        showToast('Postcard export unavailable');
+      }
     });
   }
 
@@ -1957,11 +2154,32 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
     depthMgr.loadDepthMap(ASSET_VER),
     fetch(`data/kilchberg_interactive.json?v=${ASSET_VER}`).then((r) => r.json()).catch(() => null),
     fetch(`data/kilchberg_animations.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-  ]).then(([_, __, ___, ____, loadedMeta, loadedAnim]) => {
+    fetch(`data/kilchberg_places.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(`data/kilchberg_citizens.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]).then(([_, __, ___, ____, loadedMeta, loadedAnim, loadedPlaces, loadedCitizens]) => {
     meta = loadedMeta;
     animData = loadedAnim;
     depthMgr.setAnimData(animData);
     depthMgr.buildWaterMask(overviewImages.day);
+    surroundingsRenderer.initSurfaceMask(overviewImages.day);
+    seasonOverlay.initFromDayImage(overviewImages.day, depthMgr);
+    if (loadedCitizens) {
+      specRegistry.loadCitizensJson(loadedCitizens, { replace: true });
+    }
+    const bootClockSnap = livingRuntime.getClockSnapshot(fixedAnimTime !== null ? fixedAnimTime : 0);
+    const bootWeatherSnap = weatherService.getSnapshot(bootClockSnap);
+    if (livingEngine._ctx) {
+      livingEngine._ctx.interactiveData = meta;
+      livingEngine._ctx.placesData = loadedPlaces;
+      livingEngine._ctx._weatherSource = weatherService;
+      livingEngine._ctx.clock = bootClockSnap;
+      livingEngine._ctx.weather = bootWeatherSnap;
+      if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = bootWeatherSnap;
+    }
+    if (overviewImages[currentMode] && surroundingsRenderer.getDebugState().maskReady) {
+      surroundingsRenderer.buildForMode(currentMode, overviewImages[currentMode], { weatherSnap: bootWeatherSnap });
+      surroundingsBuiltModes.add(currentMode);
+    }
     if (animData) {
       livingEngine.init(animData, meta, depthMgr);
       livingInitialized = true;
@@ -1972,6 +2190,8 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
       }
     }
     populateSidebar();
+    updateClockHud(true, bootClockSnap);
+    updateWeatherHud(true, bootWeatherSnap);
     resizeViewport(true);
     const qLandmarkId = (urlParams.get('landmark') || '').trim();
     const qLandmark = (qLandmarkId && meta && Array.isArray(meta.landmarks))
@@ -1998,6 +2218,19 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
     }
     if (showAnimations && animData) {
       startAnimLoop();
+    }
+    // Non-blocking live Open-Meteo Kilchberg weather fetch (skipped automatically in ?t= deterministic mode)
+    if (fixedAnimTime === null) {
+      weatherService.refreshLive().then(() => {
+        const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
+        const wSnap = weatherService.getSnapshot(snap);
+        if (livingEngine._ctx) {
+          livingEngine._ctx.weather = wSnap;
+          if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = wSnap;
+        }
+        updateWeatherHud(true, wSnap);
+        scheduleDraw();
+      }).catch(() => {});
     }
     // Preload remaining lighting modes after initial viewport tiles settle (avoids saturating boot bandwidth)
     setTimeout(() => {
@@ -2038,6 +2271,9 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
       const cssZoom = camState.scale / dpr;
       const lrStats = livingEngine.getEngineStats();
       const clockSnap = livingRuntime.getClockSnapshot(tNow);
+      const weatherSnap = weatherService.getSnapshot(clockSnap);
+      const shared = (livingEngine._ctx && livingEngine._ctx.shared) ? livingEngine._ctx.shared : {};
+      const citizensTelemetry = livingRuntime.getCitizensTelemetry();
       return {
         mode: currentMode,
         zoom: cssZoom,
@@ -2054,6 +2290,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
         audioEnabled: audioEngine.isEnabled(),
         audioState: audioEngine.getStateName(),
         audioGains: audioEngine.getGainReport(),
+        audio: audioEngine.getDebugState ? audioEngine.getDebugState() : null,
         activeLandmark: activeLandmarkId,
         selectedBuilding: selectedBuilding ? selectedBuilding.id : null,
         selectedEntity: selectedEntity ? selectedEntity.id : null,
@@ -2077,6 +2314,19 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
             syncClockMutation(true);
             return res;
           },
+          jumpToHour(hour, minute = 0) {
+            const res = kilchbergClock.jumpToHour(hour, minute);
+            syncClockMutation(true);
+            return res;
+          },
+          setDayOfWeekOverride(dow) {
+            const res = kilchbergClock.setDayOfWeekOverride(dow);
+            syncClockMutation(true);
+            return res;
+          },
+          setSeasonOverride(season) {
+            return applySeasonOverride(season === null ? 'auto' : season);
+          },
           setPresetOverride(preset) {
             const res = kilchbergClock.setPresetOverride(preset);
             syncClockMutation(true);
@@ -2087,8 +2337,61 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
             syncClockMutation(false);
             return res;
           },
+          returnToPresent() {
+            if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+            const res = kilchbergClock.returnToPresent();
+            syncClockMutation(true);
+            return res;
+          },
         },
         specs: specRegistry,
+        citizens: citizensTelemetry,
+        busTelemetry: livingRuntime.getBusTelemetry(),
+        postalTelemetry: livingRuntime.getPostalTelemetry(),
+        transitTraffic: shared.transitTrafficTelemetry
+          || (shared.trafficSim && typeof shared.trafficSim.getTransitTrafficTelemetry === 'function'
+            ? shared.trafficSim.getTransitTrafficTelemetry()
+            : null),
+        weather: {
+          ...weatherSnap,
+          setWeatherOverride(mode) {
+            return applyWeatherOverride(mode);
+          },
+          setSeasonOverride(season) {
+            return applySeasonOverride(season);
+          },
+          refreshLive(opts) {
+            return weatherService.refreshLive(opts);
+          },
+        },
+        seasons: seasonOverlay.getDebugState(),
+        surroundings: surroundingsRenderer.getDebugState(),
+        timelapse: {
+          ...timelapseCtrl.getState(),
+          start(opts) {
+            const res = timelapseCtrl.start(opts);
+            syncClockMutation(true);
+            return res;
+          },
+          stop(opts) {
+            const res = timelapseCtrl.stop(opts);
+            syncClockMutation(true);
+            return res;
+          },
+          toggle(opts) {
+            const res = timelapseCtrl.toggle(opts);
+            syncClockMutation(true);
+            return res;
+          },
+        },
+        nightLights: shared.nightLightsTelemetry || null,
+        streetLighting: shared.streetLightingTelemetry || null,
+        nature: shared.natureTelemetry || null,
+        municipalEvents: shared.municipalEventsTelemetry || null,
+        easterEggs: shared.easterEggsTelemetry || null,
+        microMagic: shared.microMagicTelemetry || null,
+        sportsTeams: shared.sportsTeams || null,
+        lindenstrasse26: shared.lindenstrasse26Telemetry || null,
         railTelemetry: livingRuntime.getRailTelemetry(),
         sportsTelemetry: livingRuntime.getSportsTelemetry(),
         vesselTelemetry: livingRuntime.getVesselTelemetry(),
@@ -2114,6 +2417,7 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
             return ok;
           },
         },
+        engineStats: lrStats,
         frameStats: {
           fps: renderStamps.length,
           p95FrameMs: Number(p95FrameMs.toFixed(2)),

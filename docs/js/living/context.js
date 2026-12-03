@@ -20,9 +20,12 @@ const DEFAULT_CAM = {
 
 export function createLivingContext(opts = {}) {
   const safeOpts = (opts && typeof opts === 'object') ? opts : {};
+  const initWeather = safeOpts.weather || null;
   const ctx = {
     animData: null,
     meta: null,
+    interactiveData: safeOpts.interactiveData || null,
+    placesData: safeOpts.placesData || null,
     depthMgr: null,
     worldW: 27971,
     worldH: 12294,
@@ -37,6 +40,8 @@ export function createLivingContext(opts = {}) {
     fixedAnimTime: null,
     clock: safeOpts.clock || null,
     _clockSource: safeOpts.clockSource || null,
+    weather: initWeather,
+    _weatherSource: safeOpts.weatherSource || null,
     specs: safeOpts.specs || createDefaultKilchbergRegistry(),
     diurnal: getLivingDiurnalProfile('day'),
     wind: getWindVector(0),
@@ -51,8 +56,15 @@ export function createLivingContext(opts = {}) {
     visV0: 0,
     visV1: 1,
     shared: {
+      router: null,
       trafficSim: null,
       pedSim: null,
+      citizenSim: null,
+      citizensTelemetry: null,
+      busTelemetry: [],
+      postalTelemetry: [],
+      transitTrafficTelemetry: null,
+      weather: initWeather,
       lastSimSnapshot: null,
       dwellingStops: null,
       occupiedCrosswalks: null,
@@ -60,6 +72,14 @@ export function createLivingContext(opts = {}) {
       spatialGrid: safeOpts.spatialGrid || createSpatialGrid(16),
       vesselSim: null,
       sportsSim: null,
+      sportsTeams: null,
+      lindenstrasse26Telemetry: null,
+      natureTelemetry: null,
+      municipalEventsTelemetry: null,
+      easterEggsTelemetry: null,
+      microMagicTelemetry: null,
+      nightLightsTelemetry: null,
+      streetLightingTelemetry: null,
       railTelemetry: {
         activeTrains: 0,
         passingNow: false,
@@ -100,6 +120,11 @@ export function updateContextTime(ctx, tSec, dt, mode, clockSnapshot = undefined
   } else if (ctx._clockSource && typeof ctx._clockSource.sample === 'function') {
     ctx.clock = ctx._clockSource.sample(Date.now(), safeT);
   }
+  if (ctx._weatherSource && typeof ctx._weatherSource.getSnapshot === 'function') {
+    const wSnap = ctx._weatherSource.getSnapshot(ctx.clock);
+    ctx.weather = wSnap;
+    if (ctx.shared) ctx.shared.weather = wSnap;
+  }
   ctx.diurnal = getLivingDiurnalProfile(normMode);
   ctx.wind = getWindVector(safeT);
   ctx.bell = evalBellState(safeT, normMode);
@@ -109,6 +134,8 @@ export function updateContextFrame(ctx, params) {
   const {
     animData = ctx.animData,
     meta = ctx.meta,
+    interactiveData = undefined,
+    placesData = undefined,
     depthMgr = ctx.depthMgr,
     cam = ctx.cam || DEFAULT_CAM,
     worldW = ctx.worldW,
@@ -118,14 +145,27 @@ export function updateContextFrame(ctx, params) {
     mode = ctx.mode,
     fixedAnimTime = ctx.fixedAnimTime,
     clock = undefined,
+    weather = undefined,
+    weatherSource = undefined,
     specs = undefined,
   } = params;
 
   ctx.animData = animData;
   ctx.meta = meta;
+  if (interactiveData !== undefined) {
+    ctx.interactiveData = interactiveData;
+  } else if (!ctx.interactiveData && meta) {
+    ctx.interactiveData = meta;
+  }
+  if (placesData !== undefined) {
+    ctx.placesData = placesData;
+  }
   ctx.depthMgr = depthMgr;
   if (specs !== undefined) {
     ctx.specs = specs;
+  }
+  if (weatherSource !== undefined) {
+    ctx._weatherSource = weatherSource;
   }
   ctx.worldW = worldW > 0 ? worldW : 27971;
   ctx.worldH = worldH > 0 ? worldH : 12294;
@@ -136,6 +176,10 @@ export function updateContextFrame(ctx, params) {
   ctx.fixedAnimTime = fixedAnimTime;
 
   updateContextTime(ctx, tSec, dt, mode, clock);
+  if (weather !== undefined) {
+    ctx.weather = weather;
+    if (ctx.shared) ctx.shared.weather = weather;
+  }
 
   const safeCam = cam || DEFAULT_CAM;
   ctx.cam = safeCam;
