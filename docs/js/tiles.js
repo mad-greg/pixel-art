@@ -203,7 +203,8 @@ export function createTileManager(opts = {}) {
     return entry ? entry.bmp : null;
   }
 
-  function drawSingleTile(ctx, entry, tx0, ty0, tw, th, snapInt, alpha) {
+  function drawSingleTile(ctx, entry, tx0, ty0, tw, th, snapInt, alpha, imgOverride = null) {
+    const img = imgOverride || entry.bmp;
     const prevAlpha = ctx.globalAlpha;
     if (alpha < 0.999) ctx.globalAlpha = prevAlpha * alpha;
     if (snapInt) {
@@ -211,16 +212,17 @@ export function createTileManager(opts = {}) {
       const ry0 = Math.round(ty0);
       const rx1 = Math.round(tx0 + tw);
       const ry1 = Math.round(ty0 + th);
-      ctx.drawImage(entry.bmp, rx0, ry0, rx1 - rx0, ry1 - ry0);
+      ctx.drawImage(img, rx0, ry0, rx1 - rx0, ry1 - ry0);
     } else {
       // +0.5 px overlap eliminates fractional-zoom hairline tile seams
-      ctx.drawImage(entry.bmp, tx0, ty0, tw + 0.5, th + 0.5);
+      ctx.drawImage(img, tx0, ty0, tw + 0.5, th + 0.5);
     }
     if (alpha < 0.999) ctx.globalAlpha = prevAlpha;
   }
 
   function drawTiles(ctx, view, drawOpts = {}) {
     const mode = drawOpts.mode || activeMode;
+    const tileTransform = typeof drawOpts.tileTransform === 'function' ? drawOpts.tileTransform : null;
     const mf = manifests[mode];
     const {
       width: canvasW,
@@ -296,7 +298,17 @@ export function createTileManager(opts = {}) {
               ? 1
               : Math.min(1, Math.max(0, (nowMs - entry.readyAtMs) / CROSSFADE_MS));
             if (alpha < 0.999) crossfading = true;
-            drawSingleTile(ctx, entry, tx0, ty0, tw, th, false, alpha);
+            const tImg = tileTransform
+              ? tileTransform(
+                entry.bmp,
+                `${mode}:z1:${c}_${r}`,
+                (c * z1ts) / z1.width,
+                (r * z1ts) / z1.height,
+                (c * z1ts + entry.width) / z1.width,
+                (r * z1ts + entry.height) / z1.height,
+              )
+              : null;
+            drawSingleTile(ctx, entry, tx0, ty0, tw, th, false, alpha, tImg);
           }
         }
       }
@@ -357,7 +369,17 @@ export function createTileManager(opts = {}) {
               const ty0 = offsetY + r * z1ts * scaleY * scale;
               const tw = zEntry.width * scaleX * scale;
               const th = zEntry.height * scaleY * scale;
-              drawSingleTile(ctx, zEntry, tx0, ty0, tw, th, false, 1);
+              const zImg = tileTransform
+                ? tileTransform(
+                  zEntry.bmp,
+                  zKey,
+                  (c * z1ts) / z1.width,
+                  (r * z1ts) / z1.height,
+                  (c * z1ts + zEntry.width) / z1.width,
+                  (r * z1ts + zEntry.height) / z1.height,
+                )
+                : null;
+              drawSingleTile(ctx, zEntry, tx0, ty0, tw, th, false, 1, zImg);
             }
           }
         }
@@ -375,7 +397,17 @@ export function createTileManager(opts = {}) {
           ? 1
           : Math.min(1, Math.max(0, (nowMs - entry.readyAtMs) / CROSSFADE_MS));
         if (alpha < 0.999) crossfading = true;
-        drawSingleTile(ctx, entry, tx0, ty0, tw, th, snapInt, alpha);
+        const tImg = tileTransform
+          ? tileTransform(
+            entry.bmp,
+            `${mode}:l2:${c}_${r}`,
+            (c * ts) / mf.width,
+            (r * ts) / mf.height,
+            (c * ts + entry.width) / mf.width,
+            (r * ts + entry.height) / mf.height,
+          )
+          : null;
+        drawSingleTile(ctx, entry, tx0, ty0, tw, th, snapInt, alpha, tImg);
       }
 
       // Bounded velocity-directed prefetch (only when moving moderately, <= 4 tiles ahead)

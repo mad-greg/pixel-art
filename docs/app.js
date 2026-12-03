@@ -429,12 +429,29 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     const destW = snapInt ? Math.round(width * scale) : (width * scale);
     const destH = snapInt ? Math.round(height * scale) : (height * scale);
 
+    const animSec = simTimeSec !== null ? simTimeSec : getAnimTimeSec();
+    const clockSnap = livingRuntime.getClockSnapshot(animSec);
+    const weatherSnap = weatherService.getSnapshot(clockSnap);
+    if (livingEngine._ctx) {
+      livingEngine._ctx.clock = clockSnap;
+      livingEngine._ctx.weather = weatherSnap;
+      if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = weatherSnap;
+    }
+
+    const activeSnowCover = (weatherSnap && weatherSnap.snowCover > 0.02) ? weatherSnap.snowCover : 0;
+    const snowTileTransform = activeSnowCover > 0.02
+      ? (bmp, key, u0, v0, u1, v1) => seasonOverlay.getSnowTile(bmp, key, activeSnowCover, currentMode, u0, v0, u1, v1, depthMgr)
+      : null;
+
     // 1. Always draw exact LANCZOS overview image underneath (zero blank flashes)
     ctx.imageSmoothingQuality = moving ? 'low' : 'high';
     if (ov) {
       const ovRatio = width / ov.width;
       ctx.imageSmoothingEnabled = moving || (scale * ovRatio) < 0.95;
-      ctx.drawImage(ov, destX, destY, destW, destH);
+      const ovSrc = snowTileTransform
+        ? snowTileTransform(ov, `ov:${currentMode}`, 0, 0, 1, 1)
+        : ov;
+      ctx.drawImage(ovSrc, destX, destY, destW, destH);
     }
 
     // 2. Stream 2-level lossless WebP tile pyramid via async ImageBitmap tile manager
@@ -455,7 +472,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       vy: camState.vy,
       fixedAnimTime,
       nowMs,
-    }, { mode: currentMode });
+    }, { mode: currentMode, tileTransform: snowTileTransform });
 
     lastTileLevel = tileRes.tileLevel;
     lastTilesLoaded = tileRes.tilesLoaded;
@@ -476,16 +493,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       }
     }
 
-    const animSec = simTimeSec !== null ? simTimeSec : getAnimTimeSec();
-    const clockSnap = livingRuntime.getClockSnapshot(animSec);
-    const weatherSnap = weatherService.getSnapshot(clockSnap);
-    if (livingEngine._ctx) {
-      livingEngine._ctx.clock = clockSnap;
-      livingEngine._ctx.weather = weatherSnap;
-      if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = weatherSnap;
-    }
-
-    // 3. Draw 4-season vegetation & snow cover overlay over base tiles (0.0 ms no-op in summer/clear)
+    // 3. Draw 4-season vegetation overlay over base tiles (0.0 ms no-op in summer/clear)
     seasonOverlay.draw(ctx, { dx: destX, dy: destY, dw: destW, dh: destH }, weatherSnap, currentMode);
 
     // 4. Draw blurred fake-continuation surroundings (transparent inside Kilchberg, opaque outside)

@@ -496,9 +496,11 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
     }
 
     // 2. Bake accentCanvas (`globalCompositeOperation = 'source-over'`)
+    // Note: Snow is now rendered at native 1:1 pixel resolution via getSnowTile()
+    // so there is zero upscaled fuzziness on zoomed-in tiles.
     const wantSpringBlossom = season === 'spring';
     const wantAutumnGlaze = season === 'autumn';
-    const wantSnow = snowCover > 0.02;
+    const wantSnow = false;
 
     if (!wantSpringBlossom && !wantAutumnGlaze && !wantSnow) {
       hasAccent = false;
@@ -641,6 +643,132 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
     ctx2d.restore();
   }
 
+  // Native 1:1 pixel-level snow tile recoloring cache (zero fuzziness at any zoom)
+  const SNOW_TILE_CACHE_MAX = 56;
+  const snowTileCache = new Map();
+
+  function getSnowTile(srcImg, key, snowCover, lightingMode = 'day', u0 = 0, v0 = 0, u1 = 1, v1 = 1, masks = null) {
+    if (!srcImg || !(snowCover > 0.02)) return srcImg;
+    const w = srcImg.naturalWidth || srcImg.width || 0;
+    const h = srcImg.naturalHeight || srcImg.height || 0;
+    if (w <= 0 || h <= 0) return srcImg;
+
+    const mode = (lightingMode === 'sunset' || lightingMode === 'night') ? lightingMode : 'day';
+    const snowBucket = Math.round(Math.max(0, Math.min(1, snowCover)) * 10);
+    const cacheKey = `${key}|${snowBucket}|${mode}`;
+    const cached = snowTileCache.get(cacheKey);
+    if (cached) {
+      // Touch LRU
+      snowTileCache.delete(cacheKey);
+      snowTileCache.set(cacheKey, cached);
+      return cached;
+    }
+
+    const cov = snowBucket / 10;
+    const c = makeCanvas(w, h);
+    c.width = w;
+    c.height = h;
+    const gctx = c.getContext('2d', { willReadFrequently: true });
+    if (!gctx) return srcImg;
+
+    gctx.drawImage(srcImg, 0, 0, w, h);
+    const imgData = gctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+
+    const { hasWaterMask, hasOccMask, sampleWater, sampleOcc } = resolveMaskAccessors(masks);
+    const du = u1 - u0;
+    const dv = v1 - v0;
+    const invW = 1 / w;
+    const invH = 1 / h;
+
+    // Mode luminance multipliers so sunset/night snow matches scene lighting cleanly
+    const modeMulR = mode === 'night' ? 0.58 : (mode === 'sunset' ? 0.96 : 1.0);
+    const modeMulG = mode === 'night' ? 0.67 : (mode === 'sunset' ? 0.87 : 1.0);
+    const modeMulB = mode === 'night' ? 0.80 : (mode === 'sunset' ? 0.90 : 1.0);
+
+    for (let y = 0; y < h; y++) {
+      const v = v0 + ((y + 0.5) * invH) * dv;
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        const idx = (rowOff + x) << 2;
+        const a = data[idx + 3];
+        if (a === 0) continue;
+
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+
+        const u = u0 + ((x + 0.5) * invW) * du;
+        const isWater = hasWaterMask ? sampleWater(u, v) : isFallbackWaterRgb(r, g, b);
+        if (isWater) continue;
+
+        const isOcc = hasOccMask ? sampleOcc(u, v) : false;
+        const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        const chroma = maxC - minC;
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+
+        let tr = -1;
+        let tg = -1;
+        let tb = -1;
+        let mix = cov;
+
+        if (!isOcc) {
+          // 1. GRASS & MEADOWS -> crisp bright alpine snow whites (preserving contour shading!)
+          const isGrass = (g > r + 8) && (g > b + 6);
+          if (isGrass) {
+            const tL = Math.max(0, Math.min(1, (luma - 35) / 140));
+            tr = (206 + tL * 48) * modeMulR;
+            tg = (220 + tL * 35) * modeMulG;
+            tb = (234 + tL * 21) * modeMulB;
+            mix = Math.min(1, cov * 1.05);
+          } else if (chroma <= 36 && b >= r - 6 && luma >= 45 && luma <= 185) {
+            // 2. ROADS & PATHS (cool grey-blue asphalt) -> distinct silver-slate winter road white
+            const tL = Math.max(0, Math.min(1, (luma - 45) / 140));
+            tr = (176 + tL * 44) * modeMulR;
+            tg = (186 + tL * 42) * modeMulG;
+            tb = (198 + tL * 40) * modeMulB;
+            mix = cov * 0.86;
+          }
+        } else {
+          // 3. BUILDING ROOFS ONLY (bright warm terracotta/brown pitched roof tiles) -> distinct warm-ivory roof snow
+          // Dark brown wooden chalet facades (r < 122), grey/beige walls, windows & green trees stay 100% UNTOUCHED!
+          const isPitchedRoof = (r >= 122) && (r > b + 22) && (r > g + 6) && (g > b + 6) && (luma >= 95) && (luma <= 215);
+          const isBakedBlossom = (r > g + 22) && (b > g + 10) && (r >= 165);
+          if (isPitchedRoof) {
+            const tL = Math.max(0, Math.min(1, (luma - 95) / 120));
+            tr = (226 + tL * 26) * modeMulR;
+            tg = (224 + tL * 26) * modeMulG;
+            tb = (218 + tL * 28) * modeMulB;
+            mix = cov * 0.86;
+          } else if (isBakedBlossom) {
+            // Frost spring cherry-blossom trees into crisp winter snow-dusted crowns
+            const tL = Math.max(0, Math.min(1, (luma - 110) / 130));
+            tr = (184 + tL * 56) * modeMulR;
+            tg = (198 + tL * 48) * modeMulG;
+            tb = (212 + tL * 38) * modeMulB;
+            mix = cov * 0.92;
+          }
+        }
+
+        if (tr >= 0) {
+          data[idx] = Math.min(255, Math.max(0, Math.round(r + (tr - r) * mix)));
+          data[idx + 1] = Math.min(255, Math.max(0, Math.round(g + (tg - g) * mix)));
+          data[idx + 2] = Math.min(255, Math.max(0, Math.round(b + (tb - b) * mix)));
+        }
+      }
+    }
+
+    gctx.putImageData(imgData, 0, 0);
+
+    if (snowTileCache.size >= SNOW_TILE_CACHE_MAX) {
+      const oldest = snowTileCache.keys().next().value;
+      if (oldest !== undefined) snowTileCache.delete(oldest);
+    }
+    snowTileCache.set(cacheKey, c);
+    return c;
+  }
+
   function getDebugState() {
     return {
       ready,
@@ -653,6 +781,7 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
       bakeCount,
       hasColor,
       hasAccent,
+      snowTileCacheSize: snowTileCache.size,
     };
   }
 
@@ -660,6 +789,7 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
     initFromDayImage,
     buildMasks: initFromDayImage,
     draw,
+    getSnowTile,
     getDebugState,
   };
 }
