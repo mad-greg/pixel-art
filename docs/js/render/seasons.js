@@ -97,18 +97,22 @@ export function classifyDayPixel(r, g, b, isWater, isOcc) {
   const canopy = isOcc ? veg : 0;
   const luma = 0.299 * r + 0.587 * g + 0.114 * b;
 
-  let snow;
+  let snow = 0;
   if (canopy > 0) {
-    snow = 240;
+    // Snow caps only on sunlit upper tree crowns; preserve dark alpine green undersides
+    snow = luma < 92 ? 0 : Math.min(205, Math.round((luma - 82) * 2.4));
   } else if (veg > 0) {
-    snow = 248;
+    // Open meadows & lawns get cozy snow while preserving dark terrain shadows
+    snow = luma < 72 ? 35 : 210;
   } else if (isOcc) {
-    snow = 220;
-  } else if (luma < 115) {
-    // Keep plowed asphalt roads & rails crisp dark with only light curb frost
-    snow = 24;
+    // Building facades & shaded walls stay crisp (0 snow); sunlit roofs get a frosted snow cap
+    snow = luma < 116 ? 0 : Math.min(185, Math.round((luma - 104) * 2.0));
+  } else if (luma < 132) {
+    // Plowed asphalt roads, railway beds & cast shadows stay sharp and readable
+    snow = 0;
   } else {
-    snow = 112;
+    // Bright open plazas/paths get light patchy frosting
+    snow = 82;
   }
 
   return { veg, canopy, snow };
@@ -490,16 +494,16 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
             const macro = smoothNoise2D(x, y, 22, 0x31a5);
             const meso = smoothNoise2D(x, y, 6, 0x7c91);
             const drift = macro * 0.68 + meso * 0.32;
-            const threshold = 0.22 + drift * 0.44;
-            const depth = (cov - threshold * (1 - snowCover * 0.55)) / 0.34;
+            const threshold = 0.18 + drift * 0.42;
+            const depth = (cov - threshold * (1 - snowCover * 0.48)) / 0.36;
             if (depth > 0.04) {
               const t = depth >= 1 ? 1 : depth * depth * (3 - 2 * depth);
               // Cool alpine shadow fringe on shallow drift edges, crisp bright white on deeper snow
               const edgeBlue = 1 - t;
-              const sr = Math.round(snowR - edgeBlue * (mode === 'night' ? 18 : 26));
-              const sg = Math.round(snowG - edgeBlue * (mode === 'night' ? 10 : 14));
+              const sr = Math.round(snowR - edgeBlue * (mode === 'night' ? 18 : 24));
+              const sg = Math.round(snowG - edgeBlue * (mode === 'night' ? 10 : 12));
               const sb = Math.min(255, Math.round(snowB + edgeBlue * (mode === 'night' ? 4 : 3)));
-              const maxAlpha = sVal >= 200 ? 0.84 : 0.62;
+              const maxAlpha = sVal >= 200 ? 0.62 : 0.48;
               outR = sr;
               outG = sg;
               outB = sb;
