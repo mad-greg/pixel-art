@@ -44,6 +44,29 @@ export function bayer2x2(x, y) {
 }
 
 /**
+ * Smooth deterministic 2D value noise in [0, 1] for organic snow drifts.
+ */
+function smoothNoise2D(x, y, scale, seed) {
+  const sx = x / scale;
+  const sy = y / scale;
+  const x0 = Math.floor(sx);
+  const y0 = Math.floor(sy);
+  const fx = sx - x0;
+  const fy = sy - y0;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+
+  const n00 = (hash2i(x0, y0, seed) & 0xffff) / 65535;
+  const n10 = (hash2i(x0 + 1, y0, seed) & 0xffff) / 65535;
+  const n01 = (hash2i(x0, y0 + 1, seed) & 0xffff) / 65535;
+  const n11 = (hash2i(x0 + 1, y0 + 1, seed) & 0xffff) / 65535;
+
+  const nx0 = n00 + (n10 - n00) * ux;
+  const nx1 = n01 + (n11 - n01) * ux;
+  return nx0 + (nx1 - nx0) * uy;
+}
+
+/**
  * Fallback blue-water RGB heuristic matching docs/js/render/depth.js.
  */
 function isFallbackWaterRgb(r, g, b) {
@@ -76,15 +99,16 @@ export function classifyDayPixel(r, g, b, isWater, isOcc) {
 
   let snow;
   if (canopy > 0) {
-    snow = 235;
+    snow = 240;
   } else if (veg > 0) {
-    snow = 245;
+    snow = 248;
   } else if (isOcc) {
-    snow = 215;
+    snow = 220;
   } else if (luma < 115) {
-    snow = 65;
+    // Keep plowed asphalt roads & rails crisp dark with only light curb frost
+    snow = 24;
   } else {
-    snow = 140;
+    snow = 112;
   }
 
   return { veg, canopy, snow };
@@ -461,12 +485,25 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
         if (wantSnow) {
           const sVal = snowMask[idx];
           if (sVal > 0) {
-            const cov = (sVal / 255) * snowCover * 0.88;
-            if (cov > bayer2x2(x, y)) {
-              outR = snowR;
-              outG = snowG;
-              outB = snowB;
-              outA = Math.min(255, Math.round(Math.min(1, cov * 1.15) * 255));
+            const cov = (sVal / 255) * snowCover;
+            // Multi-octave organic snow drift field (no harsh 2x2 checkerboard static)
+            const macro = smoothNoise2D(x, y, 22, 0x31a5);
+            const meso = smoothNoise2D(x, y, 6, 0x7c91);
+            const drift = macro * 0.68 + meso * 0.32;
+            const threshold = 0.22 + drift * 0.44;
+            const depth = (cov - threshold * (1 - snowCover * 0.55)) / 0.34;
+            if (depth > 0.04) {
+              const t = depth >= 1 ? 1 : depth * depth * (3 - 2 * depth);
+              // Cool alpine shadow fringe on shallow drift edges, crisp bright white on deeper snow
+              const edgeBlue = 1 - t;
+              const sr = Math.round(snowR - edgeBlue * (mode === 'night' ? 18 : 26));
+              const sg = Math.round(snowG - edgeBlue * (mode === 'night' ? 10 : 14));
+              const sb = Math.min(255, Math.round(snowB + edgeBlue * (mode === 'night' ? 4 : 3)));
+              const maxAlpha = sVal >= 200 ? 0.84 : 0.62;
+              outR = sr;
+              outG = sg;
+              outB = sb;
+              outA = Math.min(255, Math.round(t * maxAlpha * 255));
             }
           }
         }

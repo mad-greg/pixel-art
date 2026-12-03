@@ -63,6 +63,15 @@ export function createSeebadPlugin() {
       cachedInspectables = [];
     },
 
+    update(_dt, ctx) {
+      if (!ctx) return;
+      const leisure = computeLakeLeisureProfile(ctx.clock, ctx.weather, ctx.mode);
+      counts = {
+        seebadDivers: leisure.seebadDiver ? 1 : 0,
+        seebadSwimmers: leisure.seebadPoolSwimmers + leisure.seebadLakeSwimmers,
+      };
+    },
+
     getDrawables(cam, ctx) {
       const { animData, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s } = ctx;
       const safeTSec = Number.isFinite(tSec) ? tSec : 0;

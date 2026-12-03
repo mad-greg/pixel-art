@@ -193,6 +193,24 @@ export function createVesselsPlugin() {
     return vesselSim;
   }
 
+  function syncCountsFromSim(sim, ctx) {
+    const { isNight, depthMgr } = ctx;
+    const isWater = (u, v) => (!depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v));
+    const activeVessels = sim.getVessels();
+    let ships = 0;
+    let sups = 0;
+    for (let vi = 0; vi < activeVessels.length; vi++) {
+      const v = activeVessels[vi];
+      if (!v.visible) continue;
+      if (v.animShip) {
+        ships++;
+      } else if (v.kind === 'sup') {
+        if (!isNight && isWater(v.u, v.v)) sups++;
+      }
+    }
+    counts = { ships, sups };
+  }
+
   return {
     id: 'vessels',
     name: 'Lake Zurich Fleet, Moored Boats, SUPs & Skiff',
@@ -215,7 +233,8 @@ export function createVesselsPlugin() {
 
     update(_dt, ctx) {
       if (!ctx) return;
-      ensureSim(ctx);
+      const sim = ensureSim(ctx);
+      syncCountsFromSim(sim, ctx);
     },
 
     getDrawables(cam, ctx) {

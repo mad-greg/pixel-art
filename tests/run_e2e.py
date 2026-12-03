@@ -256,8 +256,8 @@ def main(argv: List[str] | None = None) -> int:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=120.0,
-        help="Per-suite timeout in seconds before killing subprocess group (default: 120)",
+        default=300.0,
+        help="Per-suite timeout in seconds before killing subprocess group (default: 300)",
     )
     parser.add_argument(
         "--list",

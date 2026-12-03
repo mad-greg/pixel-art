@@ -1759,6 +1759,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     }
     const frameMs = lastRafTs > 0 ? (nowMs - lastRafTs) : 16.67;
     lastRafTs = nowMs;
+    const wallDt = Math.max(0.001, Math.min(2.0, frameMs * 0.001));
     const dt = Math.max(0.001, Math.min(0.05, frameMs * 0.001));
 
     const { width: worldW, height: worldH } = getWorldSize();
@@ -1777,8 +1778,8 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     let animSec = null;
     if (animData && livingInitialized) {
       if (fixedAnimTime === null && showAnimations) {
-        liveAnimSec += dt;
-        timelapseCtrl.tick(dt);
+        liveAnimSec += wallDt;
+        timelapseCtrl.tick(wallDt);
       }
       animSec = getAnimTimeSec();
       const clockSnap = livingRuntime.getClockSnapshot(animSec);

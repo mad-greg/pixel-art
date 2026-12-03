@@ -104,6 +104,68 @@ function getTimeAndMode(ctx) {
   return { tSec, mode };
 }
 
+const SNOW_SPRITES = { day: null, sunset: null, night: null };
+const MIST_SPRITES = { day: null, sunset: null, night: null };
+
+function getSnowSprite(mode) {
+  const key = (mode === 'night' || mode === 'sunset') ? mode : 'day';
+  if (SNOW_SPRITES[key]) return SNOW_SPRITES[key];
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 12;
+  c.height = 12;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const haloRgb = key === 'night' ? '186, 214, 248' : (key === 'sunset' ? '252, 234, 244' : '226, 242, 255');
+  const coreCol = key === 'night' ? '#dbeafe' : '#ffffff';
+  const rad = g.createRadialGradient(6, 6, 0.6, 6, 6, 5.5);
+  rad.addColorStop(0, `rgba(${haloRgb}, 0.85)`);
+  rad.addColorStop(0.5, `rgba(${haloRgb}, 0.28)`);
+  rad.addColorStop(1, `rgba(${haloRgb}, 0)`);
+  g.fillStyle = rad;
+  g.fillRect(0, 0, 12, 12);
+  g.fillStyle = coreCol;
+  g.fillRect(5, 5, 2, 2);
+  SNOW_SPRITES[key] = c;
+  return c;
+}
+
+function getMistSprite(mode) {
+  const key = (mode === 'night' || mode === 'sunset') ? mode : 'day';
+  if (MIST_SPRITES[key]) return MIST_SPRITES[key];
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 192;
+  c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const rgb = key === 'night' ? '148, 174, 212' : (key === 'sunset' ? '234, 206, 218' : '228, 238, 248');
+  const puffs = [
+    [96, 34, 68, 22, 0.72],
+    [54, 36, 46, 17, 0.56],
+    [138, 35, 48, 18, 0.54],
+    [82, 26, 42, 16, 0.42],
+    [118, 28, 38, 15, 0.40],
+  ];
+  for (let i = 0; i < puffs.length; i++) {
+    const [px, py, rx, ry, a] = puffs[i];
+    g.save();
+    g.translate(px, py);
+    g.scale(1, ry / rx);
+    const rad = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+    rad.addColorStop(0, `rgba(${rgb}, ${a})`);
+    rad.addColorStop(0.5, `rgba(${rgb}, ${(a * 0.45).toFixed(3)})`);
+    rad.addColorStop(1, `rgba(${rgb}, 0)`);
+    g.fillStyle = rad;
+    g.beginPath();
+    g.arc(0, 0, rx, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  MIST_SPRITES[key] = c;
+  return c;
+}
+
 export function createWeatherPlugin() {
   let counts = { weatherParticles: 0, weatherRipples: 0 };
 
@@ -266,39 +328,60 @@ export function createWeatherPlugin() {
           draw(targetCtx) {
             targetCtx.save();
 
-            // Frosty alpine sky haze
-            targetCtx.fillStyle = isNight
-              ? 'rgba(148, 174, 212, 0.10)'
-              : (isSunset ? 'rgba(218, 206, 226, 0.12)' : 'rgba(206, 224, 244, 0.12)');
+            // Crisp alpine cool-blue edge vignette (keeps town center sharp & high-contrast)
+            const cx = width * 0.5;
+            const cy = height * 0.5;
+            const maxR = Math.hypot(cx, cy);
+            const vig = targetCtx.createRadialGradient(cx, cy, maxR * 0.38, cx, cy, maxR);
+            vig.addColorStop(0, 'rgba(206, 224, 244, 0)');
+            vig.addColorStop(1, isNight
+              ? 'rgba(110, 146, 198, 0.14)'
+              : (isSunset ? 'rgba(196, 178, 212, 0.14)' : 'rgba(182, 210, 242, 0.14)'));
+            targetCtx.fillStyle = vig;
             targetCtx.fillRect(0, 0, width, height);
 
-            const windDrift = 12 + windSpeedKmh * 1.4;
-            const farCol = isNight ? 'rgba(196, 216, 242, 0.56)' : 'rgba(240, 248, 255, 0.68)';
-            const midCol = isNight ? 'rgba(214, 230, 248, 0.76)' : 'rgba(248, 252, 255, 0.86)';
-            const nearCol = isNight ? 'rgba(228, 240, 252, 0.88)' : 'rgba(255, 255, 255, 0.94)';
+            // Soft layered snowflakes across 3 depth planes (graceful flutter, soft alpine halos)
+            const snowSprite = getSnowSprite(mode);
+            const windDrift = 8 + windSpeedKmh * 0.95;
+            const gust = Math.sin(tSec * 0.32) * 14;
+            const farCol = isNight ? 'rgba(196, 218, 245, 0.52)' : 'rgba(240, 248, 255, 0.65)';
+            const midCol = isNight ? 'rgba(218, 234, 252, 0.78)' : 'rgba(250, 253, 255, 0.88)';
+            const nearCol = isNight ? 'rgba(232, 244, 255, 0.90)' : 'rgba(255, 255, 255, 0.95)';
 
             for (let plane = 0; plane <= 2; plane++) {
               targetCtx.fillStyle = plane === 0 ? farCol : (plane === 1 ? midCol : nearCol);
+              const speedScale = plane === 0 ? 0.62 : (plane === 1 ? 0.72 : 0.78);
               for (let i = 0; i < SNOW_COUNT; i++) {
                 const fl = SNOW_PARTICLES[i];
                 if (fl.plane !== plane) continue;
-                const y = wrap01(fl.y0 + (tSec * fl.fallSpeed) / height) * (height + 16) - 8;
-                const sway = Math.sin(tSec * fl.swayFreq + fl.phase) * fl.swayAmp;
-                const x = wrap01(fl.x0 + (tSec * windDrift + sway) / width) * (width + 16) - 8;
+                const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * speedScale) / height) * (height + 24) - 12;
+                const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
+                  + Math.cos(tSec * fl.swayFreq * 0.35 + fl.phase * 1.7) * (fl.swayAmp * 0.4);
+                const x = wrap01(fl.x0 + (tSec * (windDrift * (0.6 + plane * 0.25)) + sway + gust * (plane * 0.4)) / width) * (width + 24) - 12;
                 const px = Math.round(x);
                 const py = Math.round(y);
 
                 if (plane === 0) {
                   targetCtx.fillRect(px, py, 1, 1);
                 } else if (plane === 1) {
-                  targetCtx.fillRect(px, py, 2, 2);
+                  if (snowSprite) {
+                    targetCtx.globalAlpha = isNight ? 0.76 : 0.88;
+                    targetCtx.drawImage(snowSprite, px - 2, py - 2, 5, 5);
+                  } else {
+                    targetCtx.fillRect(px, py, 2, 2);
+                  }
                 } else {
-                  // 3x3 pixel-art snowflake cross
-                  targetCtx.fillRect(px - 1, py, 3, 1);
-                  targetCtx.fillRect(px, py - 1, 1, 3);
+                  if (snowSprite) {
+                    targetCtx.globalAlpha = isNight ? 0.88 : 0.96;
+                    targetCtx.drawImage(snowSprite, px - 3, py - 3, 7, 7);
+                  } else {
+                    targetCtx.fillRect(px - 1, py, 3, 1);
+                    targetCtx.fillRect(px, py - 1, 1, 3);
+                  }
                 }
               }
             }
+            targetCtx.globalAlpha = 1;
 
             targetCtx.restore();
           },
@@ -306,15 +389,67 @@ export function createWeatherPlugin() {
       } else if (condition === 'cloudy') {
         counts = { weatherParticles: 0, weatherRipples: 0 };
 
+        const wmoCode = Number(weather.wmoCode);
+        const cloudCoverPct = Number.isFinite(weather.cloudCoverPct) ? weather.cloudCoverPct : 75;
+        const isFoggy = wmoCode === 45 || wmoCode === 48 || cloudCoverPct >= 88;
+
         drawables.push({
           layer: 'overlay',
           sortY: 100,
           draw(targetCtx) {
             targetCtx.save();
-            targetCtx.fillStyle = isNight
-              ? 'rgba(18, 28, 48, 0.12)'
-              : (isSunset ? 'rgba(92, 104, 134, 0.16)' : 'rgba(148, 168, 194, 0.14)');
-            targetCtx.fillRect(0, 0, width, height);
+
+            // 1. Subtle top-down overcast atmospheric gradient (no flat muddy grey wash)
+            const skyGrad = targetCtx.createLinearGradient(0, 0, 0, height * 0.58);
+            if (isNight) {
+              skyGrad.addColorStop(0, 'rgba(18, 28, 48, 0.20)');
+              skyGrad.addColorStop(1, 'rgba(18, 28, 48, 0)');
+            } else if (isSunset) {
+              skyGrad.addColorStop(0, 'rgba(98, 92, 128, 0.20)');
+              skyGrad.addColorStop(0.55, 'rgba(124, 108, 134, 0.06)');
+              skyGrad.addColorStop(1, 'rgba(124, 108, 134, 0)');
+            } else {
+              skyGrad.addColorStop(0, 'rgba(148, 168, 194, 0.18)');
+              skyGrad.addColorStop(0.55, 'rgba(156, 174, 198, 0.05)');
+              skyGrad.addColorStop(1, 'rgba(156, 174, 198, 0)');
+            }
+            targetCtx.fillStyle = skyGrad;
+            targetCtx.fillRect(0, 0, width, height * 0.58);
+
+            // 2. Soft drifting high-altitude cloud wisps along upper edge
+            const wispSprite = getMistSprite(mode);
+            if (wispSprite) {
+              const driftRate = 0.008 + Math.min(0.015, windSpeedKmh * 0.0005);
+              for (let i = 0; i < 6; i++) {
+                const wxNorm = wrap01(hash01(i * 7.3 + 1.1) + tSec * driftRate * (0.7 + (i % 3) * 0.2));
+                const wx = wxNorm * (width + 420) - 210;
+                const wy = (0.04 + hash01(i * 4.9 + 2.3) * 0.18) * height;
+                const rw = 200 + (i % 3) * 95;
+                const rh = 52 + (i % 2) * 24;
+                targetCtx.globalAlpha = isNight ? 0.10 : (isSunset ? 0.14 : 0.15);
+                targetCtx.drawImage(wispSprite, wx - rw * 0.5, wy - rh * 0.5, rw, rh);
+              }
+
+              // 3. Layered drifting Lake Zurich fog/mist ribbons (Hochnebel) when foggy or heavily overcast
+              if (isFoggy) {
+                const mistCount = (wmoCode === 45 || wmoCode === 48) ? 9 : 5;
+                const mistBaseAlpha = (wmoCode === 45 || wmoCode === 48)
+                  ? (isNight ? 0.16 : 0.22)
+                  : (isNight ? 0.09 : 0.13);
+                for (let m = 0; m < mistCount; m++) {
+                  const mxNorm = wrap01(hash01(m * 11.7 + 3.4) + tSec * (0.004 + (m % 3) * 0.0015));
+                  const mx = mxNorm * (width + 520) - 260;
+                  const my = (0.38 + hash01(m * 6.3 + 0.8) * 0.56) * height
+                    + Math.sin(tSec * 0.18 + m * 1.9) * 14;
+                  const mw = 280 + (m % 3) * 120;
+                  const mh = 68 + (m % 2) * 32;
+                  targetCtx.globalAlpha = mistBaseAlpha * (0.75 + 0.35 * hash01(m * 5.1));
+                  targetCtx.drawImage(wispSprite, mx - mw * 0.5, my - mh * 0.5, mw, mh);
+                }
+              }
+            }
+
+            targetCtx.globalAlpha = 1;
             targetCtx.restore();
           },
         });

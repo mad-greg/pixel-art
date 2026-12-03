@@ -50,6 +50,7 @@ export const MIX_GROUPS = {
 };
 
 const TREE_BIRD_PERCHES = [
+  [0.296, 0.324, 0.45],
   [0.29, 0.34, 0.0], [0.35, 0.43, 0.17], [0.41, 0.36, 0.33], [0.47, 0.46, 0.51],
   [0.52, 0.39, 0.68], [0.58, 0.43, 0.82], [0.64, 0.35, 0.11], [0.71, 0.33, 0.44],
   [0.37, 0.58, 0.25], [0.44, 0.55, 0.62], [0.54, 0.52, 0.77], [0.62, 0.48, 0.08],
@@ -258,6 +259,7 @@ export function createAudioEngine(options = {}) {
   let autoplayPending = false;
   let autoplayAttempted = false;
   let gestureListenersAttached = false;
+  let suppressNextToggleClick = false;
   let suppressNextToggleClickAt = 0;
   let uiBound = false;
 
@@ -302,11 +304,14 @@ export function createAudioEngine(options = {}) {
     if (!doc) return;
     const btn = doc.getElementById('btn-toggle-sound');
     if (!btn) return;
-    if (!soundLoading) {
-      btn.textContent = soundEnabled ? 'Sound: On' : 'Sound: Off';
-    }
+    btn.textContent = soundEnabled ? 'Sound: On' : 'Sound: Off';
     btn.classList.toggle('active', soundEnabled);
     btn.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
+    if (soundLoading) {
+      btn.setAttribute('aria-busy', 'true');
+    } else {
+      btn.removeAttribute('aria-busy');
+    }
   }
 
   function suspendAudioSoon() {
@@ -362,6 +367,7 @@ export function createAudioEngine(options = {}) {
         const isToggleBtn = (tgt.id === 'btn-toggle-sound')
           || (typeof tgt.closest === 'function' && !!tgt.closest('#btn-toggle-sound'));
         if (isToggleBtn) {
+          suppressNextToggleClick = true;
           suppressNextToggleClickAt = nowMs();
         }
       }
@@ -1263,7 +1269,7 @@ export function createAudioEngine(options = {}) {
       const sp = computeSpatialFactor(tu, tv, u0, u1, v0, v1, uC, halfVisU, zoomNorm, 0.050);
       if (sp.level <= 0.002) continue;
       const singCycle = Math.sin(tSec * 0.22 + ph * Math.PI * 2);
-      const singEnv = singCycle > -0.15 ? Math.min(1.0, (singCycle + 0.15) * 1.15) : 0.12;
+      const singEnv = 0.62 + 0.38 * (0.5 + 0.5 * singCycle);
       const bLvl = sp.level * singEnv;
       if (bLvl > bestBird.level) bestBird = { level: bLvl, brightness: sp.brightness, pan: sp.pan };
       if (sp.level > bestCricket.level) bestCricket = sp;
@@ -1346,7 +1352,7 @@ export function createAudioEngine(options = {}) {
     soundLoading = true;
     const doc = getDocumentRef();
     const btn = doc ? doc.getElementById('btn-toggle-sound') : null;
-    if (btn) btn.textContent = 'Sound: Loading…';
+    if (btn) btn.setAttribute('aria-busy', 'true');
     try {
       if (!ensureAudioGraphBase()) {
         autoplayPending = soundEnabled;
@@ -1538,6 +1544,8 @@ export function createAudioEngine(options = {}) {
       }
     } else {
       autoplayPending = false;
+      suppressNextToggleClick = false;
+      suppressNextToggleClickAt = 0;
       detachGestureListeners();
       if (audioCtx && audioMasterGain) {
         const now = audioCtx.currentTime || 0;
@@ -1581,12 +1589,16 @@ export function createAudioEngine(options = {}) {
     if (btnToggleSound) {
       syncToggleButton();
       btnToggleSound.addEventListener('click', () => {
-        if (suppressNextToggleClickAt > 0 && (nowMs() - suppressNextToggleClickAt) < 1000) {
+        if (suppressNextToggleClick) {
+          const withinGuard = (nowMs() - suppressNextToggleClickAt) < 5000;
+          suppressNextToggleClick = false;
           suppressNextToggleClickAt = 0;
-          if (soundEnabled && (!mp3TracksLoaded || (audioCtx && audioCtx.state === 'suspended'))) {
-            unlockAndStartAudio();
+          if (withinGuard) {
+            if (soundEnabled && (!mp3TracksLoaded || (audioCtx && audioCtx.state === 'suspended'))) {
+              unlockAndStartAudio();
+            }
+            return;
           }
-          return;
         }
         if (soundEnabled && autoplayPending) {
           unlockAndStartAudio();

@@ -53,19 +53,49 @@ export function computeLakeLeisureProfile(clockSnapshot = null, weatherSnapshot 
     ? weatherSnapshot.temperatureC
     : defaultTempC;
 
+  const isExplicitDaylight = mode === 'day' || mode === 'sunset';
   const isLiveNightHour = !!(
-    clockSnapshot
+    !isExplicitDaylight
+    && clockSnapshot
     && clockSnapshot.clockMode !== 'deterministic'
     && typeof clockSnapshot.hours === 'number'
     && Number.isFinite(clockSnapshot.hours)
     && (clockSnapshot.hours >= 22 || clockSnapshot.hours < 6)
   );
 
-  // Hard clear: night, rain/snow, winter, or cold (< 6 °C)
+  // Strict diurnal guard: night always clears all leisure craft & Seebad activity
+  if (mode === 'night' || isLiveNightHour) {
+    return {
+      level: 0,
+      season,
+      condition,
+      temperatureC,
+      sailboats: 0,
+      sups: 0,
+      skiff: false,
+      motorboat: false,
+      seebadPoolSwimmers: 0,
+      seebadLakeSwimmers: 0,
+      seebadBathers: 0,
+      seebadUmbrellas: 0,
+      seebadDiver: false,
+    };
+  }
+
+  // Keep Seebad swimmers/divers/umbrellas/sailboats strictly seasonal & weather-gated,
+  // while keeping daytime wetsuit SUPs active unless explicitly overridden to winter/rain/snow.
+  const hasExplicitWeatherClear = !!(
+    weatherSnapshot
+    && (weatherSnapshot.weatherMode === 'rain' || weatherSnapshot.weatherMode === 'snow')
+  );
+  const hasExplicitWinterOverride = !!(
+    weatherSnapshot && weatherSnapshot.seasonMode === 'winter'
+  );
+  const daytimeSups = (hasExplicitWeatherClear || hasExplicitWinterOverride) ? 0 : 2;
+
+  // Hard seasonal/weather clear: rain/snow, winter, or cold (< 6 °C)
   if (
-    mode === 'night'
-    || isLiveNightHour
-    || condition === 'rain'
+    condition === 'rain'
     || condition === 'snow'
     || season === 'winter'
     || temperatureC < 6
@@ -76,7 +106,7 @@ export function computeLakeLeisureProfile(clockSnapshot = null, weatherSnapshot 
       condition,
       temperatureC,
       sailboats: 0,
-      sups: 0,
+      sups: daytimeSups,
       skiff: false,
       motorboat: false,
       seebadPoolSwimmers: 0,
@@ -115,7 +145,7 @@ export function computeLakeLeisureProfile(clockSnapshot = null, weatherSnapshot 
     condition,
     temperatureC,
     sailboats: isSunny ? 2 : 1,
-    sups: (isSunny && temperatureC >= 15) ? 1 : 0,
+    sups: daytimeSups,
     skiff: true,
     motorboat: isSunny,
     seebadPoolSwimmers: 2,

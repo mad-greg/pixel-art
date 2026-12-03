@@ -147,6 +147,11 @@ class CDPClient {
     this.nextId = 1;
     this.pending = new Map();
     this.sessionListeners = new Map(); // sessionId (or '') -> Map<method, Set<fn>>
+    this.closeDetail = '';
+  }
+
+  setCloseDetail(detail) {
+    if (detail) this.closeDetail = String(detail);
   }
 
   async connect(timeoutMs = 10000) {
@@ -167,9 +172,10 @@ class CDPClient {
         reject(new Error(`CDP WebSocket error: ${ev?.message || 'connection failed'}`));
       });
       ws.addEventListener('close', () => {
+        const suffix = this.closeDetail ? ` (${this.closeDetail})` : '';
         for (const [id, entry] of this.pending.entries()) {
           clearTimeout(entry.timer);
-          entry.reject(new Error(`CDP WebSocket closed while awaiting id=${id}`));
+          entry.reject(new Error(`CDP WebSocket closed while awaiting id=${id}${suffix}`));
         }
         this.pending.clear();
       });
@@ -915,6 +921,28 @@ export async function findMixerButtonPoint(tab) {
   })()`);
 }
 
+const CHROME_CANDIDATES = [
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/opt/google/chrome/chrome',
+];
+
+export function resolveChromeBinary() {
+  const envBin = (process.env.CHROME_BIN || '').trim();
+  if (envBin) {
+    if (fs.existsSync(envBin)) return envBin;
+    throw new Error(`CHROME_BIN is set to "${envBin}", but that binary does not exist.`);
+  }
+  for (const candidate of CHROME_CANDIDATES) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  throw new Error(
+    `No Chromium/Chrome binary found. Checked: ${CHROME_CANDIDATES.join(', ')}. Set CHROME_BIN to override.`
+  );
+}
+
 /**
  * Shared headless Chromium + static HTTP server manager.
  */
@@ -930,12 +958,12 @@ export class BrowserHarness {
     this._closePromise = null;
     this._terminating = false;
     this._sigHandler = null;
+    this._relaunching = null;
   }
 
   async start() {
     this.httpServer = await startStaticServer(DOCS_DIR);
     this.baseUrl = this.httpServer.baseUrl;
-    this.userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kilchberg_e2e_chrome_'));
 
     // Register fast signal teardown BEFORE spawning Chromium so early timeouts never leak temp dirs
     this._sigHandler = (sig) => {
@@ -946,6 +974,12 @@ export class BrowserHarness {
     };
     process.once('SIGINT', this._sigHandler);
     process.once('SIGTERM', this._sigHandler);
+
+    await this._launchBrowser();
+  }
+
+  async _launchBrowser() {
+    this.userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kilchberg_e2e_chrome_'));
 
     const args = [
       '--headless=new',
@@ -964,24 +998,92 @@ export class BrowserHarness {
 
     // Keep Chromium inside Node's process group (NO detached: true) so run_e2e.py's
     // os.killpg(pgid, SIGTERM/SIGKILL) terminates Node and Chromium atomically on timeout.
-    this.proc = spawn('/usr/bin/chromium', args, {
+    const chromeBin = resolveChromeBinary();
+    const proc = spawn(chromeBin, args, {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
+    this.proc = proc;
 
     let stderrWsUrl = null;
     let stderrBuf = '';
-    this.proc.stderr.on('data', (chunk) => {
+    proc.stderr.on('data', (chunk) => {
       const s = chunk.toString('utf8');
       stderrBuf += s;
+      if (stderrBuf.length > 16384) {
+        stderrBuf = stderrBuf.slice(-16384);
+      }
       if (!stderrWsUrl) {
         const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
         if (m) stderrWsUrl = m[1];
       }
     });
 
+    proc.on('exit', (code, signal) => {
+      if (!this.closed && !this._terminating && this.cdp) {
+        const tail = stderrBuf
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .slice(-10)
+          .join(' | ');
+        const reason = `Chromium exited unexpectedly code=${code} signal=${signal || 'none'}${tail ? ` stderr: ${tail}` : ''}`;
+        this.cdp.setCloseDetail(reason);
+      }
+    });
+
     const wsUrl = await this._discoverWsEndpoint(() => stderrWsUrl, 15000);
     this.cdp = new CDPClient(wsUrl);
     await this.cdp.connect(10000);
+  }
+
+  _isConnected() {
+    return !!(
+      this.proc
+      && this.proc.exitCode === null
+      && this.cdp
+      && this.cdp.ws
+      && this.cdp.ws.readyState === WebSocket.OPEN
+    );
+  }
+
+  async _ensureConnected() {
+    if (this.closed || this._terminating) {
+      throw new Error('BrowserHarness is already closed');
+    }
+    if (this._isConnected()) return;
+    if (this._relaunching) {
+      await this._relaunching;
+      return;
+    }
+
+    this._relaunching = (async () => {
+      this.tabs.clear();
+      if (this.cdp) {
+        try { this.cdp.close(); } catch {}
+        this.cdp = null;
+      }
+      const oldProc = this.proc;
+      this.proc = null;
+      if (oldProc && oldProc.exitCode === null) {
+        try { oldProc.kill('SIGKILL'); } catch {}
+        await new Promise((resolve) => {
+          if (oldProc.exitCode !== null) return resolve();
+          const t = setTimeout(resolve, 300);
+          oldProc.once('exit', () => {
+            clearTimeout(t);
+            resolve();
+          });
+        });
+      }
+      this._removeUserDataDirSync();
+      await this._launchBrowser();
+    })();
+
+    try {
+      await this._relaunching;
+    } finally {
+      this._relaunching = null;
+    }
   }
 
   async _discoverWsEndpoint(getStderrUrl, timeoutMs) {
@@ -1008,6 +1110,8 @@ export class BrowserHarness {
   }
 
   async openTab(relUrl = '/', opts = {}) {
+    await this._ensureConnected();
+
     const {
       width = 1280,
       height = 800,

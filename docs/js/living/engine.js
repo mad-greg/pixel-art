@@ -174,21 +174,61 @@ export class LivingEngine {
     const trafficPlugin = this._pluginMap.get('traffic');
 
     if (pedPlugin && this._enabledMap.get('pedestrians') && typeof pedPlugin.update === 'function') {
-      pedPlugin.update(this._ctx.dt, this._ctx);
+      try {
+        pedPlugin.update(this._ctx.dt, this._ctx);
+      } catch (err) {
+        console.error('[LivingEngine] plugin "pedestrians" update error:', err);
+      }
     }
     if (trafficPlugin && this._enabledMap.get('traffic') && typeof trafficPlugin.update === 'function') {
-      trafficPlugin.update(this._ctx.dt, this._ctx);
+      try {
+        trafficPlugin.update(this._ctx.dt, this._ctx);
+      } catch (err) {
+        console.error('[LivingEngine] plugin "traffic" update error:', err);
+      }
     }
     for (let i = 0; i < this._plugins.length; i++) {
       const p = this._plugins[i];
       if (p.id === 'pedestrians' || p.id === 'traffic') continue;
       if (!this._enabledMap.get(p.id)) continue;
       if (typeof p.update === 'function') {
-        p.update(this._ctx.dt, this._ctx);
+        try {
+          p.update(this._ctx.dt, this._ctx);
+        } catch (err) {
+          console.error(`[LivingEngine] plugin "${p.id}" update error:`, err);
+        }
       }
     }
 
+    this._refreshLivingCounts();
     this._updateMs = nowMs() - t0;
+  }
+
+  _refreshLivingCounts() {
+    this._resetLivingCounts();
+    this._perPluginCounts = {};
+    for (let i = 0; i < this._plugins.length; i++) {
+      const p = this._plugins[i];
+      if (!this._enabledMap.get(p.id)) continue;
+      if (typeof p.getLivingCounts === 'function') {
+        let counts = null;
+        try {
+          counts = p.getLivingCounts(this._ctx);
+        } catch (err) {
+          console.error(`[LivingEngine] plugin "${p.id}" getLivingCounts error:`, err);
+          continue;
+        }
+        if (counts && typeof counts === 'object') {
+          this._perPluginCounts[p.id] = { ...counts };
+          for (const k of Object.keys(counts)) {
+            const val = counts[k];
+            if (typeof val === 'number' && Number.isFinite(val)) {
+              this._livingCounts[k] = (this._livingCounts[k] || 0) + val;
+            }
+          }
+        }
+      }
+    }
   }
 
   draw(ctx, cam, worldW, worldH, tSec, mode, fixedAnimTime = null) {
@@ -211,8 +251,6 @@ export class LivingEngine {
       this._buckets[LAYER_ORDER[li]].length = 0;
     }
     this._inspectables.length = 0;
-    this._resetLivingCounts();
-    this._perPluginCounts = {};
 
     let totalDrawables = 0;
     for (let i = 0; i < this._plugins.length; i++) {
@@ -220,7 +258,12 @@ export class LivingEngine {
       if (!this._enabledMap.get(p.id)) continue;
 
       if (typeof p.getDrawables === 'function') {
-        const list = p.getDrawables(cam, this._ctx);
+        let list = null;
+        try {
+          list = p.getDrawables(cam, this._ctx);
+        } catch (err) {
+          console.error(`[LivingEngine] plugin "${p.id}" getDrawables error:`, err);
+        }
         if (list && list.length > 0) {
           for (let j = 0; j < list.length; j++) {
             const d = list[j];
@@ -235,27 +278,20 @@ export class LivingEngine {
       }
 
       if (typeof p.getInspectables === 'function') {
-        const ins = p.getInspectables(this._ctx);
+        let ins = null;
+        try {
+          ins = p.getInspectables(this._ctx);
+        } catch (err) {
+          console.error(`[LivingEngine] plugin "${p.id}" getInspectables error:`, err);
+        }
         if (ins && ins.length > 0) {
           for (let j = 0; j < ins.length; j++) {
             this._inspectables.push(ins[j]);
           }
         }
       }
-
-      if (typeof p.getLivingCounts === 'function') {
-        const counts = p.getLivingCounts(this._ctx);
-        if (counts && typeof counts === 'object') {
-          this._perPluginCounts[p.id] = { ...counts };
-          for (const k of Object.keys(counts)) {
-            const val = counts[k];
-            if (typeof val === 'number' && Number.isFinite(val)) {
-              this._livingCounts[k] = (this._livingCounts[k] || 0) + val;
-            }
-          }
-        }
-      }
     }
+    this._refreshLivingCounts();
 
     const canDepthMask = !!(depthMgr && typeof depthMgr.drawDepthMasked === 'function');
 

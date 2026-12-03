@@ -238,6 +238,7 @@ export function createCameraController(opts = {}) {
   let glideActive = false;
   let glideElapsed = 0; // seconds
   let glideStartMs = 0; // wall-clock ms when glide launched
+  let glideLastStepMs = 0; // wall-clock ms of previous glide integration step
 
   // Smooth log-space wheel zoom state
   let zoomActive = false;
@@ -477,6 +478,7 @@ export function createCameraController(opts = {}) {
       glideActive = true;
       glideElapsed = 0;
       glideStartMs = releaseMs;
+      glideLastStepMs = releaseMs;
     } else {
       state.vx = 0;
       state.vy = 0;
@@ -712,7 +714,16 @@ export function createCameraController(opts = {}) {
 
     // 3. iOS-style flick pan inertia / glide (tau = 325 ms, settles cleanly within < 650 ms wall-clock)
     if (glideActive && !dragging) {
-      glideElapsed += safeDt;
+      let glideDt = safeDt;
+      if (glideLastStepMs > 0 && Number.isFinite(nowMs) && nowMs > glideLastStepMs) {
+        // Integrate over actual elapsed wall-clock delta (bounded to <= 0.25s) so slow/headless
+        // frames cover true physical coast distance rather than starving against the 0.58s cutoff.
+        glideDt = Math.max(0.0005, Math.min(0.25, (nowMs - glideLastStepMs) * 0.001));
+      }
+      if (Number.isFinite(nowMs) && nowMs >= glideStartMs) {
+        glideLastStepMs = nowMs;
+      }
+      glideElapsed += glideDt;
       const glideWallSec = (glideStartMs > 0 && Number.isFinite(nowMs) && nowMs >= glideStartMs)
         ? Math.max(glideElapsed, (nowMs - glideStartMs) * 0.001)
         : glideElapsed;
@@ -720,14 +731,16 @@ export function createCameraController(opts = {}) {
       const tauEff = glideWallSec <= 0.36
         ? GLIDE_TAU_MS
         : Math.max(60, GLIDE_TAU_MS * (1 - (glideWallSec - 0.36) * 3.3));
-      const decay = Math.exp(-(safeDt * 1000) / tauEff);
-      // Integrate exact exponential displacement over safeDt
+      const tauSec = tauEff * 0.001;
+      const decay = Math.exp(-glideDt / tauSec);
+      // Exact analytical exponential integral: integral_0^glideDt v0 * e^(-t/tau) dt = v0 * tau * (1 - decay)
+      const integralFactor = tauSec * (1 - decay);
       const prevVx = state.vx;
       const prevVy = state.vy;
-      state.vx *= decay;
-      state.vy *= decay;
-      state.offsetX += (prevVx + state.vx) * 0.5 * safeDt;
-      state.offsetY += (prevVy + state.vy) * 0.5 * safeDt;
+      state.offsetX += prevVx * integralFactor;
+      state.offsetY += prevVy * integralFactor;
+      state.vx = prevVx * decay;
+      state.vy = prevVy * decay;
       clampOffsetsInternal(b);
       changed = true;
 
@@ -738,6 +751,7 @@ export function createCameraController(opts = {}) {
         glideActive = false;
         glideElapsed = 0;
         glideStartMs = 0;
+        glideLastStepMs = 0;
       }
     }
 

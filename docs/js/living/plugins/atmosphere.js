@@ -61,6 +61,7 @@ export function createAtmospherePlugin() {
   let cachedLampRoads = null;
   let cachedWindowSrc = null;
   let cachedLivingWindows = null;
+  const cachedCloudShadowSprites = { day: null, sunset: null };
   let counts = { vineyardWorkers: 0, fireflies: 0, laundryLines: 0 };
   let cachedInspectables = [];
 
@@ -481,25 +482,58 @@ export function createAtmospherePlugin() {
             targetCtx.globalAlpha = 1.0;
           }
 
-          // 4d. Soft Drifting Swiss Cloud Shadows (SW->NE wind-aligned, day & sunset)
+          // 4d. Soft Feathered Drifting Swiss Cloud Shadows (SW->NE wind-aligned, day & sunset)
           if (!isNight) {
-            let cloudCount = 6;
-            let cloudAlpha = isSunset ? 0.062 : 0.052;
-            if (weatherActive) {
-              if (wCond === 'cloudy') {
-                cloudCount = 11;
-                cloudAlpha = isSunset ? 0.115 : 0.105;
-              } else if (wCond === 'rain') {
-                cloudCount = 11;
-                cloudAlpha = isSunset ? 0.10 : 0.09;
-              } else if (wCond === 'snow') {
-                cloudCount = 11;
-                cloudAlpha = isSunset ? 0.085 : 0.075;
+            const spriteKey = isSunset ? 'sunset' : 'day';
+            if (!cachedCloudShadowSprites[spriteKey] && typeof document !== 'undefined') {
+              const sc = document.createElement('canvas');
+              sc.width = 256;
+              sc.height = 128;
+              const sctx = sc.getContext('2d');
+              if (sctx) {
+                const rgb = isSunset ? '36, 24, 58' : '24, 42, 74';
+                // 5 overlapping soft radial puffs forming an organic cumulus shadow
+                const lobes = [
+                  [128, 66, 78, 36, 0.72],
+                  [84, 62, 54, 28, 0.58],
+                  [172, 68, 56, 28, 0.56],
+                  [110, 50, 48, 24, 0.48],
+                  [152, 54, 44, 24, 0.45],
+                ];
+                for (let li = 0; li < lobes.length; li++) {
+                  const [lx, ly, lrx, lry, la] = lobes[li];
+                  sctx.save();
+                  sctx.translate(lx, ly);
+                  sctx.scale(1, lry / lrx);
+                  const g = sctx.createRadialGradient(0, 0, 0, 0, 0, lrx);
+                  g.addColorStop(0.0, `rgba(${rgb}, ${la})`);
+                  g.addColorStop(0.45, `rgba(${rgb}, ${(la * 0.55).toFixed(3)})`);
+                  g.addColorStop(0.80, `rgba(${rgb}, ${(la * 0.14).toFixed(3)})`);
+                  g.addColorStop(1.0, `rgba(${rgb}, 0)`);
+                  sctx.fillStyle = g;
+                  sctx.beginPath();
+                  sctx.arc(0, 0, lrx, 0, Math.PI * 2);
+                  sctx.fill();
+                  sctx.restore();
+                }
+                cachedCloudShadowSprites[spriteKey] = sc;
               }
             }
-            targetCtx.fillStyle = isSunset
-              ? `rgba(34, 24, 52, ${cloudAlpha})`
-              : `rgba(22, 38, 66, ${cloudAlpha})`;
+            const cloudSprite = cachedCloudShadowSprites[spriteKey];
+            let cloudCount = 6;
+            let cloudAlpha = isSunset ? 0.14 : 0.12;
+            if (weatherActive) {
+              if (wCond === 'cloudy') {
+                cloudCount = 10;
+                cloudAlpha = isSunset ? 0.24 : 0.22;
+              } else if (wCond === 'rain') {
+                cloudCount = 10;
+                cloudAlpha = isSunset ? 0.20 : 0.18;
+              } else if (wCond === 'snow') {
+                cloudCount = 9;
+                cloudAlpha = isSunset ? 0.15 : 0.13;
+              }
+            }
             const windSpeedMul = 0.85 + 0.15 * wind.strength;
             for (let c = 0; c < cloudCount; c++) {
               const cu = (((tSec * 0.0042 * windSpeedMul + c * 0.19 + hash01(c * 11.3) * 0.08) % 1.35) + 1.35) % 1.35 - 0.18;
@@ -507,11 +541,23 @@ export function createAtmospherePlugin() {
               const sx = ctx.toX(cu);
               const sy = ctx.toY(cv);
               const rx = (340 + (c % 3) * 140) * s;
-              const ry = rx * 0.42;
+              const ry = rx * 0.46;
               if (sx + rx < 0 || sx - rx > cam.width || sy + ry < 0 || sy - ry > cam.height) continue;
-              targetCtx.beginPath();
-              targetCtx.ellipse(sx, sy, rx, ry, -0.28, 0, Math.PI * 2);
-              targetCtx.fill();
+              if (cloudSprite) {
+                targetCtx.save();
+                targetCtx.translate(sx, sy);
+                targetCtx.rotate(-0.24 + (hash01(c * 7.1) - 0.5) * 0.14);
+                targetCtx.globalAlpha = cloudAlpha * (0.78 + 0.36 * hash01(c * 3.7));
+                targetCtx.drawImage(cloudSprite, -rx, -ry, rx * 2, ry * 2);
+                targetCtx.restore();
+              } else {
+                targetCtx.fillStyle = isSunset
+                  ? `rgba(34, 24, 52, ${(cloudAlpha * 0.45).toFixed(3)})`
+                  : `rgba(22, 38, 66, ${(cloudAlpha * 0.45).toFixed(3)})`;
+                targetCtx.beginPath();
+                targetCtx.ellipse(sx, sy, rx, ry, -0.28, 0, Math.PI * 2);
+                targetCtx.fill();
+              }
             }
           }
 
