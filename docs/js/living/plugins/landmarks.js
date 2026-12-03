@@ -237,38 +237,66 @@ export function createLandmarksPlugin() {
           sortY: lindtAtrium[1] * worldH,
           draw(targetCtx) {
             const shimmer = 0.76 + 0.24 * Math.sin(tSec * 3.4);
-            const arcOffsets = [
-              [-0.0018, 0.0004], [-0.0007, -0.0001], [0.0004, -0.0002], [0.0016, 0.0000],
-            ];
-            for (let i = 0; i < arcOffsets.length; i++) {
-              const ax = ctx.toX(lindtAtrium[0] + arcOffsets[i][0]);
-              const ay = ctx.toY(lindtAtrium[1] + arcOffsets[i][1]);
-              const pGlow = 0.75 + 0.25 * Math.sin(tSec * 4.2 + i * 1.3);
-              const rw = Math.max(3, 5.2 * s);
-              const rh = Math.max(2, 3.6 * s);
-              targetCtx.fillStyle = isNight
-                ? `rgba(255, 206, 94, ${(0.76 * pGlow).toFixed(2)})`
-                : (isSunset ? `rgba(255, 204, 102, ${(0.54 * pGlow).toFixed(2)})` : `rgba(255, 214, 118, ${(0.38 * pGlow).toFixed(2)})`);
-              targetCtx.fillRect(Math.round(ax - rw * 0.5), Math.round(ay - rh * 0.5), Math.round(rw), Math.round(rh));
-            }
-
             const fx = ctx.toX(lindtAtrium[0]);
             const fy = ctx.toY(lindtAtrium[1]);
-            const colW = Math.max(2, 2.8 * s);
-            const colH = Math.max(4, 7.5 * s);
-            const fAlpha = isNight ? (0.86 * shimmer) : (isSunset ? (0.70 * shimmer) : 0.38);
-            targetCtx.fillStyle = `rgba(245, 168, 24, ${(fAlpha * 0.85).toFixed(2)})`;
-            targetCtx.fillRect(Math.round(fx - colW * 0.5), Math.round(fy - colH * 0.6), Math.round(colW), Math.round(colH));
-            for (let k = 0; k < 3; k++) {
-              const prog = (((tSec * 1.4 + k / 3) % 1) + 1) % 1;
-              const yOff = (prog - 0.55) * 6.5 * s;
-              targetCtx.fillStyle = `rgba(255, 242, 178, ${(fAlpha * (1.0 - Math.abs(prog - 0.5))).toFixed(2)})`;
-              targetCtx.fillRect(Math.round(fx - colW * 0.32), Math.round(fy + yOff), Math.max(1.5, Math.round(colW * 0.65)), Math.max(1.5, Math.round(1.5 * s)));
+
+            // Architectural Christ & Gantenbein curved dark-glass entrance + clean Schokoladenplatz paving apron
+            // Covers noisy speckled glazing pixels & stray grass right beneath the curved white recess
+            if (s >= 0.45) {
+              targetCtx.save();
+              const p0x = ctx.toX(0.3746);
+              const p0y = ctx.toY(0.6526);
+              const pmx = ctx.toX(0.3784);
+              const pmy = ctx.toY(0.6490);
+              const p1x = ctx.toX(0.3818);
+              const p1y = ctx.toY(0.6512);
+              const glassH = 9.0 * s;
+              const apronH = 4.6 * s;
+
+              // 1. Clean Schokoladenplatz dark stone paving apron right up to the glass base (covers stray grass)
+              targetCtx.strokeStyle = isNight ? '#242934' : (isSunset ? '#494954' : '#4a4e56');
+              targetCtx.lineWidth = Math.max(3, apronH);
+              targetCtx.lineCap = 'round';
+              targetCtx.beginPath();
+              targetCtx.moveTo(p0x, p0y + apronH * 0.42);
+              targetCtx.quadraticCurveTo(pmx, pmy + apronH * 0.30, p1x, p1y + apronH * 0.42);
+              targetCtx.stroke();
+
+              // 2. Curved dark architectural glass curtain wall
+              targetCtx.strokeStyle = isNight ? '#162030' : (isSunset ? '#253142' : '#1e2c3d');
+              targetCtx.lineWidth = Math.max(3, glassH);
+              targetCtx.lineCap = 'butt';
+              targetCtx.beginPath();
+              targetCtx.moveTo(p0x, p0y - glassH * 0.36);
+              targetCtx.quadraticCurveTo(pmx, pmy - glassH * 0.36, p1x, p1y - glassH * 0.36);
+              targetCtx.stroke();
+
+              // 3. Subtle warm golden interior chocolate-fountain glow behind center glass doors
+              const doorGlowAlpha = isNight ? (0.72 * shimmer) : (isSunset ? (0.48 * shimmer) : 0.24);
+              const doorW = Math.max(3, 7.2 * s);
+              const doorH = Math.max(3, glassH * 0.72);
+              targetCtx.fillStyle = `rgba(245, 184, 66, ${doorGlowAlpha.toFixed(2)})`;
+              targetCtx.fillRect(Math.round(pmx - doorW * 0.5), Math.round(pmy - glassH * 0.62), Math.round(doorW), Math.round(doorH));
+
+              // 4. Crisp vertical anodized steel mullions & top cornice shadow
+              targetCtx.strokeStyle = isNight ? '#0f172a' : '#334155';
+              targetCtx.lineWidth = Math.max(0.9, 0.7 * s);
+              for (let mi = 1; mi <= 11; mi++) {
+                const t = mi / 12;
+                const omt = 1 - t;
+                const mx = omt * omt * p0x + 2 * omt * t * pmx + t * t * p1x;
+                const my = omt * omt * p0y + 2 * omt * t * pmy + t * t * p1y;
+                targetCtx.beginPath();
+                targetCtx.moveTo(mx, my + 0.5 * s);
+                targetCtx.lineTo(mx, my - glassH * 0.84);
+                targetCtx.stroke();
+              }
+              targetCtx.restore();
             }
 
             if (isNight || isSunset) {
-              const gRad = 28 * s;
-              blitGlow(targetCtx, fx, ctx.toY(lindtAtrium[1] + 0.0034), gRad * 1.28, isNight ? '255,206,98' : '255,200,106', (isNight ? 0.38 : 0.24) * shimmer, gRad * 0.74, -0.15);
+              const gRad = 26 * s;
+              blitGlow(targetCtx, fx, ctx.toY(lindtAtrium[1] + 0.0034), gRad * 1.25, isNight ? '255,206,98' : '255,200,106', (isNight ? 0.38 : 0.24) * shimmer, gRad * 0.72, -0.15);
             }
 
             if ((isSunset || isNight) && s >= 0.30) {
@@ -287,24 +315,7 @@ export function createLandmarksPlugin() {
               targetCtx.fillRect(Math.round(ex - cw * 0.5), Math.round(ey - ch * 0.5), Math.round(cw), Math.round(ch));
             }
 
-            if (!isNight && s >= 0.35) {
-              for (let gi = 0; gi < 2; gi++) {
-                const pulse = Math.pow(0.5 + 0.5 * Math.sin(tSec * 1.1 + gi * 2.4), 4);
-                if (pulse < 0.15) continue;
-                const gx = ctx.toX(lindtAtrium[0] + (gi === 0 ? -0.0013 : 0.0013));
-                const gy = ctx.toY(lindtAtrium[1] + 0.0007);
-                const gw = Math.max(1.5, 1.8 * s);
-                const gh = Math.max(3, 5.2 * s);
-                targetCtx.fillStyle = `rgba(255, 250, 232, ${(0.55 * pulse).toFixed(2)})`;
-                targetCtx.fillRect(Math.round(gx - gw * 0.5), Math.round(gy - gh * 0.5), Math.round(gw), Math.round(gh));
-              }
-            }
-
             if (detailAlpha > 0.01) {
-              const wGl = 0.65 + 0.35 * Math.sin(tSec * 4.6);
-              targetCtx.fillStyle = `rgba(255, 248, 200, ${(0.88 * wGl * detailAlpha).toFixed(2)})`;
-              targetCtx.fillRect(Math.round(fx - 1.1 * s), Math.round(fy - colH * 0.65), Math.max(2, Math.round(2.2 * s)), Math.max(2, Math.round(1.6 * s)));
-
               const benches = [[0.3772, 0.6502], [0.3786, 0.6512], [0.3798, 0.6505]];
               targetCtx.fillStyle = isNight ? '#5a4838' : '#9c7858';
               for (let bi = 0; bi < benches.length; bi++) {
@@ -353,6 +364,60 @@ export function createLandmarksPlugin() {
             },
           });
         }
+      }
+
+      // Straightened SBB twin-track overpass deck smoothing the [0.408, 0.586] rail bridge Z-step
+      if (ctx.boxInView(0.402, 0.579, 0.416, 0.592)) {
+        drawables.push({
+          layer: 'ground_y',
+          sortY: -5e5,
+          draw(targetCtx) {
+            const x0 = ctx.toX(0.4050);
+            const y0 = ctx.toY(0.5880);
+            const x1 = ctx.toX(0.4114);
+            const y1 = ctx.toY(0.5837);
+            const dx = x1 - x0;
+            const dy = y1 - y0;
+            const len = Math.hypot(dx, dy);
+            if (len < 2) return;
+            const nx = -dy / len;
+            const ny = dx / len;
+            targetCtx.save();
+            // Dark gravel ballast bed matching SBB track shoulders
+            targetCtx.strokeStyle = isNight ? '#282e38' : (isSunset ? '#54505a' : '#5b616a');
+            targetCtx.lineWidth = Math.max(6, 15.5 * s);
+            targetCtx.lineCap = 'butt';
+            targetCtx.beginPath();
+            targetCtx.moveTo(x0, y0);
+            targetCtx.lineTo(x1, y1);
+            targetCtx.stroke();
+
+            // 2 twin-track light-ballast strips matching the adjacent SBB trackbeds
+            const bedOffsets = [-3.6 * s, 3.6 * s];
+            targetCtx.strokeStyle = isNight ? '#5c6b80' : (isSunset ? '#b4c4d0' : '#c6dce8');
+            targetCtx.lineWidth = Math.max(2, 4.4 * s);
+            for (let bi = 0; bi < bedOffsets.length; bi++) {
+              const off = bedOffsets[bi];
+              targetCtx.beginPath();
+              targetCtx.moveTo(x0 + nx * off, y0 + ny * off);
+              targetCtx.lineTo(x1 + nx * off, y1 + ny * off);
+              targetCtx.stroke();
+            }
+
+            // 4 crisp steel rails on the 2 tracks
+            const railOffsets = [-5.0 * s, -2.2 * s, 2.2 * s, 5.0 * s];
+            targetCtx.strokeStyle = isNight ? '#2c3544' : '#3d4754';
+            targetCtx.lineWidth = Math.max(1, 1.15 * s);
+            for (let ri = 0; ri < railOffsets.length; ri++) {
+              const off = railOffsets[ri];
+              targetCtx.beginPath();
+              targetCtx.moveTo(x0 + nx * off, y0 + ny * off);
+              targetCtx.lineTo(x1 + nx * off, y1 + ny * off);
+              targetCtx.stroke();
+            }
+            targetCtx.restore();
+          },
+        });
       }
 
       // ── 4. LINDT & SPRÜNGLI HISTORIC FACTORY (id=1642) ──

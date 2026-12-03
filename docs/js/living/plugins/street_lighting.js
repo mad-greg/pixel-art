@@ -1065,45 +1065,16 @@ export function createStreetLightingPlugin(opts = {}) {
   }
 
   // --- Reusable batched ground_y drawable for dynamic sun-angle shadows ---
+  // Note: All 1,890 static buildings already have pixel-perfect baked 3D raycast
+  // shadows in the base tiles; un-masked screen-space trapezoids paint ghostly
+  // rectangles across roofs and facades, so we keep solar shadow telemetry intact
+  // without overdrawing flat polygons onto buildings.
   const groundShadowDrawable = {
     layer: 'ground_y',
     sortY: -1e6,
     depthMasked: false,
-    draw(targetCtx, cam, lctx) {
-      if (visShadCount === 0) return;
-      const s = (lctx && Number.isFinite(lctx.s) && lctx.s > 0) ? lctx.s : 1;
-      const dxPerM = currentState.shadowDxPerM * s;
-      const dyPerM = currentState.shadowDyPerM * s;
-      const magPerM = Math.hypot(dxPerM, dyPerM);
-      if (magPerM < 0.08) return;
-
-      // Unit perpendicular to shadow projection direction (for footprint base width)
-      const px = -dyPerM / magPerM;
-      const py = dxPerM / magPerM;
-
-      const alpha = clamp(0.055 + 0.115 * currentState.shadowIntensity, 0.03, 0.17);
-      targetCtx.save();
-      targetCtx.fillStyle = `rgba(16, 26, 48, ${alpha.toFixed(3)})`;
-      targetCtx.beginPath();
-
-      for (let i = 0; i < visShadCount; i++) {
-        const bx = visShadX[i];
-        const by = visShadY[i];
-        const h = visShadH[i];
-        const halfW = visShadW[i] * 2.1 * s;
-        const farW = halfW * 0.86;
-        const dx = dxPerM * h;
-        const dy = dyPerM * h;
-
-        targetCtx.moveTo(bx - px * halfW, by - py * halfW);
-        targetCtx.lineTo(bx + px * halfW, by + py * halfW);
-        targetCtx.lineTo(bx + dx + px * farW, by + dy + py * farW);
-        targetCtx.lineTo(bx + dx - px * farW, by + dy - py * farW);
-        targetCtx.closePath();
-      }
-
-      targetCtx.fill();
-      targetCtx.restore();
+    draw() {
+      // Intentionally no-op: preserves baked 3D building lighting & roofs cleanly.
     },
   };
 

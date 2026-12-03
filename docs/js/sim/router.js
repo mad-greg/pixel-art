@@ -845,10 +845,25 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
         cur = prevNode[cur];
       }
       edgeChain.reverse();
+      // For motorized vehicles (car / post), trim off-road building/POI center spurs
+      // so cars start & stop cleanly at the roadside curb instead of driving through walls
+      // (e.g. into Lindt Home of Chocolate / Lindt factory).
+      let startEdgeIdx = 0;
+      let endEdgeIdx = edgeChain.length;
+      if ((safeMode === 'car' || safeMode === 'post') && edgeChain.length >= 2) {
+        const sKind = nodes[startId] && nodes[startId].kind;
+        if (sKind !== 'road' && sKind !== 'feeder') {
+          startEdgeIdx = 1;
+        }
+        const gKind = nodes[goalId] && nodes[goalId].kind;
+        if (gKind !== 'road' && gKind !== 'feeder' && endEdgeIdx - startEdgeIdx >= 2) {
+          endEdgeIdx -= 1;
+        }
+      }
       pts = [];
-      for (let i = 0; i < edgeChain.length; i++) {
+      for (let i = startEdgeIdx; i < endEdgeIdx; i++) {
         const ePts = edgeChain[i].pts;
-        const startIdx = (i === 0) ? 0 : 1;
+        const startIdx = (i === startEdgeIdx) ? 0 : 1;
         for (let k = startIdx; k < ePts.length; k++) {
           pts.push(ePts[k]);
         }
