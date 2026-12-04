@@ -62,8 +62,8 @@ Every Survey feature is assigned a milestone (0 unassigned).
 | M1 | Native 1:1 Pixel-Level 4-Season & Snow Tile Renderer | F1, F2, F3 | none | DONE (5/5 unanimous, Iter 2; pushed `a80c7e1`) |
 | E2E | E2E Testing Track (180-Combo Visual Harness + Suite + `TEST_READY.md`) | F8 | none | DONE (5/5 unanimous, Iter 2; pushed `a80c7e1`) |
 | M2 | Weather & Sky Overhaul (Fog, Cloudy, Crisp Snowflakes, Rain/Sunny Polish, URL Params) | F4, F5, F6, F7 | M1 | DONE (5/5 unanimous, Iter 1; pushed `c312c2b`) |
-| M2B | Outside-World Seamless Continuation (Cliff Removal & ~50m Progressive Blur) | F10 | M2 | DONE (5/5 unanimous, Iter 3; `orchestrator_4`) |
-| M3 | Final Milestone (180-Combo Visual Inspection & Refinement + Tiers 1–4 Pass + Tier 5 Hardening) | F9 | M2, M2B, E2E | PLANNED |
+| M2B | Outside-World Seamless Continuation (Cliff Removal & ~50m Progressive Blur) | F10 | M2 | DONE (5/5 unanimous, Iter 3; pushed `f73834c`) |
+| M3 | Final Milestone (180-Combo Visual Inspection & Refinement + Tiers 1–4 Pass + Tier 5 Hardening) | F9 | M2, M2B, E2E | DONE (180/180 visual 0 defects, 17/17 E2E 100% PASS, Tier 5 NO_GAPS, Whole-Project Auditor CLEAN) |
 
 ---
 

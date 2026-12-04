@@ -35,6 +35,7 @@ const CONDITION_LABELS = Object.freeze({
   cloudy: 'Cloudy',
   rain: 'Rain',
   snow: 'Snow',
+  fog: 'Fog',
 });
 
 function clamp(v, lo, hi) {
@@ -459,7 +460,7 @@ function formatStampDateTime(clockSnap) {
 
 function normalizeCondition(weatherSnap) {
   const raw = weatherSnap && typeof weatherSnap === 'object' ? weatherSnap.condition : null;
-  if (raw === 'sunny' || raw === 'cloudy' || raw === 'rain' || raw === 'snow') {
+  if (raw === 'sunny' || raw === 'cloudy' || raw === 'rain' || raw === 'snow' || raw === 'fog') {
     return raw;
   }
   return 'sunny';
@@ -586,6 +587,18 @@ function drawWeatherGlyph(ctx, x, y, px, condition) {
     rect(8, 8, 1, 2, '#3b82c4');
     rect(7, 10, 1, 1, '#64b5f6');
     rect(10, 8, 1, 2, '#64b5f6');
+    return;
+  }
+
+  if (condition === 'fog') {
+    // Crisp 90s pixel-art horizontal Hochnebel fog bands
+    rect(2, 2, 7, 1, '#c8d4de');
+    rect(1, 3, 9, 1, '#e6eef4');
+    rect(3, 5, 8, 1, '#b8c6d1');
+    rect(2, 6, 9, 1, '#dce5ec');
+    rect(1, 8, 8, 1, '#9fb0be');
+    rect(2, 9, 9, 1, '#cbd6df');
+    rect(3, 11, 6, 1, '#8b9eab');
     return;
   }
 

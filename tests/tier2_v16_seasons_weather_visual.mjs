@@ -287,6 +287,28 @@ async function runTests(harness, test) {
           hasFogBtn,
           'Expected [data-weather-override="fog"] button inside #weather-override-panel'
         );
+
+        // Downstream Fog consumers: audio, street_lighting, and lake leisure (summer+fog)
+        const { dbg: summerFogDbg } = await setSeasonAndWeather(detTab, {
+          season: 'summer',
+          weather: 'fog',
+        });
+        assert(
+          summerFogDbg?.audio?.weatherCondition === 'fog',
+          `Expected audio.weatherCondition === "fog", got "${summerFogDbg?.audio?.weatherCondition}"`
+        );
+        assert(
+          summerFogDbg?.streetLighting?.shadowIntensity === 0,
+          `Expected streetLighting.shadowIntensity === 0 under fog, got ${summerFogDbg?.streetLighting?.shadowIntensity}`
+        );
+        assert(
+          summerFogDbg?.vesselTelemetry?.activeSailboats === 0,
+          `Expected vesselTelemetry.activeSailboats === 0 under summer fog, got ${summerFogDbg?.vesselTelemetry?.activeSailboats}`
+        );
+        assert(
+          summerFogDbg?.vesselTelemetry?.activeSups === 0,
+          `Expected vesselTelemetry.activeSups === 0 under explicit fog override, got ${summerFogDbg?.vesselTelemetry?.activeSups}`
+        );
         assertCleanTab(detTab, 'T2.V16.03');
       }
     );
@@ -565,10 +587,44 @@ async function runTests(harness, test) {
           `Expected telemetry winter/snow, got ${dbg?.weather?.season}/${dbg?.weather?.condition}`
         );
 
+        // Share permalink must preserve active season & weather overrides
+        await detTab.clickSelector('#btn-share');
+        await sleep(80);
+        const sharedParams = await detTab.evaluate(`(() => {
+          const sp = new URLSearchParams(window.location.search);
+          return { season: sp.get('season'), weather: sp.get('weather') };
+        })()`);
+        assert(
+          sharedParams.season === 'winter' && sharedParams.weather === 'snow',
+          `Expected #btn-share permalink to include season=winter&weather=snow, got ${JSON.stringify(sharedParams)}`
+        );
+
+        // Enter Cinema Mode from Fit zoom and verify scale is clamped >= new fitScale
+        await detTab.clickSelector('#btn-zoom-fit');
+        await detTab.waitForCameraSettled();
+        const preCinemaScale = await detTab.evaluate(`window.__dioramaDebug?.scale ?? 0`);
+
         await detTab.clickSelector('#btn-cinema');
         await sleep(120);
-        const inCinema = await detTab.evaluate(`document.body.classList.contains('cinema-mode')`);
-        assert(inCinema === true, 'Clicking #btn-cinema did not activate body.cinema-mode');
+        await flushRafs(detTab, 2);
+        const cinemaCheck = await detTab.evaluate(`(() => {
+          const c = document.getElementById('diorama-canvas');
+          const d = window.__dioramaDebug;
+          const dpr = d?.dpr || 1;
+          const pad = 20 * dpr;
+          const fitScale = Math.min((c.width - pad * 2) / 27971, (c.height - pad * 2) / 12294) / dpr;
+          return {
+            inCinema: document.body.classList.contains('cinema-mode'),
+            scale: d?.scale ?? 0,
+            fitScale,
+          };
+        })()`);
+        assert(cinemaCheck.inCinema === true, 'Clicking #btn-cinema did not activate body.cinema-mode');
+        assert(
+          cinemaCheck.scale >= cinemaCheck.fitScale - 1e-4 && cinemaCheck.scale > preCinemaScale,
+          `Cinema Mode from Fit zoom left scale under-scaled: scale=${cinemaCheck.scale.toFixed(5)}, ` +
+            `fitScale=${cinemaCheck.fitScale.toFixed(5)}, preCinemaScale=${preCinemaScale.toFixed(5)}`
+        );
 
         await detTab.clickSelector('#btn-exit-cinema');
         await sleep(120);

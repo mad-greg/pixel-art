@@ -412,12 +412,14 @@ export function createCameraController(opts = {}) {
       dragTrail.shift();
     }
 
-    // Track smoothed instantaneous velocity during drag for tile velocity-gating
+    // Track smoothed instantaneous velocity during drag for tile velocity-gating.
+    // Cap dtMs to GLIDE_TRAIL_WINDOW_MS so a single main-thread frame stall does not crush velocity.
     const first = dragTrail[0];
     const dtMs = nowMs - first.t;
     if (dtMs >= 4) {
-      state.vx = ((x - first.x) / dtMs) * 1000;
-      state.vy = ((y - first.y) / dtMs) * 1000;
+      const effDtMs = Math.min(GLIDE_TRAIL_WINDOW_MS, dtMs);
+      state.vx = ((x - first.x) / effDtMs) * 1000;
+      state.vy = ((y - first.y) / effDtMs) * 1000;
     }
     updateMovingFlag();
   }
@@ -459,7 +461,11 @@ export function createCameraController(opts = {}) {
       }
     }
 
-    const dtMs = Math.max(4, last.t - first.t);
+    // Cap single-step stall gaps to GLIDE_TRAIL_WINDOW_MS so a synchronous main-thread stall
+    // (e.g. 1:1 seasonal tile shading on software GPUs) does not zero out an active flick,
+    // while pause-then-release (releaseMs - last.t >= 60ms) or micro-jitter (~0 displacement)
+    // still cleanly yields zero glide.
+    const dtMs = Math.max(4, Math.min(GLIDE_TRAIL_WINDOW_MS, last.t - first.t));
     let vxMs = (last.x - first.x) / dtMs;
     let vyMs = (last.y - first.y) / dtMs;
     const speedMs = Math.hypot(vxMs, vyMs);

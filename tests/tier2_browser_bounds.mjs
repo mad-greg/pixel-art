@@ -557,7 +557,7 @@ async function runTests(harness, test) {
   }
 
   // ── Tab 4: Spatial Audio boundary & attenuation invariants (FA4: 5 tests) ──
-  const audio = await harness.openTab('/?mode=day', {
+  const audio = await harness.openTab('/?mode=day&weather=sunny', {
     width: 1280,
     height: 800,
     dpr: 2,

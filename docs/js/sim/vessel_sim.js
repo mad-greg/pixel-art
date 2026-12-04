@@ -27,7 +27,7 @@ const DAY_SEC = 86400.0;
 const FIXED_DT = 0.1;
 
 const VALID_SEASONS = new Set(['spring', 'summer', 'autumn', 'winter']);
-const VALID_CONDITIONS = new Set(['sunny', 'cloudy', 'rain', 'snow']);
+const VALID_CONDITIONS = new Set(['sunny', 'cloudy', 'rain', 'snow', 'fog']);
 
 /**
  * Deterministic Lake Zurich leisure & Seebad activity profile shared by
@@ -83,20 +83,21 @@ export function computeLakeLeisureProfile(clockSnapshot = null, weatherSnapshot 
   }
 
   // Keep Seebad swimmers/divers/umbrellas/sailboats strictly seasonal & weather-gated,
-  // while keeping daytime wetsuit SUPs active unless explicitly overridden to winter/rain/snow.
+  // while keeping daytime wetsuit SUPs active unless explicitly overridden to winter/rain/snow/fog.
   const hasExplicitWeatherClear = !!(
     weatherSnapshot
-    && (weatherSnapshot.weatherMode === 'rain' || weatherSnapshot.weatherMode === 'snow')
+    && (weatherSnapshot.weatherMode === 'rain' || weatherSnapshot.weatherMode === 'snow' || weatherSnapshot.weatherMode === 'fog')
   );
   const hasExplicitWinterOverride = !!(
     weatherSnapshot && weatherSnapshot.seasonMode === 'winter'
   );
   const daytimeSups = (hasExplicitWeatherClear || hasExplicitWinterOverride) ? 0 : 2;
 
-  // Hard seasonal/weather clear: rain/snow, winter, or cold (< 6 °C)
+  // Hard seasonal/weather clear: rain/snow/fog, winter, or cold (< 6 °C)
   if (
     condition === 'rain'
     || condition === 'snow'
+    || condition === 'fog'
     || season === 'winter'
     || temperatureC < 6
   ) {

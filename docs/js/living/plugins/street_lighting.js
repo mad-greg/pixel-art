@@ -274,13 +274,13 @@ export function evalStreetLightingState(clockSnap, weatherSnap, modeOverride = n
   const rawCond = (weatherSnap && typeof weatherSnap.condition === 'string')
     ? weatherSnap.condition
     : 'sunny';
-  const condition = (rawCond === 'cloudy' || rawCond === 'rain' || rawCond === 'snow')
+  const condition = (rawCond === 'cloudy' || rawCond === 'rain' || rawCond === 'snow' || rawCond === 'fog')
     ? rawCond
     : 'sunny';
 
   const cloudCoverPct = (weatherSnap && Number.isFinite(weatherSnap.cloudCoverPct))
     ? clamp(weatherSnap.cloudCoverPct, 0, 100)
-    : (condition === 'cloudy' ? 75 : (condition === 'rain' || condition === 'snow' ? 95 : 15));
+    : (condition === 'cloudy' ? 75 : (condition === 'rain' || condition === 'snow' || condition === 'fog' ? 95 : 15));
 
   const wetness = (weatherSnap && Number.isFinite(weatherSnap.wetness))
     ? clamp(weatherSnap.wetness, 0, 1)
@@ -301,9 +301,9 @@ export function evalStreetLightingState(clockSnap, weatherSnap, modeOverride = n
   }
 
   // Dynamic sun shadows: active in daylight (solarElevationDeg > 4 deg), attenuated by clouds,
-  // suppressed in heavy overcast / rain / snow / night.
+  // suppressed in heavy overcast / rain / snow / fog / night.
   let shadowIntensity = 0;
-  if (mode !== 'night' && solarElevationDeg > 4.0 && condition !== 'rain' && condition !== 'snow') {
+  if (mode !== 'night' && solarElevationDeg > 4.0 && condition !== 'rain' && condition !== 'snow' && condition !== 'fog') {
     const elevFade = smoothstep(4.0, 14.0, solarElevationDeg);
     let cloudFactor = clamp(1.0 - 0.82 * (cloudCoverPct / 100), 0.0, 1.0);
     if (condition === 'cloudy' && cloudCoverPct >= 85) {

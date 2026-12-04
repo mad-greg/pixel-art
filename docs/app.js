@@ -271,6 +271,8 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       canvas.width = newW;
       canvas.height = newH;
       if (haveCam) {
+        camState.scale = clampScale(camState.scale);
+        camState.targetScale = clampScale(camState.targetScale);
         camState.offsetX = newW * 0.5 - cwx * camState.scale;
         camState.offsetY = newH * 0.5 - cwy * camState.scale;
         clampOffsets();
@@ -2120,6 +2122,13 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     p.set('v', c.v.toFixed(5));
     if (!showPins) p.set('pins', '0');
     if (followTarget) p.set('follow', followTarget);
+    const weatherSnap = weatherService.getSnapshot(livingRuntime.getClockSnapshot(getAnimTimeSec()));
+    if (weatherSnap && weatherSnap.seasonMode && weatherSnap.seasonMode !== 'auto') {
+      p.set('season', weatherSnap.seasonMode);
+    }
+    if (weatherSnap && weatherSnap.weatherMode && weatherSnap.weatherMode !== 'live') {
+      p.set('weather', weatherSnap.weatherMode);
+    }
     return `${window.location.href.split('#')[0].split('?')[0]}?${p.toString()}`;
   }
 

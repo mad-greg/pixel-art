@@ -254,7 +254,7 @@ async function runTests(harness, test) {
 
   // ── T3.04: Lighting x Spatial Audio (Day birds vs Night crickets, shore waves, bells) ──
   await test('T3.04', 'Lighting x Spatial Audio (Day birds > crickets, Night crickets > birds, bells)', async () => {
-    const tab = await harness.openTab('/?mode=day', { width: 1280, height: 800, dpr: 2, waitReady: true });
+    const tab = await harness.openTab('/?mode=day&weather=sunny', { width: 1280, height: 800, dpr: 2, waitReady: true });
     try {
       await tab.clickSelector('#btn-toggle-sound');
       const soundOn = await waitForSoundActive(tab, 6000);

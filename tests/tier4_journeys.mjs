@@ -258,7 +258,7 @@ async function runTests(harness, test) {
 
   // ── T4.05: Journey 5 — Spatial Soundscape Walk ──
   await test('T4.05', 'Journey 5: Spatial soundscape walk (Shore -> Ridge -> Night -> Mixer -> Mute)', async () => {
-    const tab = await harness.openTab('/?mode=day', { width: 1280, height: 800, dpr: 2, waitReady: true });
+    const tab = await harness.openTab('/?mode=day&weather=sunny', { width: 1280, height: 800, dpr: 2, waitReady: true });
     try {
       tab.resetNetworkCounters();
       await tab.clickSelector('#btn-toggle-sound');

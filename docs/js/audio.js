@@ -855,7 +855,7 @@ export function createAudioEngine(options = {}) {
 
     // Always compute weather & reactive state deterministically (even before AudioContext unlock)
     const rawCond = weatherSnap && typeof weatherSnap.condition === 'string' ? weatherSnap.condition : 'sunny';
-    weatherCondition = (rawCond === 'rain' || rawCond === 'snow' || rawCond === 'cloudy' || rawCond === 'sunny')
+    weatherCondition = (rawCond === 'rain' || rawCond === 'snow' || rawCond === 'cloudy' || rawCond === 'fog' || rawCond === 'sunny')
       ? rawCond
       : 'sunny';
     const windSpeedKmh = (weatherSnap && Number.isFinite(weatherSnap.windSpeedKmh)) ? Math.max(0, weatherSnap.windSpeedKmh) : 6;
