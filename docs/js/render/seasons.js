@@ -714,33 +714,34 @@ export function createSeasonOverlay({ maxWidth = 1748, maxHeight = 768, createCa
         let mix = cov;
 
         if (!isOcc) {
-          // 1. GRASS & MEADOWS -> crisp bright alpine snow whites (preserving contour shading!)
-          const isGrass = (g > r + 8) && (g > b + 6);
+          // 1. ALL GRASS & SHADED MEADOWS -> crisp bright alpine snow whites (preserving contour shading!)
+          const isGrass = (g >= r + 3) && (g >= b + 2) && (luma >= 22);
           if (isGrass) {
-            const tL = Math.max(0, Math.min(1, (luma - 35) / 140));
-            tr = (206 + tL * 48) * modeMulR;
+            const tL = Math.max(0, Math.min(1, (luma - 28) / 145));
+            tr = (206 + tL * 49) * modeMulR;
             tg = (220 + tL * 35) * modeMulG;
             tb = (234 + tL * 21) * modeMulB;
-            mix = Math.min(1, cov * 1.05);
-          } else if (chroma <= 36 && b >= r - 6 && luma >= 45 && luma <= 185) {
-            // 2. ROADS & PATHS (cool grey-blue asphalt) -> distinct silver-slate winter road white
-            const tL = Math.max(0, Math.min(1, (luma - 45) / 140));
-            tr = (176 + tL * 44) * modeMulR;
-            tg = (186 + tL * 42) * modeMulG;
-            tb = (198 + tL * 40) * modeMulB;
-            mix = cov * 0.86;
+            mix = Math.min(1, cov * 1.12);
+          } else if (chroma <= 42 && luma >= 28 && luma <= 220) {
+            // 2. STREETS, ROADS, SIDEWALKS, PATHS & PLAZAS -> distinct cool silver-white winter street shade
+            // Preserves vivid yellow crosswalks (chroma > 42) and crisp dark shadow edges
+            const tL = Math.max(0, Math.min(1, (luma - 28) / 165));
+            tr = (186 + tL * 48) * modeMulR;
+            tg = (195 + tL * 46) * modeMulG;
+            tb = (207 + tL * 43) * modeMulB;
+            mix = Math.min(1, cov * 0.95);
           }
         } else {
           // 3. BUILDING ROOFS ONLY (bright warm terracotta/brown pitched roof tiles) -> distinct warm-ivory roof snow
           // Dark brown wooden chalet facades (r < 122), grey/beige walls, windows & green trees stay 100% UNTOUCHED!
-          const isPitchedRoof = (r >= 122) && (r > b + 22) && (r > g + 6) && (g > b + 6) && (luma >= 95) && (luma <= 215);
+          const isPitchedRoof = (r >= 120) && (r > b + 20) && (r > g + 5) && (g > b + 5) && (luma >= 92) && (luma <= 218);
           const isBakedBlossom = (r > g + 22) && (b > g + 10) && (r >= 165);
           if (isPitchedRoof) {
-            const tL = Math.max(0, Math.min(1, (luma - 95) / 120));
-            tr = (226 + tL * 26) * modeMulR;
-            tg = (224 + tL * 26) * modeMulG;
+            const tL = Math.max(0, Math.min(1, (luma - 92) / 125));
+            tr = (228 + tL * 26) * modeMulR;
+            tg = (225 + tL * 26) * modeMulG;
             tb = (218 + tL * 28) * modeMulB;
-            mix = cov * 0.86;
+            mix = Math.min(1, cov * 0.92);
           } else if (isBakedBlossom) {
             // Frost spring cherry-blossom trees into crisp winter snow-dusted crowns
             const tL = Math.max(0, Math.min(1, (luma - 110) / 130));

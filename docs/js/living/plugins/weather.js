@@ -19,17 +19,17 @@ function hash01(n) {
   return s - Math.floor(s);
 }
 
-const SNOW_COUNT = 220;
+const SNOW_COUNT = 480;
 const RAIN_COUNT = 180;
 const RIPPLE_COUNT = 40;
 const SPLASH_COUNT = 32;
 
 // Pre-allocated deterministic snowflake table across 3 depth planes:
-// plane 0: far (1x1), plane 1: mid (2x2), plane 2: near (3x3 pixel-art cross)
+// plane 0: far (1x1), plane 1: mid (soft 5x5 halo), plane 2: near (soft 7x7 halo)
 const SNOW_PARTICLES = (() => {
   const arr = new Array(SNOW_COUNT);
   for (let i = 0; i < SNOW_COUNT; i++) {
-    const plane = i < 95 ? 0 : (i < 175 ? 1 : 2);
+    const plane = i < 190 ? 0 : (i < 370 ? 1 : 2);
     const speedBase = plane === 0 ? 22 : (plane === 1 ? 38 : 56);
     arr[i] = {
       x0: hash01(i * 1.73 + 0.11),
