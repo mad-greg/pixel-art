@@ -885,14 +885,21 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
               cls = SURF_BLOSSOM;
             } else if (surf === SURF_CANOPY || (g >= r + 2 && g >= b + 6 && luma >= 20)) {
               cls = SURF_CANOPY;
-            } else if (surf === SURF_ROOF_TERRA) {
-              cls = SURF_ROOF_TERRA;
-            } else if (surf === SURF_ROOF_FLAT && chroma <= 54 && luma >= 28) {
-              cls = SURF_ROOF_FLAT;
+            } else if (surf === SURF_ROOF_TERRA || (surf === SURF_ROOF_FLAT && chroma <= 54 && luma >= 28)) {
+              if (hasDepth) {
+                const dIdx = oRow + dx;
+                const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
+                const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
+                if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+                  cls = surf;
+                }
+              } else {
+                cls = surf;
+              }
             }
           }
         } else {
-          // Night mode: authoritative day-reference surfaceClass gated by 6992x3073 isOcc
+          // Night mode: authoritative day-reference surfaceClass gated by 6992x3073 isOcc + 1:1 depth roof slope
           if (!isOcc) {
             if (surf === SURF_GRASS) cls = SURF_GRASS;
             else if (surf === SURF_ROAD) cls = SURF_ROAD;
@@ -900,8 +907,18 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
           } else {
             if (surf === SURF_CANOPY) cls = SURF_CANOPY;
             else if (surf === SURF_BLOSSOM) cls = SURF_BLOSSOM;
-            else if (surf === SURF_ROOF_TERRA) cls = SURF_ROOF_TERRA;
-            else if (surf === SURF_ROOF_FLAT) cls = SURF_ROOF_FLAT;
+            else if (surf === SURF_ROOF_TERRA || surf === SURF_ROOF_FLAT) {
+              if (hasDepth) {
+                const dIdx = oRow + dx;
+                const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
+                const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
+                if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+                  cls = surf;
+                }
+              } else {
+                cls = surf;
+              }
+            }
           }
         }
 
@@ -1061,58 +1078,51 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
         }
 
         // ------------------------------------------------------------------
-        // STAGE 2: Partial Winter Snow Dusting (0.02 < cov <= 0.50)
-        // Organic multi-octave smooth LUT snow drifts with crisp 1-2px Bayer rim!
+        // STAGE 2: Partial Winter Frost / Light Dusting (0.02 < cov <= 0.50)
+        // Strictly geometry-preserving frost rime driven by surface class &
+        // underlying terrain/roof luminance (zero slapped-on noise blobs!).
         // ------------------------------------------------------------------
         if (hasPartialSnow) {
-          const drift = NOISE_MACRO[nIdx512] * 0.58 + NOISE_MESO[nIdx512] * 0.30 + NOISE_FINE[nIdx256] * 0.12;
+          const frostAmt = Math.min(1, cov / 0.50);
+          const tL = Math.max(0, Math.min(1, (lumaRef - 0.25) / 1.05));
+          let sr = -1;
+          let sg = -1;
+          let sb = -1;
+          let sMix = 0;
 
-          let driftBias = -1;
           if (cls === SURF_GRASS) {
-            driftBias = cov * 1.44 - (drift - 0.10);
+            // Crisp silvery-white rime frost hugging lawn & meadow contours
+            sr = (196 + tL * 54) * modeMulR;
+            sg = (212 + tL * 40) * modeMulG;
+            sb = (228 + tL * 26) * modeMulB;
+            sMix = (0.18 + frostAmt * 0.34) * (0.72 + tL * 0.38);
           } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-            driftBias = cov * 1.32 - (drift - 0.14);
+            // Clean uniform frost sheen preserving every roof ridge, tile & shadow
+            sr = (218 + tL * 32) * modeMulR;
+            sg = (222 + tL * 30) * modeMulG;
+            sb = (228 + tL * 26) * modeMulB;
+            sMix = (0.10 + frostAmt * 0.24) * (0.62 + tL * 0.52);
           } else if (cls === SURF_ROAD) {
-            driftBias = cov * 0.85 - (drift - 0.08);
-          } else if (cls === SURF_CANOPY) {
-            driftBias = lumaRef > 0.62 ? (cov * 1.15 - (drift - 0.14)) : -1;
-          } else if (cls === SURF_BLOSSOM) {
-            driftBias = cov * 1.30 - (drift - 0.14);
+            // Subtle cold-asphalt winter sheen keeping curbs & markings crisp
+            sr = (176 + tL * 44) * modeMulR;
+            sg = (186 + tL * 44) * modeMulG;
+            sb = (200 + tL * 42) * modeMulB;
+            sMix = (0.05 + frostAmt * 0.14) * (0.70 + tL * 0.40);
+          } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
+            // Gentle frost highlight only on sunlit upper tree crowns
+            if (lumaRef > 0.60) {
+              const crownT = Math.min(1, (lumaRef - 0.60) * 2.4);
+              sr = (198 + tL * 48) * modeMulR;
+              sg = (212 + tL * 38) * modeMulG;
+              sb = (226 + tL * 28) * modeMulB;
+              sMix = (0.14 + frostAmt * 0.24) * crownT;
+            }
           }
 
-          // Steep ramp creates solid crisp snow drifts + clean dormant grass,
-          // with Bayer 2x2 dithering ONLY along a narrow 1-2px organic drift rim.
-          const localCov = driftBias * 8.5;
-          if (localCov > bayer) {
-            const tL = Math.max(0, Math.min(1, (lumaRef - 0.25) / 1.05));
-            let sr = 0;
-            let sg = 0;
-            let sb = 0;
-            let sMix = 0.82;
-
-            if (cls === SURF_GRASS) {
-              sr = (208 + tL * 47) * modeMulR;
-              sg = (222 + tL * 33) * modeMulG;
-              sb = (236 + tL * 19) * modeMulB;
-              sMix = 0.86;
-            } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-              sr = (228 + tL * 26) * modeMulR;
-              sg = (224 + tL * 26) * modeMulG;
-              sb = (214 + tL * 30) * modeMulB;
-              sMix = 0.82;
-            } else if (cls === SURF_ROAD) {
-              sr = (184 + tL * 48) * modeMulR;
-              sg = (193 + tL * 47) * modeMulG;
-              sb = (206 + tL * 44) * modeMulB;
-              sMix = 0.72;
-            } else {
-              sr = (194 + tL * 52) * modeMulR;
-              sg = (208 + tL * 42) * modeMulG;
-              sb = (222 + tL * 30) * modeMulB;
-              sMix = 0.80;
-            }
-
+          if (sMix > 0 && sr >= 0) {
+            if (isNight) sMix *= 0.72;
             if (isWarmLight) sMix *= 0.45;
+            if (sMix > 0.68) sMix = 0.68;
             outR = outR + (sr - outR) * sMix;
             outG = outG + (sg - outG) * sMix;
             outB = outB + (sb - outB) * sMix;

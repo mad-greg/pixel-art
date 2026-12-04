@@ -107,17 +107,18 @@ const FOG_LAKE_BANDS = (() => {
   return arr;
 })();
 
-// Pre-allocated deterministic screen-space valley mist ribbons (visible even zoomed deep into village)
-const FOG_SCREEN_BANDS = (() => {
-  const arr = new Array(7);
-  for (let i = 0; i < 7; i++) {
+// Pre-allocated deterministic world-anchored valley & shoreline mist banks (world UV)
+const FOG_VALLEY_BANDS = (() => {
+  const arr = new Array(18);
+  for (let i = 0; i < 18; i++) {
     arr[i] = {
-      x0: hash01(i * 11.7 + 3.4),
-      yFrac: 0.38 + (i / 6) * 0.50 + (hash01(i * 6.3 + 0.8) - 0.5) * 0.06,
-      drift: 0.0036 + (i % 3) * 0.0014,
+      u0: 0.06 + hash01(i * 11.7 + 3.4) * 0.88,
+      v0: 0.12 + hash01(i * 6.3 + 0.8) * 0.78,
+      driftMul: 0.65 + (i % 3) * 0.25,
       phase: hash01(i * 4.3 + 1.9) * Math.PI * 2,
       variant: i % 3,
-      alphaMul: 0.78 + 0.30 * hash01(i * 5.1 + 0.4),
+      scaleBias: 0.88 + (i % 3) * 0.22,
+      alphaMul: 0.72 + 0.28 * hash01(i * 5.1 + 0.4),
     };
   }
   return arr;
@@ -575,6 +576,13 @@ export function createWeatherPlugin() {
         const visM = Number.isFinite(weather.visibilityM) ? weather.visibilityM : 350;
         const fogDensity = Math.max(0.45, Math.min(1.0, 1.0 - (visM - 200) / 1400));
 
+        // Optical depth attenuation with zoom:
+        // Viewing from afar (Fit ~0.18x) looks through a thick misty air column (1.0),
+        // while zooming into street level (1x -> 2.5x -> 4x) shrinks optical depth smoothly.
+        const zoomLog = Math.log2(Math.max(0.18, cssZoom) / 0.18);
+        const veilZoomAtten = Math.max(0.20, Math.min(1.0, 1.0 - zoomLog * 0.18));
+        const bankZoomAlpha = Math.max(0.18, Math.min(1.0, 1.12 - zoomLog * 0.21));
+
         drawables.push({
           layer: 'overlay',
           sortY: 100,
@@ -583,63 +591,70 @@ export function createWeatherPlugin() {
             targetCtx.imageSmoothingEnabled = false;
 
             const cellPx = Math.max(1, Math.round(dpr * (cssZoom >= 2.2 ? 2 : 1)));
-            const pxScale = Math.max(1, Math.round(dpr * (cssZoom >= 2.2 ? 3 : 2)));
 
-            // 1. Base visibility veil + 4 stepped horizontal Bayer Hochnebel bands (heaviest along Lake Zurich / low elevation)
+            // 1. Zoom-attenuated visibility veil + 4 stepped Bayer Hochnebel bands
+            const veilAlpha = (isNight ? 0.15 : (isSunset ? 0.16 : 0.15)) * veilZoomAtten;
             targetCtx.fillStyle = isNight
-              ? 'rgba(74, 98, 134, 0.14)'
-              : (isSunset ? 'rgba(222, 184, 178, 0.15)' : 'rgba(212, 226, 240, 0.14)');
+              ? `rgba(74, 98, 134, ${veilAlpha.toFixed(3)})`
+              : (isSunset
+                ? `rgba(222, 184, 178, ${veilAlpha.toFixed(3)})`
+                : `rgba(212, 226, 240, ${veilAlpha.toFixed(3)})`);
             targetCtx.fillRect(0, 0, width, height);
 
             const bR = isNight ? 108 : (isSunset ? 230 : 216);
             const bG = isNight ? 134 : (isSunset ? 196 : 230);
             const bB = isNight ? 168 : (isSunset ? 188 : 244);
-            const bA = isNight ? 0.38 : (isSunset ? 0.44 : 0.42);
+            const bA = (isNight ? 0.38 : (isSunset ? 0.44 : 0.42)) * (0.48 + 0.52 * veilZoomAtten);
+            const bayerDensity = fogDensity * veilZoomAtten;
 
             const y1 = Math.round(height * 0.22);
             const y2 = Math.round(height * 0.48);
             const y3 = Math.round(height * 0.72);
-            fillBayerBand(targetCtx, 0, 0, width, y1, bR, bG, bB, bA, Math.round(3 * fogDensity), cellPx);
-            fillBayerBand(targetCtx, 0, y1, width, y2 - y1, bR, bG, bB, bA, Math.round(2 * fogDensity), cellPx);
-            fillBayerBand(targetCtx, 0, y2, width, y3 - y2, bR, bG, bB, bA, Math.round(5 * fogDensity), cellPx);
-            fillBayerBand(targetCtx, 0, y3, width, height - y3, bR, bG, bB, bA, Math.round(8 * fogDensity), cellPx);
+            fillBayerBand(targetCtx, 0, 0, width, y1, bR, bG, bB, bA, Math.round(3 * bayerDensity), cellPx);
+            fillBayerBand(targetCtx, 0, y1, width, y2 - y1, bR, bG, bB, bA, Math.round(2 * bayerDensity), cellPx);
+            fillBayerBand(targetCtx, 0, y2, width, y3 - y2, bR, bG, bB, bA, Math.round(5 * bayerDensity), cellPx);
+            fillBayerBand(targetCtx, 0, y3, width, height - y3, bR, bG, bB, bA, Math.round(8 * bayerDensity), cellPx);
 
-            // 2. Lake-grounded world-anchored Hochnebel pixel-art ribbons
+            // 2. World-anchored Hochnebel lake & valley mist banks scaled smoothly by camera scale `s`
             const toX = ctx.toX;
             const toY = ctx.toY;
             const waterMaskReady = !!(depthMgr && typeof depthMgr.isWaterMaskReady === 'function' && depthMgr.isWaterMaskReady());
             if (typeof toX === 'function' && typeof toY === 'function') {
-              const driftSpeed = 0.0016 + windSpeedKmh * 0.00008;
-              const lakeAlpha = (isNight ? 0.44 : 0.56) * fogDensity;
+              const driftSpeed = 0.0014 + windSpeedKmh * 0.00007;
+              const worldScaleBase = Math.max(0.42 * dpr, s * 1.45);
+              const lakeAlpha = (isNight ? 0.44 : 0.56) * fogDensity * bankZoomAlpha;
+
               for (let i = 0; i < FOG_LAKE_BANDS.length; i++) {
                 const fb = FOG_LAKE_BANDS[i];
                 const u = 0.34 + wrap01((fb.u0 - 0.34) / 0.60 + tSec * driftSpeed * fb.driftMul) * 0.60;
                 const v = fb.v0;
                 if (waterMaskReady && typeof depthMgr.isWaterUV === 'function' && !depthMgr.isWaterUV(u, v)) continue;
                 const sx = toX(u);
-                const sy = toY(v) + Math.round(Math.sin(tSec * 0.22 + fb.phase) * 3 * dpr);
+                const sy = toY(v) + Math.round(Math.sin(tSec * 0.22 + fb.phase) * 2.5 * worldScaleBase);
                 const sprite = getFogBandSprite(mode, fb.variant);
                 if (!sprite) continue;
-                const bw = Math.round(sprite.width * pxScale * fb.scaleBias);
-                const bh = Math.round(sprite.height * pxScale * fb.scaleBias);
+                const bw = Math.round(sprite.width * worldScaleBase * fb.scaleBias);
+                const bh = Math.round(sprite.height * worldScaleBase * fb.scaleBias);
                 if (sx + bw * 0.5 < 0 || sx - bw * 0.5 > width || sy + bh * 0.5 < 0 || sy - bh * 0.5 > height) continue;
                 targetCtx.globalAlpha = lakeAlpha;
                 targetCtx.drawImage(sprite, Math.round(sx - bw * 0.5), Math.round(sy - bh * 0.5), bw, bh);
               }
-            }
 
-            // 3. Screen-space drifting valley mist ribbons (unmistakable fog even zoomed into upper village)
-            const screenBaseAlpha = (isNight ? 0.34 : 0.44) * fogDensity;
-            for (let i = 0; i < FOG_SCREEN_BANDS.length; i++) {
-              const sb = FOG_SCREEN_BANDS[i];
-              const sprite = getFogBandSprite(mode, sb.variant);
-              if (!sprite) continue;
-              const bw = Math.round(sprite.width * pxScale * (1.15 + (i % 2) * 0.25));
-              const bh = Math.round(sprite.height * pxScale * (1.05 + (i % 2) * 0.20));
-              const mx = wrap01(sb.x0 + tSec * sb.drift) * (width + bw) - bw * 0.5;
-              const my = sb.yFrac * height + Math.round(Math.sin(tSec * 0.18 + sb.phase) * 4 * dpr);
-              targetCtx.globalAlpha = screenBaseAlpha * sb.alphaMul;
-              targetCtx.drawImage(sprite, Math.round(mx - bw * 0.5), Math.round(my - bh * 0.5), bw, bh);
+              const valleyAlpha = (isNight ? 0.30 : 0.40) * fogDensity * bankZoomAlpha;
+              for (let i = 0; i < FOG_VALLEY_BANDS.length; i++) {
+                const vb = FOG_VALLEY_BANDS[i];
+                const u = 0.04 + wrap01((vb.u0 - 0.04) / 0.92 + tSec * driftSpeed * 0.85 * vb.driftMul) * 0.92;
+                const v = vb.v0;
+                const sx = toX(u);
+                const sy = toY(v) + Math.round(Math.sin(tSec * 0.18 + vb.phase) * 2.2 * worldScaleBase);
+                const sprite = getFogBandSprite(mode, vb.variant);
+                if (!sprite) continue;
+                const bw = Math.round(sprite.width * worldScaleBase * vb.scaleBias * 1.12);
+                const bh = Math.round(sprite.height * worldScaleBase * vb.scaleBias * 1.05);
+                if (sx + bw * 0.5 < 0 || sx - bw * 0.5 > width || sy + bh * 0.5 < 0 || sy - bh * 0.5 > height) continue;
+                targetCtx.globalAlpha = valleyAlpha * vb.alphaMul;
+                targetCtx.drawImage(sprite, Math.round(sx - bw * 0.5), Math.round(sy - bh * 0.5), bw, bh);
+              }
             }
 
             targetCtx.globalAlpha = 1;
