@@ -245,10 +245,15 @@ function applySidewalkOffsetIfRoad(st, pos, h) {
   const dty = p1.yM - p0.yM;
   const tLen = Math.hypot(dtx, dty);
   if (!(tLen > 1e-9)) return;
-  const nx = -dty / tLen;
-  const ny = dtx / tLen;
-  const side = (h & 1) ? 1 : -1;
-  const uv = metersToUv(p0.xM + nx * side * 2.2, p0.yM + ny * side * 2.2, _tmpUv);
+  // Right-hand side of travel in LV95 (xM=East, yM=North): (+dty, -dtx) / tLen
+  // pos.roadFlag === +1 (forward lane) -> right-hand outer sidewalk
+  // pos.roadFlag === -1 (reverse sidewalk) -> left-hand outer sidewalk (same curb, never oncoming lane)
+  const rx = dty / tLen;
+  const ry = -dtx / tLen;
+  const side = pos.roadFlag < 0 ? -1 : 1;
+  const jitter = (((h & 7) / 7) - 0.5) * 0.45;
+  const offsetM = 2.7 + jitter;
+  const uv = metersToUv(p0.xM + rx * side * offsetM, p0.yM + ry * side * offsetM, _tmpUv);
   st.u = clamp(uv.u, 0.002, 0.998);
   st.v = clamp(uv.v, 0.002, 0.998);
 }

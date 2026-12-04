@@ -160,7 +160,7 @@ export function evalRouteAtFrac(route, frac) {
       v: p[1],
       d16: p[3] ?? 32000,
       headingRad: 0,
-      roadFlag: p[2] ?? 0,
+      roadFlag: route.ptRoadSide ? route.ptRoadSide[0] : 0,
     };
   }
 
@@ -190,7 +190,9 @@ export function evalRouteAtFrac(route, frac) {
   const d0 = p0[3] ?? 32000;
   const d1 = p1[3] ?? d0;
   const d16 = Math.round(d0 + (d1 - d0) * t);
-  const roadFlag = t < 0.5 ? (p0[2] ?? 0) : (p1[2] ?? 0);
+  const roadFlag = route.ptRoadSide
+    ? (t < 0.5 ? route.ptRoadSide[i] : route.ptRoadSide[i + 1])
+    : 0;
 
   let du = p1[0] - p0[0];
   let dv = p1[1] - p0[1];
@@ -837,14 +839,18 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
     }
 
     let pts;
+    let ptRoadSideArr = null;
     if (found) {
       const edgeChain = [];
+      const fromChain = [];
       let cur = goalId;
       while (cur !== startId && prevNode[cur] !== -1) {
         edgeChain.push(prevEdge[cur]);
+        fromChain.push(prevNode[cur]);
         cur = prevNode[cur];
       }
       edgeChain.reverse();
+      fromChain.reverse();
       // For motorized vehicles (car / post), trim off-road building/POI center spurs
       // so cars start & stop cleanly at the roadside curb instead of driving through walls
       // (e.g. into Lindt Home of Chocolate / Lindt factory).
@@ -861,25 +867,44 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
         }
       }
       pts = [];
+      const sideList = [];
       for (let i = startEdgeIdx; i < endEdgeIdx; i++) {
-        const ePts = edgeChain[i].pts;
+        const edge = edgeChain[i];
+        const ePts = edge.pts;
+        const nFrom = nodes[fromChain[i]];
+        const nTo = nodes[edge.to];
+        const isRoadOrFeeder = Boolean(
+          nFrom && nTo &&
+          (nFrom.kind === 'road' || nFrom.kind === 'feeder') &&
+          (nTo.kind === 'road' || nTo.kind === 'feeder')
+        );
+        // Forward directional road lane -> right-hand outer sidewalk (+1)
+        // Reverse sidewalk along directional road lane -> left-hand outer sidewalk (-1)
+        // Footpaths / crosswalks / spurs -> 0 (walk on center of footpath)
+        const roadSide = isRoadOrFeeder
+          ? ((edge.modes & MODE_BITS.car) !== 0 ? 1 : -1)
+          : 0;
         const startIdx = (i === startEdgeIdx) ? 0 : 1;
         for (let k = startIdx; k < ePts.length; k++) {
           pts.push(ePts[k]);
+          sideList.push(roadSide);
         }
       }
+      ptRoadSideArr = Int8Array.from(sideList);
     } else {
       // Defensive direct fallback (should not trigger given single-component guarantee)
       pts = [
         [startA.u, startA.v, 0, startA.d16],
         [goalA.u, goalA.v, 0, goalA.d16],
       ];
+      ptRoadSideArr = new Int8Array(2);
     }
 
     const segCumMeters = buildSegCumMeters(pts);
     const totalMeters = segCumMeters.length > 0 ? segCumMeters[segCumMeters.length - 1] : 0;
     const route = {
       pts,
+      ptRoadSide: ptRoadSideArr,
       totalMeters,
       segCumMeters,
       mode: safeMode,
