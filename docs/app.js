@@ -525,7 +525,12 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       surroundingsRenderer.buildForMode(currentMode, ov, { weatherSnap });
       surroundingsBuiltModes.add(currentMode);
     }
-    surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, weatherSnap);
+    surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, weatherSnap, {
+      syncBuild: fixedAnimTime !== null,
+    });
+    if (fixedAnimTime === null && surroundingsRenderer.getDebugState().collarChunksPending > 0) {
+      scheduleDraw();
+    }
 
     // 5. Draw Living Engine (18 plugins across 8 layers)
     if (animData) {
@@ -2195,7 +2200,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     animData = loadedAnim;
     depthMgr.setAnimData(animData);
     depthMgr.buildWaterMask(overviewImages.day);
-    surroundingsRenderer.initSurfaceMask(overviewImages.day);
+    surroundingsRenderer.initSurfaceMask(overviewImages.day, depthMgr, animData);
     seasonOverlay.initFromDayImage(overviewImages.day, depthMgr);
     if (loadedCitizens) {
       specRegistry.loadCitizensJson(loadedCitizens, { replace: true });
