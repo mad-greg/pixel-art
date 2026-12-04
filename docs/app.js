@@ -29,6 +29,12 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   const explicitMode = urlParams.has('mode')
     ? (['day', 'sunset', 'night'].includes(rawModeParam) ? rawModeParam : 'day')
     : null;
+  const VALID_URL_SEASONS = new Set(['spring', 'summer', 'autumn', 'winter']);
+  const VALID_URL_WEATHERS = new Set(['sunny', 'cloudy', 'rain', 'snow', 'fog']);
+  const rawSeasonParam = (urlParams.get('season') || '').trim().toLowerCase();
+  const explicitSeason = VALID_URL_SEASONS.has(rawSeasonParam) ? rawSeasonParam : null;
+  const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
+  const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
   const ASSET_VER = '15.0';
   const MAX_CACHED_TILES = 128;
@@ -42,7 +48,11 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   const overviewImages = {};
   const tileManifests = {};   // mode -> { width, height, tileSize, cols, rows, mpp, z1? } | null
   const depthMgr = createDepthManager();
-  const weatherService = createWeatherService({ deterministic: fixedAnimTime !== null });
+  const weatherService = createWeatherService({
+    deterministic: fixedAnimTime !== null,
+    initialSeasonOverride: explicitSeason || 'auto',
+    initialWeatherOverride: explicitWeather || 'live',
+  });
   const surroundingsRenderer = createSurroundingsRenderer();
   const seasonOverlay = createSeasonOverlay();
   const surroundingsBuiltModes = new Set();
@@ -70,9 +80,12 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   const specRegistry = livingRuntime.specs;
   if (fixedAnimTime !== null) {
     kilchbergClock.setDeterministic(fixedAnimTime, explicitMode || 'day');
-    if (livingEngine._ctx) {
-      livingEngine._ctx.clock = kilchbergClock.sample(Date.now(), fixedAnimTime);
-    }
+  }
+  if (explicitSeason) {
+    kilchbergClock.setSeasonOverride(explicitSeason);
+  }
+  if (fixedAnimTime !== null && livingEngine._ctx) {
+    livingEngine._ctx.clock = kilchbergClock.sample(Date.now(), fixedAnimTime);
   }
   const initClockSnap = livingRuntime.getClockSnapshot(fixedAnimTime !== null ? fixedAnimTime : 0);
   const initWeatherSnap = weatherService.getSnapshot(initClockSnap);
@@ -1338,6 +1351,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     cloudy: 'Cloudy',
     rain: 'Rain',
     snow: 'Snow',
+    fog: 'Fog',
   };
 
   function updateWeatherHud(force = false, weatherSnapOverride = null) {

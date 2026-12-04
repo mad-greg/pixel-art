@@ -56,6 +56,94 @@ const LAUNDRY_LINES = [
   { u0: 0.5980, v0: 0.3620, u1: 0.6016, v1: 0.3604, cols: ['#fef9c3', '#f8fafc', '#bfdbfe', '#fda4af'] },
 ];
 
+const BAYER4 = [
+   0,  8,  2, 10,
+  12,  4, 14,  6,
+   3, 11,  1,  9,
+  15,  7, 13,  5,
+];
+
+function buildPixelCloudShadowVariants(isSunset) {
+  if (typeof document === 'undefined') return null;
+  const W = 96;
+  const H = 48;
+  const rgb = isSunset ? [38, 22, 56] : [22, 38, 68];
+  const lobeSets = [
+    [
+      [48, 25, 30, 14, 1.00],
+      [30, 24, 21, 11, 0.86],
+      [66, 26, 22, 11, 0.84],
+      [40, 19, 19, 10, 0.78],
+      [58, 20, 17,  9, 0.74],
+    ],
+    [
+      [48, 25, 31, 13, 0.96],
+      [27, 26, 19, 10, 0.82],
+      [69, 24, 20, 11, 0.85],
+      [44, 18, 21, 10, 0.80],
+      [61, 21, 18,  9, 0.76],
+      [35, 29, 16,  8, 0.70],
+    ],
+  ];
+
+  const variants = [];
+  for (let v = 0; v < lobeSets.length; v++) {
+    const sc = document.createElement('canvas');
+    sc.width = W;
+    sc.height = H;
+    const sctx = sc.getContext('2d');
+    if (!sctx) continue;
+    const img = sctx.createImageData(W, H);
+    const data = img.data;
+    const lobes = lobeSets[v];
+    const skew = v === 0 ? 0.28 : 0.22;
+
+    for (let y = 0; y < H; y++) {
+      const cyOff = (y - H * 0.5) * skew;
+      for (let x = 0; x < W; x++) {
+        const sx = x + cyOff;
+        let d = 0;
+        for (let li = 0; li < lobes.length; li++) {
+          const [lx, ly, lrx, lry, lw] = lobes[li];
+          const nx = (sx - lx) / lrx;
+          const ny = (y - ly) / lry;
+          const dist2 = nx * nx + ny * ny;
+          if (dist2 < 1.0) {
+            const val = (1.0 - dist2) * lw;
+            if (val > d) d = val;
+          }
+        }
+        if (d > 0.08) {
+          d += 0.045 * Math.sin(x * 0.45 + v * 2.1) * Math.cos(y * 0.55 - v * 1.3);
+        }
+        let a = 0;
+        if (d >= 0.18) {
+          const b = (BAYER4[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
+          if (d < 0.52) {
+            const frac = (d - 0.18) / 0.34;
+            a = frac > b ? 155 : 0;
+          } else if (d < 0.78) {
+            const frac = (d - 0.52) / 0.26;
+            a = frac > b ? 255 : 155;
+          } else {
+            a = 255;
+          }
+        }
+        if (a > 0) {
+          const idx = (y * W + x) * 4;
+          data[idx] = rgb[0];
+          data[idx + 1] = rgb[1];
+          data[idx + 2] = rgb[2];
+          data[idx + 3] = a;
+        }
+      }
+    }
+    sctx.putImageData(img, 0, 0);
+    variants.push(sc);
+  }
+  return variants.length > 0 ? variants : null;
+}
+
 export function createAtmospherePlugin() {
   let cachedLampRoadsSrc = null;
   let cachedLampRoads = null;
@@ -482,83 +570,61 @@ export function createAtmospherePlugin() {
             targetCtx.globalAlpha = 1.0;
           }
 
-          // 4d. Soft Feathered Drifting Swiss Cloud Shadows (SW->NE wind-aligned, day & sunset)
-          if (!isNight) {
+          // 4d. Crisp 90s Pixel-Art Bayer-Dithered Drifting Swiss Cloud Shadows (day & sunset, skipped in fog)
+          if (!isNight && wCond !== 'fog') {
             const spriteKey = isSunset ? 'sunset' : 'day';
-            if (!cachedCloudShadowSprites[spriteKey] && typeof document !== 'undefined') {
-              const sc = document.createElement('canvas');
-              sc.width = 256;
-              sc.height = 128;
-              const sctx = sc.getContext('2d');
-              if (sctx) {
-                const rgb = isSunset ? '36, 24, 58' : '24, 42, 74';
-                // 5 overlapping soft radial puffs forming an organic cumulus shadow
-                const lobes = [
-                  [128, 66, 78, 36, 0.72],
-                  [84, 62, 54, 28, 0.58],
-                  [172, 68, 56, 28, 0.56],
-                  [110, 50, 48, 24, 0.48],
-                  [152, 54, 44, 24, 0.45],
-                ];
-                for (let li = 0; li < lobes.length; li++) {
-                  const [lx, ly, lrx, lry, la] = lobes[li];
-                  sctx.save();
-                  sctx.translate(lx, ly);
-                  sctx.scale(1, lry / lrx);
-                  const g = sctx.createRadialGradient(0, 0, 0, 0, 0, lrx);
-                  g.addColorStop(0.0, `rgba(${rgb}, ${la})`);
-                  g.addColorStop(0.45, `rgba(${rgb}, ${(la * 0.55).toFixed(3)})`);
-                  g.addColorStop(0.80, `rgba(${rgb}, ${(la * 0.14).toFixed(3)})`);
-                  g.addColorStop(1.0, `rgba(${rgb}, 0)`);
-                  sctx.fillStyle = g;
-                  sctx.beginPath();
-                  sctx.arc(0, 0, lrx, 0, Math.PI * 2);
-                  sctx.fill();
-                  sctx.restore();
-                }
-                cachedCloudShadowSprites[spriteKey] = sc;
-              }
+            if (!cachedCloudShadowSprites[spriteKey]) {
+              cachedCloudShadowSprites[spriteKey] = buildPixelCloudShadowVariants(isSunset);
             }
-            const cloudSprite = cachedCloudShadowSprites[spriteKey];
-            let cloudCount = 6;
-            let cloudAlpha = isSunset ? 0.14 : 0.12;
+            const cloudVariants = cachedCloudShadowSprites[spriteKey];
+            let cloudCount = 5;
+            let cloudAlpha = isSunset ? 0.10 : 0.085;
+            let scaleMul = 0.90;
             if (weatherActive) {
               if (wCond === 'cloudy') {
-                cloudCount = 10;
-                cloudAlpha = isSunset ? 0.24 : 0.22;
+                cloudCount = 11;
+                cloudAlpha = isSunset ? 0.21 : 0.19;
+                scaleMul = 1.18;
               } else if (wCond === 'rain') {
                 cloudCount = 10;
-                cloudAlpha = isSunset ? 0.20 : 0.18;
+                cloudAlpha = isSunset ? 0.17 : 0.15;
+                scaleMul = 1.22;
               } else if (wCond === 'snow') {
-                cloudCount = 9;
-                cloudAlpha = isSunset ? 0.15 : 0.13;
+                cloudCount = 8;
+                cloudAlpha = isSunset ? 0.13 : 0.11;
+                scaleMul = 1.10;
+              }
+              if (weather && weather.source === 'live' && Number.isFinite(weather.cloudCoverPct)) {
+                cloudCount = Math.max(4, Math.min(11, Math.round(4 + (weather.cloudCoverPct / 100) * 7)));
               }
             }
             const windSpeedMul = 0.85 + 0.15 * wind.strength;
+            targetCtx.save();
+            targetCtx.imageSmoothingEnabled = false;
             for (let c = 0; c < cloudCount; c++) {
               const cu = (((tSec * 0.0042 * windSpeedMul + c * 0.19 + hash01(c * 11.3) * 0.08) % 1.35) + 1.35) % 1.35 - 0.18;
               const cv = 0.16 + (c % 3) * 0.24 + Math.sin(tSec * 0.05 + c) * 0.03 - cu * 0.24;
               const sx = ctx.toX(cu);
               const sy = ctx.toY(cv);
-              const rx = (340 + (c % 3) * 140) * s;
+              const rx = (340 + (c % 3) * 140) * s * scaleMul;
               const ry = rx * 0.46;
               if (sx + rx < 0 || sx - rx > cam.width || sy + ry < 0 || sy - ry > cam.height) continue;
-              if (cloudSprite) {
-                targetCtx.save();
-                targetCtx.translate(sx, sy);
-                targetCtx.rotate(-0.24 + (hash01(c * 7.1) - 0.5) * 0.14);
-                targetCtx.globalAlpha = cloudAlpha * (0.78 + 0.36 * hash01(c * 3.7));
-                targetCtx.drawImage(cloudSprite, -rx, -ry, rx * 2, ry * 2);
-                targetCtx.restore();
+              const dw = Math.max(48, Math.round(rx * 2));
+              const dh = Math.max(24, Math.round(ry * 2));
+              const dx = Math.round(sx - dw * 0.5);
+              const dy = Math.round(sy - dh * 0.5);
+              if (cloudVariants) {
+                const sprite = cloudVariants[c % cloudVariants.length];
+                targetCtx.globalAlpha = cloudAlpha * (0.80 + 0.32 * hash01(c * 3.7));
+                targetCtx.drawImage(sprite, dx, dy, dw, dh);
               } else {
                 targetCtx.fillStyle = isSunset
-                  ? `rgba(34, 24, 52, ${(cloudAlpha * 0.45).toFixed(3)})`
-                  : `rgba(22, 38, 66, ${(cloudAlpha * 0.45).toFixed(3)})`;
-                targetCtx.beginPath();
-                targetCtx.ellipse(sx, sy, rx, ry, -0.28, 0, Math.PI * 2);
-                targetCtx.fill();
+                  ? `rgba(38, 22, 56, ${(cloudAlpha * 0.45).toFixed(3)})`
+                  : `rgba(22, 38, 68, ${(cloudAlpha * 0.45).toFixed(3)})`;
+                targetCtx.fillRect(dx + Math.round(dw * 0.15), dy + Math.round(dh * 0.2), Math.round(dw * 0.7), Math.round(dh * 0.6));
               }
             }
+            targetCtx.restore();
           }
 
           targetCtx.restore();

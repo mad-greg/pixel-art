@@ -51,6 +51,7 @@ Every Survey feature is assigned a milestone (0 unassigned).
 | F7 | Rain Benchmark Preservation, Sunny Clarity & Inspection URL Params | Preserve Rain streaks/splashes/ripples/umbrellas/wet-road reflections (suppressing only sunlit caustics); polish Sunny clarity; add optional `?season=` and `?weather=` URL params in `app.js` (keeping default `?t=` parity) | M2 | survey_2, survey_3 |
 | F8 | Opaque-Box 4-Tier Visual & Functional E2E Suite | Create `TEST_INFRA.md`, automated 180-combo headless Chrome capture + Pillow contact-sheet generator, and `tests/tier2_v16_seasons_weather_visual.mjs` (Tiers 1–4); register in `tests/run_e2e.py`; publish `TEST_READY.md` | E2E | survey_3 |
 | F9 | Exhaustive Visual Audit, Refinement & Tier 5 Hardening | Capture and visually inspect all 180 combinations (9 contact sheets + close-ups), refine any remaining visual defects until every season & weather is museum-grade crisp 90s pixel art, pass 100% E2E Tiers 1–4, complete Tier 5 Adversarial Hardening, push to `origin/main` | M3 | survey_1, survey_2, survey_3 |
+| F10 | Outside-World Seamless Continuation (Cliff Removal & ~50m Progressive Blur) | Completely mask/cover the brown geological cake-slice cliff & sharp rectangular Lake Zürich cutout edge starting from the top terrain/ground/lake lip (0m); synthesize plausible season/snow/lighting-matched meadows, trees, suburban roofs, Lake Zürich water, and continuing roads/SBB rail that blur smoothly over ~50m into soft surroundings while keeping zoom/pan clamped to Kilchberg | M2B | user_request_2026-12-04T14:36:48Z |
 
 ---
 
@@ -58,10 +59,11 @@ Every Survey feature is assigned a milestone (0 unassigned).
 
 | # | Name | Scope | Dependencies | Status |
 |---|------|-------|-------------|--------|
-| M1 | Native 1:1 Pixel-Level 4-Season & Snow Tile Renderer | F1, F2, F3 | none | DONE (5/5 unanimous, Iter 2; `sub_orch_m1_v2`) |
-| E2E | E2E Testing Track (180-Combo Visual Harness + Suite + `TEST_READY.md`) | F8 | none | DONE (5/5 unanimous, Iter 2; `TEST_READY.md` published) |
-| M2 | Weather & Sky Overhaul (Fog, Cloudy, Crisp Snowflakes, Rain/Sunny Polish, URL Params) | F4, F5, F6, F7 | M1 | PLANNED |
-| M3 | Final Milestone (180-Combo Visual Inspection & Refinement + Tiers 1–4 Pass + Tier 5 Hardening) | F9 | M2, E2E | PLANNED |
+| M1 | Native 1:1 Pixel-Level 4-Season & Snow Tile Renderer | F1, F2, F3 | none | DONE (5/5 unanimous, Iter 2; pushed `a80c7e1`) |
+| E2E | E2E Testing Track (180-Combo Visual Harness + Suite + `TEST_READY.md`) | F8 | none | DONE (5/5 unanimous, Iter 2; pushed `a80c7e1`) |
+| M2 | Weather & Sky Overhaul (Fog, Cloudy, Crisp Snowflakes, Rain/Sunny Polish, URL Params) | F4, F5, F6, F7 | M1 | DONE (5/5 unanimous, Iter 1; `sub_orch_m2`) |
+| M2B | Outside-World Seamless Continuation (Cliff Removal & ~50m Progressive Blur) | F10 | M2 (Explore parallel, Write after M2) | IN_PROGRESS (`f27680baba8bc8b9a5cf0f010d702aba` — Explore phase) |
+| M3 | Final Milestone (180-Combo Visual Inspection & Refinement + Tiers 1–4 Pass + Tier 5 Hardening) | F9 | M2, M2B, E2E | PLANNED |
 
 ---
 

@@ -112,10 +112,17 @@ export function createShorelinePlugin() {
       }
       if (stations.length === 0) return [];
 
-      const { worldW, worldH, wScale, tSec, isNight, isSunset, s, diurnal, depthMgr } = ctx;
+      const { worldW, worldH, wScale, tSec, isNight, isSunset, s, diurnal, depthMgr, weather } = ctx;
       const { scale, offsetX, offsetY, width: canvasW, height: canvasH } = cam;
       const waterReady = !!(depthMgr && depthMgr.isWaterMaskReady && depthMgr.isWaterMaskReady());
       const checkWater = (u, v) => (!waterReady || depthMgr.isWaterUV(u, v));
+      const wCond = (weather && weather.condition) ? weather.condition : 'sunny';
+      const causticMul = wCond === 'sunny' ? 1.0
+        : (wCond === 'cloudy' ? 0.22 : (wCond === 'snow' ? 0.08 : 0.0));
+      const glintMul = wCond === 'sunny' ? 1.0
+        : (wCond === 'cloudy' ? 0.20 : (wCond === 'snow' ? 0.14 : (wCond === 'rain' ? 0.10 : 0.06)));
+      const moonMul = wCond === 'sunny' ? 1.0
+        : (wCond === 'cloudy' ? 0.35 : (wCond === 'snow' ? 0.20 : (wCond === 'rain' ? 0.15 : 0.10)));
 
       return [{
         layer: 'water_fx',
@@ -124,7 +131,8 @@ export function createShorelinePlugin() {
           targetCtx.save();
 
           // 1. Sunlit Shallow-Water Caustics (day & sunset, strictly waterMask-guarded)
-          if (!isNight && s >= 0.45 && diurnal.causticAlpha > 0.02) {
+          const effCausticAlpha = diurnal.causticAlpha * causticMul;
+          if (!isNight && s >= 0.45 && effCausticAlpha > 0.02) {
             const cRgb = isSunset ? '255, 224, 152' : '156, 246, 236';
             const cHiRgb = isSunset ? '255, 244, 206' : '226, 254, 255';
             targetCtx.lineWidth = Math.max(0.8, 0.9 * s);
@@ -145,7 +153,7 @@ export function createShorelinePlugin() {
                 if (!ctx.inView(sx, sy, 24)) continue;
 
                 const shimmer = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(tSec * (1.8 + r2 * 1.4) + ci * 2.1), 2.0);
-                const alpha = diurnal.causticAlpha * shimmer;
+                const alpha = effCausticAlpha * shimmer;
                 const rx = (2.8 + r2 * 3.4) * s;
                 const ry = rx * 0.46;
 
@@ -289,31 +297,34 @@ export function createShorelinePlugin() {
             }
           }
 
-          // 3. Sparkling Open-Lake Solar Glints (waterMask-strict)
+          // 3. Sparkling Open-Lake Solar Glints (waterMask-strict, attenuated by cloud/precip/fog)
           if (waterReady) {
-            const glintCol = isNight ? '#cddcf4' : (isSunset ? '#ffe2a8' : '#f4fbff');
-            const px = Math.max(1.2, 1.5 * s);
-            targetCtx.fillStyle = glintCol;
-            for (let i = 0; i < 96; i++) {
-              const gu = 0.42 + det01(i, 101) * 0.56;
-              const gv = 0.34 + det01(i, 202) * 0.62;
-              if (!depthMgr.isWaterUV(gu, gv)) continue;
-              const sx = ctx.toX(gu);
-              const sy = ctx.toY(gv);
-              if (sx < -8 || sx > canvasW + 8 || sy < -8 || sy > canvasH + 8) continue;
-              const pulse = Math.sin(tSec * (1.8 + det01(i, 303) * 2.2) + i * 2.41);
-              if (pulse < 0.52) continue;
-              targetCtx.globalAlpha = ((pulse - 0.52) / 0.48) * diurnal.waterGlintAlpha;
-              const rx = Math.round(sx);
-              const ry = Math.round(sy);
-              targetCtx.fillRect(rx - Math.round(px), ry, Math.max(2, Math.round(px * 2.4)), Math.max(1, Math.round(px * 0.75)));
-              if (pulse > 0.82) {
-                targetCtx.fillRect(rx, ry - Math.round(px * 0.6), Math.max(1, Math.round(px * 0.8)), Math.max(2, Math.round(px * 2.0)));
+            const effGlintAlpha = diurnal.waterGlintAlpha * glintMul;
+            if (effGlintAlpha > 0.02) {
+              const glintCol = isNight ? '#cddcf4' : (isSunset ? '#ffe2a8' : '#f4fbff');
+              const px = Math.max(1.2, 1.5 * s);
+              targetCtx.fillStyle = glintCol;
+              for (let i = 0; i < 96; i++) {
+                const gu = 0.42 + det01(i, 101) * 0.56;
+                const gv = 0.34 + det01(i, 202) * 0.62;
+                if (!depthMgr.isWaterUV(gu, gv)) continue;
+                const sx = ctx.toX(gu);
+                const sy = ctx.toY(gv);
+                if (sx < -8 || sx > canvasW + 8 || sy < -8 || sy > canvasH + 8) continue;
+                const pulse = Math.sin(tSec * (1.8 + det01(i, 303) * 2.2) + i * 2.41);
+                if (pulse < 0.52) continue;
+                targetCtx.globalAlpha = ((pulse - 0.52) / 0.48) * effGlintAlpha;
+                const rx = Math.round(sx);
+                const ry = Math.round(sy);
+                targetCtx.fillRect(rx - Math.round(px), ry, Math.max(2, Math.round(px * 2.4)), Math.max(1, Math.round(px * 0.75)));
+                if (pulse > 0.82) {
+                  targetCtx.fillRect(rx, ry - Math.round(px * 0.6), Math.max(1, Math.round(px * 0.8)), Math.max(2, Math.round(px * 2.0)));
+                }
               }
             }
 
             // 4. Nighttime Moonlit Water Shimmer Band
-            if (isNight) {
+            if (isNight && moonMul > 0.05) {
               for (let i = 0; i < 32; i++) {
                 const f = i / 31;
                 const spread = (det01(i, 404) - 0.5) * 0.042;
@@ -326,7 +337,7 @@ export function createShorelinePlugin() {
                 const pulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(tSec * 2.1 + i * 2.3), 2.0);
                 const wPx = Math.max(3, Math.round((5.5 + det01(i, 606) * 7.0) * s));
                 const hPx = Math.max(1, Math.round(1.3 * s));
-                targetCtx.globalAlpha = pulse * 0.54;
+                targetCtx.globalAlpha = pulse * 0.54 * moonMul;
                 targetCtx.fillStyle = (i % 3 === 0) ? '#dbeafe' : '#93c5fd';
                 targetCtx.fillRect(Math.round(sx - wPx * 0.5), Math.round(sy), wPx, hPx);
               }

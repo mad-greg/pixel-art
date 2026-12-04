@@ -252,7 +252,8 @@ function normalizeWeatherSnap(weatherSnap) {
   const condition = (weatherSnap.condition === 'sunny'
     || weatherSnap.condition === 'cloudy'
     || weatherSnap.condition === 'rain'
-    || weatherSnap.condition === 'snow')
+    || weatherSnap.condition === 'snow'
+    || weatherSnap.condition === 'fog')
     ? weatherSnap.condition
     : 'sunny';
   const rawSnow = Number.isFinite(weatherSnap.snowCover) ? weatherSnap.snowCover : 0;
@@ -700,20 +701,29 @@ export function createSurroundingsRenderer(opts = {}) {
 
     // Weather condition adjustments on mist/haze
     if (wNorm.condition === 'cloudy') {
-      hazeMax += 0.08;
-      if (m === 'day') { hazeR = 146; hazeG = 162; hazeB = 178; }
+      hazeMax += 0.10;
+      if (m === 'day') { hazeR = 144; hazeG = 158; hazeB = 174; }
+      else if (m === 'sunset') { hazeR = 96; hazeG = 74; hazeB = 92; }
+      else { hazeR = 18; hazeG = 25; hazeB = 42; }
     } else if (wNorm.condition === 'rain') {
-      hazeMax += 0.12;
-      if (m === 'day') { hazeR = 118; hazeG = 138; hazeB = 158; }
-      else if (m === 'sunset') { hazeR = 82; hazeG = 66; hazeB = 84; }
-    } else if (wNorm.condition === 'snow') {
       hazeMax += 0.14;
-      if (m === 'day') { hazeR = 195; hazeG = 208; hazeB = 222; }
-      else if (m === 'sunset') { hazeR = 148; hazeG = 122; hazeB = 138; }
-      else { hazeR = 44; hazeG = 56; hazeB = 78; }
+      if (m === 'day') { hazeR = 114; hazeG = 134; hazeB = 154; }
+      else if (m === 'sunset') { hazeR = 78; hazeG = 64; hazeB = 84; }
+      else { hazeR = 14; hazeG = 22; hazeB = 38; }
+    } else if (wNorm.condition === 'snow') {
+      hazeMax += 0.16;
+      if (m === 'day') { hazeR = 198; hazeG = 212; hazeB = 226; }
+      else if (m === 'sunset') { hazeR = 152; hazeG = 126; hazeB = 144; }
+      else { hazeR = 44; hazeG = 58; hazeB = 82; }
+    } else if (wNorm.condition === 'fog') {
+      if (m === 'day') { hazeR = 204; hazeG = 214; hazeB = 222; hazeMax = 0.72; }
+      else if (m === 'sunset') { hazeR = 164; hazeG = 138; hazeB = 152; hazeMax = 0.68; }
+      else { hazeR = 46; hazeG = 58; hazeB = 78; hazeMax = 0.64; }
     }
 
-    const landDarken = wNorm.condition === 'rain' ? 0.90 : (wNorm.condition === 'cloudy' ? 0.95 : 1.0);
+    const isFog = wNorm.condition === 'fog';
+    const landDarken = wNorm.condition === 'rain' ? 0.89
+      : (wNorm.condition === 'cloudy' ? 0.94 : (isFog ? 0.96 : 1.0));
 
     for (let y = 0; y < BUF_H; y++) {
       const rowOff = y * BUF_W;
@@ -788,7 +798,7 @@ export function createSurroundingsRenderer(opts = {}) {
           g = g + (lakeDeepG - g) * depthT;
           b = b + (lakeDeepB - b) * depthT;
 
-          const shimmer = Math.sin(y * 0.55 + Math.sin(x * 0.06) * 2.2);
+          const shimmer = Math.sin(y * 0.55 + Math.sin(x * 0.06) * 2.2) * (isFog ? 0.20 : 1.0);
           if (m === 'sunset') {
             r += shimmer * 7.5 + 4.0;
             g += shimmer * 4.5 + 1.5;
@@ -814,7 +824,7 @@ export function createSurroundingsRenderer(opts = {}) {
             if (m === 'night' && dist > 62 && dist < 105) {
               const lightPeak = Math.sin(x * 0.37 + 0.5) * Math.cos(x * 0.19 - y * 0.07);
               if (lightPeak > 0.70) {
-                const dab = (lightPeak - 0.70) * 1.1;
+                const dab = (lightPeak - 0.70) * 1.1 * (isFog ? 0.25 : 1.0);
                 r += 225 * dab;
                 g += 155 * dab;
                 b += 70 * dab;
@@ -862,7 +872,7 @@ export function createSurroundingsRenderer(opts = {}) {
               const rawGlow = Math.sin(x * 0.23 + y * 0.17) * Math.cos(x * 0.19 - y * 0.29);
               if (rawGlow > 0.55) {
                 const atten = (1 - dist / 85);
-                const gStrength = Math.pow((rawGlow - 0.55) / 0.45, 2) * 0.16 * atten;
+                const gStrength = Math.pow((rawGlow - 0.55) / 0.45, 2) * 0.16 * atten * (isFog ? 0.35 : 1.0);
                 r = r + (255 - r) * gStrength;
                 g = g + (198 - g) * gStrength;
                 b = b + (110 - b) * gStrength;
@@ -872,7 +882,9 @@ export function createSurroundingsRenderer(opts = {}) {
         }
 
         // Atmospheric aerial perspective tint increasing smoothly with distance
-        const mistT = smoothstep(dist / 95) * hazeMax;
+        const mistT = isFog
+          ? Math.min(0.84, (0.22 + 0.78 * smoothstep(dist / 54)) * hazeMax * (isLake ? 1.08 : 1.0))
+          : smoothstep(dist / 95) * hazeMax;
         r = r + (hazeR - r) * mistT;
         g = g + (hazeG - g) * mistT;
         b = b + (hazeB - b) * mistT;

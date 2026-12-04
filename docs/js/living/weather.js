@@ -21,8 +21,8 @@ export const CACHE_TTL_MS = 600000; // 10 minutes
 export const FETCH_TIMEOUT_MS = 4000; // 4 seconds
 
 const VALID_SEASONS = new Set(['spring', 'summer', 'autumn', 'winter']);
-const VALID_SEASON_MODES = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
-const VALID_WEATHER_MODES = new Set(['live', 'sunny', 'cloudy', 'rain', 'snow']);
+export const VALID_SEASON_MODES = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
+export const VALID_WEATHER_MODES = new Set(['live', 'sunny', 'cloudy', 'rain', 'snow', 'fog']);
 
 const SNOW_WMO_CODES = new Set([71, 73, 75, 77, 85, 86]);
 const RAIN_WMO_CODES = new Set([
@@ -31,7 +31,8 @@ const RAIN_WMO_CODES = new Set([
   80, 81, 82,
   95, 96, 99,
 ]);
-const CLOUDY_WMO_CODES = new Set([2, 3, 45, 48]);
+const FOG_WMO_CODES = new Set([45, 48]);
+const CLOUDY_WMO_CODES = new Set([2, 3]);
 
 const SEASON_DEFAULT_TEMP_C = Object.freeze({
   spring: 15,
@@ -64,7 +65,7 @@ export function seasonFromMonth(month) {
 
 /**
  * Map WMO weather interpretation code + current measurements to canonical condition.
- * Priority: snow > rain > cloudy > sunny.
+ * Priority: snow > rain > fog > cloudy > sunny.
  */
 export function mapWmoToCondition(wmoCode, extras = {}) {
   const code = Number(wmoCode);
@@ -78,6 +79,9 @@ export function mapWmoToCondition(wmoCode, extras = {}) {
   }
   if (RAIN_WMO_CODES.has(code) || rainMm > 0.05) {
     return 'rain';
+  }
+  if (FOG_WMO_CODES.has(code)) {
+    return 'fog';
   }
   if (CLOUDY_WMO_CODES.has(code) || cloudCoverPct >= 55) {
     return 'cloudy';
@@ -193,6 +197,7 @@ function readStorageCache(storageKey, now) {
       return null;
     }
 
+    const defaultVisM = parsed.condition === 'fog' ? 350 : 10000;
     return {
       condition: parsed.condition,
       temperatureC: parsed.temperatureC,
@@ -201,6 +206,7 @@ function readStorageCache(storageKey, now) {
       precipMm: Math.max(0, parsed.precipMm),
       snowfallCm: Math.max(0, parsed.snowfallCm),
       wmoCode: parsed.wmoCode,
+      visibilityM: finiteOr(parsed.visibilityM, defaultVisM),
       fetchedAtMs: parsed.fetchedAtMs,
     };
   } catch (_err) {
@@ -235,6 +241,8 @@ function parseOpenMeteoResponse(payload, fetchedAtMs) {
     cloudCoverPct,
   });
 
+  const visibilityM = parseOptionalNumber(cur.visibility, condition === 'fog' ? 350 : 10000);
+
   return {
     condition,
     temperatureC,
@@ -243,6 +251,7 @@ function parseOpenMeteoResponse(payload, fetchedAtMs) {
     precipMm: Math.max(precipMm, rainMm),
     snowfallCm,
     wmoCode,
+    visibilityM,
     fetchedAtMs,
   };
 }
@@ -257,6 +266,7 @@ function synthesizeOverrideMetrics(condition, season) {
       precipMm: 1.8,
       snowfallCm: 1.6,
       wmoCode: 73,
+      visibilityM: 1800,
     };
   }
   if (condition === 'rain') {
@@ -267,6 +277,18 @@ function synthesizeOverrideMetrics(condition, season) {
       precipMm: 3.4,
       snowfallCm: 0,
       wmoCode: 63,
+      visibilityM: 3500,
+    };
+  }
+  if (condition === 'fog') {
+    return {
+      temperatureC: Math.max(0, baseTemp - 3),
+      cloudCoverPct: 92,
+      windSpeedKmh: 6,
+      precipMm: 0,
+      snowfallCm: 0,
+      wmoCode: 45,
+      visibilityM: 350,
     };
   }
   if (condition === 'cloudy') {
@@ -277,6 +299,7 @@ function synthesizeOverrideMetrics(condition, season) {
       precipMm: 0,
       snowfallCm: 0,
       wmoCode: 3,
+      visibilityM: 8000,
     };
   }
   // sunny
@@ -287,6 +310,7 @@ function synthesizeOverrideMetrics(condition, season) {
     precipMm: 0,
     snowfallCm: 0,
     wmoCode: 0,
+    visibilityM: 10000,
   };
 }
 
@@ -461,6 +485,7 @@ export function createWeatherService(options = {}) {
     let precipMm = 0;
     let snowfallCm = 0;
     let wmoCode = 0;
+    let visibilityM = 10000;
     let fetchedAtMs = 0;
     let source = 'fallback';
 
@@ -473,6 +498,7 @@ export function createWeatherService(options = {}) {
       precipMm = synth.precipMm;
       snowfallCm = synth.snowfallCm;
       wmoCode = synth.wmoCode;
+      visibilityM = synth.visibilityM;
       fetchedAtMs = liveRecord ? liveRecord.fetchedAtMs : 0;
       source = 'override';
     } else if (deterministic) {
@@ -483,6 +509,7 @@ export function createWeatherService(options = {}) {
       precipMm = 0;
       snowfallCm = 0;
       wmoCode = 0;
+      visibilityM = 10000;
       fetchedAtMs = 0;
       source = hasSeasonOverride ? 'override' : 'deterministic';
     } else if (liveRecord) {
@@ -493,6 +520,7 @@ export function createWeatherService(options = {}) {
       precipMm = liveRecord.precipMm;
       snowfallCm = liveRecord.snowfallCm;
       wmoCode = liveRecord.wmoCode;
+      visibilityM = finiteOr(liveRecord.visibilityM, condition === 'fog' ? 350 : 10000);
       fetchedAtMs = liveRecord.fetchedAtMs;
       source = hasSeasonOverride ? 'override' : 'live';
     } else {
@@ -503,6 +531,7 @@ export function createWeatherService(options = {}) {
       precipMm = 0;
       snowfallCm = 0;
       wmoCode = 0;
+      visibilityM = 10000;
       fetchedAtMs = 0;
       source = hasSeasonOverride ? 'override' : 'fallback';
     }
@@ -526,6 +555,7 @@ export function createWeatherService(options = {}) {
       wetness,
       precipIntensity,
       wmoCode,
+      visibilityM,
       fetchedAtMs,
       source,
     };
