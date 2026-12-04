@@ -377,6 +377,20 @@ export function createDepthManager() {
     return d16 > depthU16[idx] + 8;
   }
 
+  function getMasks() {
+    return {
+      waterMask,
+      waterW,
+      waterH,
+      occMask,
+      depthU16,
+      depthW,
+      depthH,
+      occW: depthW,
+      occH: depthH,
+    };
+  }
+
   return {
     setAnimData,
     loadDepthMap,
@@ -390,5 +404,6 @@ export function createDepthManager() {
     resetDepthStats,
     getDepthStats,
     drawDepthMasked,
+    getMasks,
   };
 }

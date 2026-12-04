@@ -1,126 +1,137 @@
-# Test Infrastructure — Kilchberg (ZH) Isometric Diorama (v14 Moving/Living Layer Redo)
+# Kilchberg Pixel-Art Diorama — Test Infrastructure & E2E Specification (v16)
 
 ## 1. Test Philosophy & Architecture
 
-This E2E testing track implements an **opaque-box, requirement-driven 4-tier automated test suite** derived strictly from `ORIGINAL_REQUEST.md` and `PROJECT.md § Feature Inventory` (F1–F16) & `§ Interface Contracts` — **never** from private implementation details.
+This repository uses an **opaque-box, requirement-driven 4-tier E2E testing architecture** paired with a **reusable 180-combination headless Chrome visual matrix & Pillow contact-sheet harness** to validate Kilchberg v16 Seasons & Weather Visual Perfection (`PROJECT.md`, Features F1–F9).
 
-### Core Runtime & Zero-Dependency Architecture
-1. **Zero-Install Native Toolchain** (runs directly on the provisioned VM without `pip install` or `npm install`):
-   - **Python 3.11 (`.venv/bin/python`)**: `unittest`, `numpy`, `Pillow`, `ffprobe`, `concurrent.futures.ThreadPoolExecutor` — verifies static assets, `0.11 m/px` (`27,971 × 12,294`) tile manifests, 2-level lossless VP8L tile pyramids (`364 × 3` L2 + `98 × 3` `z1` at `0.22 m/px`), botanical species foliage diversity & diurnal fidelity, v13.1 bridge/road junction continuity & parapet white-seam guards, anti-stipple / zero-Bayer smoothness, 256-color SVGA budgets, macro-tile seams, `< 500 KB` tile size & `< 300 MB` `docs/` footprint budgets, `ASSET_VER >= 13.0` sync (`13.0` / `14.0`), depth map, zero obsolete detail plates, direct master-tile landmark crops (`crop_master_rgb` / `crop_landmark_meter_box`), baked isometric lettering, v11/v12/v13 guardrails, JSON schemas, audio files, and DEM geometric bounds.
-   - **Node.js 24 + `/usr/bin/chromium` (`tests/lib/cdp_harness.mjs`)**: Zero-dependency raw Chrome DevTools Protocol driver using built-in global `WebSocket` and `node:http` serving `docs/` on an ephemeral loopback socket (`127.0.0.1:0`, proper MIME types, ES module `?v=` query stripping). Launches one shared headless Chromium process per suite (`--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage`) with isolated incognito `Target.createBrowserContext({ disposeOnDetach: true })` tabs and trusted `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` gestures.
-   - **Unified CLI Runner (`tests/run_e2e.py`)**: Orchestrates all 4 tiers (`--tier 1|2|3|4|all`, `--list`, `--verbose`, `--json-report`, `--timeout 120`), running Python and Node suites within each tier concurrently with atomic process-group cleanup (`os.killpg` on timeout) and strict exit codes (`0` = all pass, `1` = failure/error, `124` = timeout).
-2. **100% Baseline Preservation + v14 Simulation Suite (146 Total)**:
-   - All **138** v13.1 baseline test IDs (**68 Python** + **70 Node CDP** across 13 suites, including v13.1 `tier2_v13_1_bridges.py`) are preserved 100% intact. `T2.V13.V04` in `tests/tier2_v13_vegetation.py` validates matching `ASSET_VER`, `styles.css?v=X`, and `app.js?v=X` with major version `>= 13` (passing cleanly for both `13.0` and `14.0`).
-   - **+8 new v14 Moving/Living Layer Simulation CDP tests** (`tests/tier2_v14_simulation.mjs`: `T2.V14.01`–`T2.V14.08`) verify the v14 opaque-box contracts across Features F1–F14:
-     - `T2.V14.01`: Glitch-free double-track train passing (`window.__dioramaDebug.railTelemetry`, `trackInterleaveViolations === 0`, active `trains`/`landmarks` pre-rail ordering, opaque 2× train roofs via `depthStats` + `analyzeVehicleRoofOpacity`).
-     - `T2.V14.02`: Zero vehicle-vehicle & vehicle-pedestrian collisions (`simStats.overlapCount === 0`, `clippingCount === 0`, `pedVehicleOverlapCount === 0` across `?t=10,22,34,46`) plus active bus displacement proving zero gridlock.
-     - `T2.V14.03`: Realistic Tennis rally physics (`sportsTelemetry.tennisCourts >= 4`, `minTennisShotSec >= 1.0`, `maxTennisShotSec <= 2.4`, `tennisBouncesObserved >= 1`).
-     - `T2.V14.04`: Realistic Soccer player speed & ball kinematics (`sportsTelemetry.soccerPitches >= 3`, `0 < maxSoccerPlayerMps <= 7.0`, non-empty `ballModes`).
-     - `T2.V14.05`: Collision-free maritime vessels & slow SUPs (`vesselTelemetry.activeVessels >= 3`, `collisionCount === 0`, `minPairwiseClearanceM > 0`, `0 < maxSupSpeedMps <= 2.0`, night `livingCounts.sups === 0`).
-     - `T2.V14.06`: Modular Spec Injection API (`window.__dioramaDebug.specs`: `getSummary`, dynamic `registerInhabitant` + `registerBusRoute`, live rAF ticking, `removeInhabitant` + `removeBusRoute` restoration, and validation `Error` on missing `id`).
-     - `T2.V14.07`: Real-Time Kilchberg Clock & Deterministic Override (`window.__dioramaDebug.clock` CET/CEST, `hours`/`minutes`/`solarElevationDeg`/`formattedHHMM`/`diurnalActivity`, top-right HUD non-overlap on desktop `1280×800`, Cinema mode hide, mobile `390×844` topbar & viewport safety, and `/?t=10` deterministic `day` lock with `maxDiff === 0`).
-     - `T2.V14.08`: Guardrails & 60fps Budget (`livingRegistry.updateMs < 50`, `drawMs < 50`, zero paragliders, shore-strict inland `audioGains.lake_waves <= 0.05`, zero console/page errors).
-   - **Grand Total:** **146 opaque-box E2E tests** (**68 Python** + **78 Node CDP**) across **14 suites**.
+- **Opaque-Box Principle**: Tests validate user-visible behavior, canvas pixel distinctness, luminance/readability bounds, DOM/UI controls, URL parameters, performance budgets, and documented `window.__dioramaDebug` telemetry contracts — without depending on private internal helper functions.
+- **Zero-Install Native Toolchain**:
+  - **Node.js v22+** (`tests/lib/cdp_harness.mjs`): Zero-dependency Chrome DevTools Protocol (CDP) harness that launches an ephemeral `127.0.0.1:<port>` static HTTP server for `docs/` and drives `/usr/bin/google-chrome` (`--headless=new`).
+  - **Python 3.12+** (`tests/run_e2e.py` + Pillow 13.0.0): Unified parallel E2E runner (`max_workers=2`, per-suite timeout `300 s`, deterministic summary table) and Pillow contact-sheet stitching for visual sweeps.
+- **Baseline Preservation + v16 Expansion**:
+  - Preserves all **16 existing suites (172 tests: 80 Python + 92 Node CDP)** across Tiers 1–4.
+  - Adds **`tests/tier2_v16_seasons_weather_visual.mjs`** (`T2.V16.01`–`T2.V16.12`, 12 Node CDP tests) registered in Tier 2 of `tests/run_e2e.py`, bringing the unified suite to **17 suites / 184 tests (80 Python + 104 Node CDP)**.
+  - Adds **`tests/capture_season_weather_matrix.mjs`**: Reusable headless Chrome visual capture + Pillow `4×5` contact-sheet generator covering all **180 combinations** (`4 Seasons × 5 Weathers × 3 Lighting Modes × 3 Zoom Levels`).
 
 ```text
 tests/
-├── run_e2e.py                    # Unified 4-tier CLI runner (14 suites, 146 tests)
 ├── lib/
-│   ├── __init__.py
-│   ├── report.py                 # TestCaseResult / TierResult dataclasses, summary table & JSON report
-│   ├── assets_helper.py          # Cached metadata-driven loaders, VP8L header check, RLE components, RGB counter
-│   └── cdp_harness.mjs           # Zero-dep Node 24 CDP driver, ephemeral docs/ server, isolated incognito tabs
-├── tier1_assets_data.py          # Tier 1 (Python, 24 tests): Static assets, manifests, depth, JSON, MP3s
-├── tier1_browser_features.mjs    # Tier 1 (Node CDP, 17 tests): Desktop boot, UI controls, __dioramaDebug, audio
-├── tier2_quality_bounds.py       # Tier 2 (Python, 20 tests): Diurnal luma, CLUTs, seams, water, lighting, DEM bounds
-├── tier2_lettering.py            # Tier 2 (Python, 7 tests): Baked pipeline/signage.py typography & no-overlay guard
-├── tier2_landmarks_v11.py        # Tier 2 (Python, 5 tests): v11 St. Elisabeth, Gemeindehaus, CLOCKS & config guardrails
-├── tier2_v12_visuals.py          # Tier 2 (Python, 5 tests): v12 <500KB VP8L, <300MB docs/, anti-stipple, SVGA/seams, 0.11m/px guardrails
-├── tier2_v13_vegetation.py       # Tier 2 (Python, 4 tests): v13 botanical diversity, anti-bubble/stipple, diurnal foliage, v13+ budget & version sync
-├── tier2_v13_1_bridges.py        # Tier 2 (Python, 3 tests): v13.1 bridge/road junction continuity & parapet white-seam guards
-├── tier2_browser_bounds.mjs      # Tier 2 (Node CDP, 16 tests): Layout/Retina/zoom/IDM/SUP/pins/T2.FA3.11 tiles/audio bounds
-├── tier2_smoothness.mjs          # Tier 2 (Node CDP, 5 tests): v12 inertial pan, smooth wheel zoom, sub-50ms interp, CSS transform pins, frameStats
-├── tier2_v13_living.mjs          # Tier 2 (Node CDP, 6 tests): v13 LivingEngine registry, ?t= determinism, diurnal life, inspectables/audio, 60fps budget, extensibility
-├── tier2_v14_simulation.mjs      # Tier 2 (Node CDP, 8 tests): v14 rail passing, 0 collisions, tennis/soccer physics, COLREGs vessels, SpecRegistry, KilchbergClock, guardrails
-├── tier3_combinations.mjs        # Tier 3 (Node CDP, 13 tests): Pairwise cross-feature suites (T3.01–T3.13)
-└── tier4_journeys.mjs            # Tier 4 (Node CDP, 13 tests): 8 end-user journeys (T4.01–T4.07, T4.13) + 5 hardening tests (T4.08–T4.12)
+│   └── cdp_harness.mjs                    # Shared zero-dep Node CDP harness & static server
+├── run_e2e.py                             # Unified 4-tier E2E runner (17 suites, 184 tests)
+├── capture_landmarks.mjs                  # Single-landmark PNG capture helper
+├── capture_season_weather_matrix.mjs      # [v16 NEW] 180-combo visual matrix + Pillow 4x5 contact sheets
+├── tier1_assets_data.py                   # Tier 1: Asset & data schema integrity (24 tests)
+├── test_v15_citizens_data.py              # Tier 1: v15 citizen/route data checks (12 tests)
+├── tier1_browser_features.mjs             # Tier 1: Core browser feature checks (17 tests)
+├── tier2_quality_bounds.py                # Tier 2: Render/tile quality bounds (20 tests)
+├── tier2_lettering.py                     # Tier 2: Pixel-art lettering checks (7 tests)
+├── tier2_landmarks_v11.py                 # Tier 2: v11 landmark fidelity (5 tests)
+├── tier2_v12_visuals.py                   # Tier 2: v12 visual bounds (5 tests)
+├── tier2_v13_vegetation.py                # Tier 2: v13 vegetation masks (4 tests)
+├── tier2_v13_1_bridges.py                 # Tier 2: v13.1 bridge alignment (3 tests)
+├── tier2_browser_bounds.mjs               # Tier 2: Browser boundary & viewport checks (16 tests)
+├── tier2_smoothness.mjs                   # Tier 2: 60 fps pan/zoom smoothness (5 tests)
+├── tier2_v13_living.mjs                   # Tier 2: LivingEngine layer checks (6 tests)
+├── tier2_v14_simulation.mjs               # Tier 2: Multi-agent simulation checks (8 tests)
+├── tier2_v15_reallife.mjs                 # Tier 2: v15 real-life weather/season/clock (14 tests)
+├── tier2_v16_seasons_weather_visual.mjs   # [v16 NEW] 4-tier Seasons & Weather visual E2E (12 tests)
+├── tier3_combinations.mjs                 # Tier 3: Cross-feature combinations (13 tests)
+└── tier4_journeys.mjs                     # Tier 4: End-to-end user journeys (13 tests)
 ```
 
 ---
 
-## 2. Complete v14 Feature Inventory Coverage Matrix (`PROJECT.md` Features F1–F16)
+## 2. Complete v16 Feature Inventory Coverage Matrix (`PROJECT.md` F1–F9)
 
-Every single feature in `PROJECT.md § Feature Inventory` is mapped to concrete automated E2E tests and/or pipeline gates:
-
-| # | `PROJECT.md` Feature | Milestone | Automated E2E Test IDs & Suites |
+| Feature | Description | Milestone | Automated E2E Coverage |
 |---|---|---|---|
-| F1 | Declarative `SpecRegistry` (`__dioramaDebug.specs`) | M1 | **`T2.V14.06`** (`tier2_v14_simulation.mjs`) |
-| F2 | Kilchberg Default Data Packs (SBB, ZVV, Inhabitants, Vessels, Sports) | M1 | **`T2.V14.01`**, **`T2.V14.05`**, **`T2.V14.06`** (`tier2_v14_simulation.mjs`), `T2.V13.L01` (`tier2_v13_living.mjs`) |
-| F3 | Real-Time `KilchbergClock` & Continuous Diurnal | M1 | **`T2.V14.07`** (`tier2_v14_simulation.mjs`), `T2.V13.L02`, `T2.V13.L03` (`tier2_v13_living.mjs`), `T3.07`, `T3.08` (`tier3_combinations.mjs`) |
-| F4 | Unified 2D Spatial Hash Grid (`docs/js/sim/spatial.js`) | M1 | **`T2.V14.02`**, **`T2.V14.05`**, **`T2.V14.08`** (`tier2_v14_simulation.mjs`) |
-| F5 | Multi-Key `'rail'` Layer Sorting (`engine.js`) | M1 | **`T2.V14.01`** (`tier2_v14_simulation.mjs`), `T2.V13.L01`, `T2.V13.L06` (`tier2_v13_living.mjs`) |
-| F6 | Glitch-Free Double-Track Train Passing | M2 | **`T2.V14.01`** (`tier2_v14_simulation.mjs`), `T3.09` (`tier3_combinations.mjs`), `T4.11` (`tier4_journeys.mjs`) |
-| F7 | Cross-Lane Shared-Corridor & Junction Traffic | M2 | **`T2.V14.02`** (`tier2_v14_simulation.mjs`), `T2.FA3.07`, `T2.FA3.08` (`tier2_browser_bounds.mjs`), `T2.SM.03` (`tier2_smoothness.mjs`) |
-| F8 | Collision-Free Vehicle–Pedestrian & Cyclist Safety | M2 | **`T2.V14.02`** (`tier2_v14_simulation.mjs`), `T2.FA3.07`, `T2.FA3.08` (`tier2_browser_bounds.mjs`), `T2.SM.03` (`tier2_smoothness.mjs`) |
-| F9 | Spec-Driven ZVV Buses & Named Inhabitants | M2 | **`T2.V14.06`** (`tier2_v14_simulation.mjs`), `T2.SM.03` (`tier2_smoothness.mjs`), `T2.V13.L04` (`tier2_v13_living.mjs`), `T4.10` (`tier4_journeys.mjs`) |
-| F10 | Realistic Tennis Match State Machine | M3 | **`T2.V14.03`** (`tier2_v14_simulation.mjs`) |
-| F11 | Realistic Soccer & Multisport State Machine | M3 | **`T2.V14.04`** (`tier2_v14_simulation.mjs`) |
-| F12 | Collision-Free Maritime `VesselSim` & ZSG Specs | M3 | **`T2.V14.05`** (`tier2_v14_simulation.mjs`), `T2.FA3.09` (`tier2_browser_bounds.mjs`), `T2.V13.L03` (`tier2_v13_living.mjs`) |
-| F13 | Seebad/Wildlife Calibration & Single-Source Audio | M3 | **`T2.V14.05`**, **`T2.V14.08`** (`tier2_v14_simulation.mjs`), `T2.V13.L04` (`tier2_v13_living.mjs`), `T3.10` (`tier3_combinations.mjs`) |
-| F14 | App Wiring, Real-Time Kilchberg HUD & v14.0 Sync | M4 | **`T2.V14.07`**, **`T2.V14.08`** (`tier2_v14_simulation.mjs`), **`T2.V13.V04`** (`tier2_v13_vegetation.py`), `T2.FA3.01` (`tier2_browser_bounds.mjs`), `T4.12` (`tier4_journeys.mjs`) |
-| F15 | Opaque-Box v14 E2E Test Suite | E2E | All 14 suites registered in `tests/run_e2e.py` (**146 total tests**: 68 Python + 78 Node CDP) |
-| F16 | Final Milestone Verification & Adversarial Hardening | M5 | Full `--tier all` run (146/146 PASS) + `pipeline.verify_quality` (10/10 `[ok]`) + Tier 5 adversarial audit + Victory Audit |
+| **F1** | Unified 1:1 Pixel-Level 4-Season Tile Shader (`Spring`, `Summer`, `Autumn`, `Winter`) | M1 | `T2.V16.01`, `T2.V16.05`, `T2.V15.11`, 180-combo matrix |
+| **F2** | Lighting-Mode-Aware Snow & Surface Classification (`Day`, `Sunset`, `Night`) | M1 | `T2.V16.02`, `T2.V16.08`, `T2.V16.09`, 180-combo matrix |
+| **F3** | Overview Transform Performance & Mask Audit (0.0 ms Summer+Sunny no-op, bounded LRU) | M1 | `T2.V16.04`, `T2.V16.05`, `T2.V16.07`, `T2.V16.12` |
+| **F4** | First-Class Fog (`fog`) Weather Mode & Pixel-Art Hochnebel | M2 | `T2.V16.02`, `T2.V16.03`, `T2.V16.08`, `T2.V16.10`, 180-combo matrix (`--strict-fog`) |
+| **F5** | Crisp 90s Pixel-Art Cloudy Sky & Overcast Atmosphere | M2 | `T2.V16.02`, `T2.V16.06`, `T2.V16.08`, 180-combo matrix |
+| **F6** | Crisp 90s Pixel-Art Snowflakes & Guardrail #6 Fix (0 per-frame `createRadialGradient`) | M2 | `T2.V16.06`, `T2.V16.07`, 180-combo matrix |
+| **F7** | Rain Benchmark Preservation, Sunny Clarity & `?season=`/`?weather=` URL Params | M2 | `T2.V16.02`, `T2.V16.08`, `T2.V16.10`, `T2.V16.12` |
+| **F8** | Opaque-Box 4-Tier Visual & Functional E2E Suite + 180-Combo Visual Harness | E2E | `TEST_INFRA.md`, `TEST_READY.md`, `capture_season_weather_matrix.mjs`, `tier2_v16_seasons_weather_visual.mjs` |
+| **F9** | Exhaustive 180-Combo Visual Audit, Refinement & Tier 5 Hardening | M3 | 9 Pillow `4×5` contact sheets (`sheet_<zoom>_<mode>.png`) + full 17-suite E2E pass |
+
+### 180-Combination Visual Matrix Specification
+- **4 Seasons**: `spring`, `summer`, `autumn`, `winter`
+- **5 Weathers**: `sunny`, `cloudy`, `rain`, `snow`, `fog`
+- **3 Lighting Modes**: `day` (Midday), `sunset` (Alpenglow), `night` (Night)
+- **3 Zoom Levels**: `fit` (Overview), `medium` (`zoom=1.2`, `u=0.52, v=0.45`), `close` (`zoom=2.5`, `u=0.52, v=0.45`)
+- **Total**: `4 × 5 × 3 × 3 = 180` deterministic states (`?t=10&pins=0&cinema=1`), stitched into **9 labeled `4×5` contact sheets** (`sheet_<zoom>_<mode>.png`) in a scratch/tmp directory (never committed to git) plus `telemetry.json`.
 
 ---
 
-## 3. 4-Tier Testing Methodology (+ Tier 5 White-Box Hardening Reference)
+## 3. 4-Tier Testing Methodology & Coverage Thresholds
 
-| Tier | Purpose | Suites & Counts |
-|---|---|---|
-| **Tier 1 — Smoke & Feature Coverage** | Fast verification that every static asset, manifest, tile pyramid, depth map, JSON schema, audio track, and interactive browser feature boots and operates cleanly with zero errors. | `tier1_assets_data.py` (24) + `tier1_browser_features.mjs` (17) = **41 tests** |
-| **Tier 2 — Bounds, Quality, Smoothness, Living, Vegetation, Bridges & v14 Simulation** | Mathematical and perceptual invariants: diurnal luminance, CLUTs, tile seams, floating sky clusters, lake/sunset/night lighting, Lindt roof, baked lettering, v11 landmark photo-realism, v12 anti-stipple / `< 500 KB` VP8L / `< 300 MB` `docs/`, v13 botanical vegetation diversity / anti-bubble / diurnal fidelity / `ASSET_VER >= 13.0` sync, v13.1 bridge junctions & parapets, v12 camera inertia / smooth wheel zoom / sub-50ms interpolation / compositor pins / `frameStats`, v13 modular LivingEngine lifecycle / determinism / diurnal adaptation / inspectables & shore-strict audio / 60fps budget / dynamic extensibility, **v14 double-track rail sorting, zero vehicle/pedestrian collisions, tennis & soccer physics, COLREGs maritime separation, SpecRegistry injection, real-time Europe/Zurich Kilchberg clock & HUD, and 60fps guardrails**, and layout/Retina/IDM/SUP/tile-streaming/audio bounds. | `tier2_quality_bounds.py` (20) + `tier2_lettering.py` (7) + `tier2_landmarks_v11.py` (5) + `tier2_v12_visuals.py` (5) + `tier2_v13_vegetation.py` (4) + `tier2_v13_1_bridges.py` (3) + `tier2_browser_bounds.mjs` (16) + `tier2_smoothness.mjs` (5) + `tier2_v13_living.mjs` (6) + **`tier2_v14_simulation.mjs` (8)** = **79 tests** |
-| **Tier 3 — Cross-Feature Combinations** | Pairwise feature interactions: lighting × living world, zoom/tiles × follow camera, search × inspector × direct landmark fly-to, lighting × audio, deep-link × `?t=` round-trip, Cinema/Sidebar × resize, deterministic `?t=10` identity (`T3.07`), diurnal shift, `0.11 m/px` train/bus roof opacity (`T3.09`, `T3.12`), bell sync, `?landmark=` & `[/]`, `11 cm/px` scale bar (`T3.13`). | `tier3_combinations.mjs` = **13 tests** |
-| **Tier 4 — End-User Journeys & Hardening** | 8 full end-to-end user journeys (`T4.01`–`T4.07`, `T4.13`) + 5 regression hardening checks (`T4.08`–`T4.12`: rAF non-multiplication, extreme `?t=`, bus advancement, train click hygiene, mobile topbar overflow). | `tier4_journeys.mjs` = **13 tests** |
-| **Tier 5 — White-Box Adversarial Hardening (M5 Reference)** | Post-green adversarial audit inspecting implemented `docs/js/specs/*`, `docs/js/sim/*`, `docs/js/living/*`, `docs/app.js`, and edge cases, adding targeted regression tests for any discovered gap. | Executed in M5 after Tiers 1–4 reach 146/146 PASS |
+| Tier | Focus | Registered Suites in `run_e2e.py` | Test Count | Pass Threshold |
+|---|---|---|---|---|
+| **Tier 1** | Feature Coverage (assets, data, core UI/season/weather activation) | `tier1_assets_data.py` (24), `test_v15_citizens_data.py` (12), `tier1_browser_features.mjs` (17) + `T2.V16.01`–`03` | 53 (+3 in v16) | 100% PASS, 0 errors |
+| **Tier 2** | Boundary, Corner Cases, Smoothness & v16 Visual Perfection | 6 Python suites (44) + 6 Node CDP suites (61, incl. `tier2_v16_seasons_weather_visual.mjs`: 12) | 105 | 100% PASS, `updateMs < 50`, `drawMs < 50`, 0 per-frame radial gradients |
+| **Tier 3** | Cross-Feature Combinations (Season × Weather × Mode × Audio) | `tier3_combinations.mjs` (13) + `T2.V16.08`–`09` | 13 (+2 in v16) | 100% PASS, `8 <= meanLuma <= 245`, Day > Sunset > Night |
+| **Tier 4** | Real-World User Journeys (URL params, HUD clicks, Cinema, `?t=10` parity) | `tier4_journeys.mjs` (13) + `T2.V16.10`–`12` | 13 (+3 in v16) | 100% PASS, `maxDiff === 0` at `/?t=10`, 0 external network calls |
+| **Total** | **Full Unified E2E Runner** | **17 suites (8 Python + 9 Node CDP)** | **184 tests** | **100% PASS, 0 timeouts, 0 orphan processes** |
+
+*Note: Tier 5 White-Box Adversarial Hardening is executed in Milestone M3 after full 180-combo visual refinement.*
 
 ---
 
-## 4. v14 Opaque-Box Telemetry & UI Contracts
+## 4. v16 Opaque-Box Telemetry, Render-Ready & UI Contracts
 
-All v14 tests interact strictly through documented public/debug interfaces (`PROJECT.md § Interface Contracts`):
-- `window.__dioramaDebug.railTelemetry`: `{ activeTrains, passingNow, trackInterleaveViolations }`
-- `window.__dioramaDebug.simStats`: existing v13 fields + `overlapCount`, `clippingCount`, `pedVehicleOverlapCount`
-- `window.__dioramaDebug.sportsTelemetry`: `{ tennisCourts, soccerPitches, maxSoccerPlayerMps, minTennisShotSec, maxTennisShotSec, tennisBouncesObserved, ballModes }`
-- `window.__dioramaDebug.vesselTelemetry`: `{ activeVessels, minPairwiseClearanceM, collisionCount, maxSupSpeedMps }`
-- `window.__dioramaDebug.specs`: `{ getSummary, registerInhabitant, removeInhabitant, registerBusRoute, removeBusRoute, registerRailService, registerVessel }`
-- `window.__dioramaDebug.clock`: `{ clockMode, tzLabel, hours, minutes, seconds, formattedHHMM, solarElevationDeg, autoPreset, effectivePreset, diurnalActivity }`
-- Top-right `.viewport-ui` Kilchberg Clock HUD (visible on desktop `1280×800` & mobile `390×844` without overlapping `#hud-coords`/`.nav-overlay` or overflowing `.topbar`, and hidden in Cinema mode).
+1. **Deterministic Render-Ready Gate** (required before every visual sample or PNG screenshot):
+   - `window.__dioramaDebug.seasons?.ready === true`
+   - `window.__dioramaDebug.waterMaskReady === true`
+   - `window.__dioramaDebug.frameStats?.tileInflight === 0`
+   - `zoom < 0.5 || window.__dioramaDebug.tilesLoaded > 0`
+   - Followed by **2× `requestAnimationFrame`** flushes.
+   - Zero errors across `tab.consoleErrors`, `tab.exceptions`, `tab.localHttpErrors`, `tab.localLoadFailures`.
+2. **Weather & Season Control Contract**:
+   - `window.__dioramaDebug.weather.setSeasonOverride('spring'|'summer'|'autumn'|'winter'|'auto')`
+   - `window.__dioramaDebug.weather.setWeatherOverride('sunny'|'cloudy'|'rain'|'snow'|'fog'|'live')`
+   - For `'fog'`: `weather.condition === 'fog'`, `weather.wmoCode === 45`, `weather.visibilityM === 350`.
+   - UI selectors: `#weather-pill-toggle`, `#weather-override-panel`, `[data-season-override="<season>"]`, `[data-weather-override="<weather>"]` (including `fog`), `#weather-season-label`, `#weather-cond-label`, `#btn-mode-day|sunset|night`, `#btn-cinema`, `#btn-exit-cinema`.
+3. **URL Deep-Link & Determinism Contract**:
+   - Optional `?season=spring|summer|autumn|winter` and `?weather=sunny|cloudy|rain|snow|fog`.
+   - `/?t=10` (without `&mode=&season=&weather=`) locks deterministically to `day` + `summer` + `sunny`, `weather.source === 'deterministic'`, 0 Open-Meteo network calls, and `maxDiff === 0` across fresh incognito tabs.
+4. **Guardrail #6 (60 fps & Zero Per-Frame Radial Gradients)**:
+   - `docs/js/living/plugins/weather.js` contains 0 `createRadialGradient` calls in per-frame rendering (and 0 runtime `CanvasRenderingContext2D.prototype.createRadialGradient` calls per frame across all 5 weather modes).
+   - `engineStats.updateMs < 50` and `engineStats.drawMs < 50`.
 
 ---
 
 ## 5. Canonical Runner Commands & Execution Budgets
 
 ```bash
-# List all 14 registered suites across Tiers 1–4
-.venv/bin/python tests/run_e2e.py --list
+# 1. List all registered E2E suites
+python3 tests/run_e2e.py --list
 
-# Run v14 simulation suite directly
-node tests/tier2_v14_simulation.mjs --verbose
+# 2. Run the v16 Seasons & Weather Visual E2E suite directly
+node tests/tier2_v16_seasons_weather_visual.mjs --verbose
 
-# Run Tier 2 or full 4-tier E2E suite (146 tests)
-.venv/bin/python tests/run_e2e.py --tier 2 --verbose
-.venv/bin/python tests/run_e2e.py --tier all --verbose
+# 3. Run Tier 2 or the full 4-tier E2E suite
+python3 tests/run_e2e.py --tier 2 --verbose
+python3 tests/run_e2e.py --tier all --verbose
 
-# Run static pipeline quality gate (10/10 [ok])
-.venv/bin/python -m pipeline.verify_quality
+# 4. Run targeted or full 180-combo headless Chrome visual capture + Pillow contact sheets
+#    (Always write --out to a scratch/tmp directory outside git!)
+node tests/capture_season_weather_matrix.mjs \
+  --out /tmp/kilchberg_v16_matrix \
+  --zooms fit,medium,close \
+  --modes day,sunset,night \
+  --seasons spring,summer,autumn,winter \
+  --weathers sunny,cloudy,rain,snow,fog
+
+# 5. Strict fog mode (fails loudly if 'fog' is not yet supported by weather.js)
+node tests/capture_season_weather_matrix.mjs \
+  --out /tmp/kilchberg_v16_spot \
+  --zooms fit --modes day --seasons autumn --weathers sunny,fog --strict-fog
 ```
 
-| Metric | Required Threshold |
+| Budget Item | Threshold |
 |---|---|
-| Tier 1 feature coverage | **41 tests** (`tier1_assets_data.py`: 24, `tier1_browser_features.mjs`: 17) |
-| Tier 2 bounds, quality, smoothness, living, vegetation, bridges & v14 sim | **79 tests** (`quality_bounds`: 20, `lettering`: 7, `landmarks_v11`: 5, `v12_visuals`: 5, `v13_vegetation`: 4, `v13_1_bridges`: 3, `browser_bounds`: 16, `smoothness`: 5, `v13_living`: 6, **`v14_simulation`: 8**) |
-| Tier 3 cross-feature pairwise coverage | **13 tests** (`tier3_combinations.mjs`) |
-| Tier 4 real-world journeys & hardening | **13 tests** (`tier4_journeys.mjs`) |
-| **Total E2E suite size** | **146 tests** (**68 Python** + **78 Node CDP**) across **14 suites** |
-| Per-suite timeout budget | `120 s` (`tests/run_e2e.py --timeout 120`) |
-| Orphan process tolerance | `0` live Chromium/Node/HTTP processes after run completion |
+| `tier2_v16_seasons_weather_visual.mjs` runtime | `< 90 s` (runner timeout `300 s`) |
+| 180-combo full matrix capture + 9 Pillow contact sheets | `~2–4 min` (`960×600`, `dpr: 1`, reused `BrowserHarness`) |
+| Orphan Chromium / HTTP server processes after exit | `0` |
+| Committed visual capture outputs in git repo | `0` (always scratch/tmp) |

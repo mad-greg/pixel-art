@@ -194,8 +194,15 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
-        overviewImages[mode] = img;
-        resolve(img);
+        const finish = () => {
+          overviewImages[mode] = img;
+          resolve(img);
+        };
+        if (fixedAnimTime === null && mode !== 'day' && typeof seasonOverlay.prewarmOverview === 'function') {
+          seasonOverlay.prewarmOverview(`ov:${mode}`, img).then(finish, finish);
+        } else {
+          finish();
+        }
       };
       img.onerror = () => resolve(null);
       img.src = `assets/diorama_${mode}.webp?v=${ASSET_VER}`;
@@ -438,9 +445,13 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = weatherSnap;
     }
 
+    const activeSeason = (weatherSnap && weatherSnap.season) || (clockSnap && clockSnap.season) || 'summer';
     const activeSnowCover = (weatherSnap && weatherSnap.snowCover > 0.02) ? weatherSnap.snowCover : 0;
-    const snowTileTransform = activeSnowCover > 0.02
-      ? (bmp, key, u0, v0, u1, v1) => seasonOverlay.getSnowTile(bmp, key, activeSnowCover, currentMode, u0, v0, u1, v1, depthMgr)
+    const needsSeasonalTransform = activeSeason !== 'summer' || activeSnowCover > 0.02;
+    const seasonalTileTransform = needsSeasonalTransform
+      ? (bmp, key, u0, v0, u1, v1) => seasonOverlay.getSeasonalTile(
+          bmp, key, activeSeason, activeSnowCover, currentMode, u0, v0, u1, v1, depthMgr
+        )
       : null;
 
     // 1. Always draw exact LANCZOS overview image underneath (zero blank flashes)
@@ -448,8 +459,8 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     if (ov) {
       const ovRatio = width / ov.width;
       ctx.imageSmoothingEnabled = moving || (scale * ovRatio) < 0.95;
-      const ovSrc = snowTileTransform
-        ? snowTileTransform(ov, `ov:${currentMode}`, 0, 0, 1, 1)
+      const ovSrc = seasonalTileTransform
+        ? seasonalTileTransform(ov, `ov:${currentMode}`, 0, 0, 1, 1)
         : ov;
       ctx.drawImage(ovSrc, destX, destY, destW, destH);
     }
@@ -472,7 +483,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       vy: camState.vy,
       fixedAnimTime,
       nowMs,
-    }, { mode: currentMode, tileTransform: snowTileTransform });
+    }, { mode: currentMode, tileTransform: seasonalTileTransform });
 
     lastTileLevel = tileRes.tileLevel;
     lastTilesLoaded = tileRes.tilesLoaded;

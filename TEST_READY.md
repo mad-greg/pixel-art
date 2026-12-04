@@ -1,77 +1,75 @@
-# TEST_READY — Kilchberg v14 Moving/Living Layer Redo Opaque-Box E2E Suite
+# Kilchberg Pixel-Art Diorama v16 — E2E Testing Infrastructure Ready
 
-**Status:** **READY** (Verified — 146 Opaque-Box E2E Tests across 14 Suites in Tiers 1–4)
-**Date:** 2026-11-23
-**Owner:** E2E Testing Track (Feature F15 / Milestone E2E)
-**Suite Specification:** [TEST_INFRA.md](TEST_INFRA.md)
+- **Status**: **READY** (Gate 2 Passed — Unanimous Verification Wave: Auditor CLEAN, 2/2 Reviewers APPROVE, 2/2 Challengers CONFIRMED)
+- **Date**: 2026-12-04
+- **Owner**: E2E Testing Track (`sub_orch_e2e`, Feature F8 / Milestone E2E)
+- **Suite Specification**: [TEST_INFRA.md](TEST_INFRA.md)
 
 ---
 
 ## 1. Readiness Summary
-- **Total Tests:** **146** (**68** Python `unittest` + **78** Node raw-CDP browser tests) across **14** suites registered in `tests/run_e2e.py`:
-  - **138 / 138 v13.1 baseline test IDs preserved 100% intact** (**68 Python** + **70 Node CDP** across 13 suites, including `tier2_v13_1_bridges.py`).
-  - **`T2.V13.V04` forward-compatible version sync (`tests/tier2_v13_vegetation.py`):** Updated `T2.V13.V04` to parse `ASSET_VER` in `docs/app.js`, `styles.css?v=X` in `docs/index.html`, and `app.js?v=X` in `docs/index.html` (with trailing `(?=['"&])` delimiter boundaries to reject malformed suffixes), asserting all three match identically with major version `>= 13` (passes cleanly on both pre-M4 `13.0` and post-M4 `14.0`). `T2.V13.V01`–`T2.V13.V03` remain untouched.
-  - **+8 new v14 Moving/Living Layer Simulation CDP tests (`tests/tier2_v14_simulation.mjs`, registered in Tier 2):**
-    - `T2.V14.01`: Glitch-free double-track train passing — samples multiple `?t=` frames (`10, 22, 34, 46`) at Bahnhof Kilchberg (`zoom=2`), asserts `window.__dioramaDebug.railTelemetry` (`activeTrains >= 0` with `max >= 1`, `typeof passingNow === 'boolean'`, `trackInterleaveViolations === 0`), verifies `trains` + `landmarks` plugins remain enabled (pre-rail NW board/clock ordering), and verifies opaque 2× train roofs via `depthStats` + `analyzeVehicleRoofOpacity` (`vehPixels >= 120`, `holeFrac < 0.06`).
-    - `T2.V14.02`: Zero vehicle-vehicle & vehicle-pedestrian collisions — across `day` `?t=10, 22, 34, 46`, asserts `simStats.vehicles >= 40`, `simStats.overlapCount === 0`, `simStats.clippingCount === 0`, and `simStats.pedVehicleOverlapCount === 0`; verifies active traffic motion (no gridlock) via followed bus (`followTarget === 'bus'`, finite `u`/`v`) displacement between `?t=22` and `?t=34` (`dist > 0.002`).
-    - `T2.V14.03`: Realistic Tennis rally physics — forces midday manual clock (`14:00`) when `clock.setMode`/`setManualMinutes` are present, polls up to `3500 ms` for `tennisBouncesObserved >= 1` at TC Kilchberg (`villa_spinnergut_tc`), and asserts `sportsTelemetry.tennisCourts >= 4`, `minTennisShotSec >= 1.0`, `maxTennisShotSec <= 2.4`, `minTennisShotSec <= maxTennisShotSec`, and finite `tennisBouncesObserved >= 1`.
-    - `T2.V14.04`: Realistic Soccer player speed & ball kinematics — forces midday manual clock (`14:00`) when `clock.setMode`/`setManualMinutes` are present, steps live simulation at `hallenbad_hochweid`, and asserts `sportsTelemetry.soccerPitches >= 3`, `0 < maxSoccerPlayerMps <= 7.0`, and non-empty string array `sportsTelemetry.ballModes`.
-    - `T2.V14.05`: Collision-free maritime vessels & slow SUPs — across `day` `?t=10, 22, 34, 46` at `bendlikon_pier`, asserts `vesselTelemetry.activeVessels >= 3`, `collisionCount === 0`, `minPairwiseClearanceM > 0`, and `0 < maxSupSpeedMps <= 2.0`; asserts `?mode=night&t=10` has `livingCounts.sups === 0`.
-    - `T2.V14.06`: Modular Spec Injection API (`__dioramaDebug.specs`) — verifies `getSummary`, `registerInhabitant`, `removeInhabitant`, `registerBusRoute`, `removeBusRoute`, `registerRailService`, `registerVessel`; dynamically clones registered specs from `getInhabitants()[0]` / `getBusRoutes()[0]` (with schema-compatible fallback literals), registers custom `InhabitantSpec` and `BusRouteSpec`, verifies counts increment by `+1`, ticks 4 rAF frames with zero errors, removes both and verifies exact restoration to baseline, and verifies missing-`id` invalid specs throw `Error`.
-    - `T2.V14.07`: Real-Time Kilchberg Clock & Deterministic Override — on live `/` (desktop `1280×800`), asserts `window.__dioramaDebug.clock` (`clockMode === 'live'`, `tzLabel` `'CET'|'CEST'`, integer `hours` `0..23`, `minutes` `0..59`, `solarElevationDeg` in `[-90, 90]`, `formattedHHMM` `/^\d{2}:\d{2}$/`, numeric `diurnalActivity` factors), verifies top-right clock HUD is visible inside viewport, does not overlap `#hud-coords` or `.nav-overlay`, hides cleanly in Cinema mode, does not overflow `.topbar` or clip on mobile (`390×844`), and verifies `/?t=10` (without `&mode=`) locks `clock.clockMode === 'deterministic'`, `clock.effectivePreset === 'day'`, `body[data-mode="day"]`, and produces byte-identical frames across two loads (`maxDiff === 0`).
-    - `T2.V14.08`: Guardrails & 60fps Budget — verifies `livingRegistry.updateMs` & `drawMs` in `[0, 50)`, zero paragliders (`livingCounts.paragliders` `0` or `undefined`), shore-strict inland `audioGains.lake_waves <= 0.05`, and zero `console.error` / JS exceptions / HTTP errors.
+
+The opaque-box, requirement-driven 4-tier E2E test suite and reusable 180-combination headless Chrome visual matrix + Pillow contact-sheet harness for Kilchberg v16 Seasons & Weather Visual Perfection (`PROJECT.md`, Features F1–F9) are implemented, registered in `tests/run_e2e.py`, and independently verified.
+
+- **Unified E2E Runner**: **17 suites / 184 tests** (**80 Python** + **104 Node CDP**), preserving all 16 baseline suites (172 tests) and adding `tests/tier2_v16_seasons_weather_visual.mjs` (12 tests, `T2.V16.01`–`T2.V16.12`).
+- **180-Combo Visual Matrix & Contact-Sheet Tool**: `tests/capture_season_weather_matrix.mjs` (`4 Seasons × 5 Weathers × 3 Lighting Modes × 3 Zoom Levels = 180` deterministic states -> 9 labeled `4×5` Pillow contact sheets `sheet_<zoom>_<mode>.png` + `telemetry.json`).
+
+### New v16 E2E Tests (`tests/tier2_v16_seasons_weather_visual.mjs`)
+- **`T2.V16.01`** (Tier 1): All 4 seasons (`spring`, `summer`, `autumn`, `winter`) activate via debug hooks, update telemetry, and produce pairwise distinct canvas renders.
+- **`T2.V16.02`** (Tier 1): All 5 weather conditions (`sunny`, `cloudy`, `rain`, `snow`, `fog`) activate via debug hooks, update telemetry, and produce distinct canvas renders vs `sunny`.
+- **`T2.V16.03`** (Tier 1): First-class Fog (`fog`) weather contract (`setWeatherOverride('fog') === 'fog'`, `weather.condition === 'fog'`, `wmoCode === 45`, `visibilityM === 350`, `[data-weather-override="fog"]` UI button).
+- **`T2.V16.04`** (Tier 2): Rapid 20-step season/weather switching produces zero console/JS/HTTP errors and bounded tile cache (`tileCacheSize <= 128`).
+- **`T2.V16.05`** (Tier 2): Multi-zoom visual integrity (`Fit`, `1.2x`, `2.5x`, `4.0x`) under `Winter+Snow` & `Autumn+Sunny` with `dbg.zoom` assertions, `tileInflight === 0`, `tilesLoaded > 0` (zoomed), `meanLuma > 8`, and 0 errors.
+- **`T2.V16.06`** (Tier 2): Guardrail #6 check — comment-stripped static scan of `docs/js/living/plugins/weather.js` AND runtime `CanvasRenderingContext2D.prototype.createRadialGradient` instrumentation asserting 0 per-frame calls across all 5 weather modes.
+- **`T2.V16.07`** (Tier 2): 60 fps performance budget (`engineStats.updateMs < 50`, `engineStats.drawMs < 50`, `frameStats.rafActive === true`) under `snow`, `rain`, and `fog`.
+- **`T2.V16.08`** (Tier 3): Pairwise Season × Weather × Lighting Mode luminance bounds (`8 <= meanLuma <= 245`), Day > Sunset > Night diurnal ordering under Snow, and distinctness (including `Autumn+Fog+Sunset` vs `Autumn+Sunny+Sunset`).
+- **`T2.V16.09`** (Tier 3): Lighting-mode-aware snow contrast (`Winter+Snow` vs `Summer+Sunny` measurably distinct in `day`, `sunset`, and `night`).
+- **`T2.V16.10`** (Tier 4): URL deep-linking (`?season=`, `?weather=`, `?mode=`, `?zoom=`, `?cinema=1`) verified at boot.
+- **`T2.V16.11`** (Tier 4): Interactive Weather HUD override panel (`#weather-pill-toggle`, `#weather-override-panel`, `[data-season-override]`, `[data-weather-override]`) and Cinema mode toggle/exit journey.
+- **`T2.V16.12`** (Tier 4): Deterministic `/?t=10` default parity (`day` + `summer` + `sunny`, `weather.source === 'deterministic'`, 0 external network calls across `performance` resources, `tab.responses`, and `tab.requestUrls`, and `maxDiff === 0` across two fresh incognito tabs).
 
 ---
 
 ## 2. Canonical Execution Commands
 
-List all 14 registered suites:
 ```bash
-.venv/bin/python tests/run_e2e.py --list
-```
+# List all 17 registered E2E suites
+python3 tests/run_e2e.py --list
 
-Run v14 simulation suite & vegetation compatibility suite:
-```bash
-.venv/bin/python tests/tier2_v13_vegetation.py --verbose
-node tests/tier2_v14_simulation.mjs --verbose
-```
+# Run the v16 Seasons & Weather Visual E2E suite directly
+node tests/tier2_v16_seasons_weather_visual.mjs --verbose
 
-Run Tier 2 or full 4-tier E2E suite via unified runner:
-```bash
-.venv/bin/python tests/run_e2e.py --tier 2 --verbose
-.venv/bin/python tests/run_e2e.py --tier all --verbose
+# Run Tier 2 or the full 4-tier E2E suite
+python3 tests/run_e2e.py --tier 2 --verbose
+python3 tests/run_e2e.py --tier all --verbose
+
+# Capture all 180 combinations + 9 Pillow 4x5 contact sheets (always to scratch/tmp outside git)
+node tests/capture_season_weather_matrix.mjs \
+  --out /tmp/kilchberg_v16_matrix \
+  --zooms fit,medium,close \
+  --modes day,sunset,night \
+  --seasons spring,summer,autumn,winter \
+  --weathers sunny,cloudy,rain,snow,fog \
+  --strict-fog
 ```
 
 ---
 
-## 3. Pre-Implementation Dry-Run Verification (Against v13.1 Baseline)
+## 3. Pre-M2 Dry-Run & Verification Summary
 
-Executed directly on the current v13.1 (`ASSET_VER = '13.0'`) codebase before M1–M4 land:
-1. **Syntax & Compilation Checks:**
-   - `node --check tests/tier2_v14_simulation.mjs` → exit `0`
-   - `.venv/bin/python -m py_compile tests/run_e2e.py tests/tier2_v13_vegetation.py` → exit `0`
-2. **Suite Registration Discovery (`.venv/bin/python tests/run_e2e.py --list`):**
-   - Exit `0`; lists all **14 suites** across Tiers 1–4, including `tier2_v14_simulation (node tests/tier2_v14_simulation.mjs)` in Tier 2.
-3. **Version Compatibility Verification (`.venv/bin/python tests/tier2_v13_vegetation.py --verbose`):**
-   - Exit `0`; `4 tests | 4 PASSED | 0 FAILED | 0 ERRORS` (`2.50 s`), confirming `T2.V13.V04` passes cleanly on `ASSET_VER = '13.0'` and will pass cleanly on `ASSET_VER = '14.0'`.
-4. **v14 Suite Dry-Run (`node tests/tier2_v14_simulation.mjs --verbose`):**
-   - Clean execution with **0 syntax/import/harness errors** and clean CDP teardown:
-   - **1 PASSED:** `T2.V14.08` (Guardrails & 60fps budget — `5169 ms`)
-   - **7 EXPECTED PRE-V14 FAILS** (structured assertion messages against un-upgraded v13.1 baseline until M1–M4 land):
-     - `T2.V14.01`: `t=10: window.__dioramaDebug.railTelemetry missing or not an object (got undefined)`
-     - `T2.V14.02`: `t=10: simStats.pedVehicleOverlapCount must be a number === 0, got undefined`
-     - `T2.V14.03`: `window.__dioramaDebug.sportsTelemetry missing or not an object (got undefined)`
-     - `T2.V14.04`: `window.__dioramaDebug.sportsTelemetry missing or not an object (got undefined)`
-     - `T2.V14.05`: `t=10: window.__dioramaDebug.vesselTelemetry missing or not an object (got undefined)`
-     - `T2.V14.06`: `window.__dioramaDebug.specs missing`
-     - `T2.V14.07`: `Live desktop: window.__dioramaDebug.clock missing or not an object (got undefined)`
+- **Syntax & Registry**: `node --check` on both `.mjs` scripts, `python3 -m py_compile tests/run_e2e.py`, and `python3 tests/run_e2e.py --list` (17 suites) all exit `0`.
+- **Visual Capture & Pillow Contact Sheets**: Verified targeted captures into `mktemp -d` with `errors=0`, `renderReady: true`, visually inspected contact sheets (`sheet_fit_day.png`, `sheet_close_day.png`), verified `--strict-fog` fails cleanly pre-M2 (exit `1`), and verified symlink-safe repo-write guard + empty `--out ""` rejection (13/13 adversarial CLI probes passed, exit `2`).
+- **Live E2E Suite Pre-M2 Dry-Run (`node tests/tier2_v16_seasons_weather_visual.mjs --verbose`)**:
+  - **0 `ERROR`** (zero timeouts or harness crashes; standalone wall time `81.5 s`, `< 90 s` budget).
+  - **6 `PASS`**: `T2.V16.01`, `T2.V16.04`, `T2.V16.05`, `T2.V16.09`, `T2.V16.11`, `T2.V16.12`.
+  - **6 clean M2-pending `FAIL`** (exact requirement assertions ready for M2/M3 sign-off): `T2.V16.02` (`fog`), `T2.V16.03` (`fog` telemetry & HUD button), `T2.V16.06` (`createRadialGradient` Guardrail #6), `T2.V16.07` (`fog` perf check), `T2.V16.08` (`Autumn+Fog+Sunset`), `T2.V16.10` (`?season=`/`?weather=` URL params).
 
 ---
 
-## 4. Feature F15 / E2E Track Coverage Checklist
-- [x] `tests/tier2_v13_vegetation.py`: `T2.V13.V04` updated to accept matching `ASSET_VER` / `styles.css?v=` / `app.js?v=` with major version `>= 13` (`13.0`, `14.0`, ...)
-- [x] `tests/tier2_v14_simulation.mjs`: 8 opaque-box CDP tests (`T2.V14.01`–`T2.V14.08`) covering Features F1–F14
-- [x] `tests/run_e2e.py`: `tier2_v14_simulation.mjs` registered in Tier 2 (14 suites, 146 total tests)
-- [x] `TEST_INFRA.md`: Updated for Kilchberg v14 (14 suites, 146 tests, F1–F16 matrix, v14 contracts)
-- [x] `TEST_READY.md`: Published with exact test IDs, commands, and dry-run verification results
-- [x] Zero forbidden local-host URLs in any documentation
+## 4. Feature F8 / E2E Track Coverage Checklist
+
+- [x] `TEST_INFRA.md` updated for v16 (17 suites / 184 tests, F1–F9 matrix, 180-combo spec, zero `localhost` URLs)
+- [x] `tests/capture_season_weather_matrix.mjs` implemented & verified (CLI filters, symlink-safe repo-write guard, `--strict-fog`, render-ready gate, Pillow `4×5` contact sheets, `telemetry.json`)
+- [x] `tests/tier2_v16_seasons_weather_visual.mjs` implemented & verified (`T2.V16.01`–`T2.V16.12` across Tiers 1–4)
+- [x] `tests/run_e2e.py` updated to register `tier2_v16_seasons_weather_visual` in Tier 2
+- [x] `TEST_READY.md` published with zero `localhost` URLs and zero committed capture artifacts
