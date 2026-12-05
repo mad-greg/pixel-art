@@ -606,7 +606,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       // STAGE 1: Base Seasonal Foliage & Meadow Palette (Spring/Autumn/Winter)
       // Uses precomputed tileable smooth noise LUTs (zero square grid cuts!).
       // ------------------------------------------------------------------
-      if (!hasFullSnow) {
+      if (!hasFullSnow || isWinter) {
         if (isSpring) {
           if (cls === SURF_GRASS) {
             const tr = 126 * lumaRef * modeMulR;
@@ -701,41 +701,47 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           }
         } else if (isWinter) {
           if (cls === SURF_GRASS) {
-            // Dormant frosty olive-slate winter meadow
-            const tr = 118 * lumaRef * modeMulR;
-            const tg = 124 * lumaRef * modeMulG;
-            const tb = 112 * lumaRef * modeMulB;
-            const mix = 0.58 * seasonModeAtten;
+            // Dormant winter straw / muted olive-ochre meadow (distinct from summer green)
+            const grassTone = NOISE_MESO[nIdx512];
+            const tr = (118 + grassTone * 16) * lumaRef * modeMulR;
+            const tg = (106 + grassTone * 12) * lumaRef * modeMulG;
+            const tb = (82 + grassTone * 10) * lumaRef * modeMulB;
+            const mix = 0.86 * seasonModeAtten;
             outR = r + (tr - r) * mix;
             outG = g + (tg - g) * mix;
             outB = b + (tb - b) * mix;
             modified = true;
           } else if (cls === SURF_CANOPY) {
-            if (NOISE_CROWN[nIdx512] < 0.30) {
-              const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
-              const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
-              const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
-              const mix = 0.42 * seasonModeAtten;
+            // Distinguish evergreens (dark alpine blue-green) from bare deciduous winter crowns
+            const isConifer = NOISE_CROWN[nIdx512] < 0.30 || (b > r + 4 && luma < 92);
+            if (isConifer) {
+              const tr = 44 * lumaRef * modeMulR;
+              const tg = 72 * lumaRef * modeMulG;
+              const tb = 58 * lumaRef * modeMulB;
+              const mix = 0.70 * seasonModeAtten;
               outR = r + (tr - r) * mix;
               outG = g + (tg - g) * mix;
               outB = b + (tb - b) * mix;
               modified = true;
             } else {
-              const tr = 108 * lumaRef * modeMulR;
-              const tg = 104 * lumaRef * modeMulG;
-              const tb = 98 * lumaRef * modeMulB;
-              const mix = 0.62 * seasonModeAtten;
+              // Bare winter deciduous canopy: twiggy grey-brown / warm umber bark tones
+              const barkTone = NOISE_MESO[nIdx512] * 0.72 + NOISE_FINE[nIdx256] * 0.28;
+              const twigShade = lumaRef < 0.55 ? 0.86 : 1.0;
+              const tr = (104 + barkTone * 22) * lumaRef * twigShade * modeMulR;
+              const tg = (92 + barkTone * 12) * lumaRef * twigShade * modeMulG;
+              const tb = (86 + (1 - barkTone) * 14) * lumaRef * twigShade * modeMulB;
+              const mix = 0.88 * seasonModeAtten;
               outR = r + (tr - r) * mix;
               outG = g + (tg - g) * mix;
               outB = b + (tb - b) * mix;
               modified = true;
             }
           } else if (cls === SURF_BLOSSOM) {
-            // Desaturate baked pink blossoms into frosty bare winter branches
-            const tr = 142 * lumaRef * modeMulR;
-            const tg = 144 * lumaRef * modeMulG;
-            const tb = 148 * lumaRef * modeMulB;
-            const mix = 0.90 * seasonModeAtten;
+            // Desaturate baked pink blossoms completely into bare winter twigs
+            const tr = 104 * lumaRef * modeMulR;
+            const tg = 92 * lumaRef * modeMulG;
+            const tb = 84 * lumaRef * modeMulB;
+            const mix = 0.96 * seasonModeAtten;
             outR = r + (tr - r) * mix;
             outG = g + (tg - g) * mix;
             outB = b + (tb - b) * mix;
@@ -758,38 +764,38 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
         let sMix = 0;
 
         if (cls === SURF_GRASS) {
-          // Crisp silvery-white rime frost hugging lawn & meadow contours
-          sr = (196 + tL * 54) * modeMulR;
-          sg = (212 + tL * 40) * modeMulG;
-          sb = (228 + tL * 26) * modeMulB;
-          sMix = (0.18 + frostAmt * 0.34) * (0.72 + tL * 0.38);
+          // Subtle silvery rime frost hugging sunlit lawn contours, letting dormant grass show
+          sr = (188 + tL * 48) * modeMulR;
+          sg = (200 + tL * 40) * modeMulG;
+          sb = (214 + tL * 30) * modeMulB;
+          sMix = (0.08 + frostAmt * 0.22) * (0.62 + tL * 0.42);
         } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-          // Clean uniform frost sheen preserving every roof ridge, tile & shadow
-          sr = (218 + tL * 32) * modeMulR;
-          sg = (222 + tL * 30) * modeMulG;
-          sb = (228 + tL * 26) * modeMulB;
-          sMix = (0.10 + frostAmt * 0.24) * (0.62 + tL * 0.52);
+          // Delicate frost sheen preserving terracotta warmth, roof ridges & tile detail
+          sr = (210 + tL * 32) * modeMulR;
+          sg = (214 + tL * 30) * modeMulG;
+          sb = (220 + tL * 26) * modeMulB;
+          sMix = (0.06 + frostAmt * 0.18) * (0.58 + tL * 0.48);
         } else if (cls === SURF_ROAD) {
-          // Subtle cold-asphalt winter sheen keeping curbs & markings crisp
-          sr = (176 + tL * 44) * modeMulR;
-          sg = (186 + tL * 44) * modeMulG;
-          sb = (200 + tL * 42) * modeMulB;
-          sMix = (0.05 + frostAmt * 0.14) * (0.70 + tL * 0.40);
+          // Cleared cold-asphalt street with barely perceptible edge sheen
+          sr = (156 + tL * 38) * modeMulR;
+          sg = (164 + tL * 38) * modeMulG;
+          sb = (176 + tL * 36) * modeMulB;
+          sMix = (0.02 + frostAmt * 0.06) * (0.60 + tL * 0.40);
         } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
-          // Gentle frost highlight only on sunlit upper tree crowns
-          if (lumaRef > 0.60) {
-            const crownT = Math.min(1, (lumaRef - 0.60) * 2.4);
-            sr = (198 + tL * 48) * modeMulR;
-            sg = (212 + tL * 38) * modeMulG;
-            sb = (226 + tL * 28) * modeMulB;
-            sMix = (0.14 + frostAmt * 0.24) * crownT;
+          // Delicate rime highlight only on topmost sunlit tree tips
+          if (lumaRef > 0.68) {
+            const crownT = Math.min(1, (lumaRef - 0.68) * 2.8);
+            sr = (192 + tL * 44) * modeMulR;
+            sg = (204 + tL * 38) * modeMulG;
+            sb = (216 + tL * 30) * modeMulB;
+            sMix = (0.08 + frostAmt * 0.16) * crownT;
           }
         }
 
         if (sMix > 0 && sr >= 0) {
           if (isNight) sMix *= 0.72;
           if (isWarmLight) sMix *= 0.45;
-          if (sMix > 0.68) sMix = 0.68;
+          if (sMix > 0.48) sMix = 0.48;
           outR = outR + (sr - outR) * sMix;
           outG = outG + (sg - outG) * sMix;
           outB = outB + (sb - outB) * sMix;
@@ -798,9 +804,10 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       }
 
       // ------------------------------------------------------------------
-      // STAGE 3: Full Snow Blanket (cov > 0.50)
-      // Distinct crisp snow whites: alpine grass, cool silver roads,
-      // warm-ivory roofs (both terracotta & flat/grey), frosted tree crowns.
+      // STAGE 3: Snow Cover (cov > 0.50)
+      // Realistic Swiss lakeside winter (~430m): patchy/textured snow on
+      // lawns & roofs, plowed dark-wet roads with light slush, lightly
+      // dusted winter tree crowns with bare branches & conifers visible.
       // ------------------------------------------------------------------
       if (hasFullSnow) {
         const tL = Math.max(0, Math.min(1, (lumaRef - 0.22) / 1.08));
@@ -810,47 +817,41 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
         let sMix = cov;
 
         if (cls === SURF_GRASS) {
-          // Bright alpine white preserving terrain contour shading
-          sr = (208 + tL * 47) * modeMulR;
-          sg = (222 + tL * 33) * modeMulG;
-          sb = (236 + tL * 19) * modeMulB;
-          sMix = Math.min(1, cov * 1.12);
+          // Textured alpine snow preserving meadow contours & dark turf crevices
+          sr = (192 + tL * 46) * modeMulR;
+          sg = (204 + tL * 38) * modeMulG;
+          sb = (218 + tL * 26) * modeMulB;
+          sMix = Math.min(0.78, cov * 1.05) * (0.70 + tL * 0.36);
         } else if (cls === SURF_ROAD) {
-          // Cool silver-white winter street (yellow crosswalks preserved!)
-          sr = (184 + tL * 48) * modeMulR;
-          sg = (193 + tL * 47) * modeMulG;
-          sb = (206 + tL * 44) * modeMulB;
-          sMix = Math.min(1, cov * 0.94);
+          // Plowed & salted Swiss winter street: wet dark asphalt with subtle slush on light curbs
+          sr = (158 + tL * 42) * modeMulR;
+          sg = (166 + tL * 42) * modeMulG;
+          sb = (178 + tL * 40) * modeMulB;
+          sMix = Math.min(0.32, cov * 0.40) * (0.52 + tL * 0.56);
         } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-          // Warm-ivory roof snow on BOTH pitched terracotta AND flat/grey roofs
-          sr = (228 + tL * 26) * modeMulR;
-          sg = (224 + tL * 26) * modeMulG;
-          sb = (214 + tL * 30) * modeMulB;
-          sMix = Math.min(1, cov * 0.92);
+          // Warm-ivory roof snow letting steeper/darker tiles & ridges peek through
+          sr = (216 + tL * 28) * modeMulR;
+          sg = (214 + tL * 28) * modeMulG;
+          sb = (208 + tL * 30) * modeMulB;
+          sMix = Math.min(0.68, cov * 0.86) * (0.55 + tL * 0.50);
         } else if (cls === SURF_CANOPY) {
-          // Crisp Bayer-dithered frosted snow caps on sunlit upper crowns; dark undersides stay crisp
-          const crownCap = (lumaRef - 0.46) / 0.24;
+          // Light Bayer-dithered snow dusting on upper sunlit crown tips only; bare/conifer undersides visible
+          const crownCap = (lumaRef - 0.58) / 0.24;
           if (crownCap > bayer) {
-            sr = (198 + tL * 50) * modeMulR;
-            sg = (212 + tL * 40) * modeMulG;
-            sb = (226 + tL * 26) * modeMulB;
-            sMix = Math.min(0.88, cov * 0.88);
-          } else if (isWinter) {
-            // Deep alpine evergreen/wintry undersides under snow caps
-            const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
-            const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
-            const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
-            sr = tr;
-            sg = tg;
-            sb = tb;
-            sMix = 0.35 * seasonModeAtten;
+            sr = (194 + tL * 46) * modeMulR;
+            sg = (206 + tL * 38) * modeMulG;
+            sb = (218 + tL * 28) * modeMulB;
+            sMix = Math.min(0.56, cov * 0.72);
           }
         } else if (cls === SURF_BLOSSOM) {
-          // Frost baked cherry-blossom crowns cleanly into snow-covered winter canopies (zero pink tint)
-          sr = (196 + tL * 52) * modeMulR;
-          sg = (210 + tL * 42) * modeMulG;
-          sb = (224 + tL * 28) * modeMulB;
-          sMix = Math.min(1, cov * 1.12);
+          // Dusting on upper bare tips without turning whole crown into a white blob
+          const crownCap = (lumaRef - 0.56) / 0.26;
+          if (crownCap > bayer) {
+            sr = (194 + tL * 46) * modeMulR;
+            sg = (206 + tL * 38) * modeMulG;
+            sb = (218 + tL * 28) * modeMulB;
+            sMix = Math.min(0.56, cov * 0.72);
+          }
         }
 
         if (sr >= 0) {
@@ -860,9 +861,9 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             sr = Math.min(255, sr * 1.12);
             sg = Math.min(255, sg * 1.04);
           }
-          outR = r + (sr - r) * sMix;
-          outG = g + (sg - g) * sMix;
-          outB = b + (sb - b) * sMix;
+          outR = outR + (sr - outR) * sMix;
+          outG = outG + (sg - outG) * sMix;
+          outB = outB + (sb - outB) * sMix;
           modified = true;
         }
       }

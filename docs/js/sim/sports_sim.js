@@ -608,6 +608,10 @@ export class SoccerMatchSim {
     // Telemetry
     this.maxPlayerMps = 0;
     this.observedModes = new Set([this.mode]);
+    this.kickCount = 0;
+    this.lastKickPower = 0;
+    this.goalCount = 0;
+    this.whistleCount = 0;
   }
 
   _syncNormCoords() {
@@ -621,6 +625,14 @@ export class SoccerMatchSim {
   }
 
   _setMode(newMode) {
+    if (newMode !== this.mode) {
+      if (newMode === 'GOAL_CELEBRATION') {
+        this.goalCount += 1;
+        this.whistleCount += 1;
+      } else if (newMode === 'KICKOFF' || newMode === 'GOAL_KICK') {
+        this.whistleCount += 1;
+      }
+    }
     this.mode = newMode;
     this.modeTimer = 0;
     this.observedModes.add(newMode);
@@ -633,6 +645,8 @@ export class SoccerMatchSim {
     this.ball.vx = (dx / dist) * speedMps;
     this.ball.vy = (dy / dist) * speedMps;
     this.ball.vz = loftVz;
+    this.kickCount += 1;
+    this.lastKickPower = clamp(speedMps / 18.0, 0.25, 1.0);
     if (this.carrierIdx >= 0 && this.players[this.carrierIdx]) {
       this.players[this.carrierIdx].isCarrier = false;
       this.lastTouchTeam = this.players[this.carrierIdx].team;

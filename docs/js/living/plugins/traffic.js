@@ -599,10 +599,12 @@ export function createTrafficPlugin() {
           title: cItem.tripLabel || defaultTitle,
           sub: sig.isDeliveryStop
             ? 'Curbside delivery pause (hazard flashers)'
-            : (sig.braking ? 'Braking / yielding to traffic or zebra crossing' : `En route along ${isMotorway ? 'A3 Motorway' : roadLabel}`),
+            : (sig.overtaking
+              ? 'Overtaking cyclist (safe clearance + indicator)'
+              : (sig.braking ? 'Braking / yielding to traffic or zebra crossing' : `En route along ${isMotorway ? 'A3 Motorway' : roadLabel}`)),
           specs: [
             ['Type', vehicleTypeLabel],
-            ['Status', sig.isDeliveryStop ? 'Delivery Stop' : (sig.braking ? 'Yielding / Braking' : 'Cruising')],
+            ['Status', sig.isDeliveryStop ? 'Delivery Stop' : (sig.overtaking ? 'Overtaking Cyclist' : (sig.braking ? 'Yielding / Braking' : 'Cruising'))],
             ['Speed', `${speedKmh} km/h`],
             ['Corridor', isMotorway ? 'A3 Motorway' : roadLabel],
           ],
@@ -650,6 +652,8 @@ export function createTrafficPlugin() {
               eyDn: (aty * 12 + 6) * wScale + yExtra,
             };
 
+          const isCold = !!(ctx.weather && (ctx.weather.season === 'winter' || (Number.isFinite(ctx.weather.temperatureC) && ctx.weather.temperatureC <= 4.0)));
+          const puffSeed = Math.abs(cItem.colorIdx || 0) * 1.37;
           drawables.push({
             layer: 'ground_y',
             sortY: cItem.pos.wy,
@@ -664,6 +668,22 @@ export function createTrafficPlugin() {
                 draw3DTruck(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, cItem.signals);
               } else {
                 draw3DCar(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, cItem.signals);
+              }
+              // Crisp cold-weather pixel exhaust puffs behind tailpipe at zoomed-in views
+              if (isCold && !isMotorway && s >= 1.1) {
+                const rearDist = (isTruck ? 12.0 : 6.2) * wScale;
+                const bx = drawCam.offsetX + (cItem.pos.wx - cItem.pos.tx * rearDist) * drawCam.scale;
+                const by = drawCam.offsetY + (cItem.pos.wy - cItem.pos.ty * rearDist) * drawCam.scale;
+                for (let p = 0; p < 2; p++) {
+                  const ph = (tSec * 1.45 + puffSeed + p * 0.5) % 1.0;
+                  const px = Math.round(bx - cItem.pos.tx * ph * 5.5 * s);
+                  const py = Math.round(by - cItem.pos.ty * ph * 5.5 * s - ph * 4.0 * s);
+                  const psz = Math.max(1, Math.round((1.1 + ph * 1.1) * s));
+                  targetCtx.fillStyle = ph < 0.5
+                    ? (isNight ? 'rgba(186,204,228,0.22)' : 'rgba(232,238,246,0.34)')
+                    : (isNight ? 'rgba(186,204,228,0.11)' : 'rgba(232,238,246,0.16)');
+                  targetCtx.fillRect(px, py, psz, psz);
+                }
               }
             },
           });

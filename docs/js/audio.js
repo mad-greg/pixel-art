@@ -277,6 +277,7 @@ export function createAudioEngine(options = {}) {
   // Procedural Web Audio graph nodes
   let proceduralNodes = null;
   const birdRng = createMulberry32(0x42495244);
+  const soccerRng = createMulberry32(0x534F4343);
   let nextBirdChirpAtMs = 0;
 
   // Reactive telemetry & anti-spam state
@@ -288,12 +289,16 @@ export function createAudioEngine(options = {}) {
   let prevTrainDist = null;
   let trainProximity = 0;
   let lakeProximity = 0;
+  let soccerProximity = 0;
+  const soccerPitchState = new Map();
+  const soccerEventsTriggered = { kicks: 0, whistles: 0, cheers: 0 };
   let weatherCondition = 'sunny';
   let activeLayers = [];
 
   const mixLevels = { master: 1, lake: 1, nature: 1, traffic: 1, rail: 1, water: 1, bells: 1 };
   const audioGainReport = {};
   Object.keys(SOUND_TRACKS).forEach((k) => { audioGainReport[k] = 0; });
+  audioGainReport.soccer = 0;
 
   function masterTarget() {
     return soundEnabled ? SOUND_MASTER_LEVEL * mixLevels.master : 0.0001;
@@ -504,6 +509,13 @@ export function createAudioEngine(options = {}) {
         lakeLfo.start();
       }
 
+      // Layer 6: Soccer pitch distant turf & player-chatter bed (soft formant-filtered pink noise)
+      const soccerSrc = makeLoopSource(bufs.pinkBuf);
+      const soccerFilter = makeFilter('bandpass', 620, 0.75);
+      const soccerPanner = makePanner();
+      const soccerGain = makeGain(0.0001);
+      connectChain([soccerSrc, soccerFilter, soccerPanner, soccerGain, dest]);
+
       // Start looping noise sources
       [
         trainWhooshSrc,
@@ -513,6 +525,7 @@ export function createAudioEngine(options = {}) {
         rainShimmerSrc,
         windSrc,
         lakeSrc,
+        soccerSrc,
       ].forEach((src, i) => {
         if (src && typeof src.start === 'function') {
           try {
@@ -524,6 +537,7 @@ export function createAudioEngine(options = {}) {
       });
 
       proceduralNodes = {
+        noiseBufs: bufs,
         trainWhooshFilter,
         trainPanner,
         trainWhooshGain,
@@ -541,9 +555,212 @@ export function createAudioEngine(options = {}) {
         lakePanner,
         lakeGain,
         lakeLfo,
+        soccerFilter,
+        soccerPanner,
+        soccerGain,
       };
     } catch (_err) {
       // Gracefully skip procedural graph if Web Audio primitives are unavailable
+    }
+  }
+
+  /**
+   * Layer 6a synthesis: Football boot-on-ball kick (low membrane thump + leather/grass slap).
+   */
+  function triggerSoccerKick(level, pan, power = 0.65) {
+    if (!audioCtx || !audioCompressor || audioCtx.state !== 'running' || !soundEnabled) return;
+    if (typeof audioCtx.createOscillator !== 'function') return;
+    const lvl = clamp(level, 0, 1) * clamp(power, 0.3, 1.0);
+    if (lvl < 0.02) return;
+    try {
+      const now = audioCtx.currentTime || 0;
+      const natureTrim = mixLevels.nature != null ? mixLevels.nature : 1;
+      const panner = typeof audioCtx.createStereoPanner === 'function' ? audioCtx.createStereoPanner() : null;
+      if (panner && panner.pan) panner.pan.value = clamp(pan, -0.85, 0.85);
+      const busGain = audioCtx.createGain();
+      busGain.gain.value = clamp(lvl * 0.28 * natureTrim, 0.0001, 0.36);
+      if (panner) {
+        panner.connect(busGain);
+        busGain.connect(audioCompressor);
+      } else {
+        busGain.connect(audioCompressor);
+      }
+      const destNode = panner || busGain;
+
+      // Low leather thump (138 Hz -> 46 Hz)
+      const thumpOsc = audioCtx.createOscillator();
+      const thumpGain = audioCtx.createGain();
+      thumpOsc.type = 'sine';
+      const basePitch = 128 + soccerRng() * 24;
+      thumpOsc.frequency.setValueAtTime(basePitch, now);
+      thumpOsc.frequency.exponentialRampToValueAtTime(44, now + 0.085);
+      thumpGain.gain.setValueAtTime(0.0001, now);
+      thumpGain.gain.linearRampToValueAtTime(0.95, now + 0.006);
+      thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+      thumpOsc.connect(thumpGain);
+      thumpGain.connect(destNode);
+      thumpOsc.start(now);
+      thumpOsc.stop(now + 0.12);
+
+      // Short crisp leather/turf slap from precomputed pink noise
+      if (proceduralNodes && proceduralNodes.noiseBufs && proceduralNodes.noiseBufs.pinkBuf) {
+        const slapSrc = audioCtx.createBufferSource();
+        slapSrc.buffer = proceduralNodes.noiseBufs.pinkBuf;
+        const slapFilter = audioCtx.createBiquadFilter();
+        slapFilter.type = 'bandpass';
+        slapFilter.frequency.value = 820 + soccerRng() * 260;
+        slapFilter.Q.value = 1.1;
+        const slapGain = audioCtx.createGain();
+        slapGain.gain.setValueAtTime(0.0001, now);
+        slapGain.gain.linearRampToValueAtTime(0.45, now + 0.004);
+        slapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+        slapSrc.connect(slapFilter);
+        slapFilter.connect(slapGain);
+        slapGain.connect(destNode);
+        slapSrc.start(now, soccerRng() * 1.2);
+        slapSrc.stop(now + 0.05);
+      }
+      soccerEventsTriggered.kicks += 1;
+      setTimeout(() => {
+        try { if (panner) panner.disconnect(); } catch (_e) {}
+        try { busGain.disconnect(); } catch (_e) {}
+      }, 220);
+    } catch (_err) {
+      // Ignore synthesis error
+    }
+  }
+
+  /**
+   * Layer 6b synthesis: Referee pea-whistle (dual detuned carriers + 34 Hz trill AM).
+   */
+  function triggerSoccerWhistle(level, pan, isGoal = false) {
+    if (!audioCtx || !audioCompressor || audioCtx.state !== 'running' || !soundEnabled) return;
+    if (typeof audioCtx.createOscillator !== 'function') return;
+    const lvl = clamp(level, 0, 1);
+    if (lvl < 0.02) return;
+    try {
+      const now = audioCtx.currentTime || 0;
+      const dur = isGoal ? 0.42 : 0.22;
+      const natureTrim = mixLevels.nature != null ? mixLevels.nature : 1;
+      const panner = typeof audioCtx.createStereoPanner === 'function' ? audioCtx.createStereoPanner() : null;
+      if (panner && panner.pan) panner.pan.value = clamp(pan, -0.85, 0.85);
+      const bpf = audioCtx.createBiquadFilter();
+      bpf.type = 'bandpass';
+      bpf.frequency.value = 2850;
+      bpf.Q.value = 2.6;
+      const envGain = audioCtx.createGain();
+      const peak = clamp(lvl * (isGoal ? 0.12 : 0.085) * natureTrim, 0.0001, 0.16);
+      envGain.gain.setValueAtTime(0.0001, now);
+      envGain.gain.linearRampToValueAtTime(peak, now + 0.018);
+      envGain.gain.setValueAtTime(peak * 0.92, now + dur - 0.04);
+      envGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      if (panner) {
+        bpf.connect(panner);
+        panner.connect(envGain);
+      } else {
+        bpf.connect(envGain);
+      }
+      envGain.connect(audioCompressor);
+
+      const trillGain = audioCtx.createGain();
+      trillGain.gain.value = 0.78;
+      trillGain.connect(bpf);
+
+      const trillLfo = audioCtx.createOscillator();
+      const trillDepth = audioCtx.createGain();
+      trillLfo.type = 'sine';
+      trillLfo.frequency.value = 33 + soccerRng() * 5;
+      trillDepth.gain.value = 0.22;
+      trillLfo.connect(trillDepth);
+      trillDepth.connect(trillGain.gain);
+
+      const f0 = 2780 + soccerRng() * 140;
+      const osc1 = audioCtx.createOscillator();
+      const osc2 = audioCtx.createOscillator();
+      osc1.type = 'sine';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(f0, now);
+      osc2.frequency.setValueAtTime(f0 + 58, now);
+      const o2Gain = audioCtx.createGain();
+      o2Gain.gain.value = 0.32;
+      osc1.connect(trillGain);
+      osc2.connect(o2Gain);
+      o2Gain.connect(trillGain);
+
+      trillLfo.start(now);
+      osc1.start(now);
+      osc2.start(now);
+      trillLfo.stop(now + dur + 0.02);
+      osc1.stop(now + dur + 0.02);
+      osc2.stop(now + dur + 0.02);
+      soccerEventsTriggered.whistles += 1;
+      setTimeout(() => {
+        try { if (panner) panner.disconnect(); } catch (_e) {}
+        try { bpf.disconnect(); envGain.disconnect(); } catch (_e) {}
+      }, Math.round((dur + 0.15) * 1000));
+    } catch (_err) {
+      // Ignore synthesis error
+    }
+  }
+
+  /**
+   * Layer 6c synthesis: Warm crowd & teammate goal cheer swell (dual formant pink noise).
+   */
+  function triggerSoccerCheer(level, pan) {
+    if (!audioCtx || !audioCompressor || audioCtx.state !== 'running' || !soundEnabled) return;
+    if (!proceduralNodes || !proceduralNodes.noiseBufs || !proceduralNodes.noiseBufs.pinkBuf) return;
+    const lvl = clamp(level, 0, 1);
+    if (lvl < 0.02) return;
+    try {
+      const now = audioCtx.currentTime || 0;
+      const dur = 1.85;
+      const natureTrim = mixLevels.nature != null ? mixLevels.nature : 1;
+      const panner = typeof audioCtx.createStereoPanner === 'function' ? audioCtx.createStereoPanner() : null;
+      if (panner && panner.pan) panner.pan.value = clamp(pan, -0.85, 0.85);
+      const envGain = audioCtx.createGain();
+      const peak = clamp(lvl * 0.22 * natureTrim, 0.0001, 0.28);
+      envGain.gain.setValueAtTime(0.0001, now);
+      envGain.gain.linearRampToValueAtTime(peak, now + 0.24);
+      envGain.gain.exponentialRampToValueAtTime(peak * 0.45, now + 0.95);
+      envGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      if (panner) {
+        panner.connect(envGain);
+        envGain.connect(audioCompressor);
+      } else {
+        envGain.connect(audioCompressor);
+      }
+      const destNode = panner || envGain;
+
+      const src = audioCtx.createBufferSource();
+      src.buffer = proceduralNodes.noiseBufs.pinkBuf;
+      src.loop = true;
+      const f1 = audioCtx.createBiquadFilter();
+      f1.type = 'bandpass';
+      f1.frequency.setValueAtTime(520, now);
+      f1.frequency.linearRampToValueAtTime(680, now + 0.35);
+      f1.frequency.linearRampToValueAtTime(460, now + dur);
+      f1.Q.value = 1.4;
+      const f2 = audioCtx.createBiquadFilter();
+      f2.type = 'bandpass';
+      f2.frequency.setValueAtTime(1180, now);
+      f2.frequency.linearRampToValueAtTime(1420, now + 0.30);
+      f2.frequency.linearRampToValueAtTime(980, now + dur);
+      f2.Q.value = 1.8;
+      src.connect(f1);
+      src.connect(f2);
+      f1.connect(destNode);
+      f2.connect(destNode);
+      src.start(now, soccerRng() * 1.5);
+      src.stop(now + dur + 0.05);
+      soccerEventsTriggered.cheers += 1;
+      setTimeout(() => {
+        try { if (panner) panner.disconnect(); } catch (_e) {}
+        try { f1.disconnect(); f2.disconnect(); envGain.disconnect(); } catch (_e) {}
+      }, Math.round((dur + 0.2) * 1000));
+    } catch (_err) {
+      // Ignore synthesis error
     }
   }
 
@@ -783,23 +1000,24 @@ export function createAudioEngine(options = {}) {
     const dOut = Math.hypot(dxOut, dyOut * 0.44);
     const inView = dOut === 0;
 
-    const effRange = maxOffscreenRange / (0.65 + zoomNorm * 0.85);
+    // Keep physical hearing radius consistent across zoom levels instead of collapsing at high zoom.
+    const effRange = maxOffscreenRange * (0.95 + 0.15 * Math.min(1.0, zoomNorm));
     if (!inView && dOut >= effRange) {
-      return { level: 0, brightness: 0.05, pan: 0, inView: false, dOut };
+      return { level: 0, brightness: 0.08, pan: 0, inView: false, dOut };
     }
 
     const pan = Math.max(-0.85, Math.min(0.85, (u - uC) / Math.max(0.035, halfVisU * 1.1)));
     const normD = inView ? 0 : (dOut / effRange);
-    const offFalloff = inView ? 1.0 : Math.pow(1.0 - normD, 2.8) * 0.24;
+    const offFalloff = inView ? 1.0 : Math.pow(1.0 - normD, 2.0) * 0.48;
     const centerDist = Math.hypot(u - uC, (v - (v0 + v1) * 0.5) * 0.44) / Math.max(0.05, halfVisU * 1.4);
-    const inFocus = 0.72 + 0.28 * Math.max(0, 1.0 - centerDist);
+    const inFocus = 0.78 + 0.22 * Math.max(0, 1.0 - centerDist);
 
     const level = inView
-      ? (0.34 + 0.66 * Math.min(1.0, zoomNorm / 1.5)) * inFocus
+      ? (0.48 + 0.52 * Math.min(1.0, zoomNorm / 1.35)) * inFocus
       : offFalloff;
     const brightness = inView
-      ? (0.24 + 0.76 * Math.min(1.0, zoomNorm / 1.6))
-      : Math.max(0.05, 0.26 * (1.0 - normD));
+      ? (0.42 + 0.58 * Math.min(1.0, zoomNorm / 1.4))
+      : Math.max(0.10, 0.42 * (1.0 - normD));
 
     return { level: Math.max(0, Math.min(1, level)), brightness, pan, inView, dOut };
   }
@@ -1060,6 +1278,39 @@ export function createAudioEngine(options = {}) {
       }
     }
 
+    // ── Procedural Layer 6: Soccer Pitch Spatial Events (kicks, whistles, goal cheers) ──
+    let bestSoccer = { level: 0, brightness: 0.1, pan: 0 };
+    for (let i = 0; i < livingSignals.length; i++) {
+      const sig = livingSignals[i];
+      if (!sig || sig.channel !== 'soccer') continue;
+      if (!Number.isFinite(sig.u) || !Number.isFinite(sig.v)) continue;
+      const range = Number.isFinite(sig.offscreenRange) ? sig.offscreenRange : 0.14;
+      const sp = computeSpatialFactor(sig.u, sig.v, u0, u1, v0, v1, uC, halfVisU, zoomNorm, range);
+      const lvl = sp.level * Math.min(1.0, sig.weight || 1.0);
+      if (lvl > bestSoccer.level) {
+        bestSoccer = { level: lvl, brightness: sp.brightness, pan: sp.pan };
+      }
+      const pid = sig.id || `pitch_${i}`;
+      const prev = soccerPitchState.get(pid);
+      const curKicks = sig.kickCount || 0;
+      const curGoals = sig.goalCount || 0;
+      const curWhistles = sig.whistleCount || 0;
+      if (prev && lvl > 0.03 && audioCtx && soundEnabled && audioCtx.state === 'running') {
+        if (curGoals > prev.goals) {
+          triggerSoccerWhistle(lvl, sp.pan, true);
+          triggerSoccerCheer(lvl, sp.pan);
+        } else if (curWhistles > prev.whistles) {
+          triggerSoccerWhistle(lvl, sp.pan, false);
+        } else if (curKicks > prev.kicks) {
+          triggerSoccerKick(lvl, sp.pan, sig.lastKickPower || 0.65);
+        }
+      }
+      soccerPitchState.set(pid, { kicks: curKicks, goals: curGoals, whistles: curWhistles });
+    }
+    soccerProximity = bestSoccer.level;
+    const soccerTrim = mixLevels.nature != null ? mixLevels.nature : 1;
+    audioGainReport.soccer = Math.max(0.0001, bestSoccer.level * 0.28 * soccerTrim);
+
     // Update activeLayers telemetry deterministically
     const nextLayers = [];
     if (trainProximity > 0.04) nextLayers.push('train');
@@ -1068,6 +1319,7 @@ export function createAudioEngine(options = {}) {
     if (windLevel > 0.08) nextLayers.push('wind');
     if (lakeProximity > 0.08) nextLayers.push('lake');
     if (dawnBirdLevel > 0.04) nextLayers.push('dawn_birds');
+    if (soccerProximity > 0.04) nextLayers.push('soccer');
     activeLayers = nextLayers;
 
     // ── Drive Web Audio Procedural Nodes (when running & enabled) ────────────
@@ -1093,16 +1345,16 @@ export function createAudioEngine(options = {}) {
       const tBrakeGain = Math.max(0.0001, (trainBraking ? trainProximity * 0.055 * railTrim : 0.0001));
       safeSetTarget(proceduralNodes.trainBrakeGain && proceduralNodes.trainBrakeGain.gain, tBrakeGain, now, 0.14);
 
-      // Layer 3a: Rain patter (or soft snow hush)
+      // Layer 3a: Rain patter (or soft muffled snow hush)
       const isRain = weatherCondition === 'rain';
-      const rainBodyTarget = Math.max(0.0001, rainLevel * (isRain ? 0.15 : 0.05) * natureTrim);
+      const rainBodyTarget = Math.max(0.0001, rainLevel * (isRain ? 0.15 : 0.045) * natureTrim);
       const rainShimmerTarget = Math.max(0.0001, (isRain ? rainLevel * 0.075 * natureTrim : 0.0001));
-      safeSetTarget(proceduralNodes.rainBodyFilter && proceduralNodes.rainBodyFilter.frequency, isRain ? 1400 : 680, now, 0.25);
+      safeSetTarget(proceduralNodes.rainBodyFilter && proceduralNodes.rainBodyFilter.frequency, isRain ? 1400 : 520, now, 0.25);
       safeSetTarget(proceduralNodes.rainBodyGain && proceduralNodes.rainBodyGain.gain, rainBodyTarget, now, 0.22);
       safeSetTarget(proceduralNodes.rainShimmerGain && proceduralNodes.rainShimmerGain.gain, rainShimmerTarget, now, 0.22);
 
-      // Layer 3b: Wind gusts
-      const windTarget = Math.max(0.0001, windLevel * 0.13 * natureTrim);
+      // Layer 3b: Wind gusts (maintain gentle outdoor air presence across all zoom levels)
+      const windTarget = Math.max(0.0001, Math.max(0.14, windLevel) * 0.13 * natureTrim);
       const windHz = clamp(240 + windSpeedKmh * 6.5, 220, 620);
       safeSetTarget(proceduralNodes.windFilter && proceduralNodes.windFilter.frequency, windHz, now, 0.25);
       safeSetTarget(proceduralNodes.windGain && proceduralNodes.windGain.gain, windTarget, now, 0.25);
@@ -1119,6 +1371,14 @@ export function createAudioEngine(options = {}) {
         triggerDawnBirdChirp(dawnBirdLevel);
         const intervalMs = 1500 + birdRng() * (2400 - dawnBirdLevel * 850);
         nextBirdChirpAtMs = tNowMs + intervalMs;
+      }
+
+      // Layer 6: Soccer pitch continuous turf & distant player-chatter bed
+      const soccerBedTarget = Math.max(0.0001, bestSoccer.level * 0.042 * natureTrim);
+      safeSetTarget(proceduralNodes.soccerGain && proceduralNodes.soccerGain.gain, soccerBedTarget, now, 0.18);
+      safeSetTarget(proceduralNodes.soccerFilter && proceduralNodes.soccerFilter.frequency, 480 + bestSoccer.brightness * 420, now, 0.20);
+      if (proceduralNodes.soccerPanner) {
+        safeSetTarget(proceduralNodes.soccerPanner.pan, clamp(bestSoccer.pan, -0.85, 0.85), now, 0.15);
       }
     }
 
@@ -1257,8 +1517,8 @@ export function createAudioEngine(options = {}) {
       applyChannelSpatial('boat', bestBoat.level, bestBoat.brightness, bestBoat.pan);
     }
 
-    // 5. Lake Zurich Shoreline Waves (shore-strict: silent inland & soft in overview)
-    const waveZoomGate = Math.min(1, Math.max(0.04, (zoomNorm - 0.2) / 0.8));
+    // 5. Lake Zurich Shoreline Waves (shore-strict: silent inland, present across all zoom levels near shore)
+    const waveZoomGate = Math.min(1, Math.max(0.26, 0.26 + (zoomNorm - 0.15) * 0.74));
     const wavePulse = 0.85 + 0.15 * Math.sin(tSec * (Math.PI * 2 / 5.6));
     applyChannelSpatial('lake_waves', bestWave.level * wavePulse * waveZoomGate, bestWave.brightness, bestWave.pan);
 
@@ -1266,7 +1526,7 @@ export function createAudioEngine(options = {}) {
     let bestBird = { level: 0, brightness: 0.08, pan: 0 };
     let bestCricket = { level: 0, brightness: 0.08, pan: 0 };
     for (const [tu, tv, ph] of TREE_BIRD_PERCHES) {
-      const sp = computeSpatialFactor(tu, tv, u0, u1, v0, v1, uC, halfVisU, zoomNorm, 0.050);
+      const sp = computeSpatialFactor(tu, tv, u0, u1, v0, v1, uC, halfVisU, zoomNorm, 0.068);
       if (sp.level <= 0.002) continue;
       const singCycle = Math.sin(tSec * 0.22 + ph * Math.PI * 2);
       const singEnv = 0.62 + 0.38 * (0.5 + 0.5 * singCycle);
@@ -1275,8 +1535,10 @@ export function createAudioEngine(options = {}) {
       if (sp.level > bestCricket.level) bestCricket = sp;
     }
     const weatherBirdGate = (weatherCondition === 'rain' || weatherCondition === 'snow') ? 0.0 : 1.0;
-    const birdMul = (isNight ? 0.0 : (isSunset ? 0.55 : 1.0)) * weatherBirdGate;
-    const cricketMul = (isNight ? 1.0 : (isSunset ? 0.30 : 0.0)) * weatherBirdGate;
+    const seasonBirdGate = season === 'winter' ? 0.32 : (season === 'autumn' ? 0.68 : 1.0);
+    const seasonCricketGate = season === 'winter' ? 0.0 : (season === 'autumn' ? 0.45 : 1.0);
+    const birdMul = (isNight ? 0.0 : (isSunset ? 0.55 : 1.0)) * weatherBirdGate * seasonBirdGate;
+    const cricketMul = (isNight ? 1.0 : (isSunset ? 0.30 : 0.0)) * weatherBirdGate * seasonCricketGate;
     applyChannelSpatial('birds', bestBird.level * birdMul, bestBird.brightness, bestBird.pan);
     applyChannelSpatial('crickets', bestCricket.level * cricketMul, bestCricket.brightness, bestCricket.pan);
 
@@ -1673,6 +1935,8 @@ export function createAudioEngine(options = {}) {
       lastBellHour,
       trainProximity,
       lakeProximity,
+      soccerProximity,
+      soccerEvents: { ...soccerEventsTriggered },
       weatherCondition,
     };
   }

@@ -93,12 +93,12 @@ export function mapWmoToCondition(wmoCode, extras = {}) {
  * Compute snow cover factor in [0, 1] from season, condition, and air temperature.
  */
 export function computeSnowCover(season, condition, temperatureC) {
-  if (condition === 'snow') return 0.88;
+  if (condition === 'snow') return 0.68;
   if (season === 'winter') {
     if (typeof temperatureC === 'number' && Number.isFinite(temperatureC) && temperatureC <= 0.5) {
-      return 0.45;
+      return 0.34;
     }
-    return 0.16;
+    return 0.12;
   }
   return 0;
 }

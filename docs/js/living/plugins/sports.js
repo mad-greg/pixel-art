@@ -593,6 +593,55 @@ export function createSportsPlugin() {
       return drawables;
     },
 
+    getAudioSignals(ctx) {
+      if (!ctx || !sportsSim || isOutdoorSportsSuppressedByWeather(ctx)) return [];
+      const { animData, isNight } = ctx;
+      if (isNight) return [];
+      const signals = [];
+      const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
+      const mainPitch = sportsSim.getSoccerPitch('sportplatz_hochweid');
+      if (mainPitch) {
+        const pitch = vig.soccer_pitch;
+        const cu = (pitch && Array.isArray(pitch.center)) ? pitch.center[0] : 0.31344;
+        const cv = (pitch && Array.isArray(pitch.center)) ? pitch.center[1] : 0.22808;
+        signals.push({
+          channel: 'soccer',
+          id: 'sportplatz_hochweid',
+          u: cu,
+          v: cv,
+          weight: 1.0,
+          offscreenRange: 0.14,
+          kickCount: mainPitch.kickCount || 0,
+          lastKickPower: mainPitch.lastKickPower || 0.6,
+          goalCount: mainPitch.goalCount || 0,
+          whistleCount: mainPitch.whistleCount || 0,
+          isMultisport: false,
+        });
+      }
+      const fields = (animData && animData.ambient && animData.ambient.sports_fields) || [];
+      for (let i = 0; i < fields.length; i++) {
+        const fld = fields[i];
+        if (!fld || (fld.kind !== 'football' && fld.kind !== 'multisport')) continue;
+        const fid = fld.id || `field_${i}`;
+        const pSim = sportsSim.getSoccerPitch(fid);
+        if (!pSim) continue;
+        signals.push({
+          channel: 'soccer',
+          id: fid,
+          u: fld.u,
+          v: fld.v,
+          weight: fld.kind === 'football' ? 0.85 : 0.65,
+          offscreenRange: 0.10,
+          kickCount: pSim.kickCount || 0,
+          lastKickPower: pSim.lastKickPower || 0.5,
+          goalCount: pSim.goalCount || 0,
+          whistleCount: pSim.whistleCount || 0,
+          isMultisport: fld.kind === 'multisport',
+        });
+      }
+      return signals;
+    },
+
     getInspectables() {
       return cachedInspectables;
     },

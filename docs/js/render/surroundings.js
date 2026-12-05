@@ -792,43 +792,43 @@ function buildModeWeatherPalette(mode, wNorm) {
   const mG = m === 'sunset' ? 0.86 : (m === 'night' ? 0.66 : 1.0);
   const mB = m === 'sunset' ? 0.88 : (m === 'night' ? 0.82 : 1.0);
 
-  // Base surface RGBs from Explorer 2 §4.2 exact seasons.js table
+  // Base surface RGBs synced with seasons.js
   let grass, tree, roofTerra, roofFlat, road, ballast;
   if (m === 'day') {
     grass = s === 'spring' ? [80, 142, 55]
-      : (s === 'autumn' ? [108, 120, 51] : (s === 'winter' ? [80, 108, 72] : [71, 132, 60]));
+      : (s === 'autumn' ? [108, 120, 51] : (s === 'winter' ? [106, 98, 78] : [71, 132, 60]));
     tree = s === 'spring' ? [79, 140, 60]
-      : (s === 'autumn' ? [136, 91, 24] : (s === 'winter' ? [81, 99, 71] : [80, 133, 67]));
+      : (s === 'autumn' ? [136, 91, 24] : (s === 'winter' ? [92, 82, 74] : [80, 133, 67]));
     roofTerra = [150, 120, 99];
     roofFlat = [121, 127, 134];
     road = [106, 113, 122];
     ballast = [106, 118, 128];
   } else if (m === 'sunset') {
     grass = s === 'spring' ? [68, 93, 40]
-      : (s === 'autumn' ? [87, 81, 38] : (s === 'winter' ? [67, 74, 51] : [64, 83, 42]));
+      : (s === 'autumn' ? [87, 81, 38] : (s === 'winter' ? [86, 70, 54] : [64, 83, 42]));
     tree = s === 'spring' ? [86, 112, 51]
-      : (s === 'autumn' ? [133, 80, 25] : (s === 'winter' ? [86, 85, 61] : [90, 102, 55]));
+      : (s === 'autumn' ? [133, 80, 25] : (s === 'winter' ? [84, 70, 60] : [90, 102, 55]));
     roofTerra = [153, 101, 69];
     roofFlat = [128, 110, 102];
     road = [120, 96, 80];
     ballast = [112, 92, 78];
   } else {
     grass = s === 'spring' ? [37, 60, 46]
-      : (s === 'autumn' ? [47, 54, 43] : (s === 'winter' ? [37, 49, 54] : [32, 45, 49]));
+      : (s === 'autumn' ? [47, 54, 43] : (s === 'winter' ? [44, 45, 50] : [32, 45, 49]));
     tree = s === 'spring' ? [33, 57, 47]
-      : (s === 'autumn' ? [55, 45, 29] : (s === 'winter' ? [35, 45, 53] : [31, 45, 52]));
+      : (s === 'autumn' ? [55, 45, 29] : (s === 'winter' ? [40, 42, 49] : [31, 45, 52]));
     roofTerra = [48, 48, 61];
     roofFlat = [44, 57, 81];
     road = [43, 50, 70];
     ballast = [38, 46, 64];
   }
 
-  // Snow target palettes matching seasons.js (alpine grass, cool silver roads, warm-ivory roofs, frosted crowns)
-  const snowGrass = m === 'day' ? [228, 236, 242] : (m === 'sunset' ? [218, 199, 211] : [126, 154, 198]);
-  const snowTree  = m === 'day' ? [194, 210, 206] : (m === 'sunset' ? [190, 178, 178] : [103, 128, 164]);
-  const snowTerra = m === 'day' ? [226, 217, 207] : (m === 'sunset' ? [224, 187, 180] : [119, 136, 164]);
-  const snowFlat  = m === 'day' ? [220, 218, 213] : (m === 'sunset' ? [219, 189, 186] : [119, 139, 170]);
-  const snowRoad  = m === 'day' ? [191, 198, 208] : (m === 'sunset' ? [194, 174, 183] : [105, 128, 168]);
+  // Snow target palettes matching seasons.js (alpine grass, plowed roads, warm-ivory roofs, dusted crowns)
+  const snowGrass = m === 'day' ? [216, 224, 232] : (m === 'sunset' ? [208, 190, 202] : [120, 146, 188]);
+  const snowTree  = m === 'day' ? [188, 202, 204] : (m === 'sunset' ? [184, 172, 174] : [100, 124, 158]);
+  const snowTerra = m === 'day' ? [218, 212, 204] : (m === 'sunset' ? [216, 182, 176] : [115, 132, 158]);
+  const snowFlat  = m === 'day' ? [214, 212, 208] : (m === 'sunset' ? [212, 184, 182] : [115, 134, 164]);
+  const snowRoad  = m === 'day' ? [174, 182, 192] : (m === 'sunset' ? [180, 162, 172] : [98, 120, 156]);
 
   // Autumn 4-hue deciduous + evergreen palette (scaled by modeMul)
   const autumnTrees = [
@@ -840,13 +840,13 @@ function buildModeWeatherPalette(mode, wNorm) {
   ];
   // Spring cherry blossom sakura
   const sakuraTree = [242 * mR, 198 * mG, 224 * mB];
-  const evergreenTree = [47 * mR, 102 * mG, 58 * mB];
+  const evergreenTree = [44 * mR, 76 * mG, 56 * mB];
 
   // Blend snow cover into base surfaces (partial vs full snow)
   const fullSnow = snow > 0.50;
   const partialSnow = snow > 0.02 && snow <= 0.50;
-  const snowBlendRoad = fullSnow ? 0.88 : (partialSnow ? snow * 1.15 : 0);
-  const snowBlendRoof = fullSnow ? 0.92 : (partialSnow ? snow * 1.35 : 0);
+  const snowBlendRoad = fullSnow ? 0.28 : (partialSnow ? snow * 0.35 : 0);
+  const snowBlendRoof = fullSnow ? 0.66 : (partialSnow ? snow * 0.80 : 0);
 
   return {
     mode: m,
@@ -856,8 +856,8 @@ function buildModeWeatherPalette(mode, wNorm) {
     snow,
     fullSnow,
     partialSnow,
-    snowBlendRoad: Math.min(0.92, snowBlendRoad),
-    snowBlendRoof: Math.min(0.94, snowBlendRoof),
+    snowBlendRoad: Math.min(0.36, snowBlendRoad),
+    snowBlendRoof: Math.min(0.72, snowBlendRoof),
     landDarken,
     shimmerAtten,
     hazeR, hazeG, hazeB, hazeMax,
@@ -1062,19 +1062,19 @@ function synthContinuationPixel(u, v, distM, pal, activeCorridors, detailed, out
   let g = pal.grass[1] * shade;
   let b = pal.grass[2] * shade;
 
-  // Snow coverage on meadows (partial drifts vs full alpine blanket)
+  // Snow coverage on meadows (partial frost vs textured lakeside snow)
   if (pal.fullSnow) {
-    const sn = 0.88 + nMed * 0.10;
-    const sShade = 0.94 + nCoarse * 0.08 + (nFine - 0.5) * 0.04;
+    const sn = 0.58 + nMed * 0.16;
+    const sShade = 0.92 + nCoarse * 0.08 + (nFine - 0.5) * 0.04;
     r += (pal.snowGrass[0] * sShade - r) * sn;
     g += (pal.snowGrass[1] * sShade - g) * sn;
     b += (pal.snowGrass[2] * sShade - b) * sn;
   } else if (pal.partialSnow) {
-    // Crisp organic snow drift patches matching seasons.js Stage 2
+    // Subtle organic frost patches matching seasons.js Stage 2
     const drift = nCoarse * 0.65 + nMed * 0.35;
-    const thresh = 1.0 - pal.snow * 1.55;
+    const thresh = 1.0 - pal.snow * 1.35;
     if (drift > thresh) {
-      const sn = smoothstep((drift - thresh) / 0.22) * 0.86;
+      const sn = smoothstep((drift - thresh) / 0.24) * 0.42;
       r += (pal.snowGrass[0] - r) * sn;
       g += (pal.snowGrass[1] - g) * sn;
       b += (pal.snowGrass[2] - b) * sn;
