@@ -1040,7 +1040,15 @@ export function createCitizenSim(opts = {}) {
           speedMps: 4.8,
         });
       } else {
-        // Arrived at sports venue on bike — render as sideline spectator (never clump in pitch center!)
+        // Arrived at sports venue on bike: indoor pool (Hallenbad) or closed night venue -> go indoors
+        const isIndoorVenue = slot.targetPoi === 'poi_hallenbad_hochweid' || anchors.to === 'poi_hallenbad_hochweid';
+        const isClosedNight = isSports && (currentMode === 'night' || minOfDay >= 1290 || minOfDay < 420);
+        if (isIndoorVenue || isClosedNight) {
+          st.renderKind = 'indoor';
+          st.state = 'indoor';
+          return;
+        }
+        // Daytime outdoor sports venue — render as sideline spectator (never clump in pitch center!)
         st.renderKind = 'walker';
         st.state = 'sports_active';
         if (slot.targetPoi === 'poi_sportplatz_hochweid' || anchors.to === 'poi_sportplatz_hochweid') {
@@ -1108,6 +1116,13 @@ export function createCitizenSim(opts = {}) {
     }
 
     if (isPatrolling) {
+      const isIndoorVenue = slot.targetPoi === 'poi_hallenbad_hochweid' || anchors.to === 'poi_hallenbad_hochweid';
+      const isClosedNight = isSports && (currentMode === 'night' || minOfDay >= 1290 || minOfDay < 420);
+      if (isIndoorVenue || isClosedNight) {
+        st.renderKind = 'indoor';
+        st.state = 'indoor';
+        return;
+      }
       if (slot.targetPoi === 'poi_sportplatz_hochweid') {
         placePitchSidelineSpectator(st, h, minOfDay);
       } else {
@@ -1519,7 +1534,7 @@ export function createCitizenSim(opts = {}) {
     for (let i = 0; i < activeOutdoor.length; i++) {
       const ci = activeOutdoor[i];
       const st = runtimeStates[ci];
-      if (!st || st.renderKind === 'in_transit') continue;
+      if (!st || st.renderKind === 'in_transit' || st.renderKind === 'indoor') continue;
       const du = st.u - u;
       const dv = st.v - v;
       const d2 = du * du + dv * dv;

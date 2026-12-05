@@ -601,7 +601,7 @@ export function createSportsPlugin() {
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       const mainPitch = sportsSim.getSoccerPitch('sportplatz_hochweid');
       if (mainPitch) {
-        const pitch = vig.soccer_pitch;
+        const pitch = vig.sportplatz_hochweid;
         const cu = (pitch && Array.isArray(pitch.center)) ? pitch.center[0] : 0.31344;
         const cv = (pitch && Array.isArray(pitch.center)) ? pitch.center[1] : 0.22808;
         signals.push({
