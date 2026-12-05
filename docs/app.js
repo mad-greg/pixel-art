@@ -610,16 +610,16 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     // 2. Stream 2-level lossless WebP tile pyramid via async ImageBitmap tile manager
     const tileRes = tileMgr.drawTiles(ctx, tileView, { mode: currentMode, tileTransform: seasonalTileTransform });
 
-    // 2b. Quietly warm other zoom levels & off-viewport seasonal tiles during genuine browser idle (interactive only)
+    // 2b. Quietly preload the entire map (nearby decoded tiles + all compressed WebP blobs) during browser idle
     if (
       fixedAnimTime === null &&
       !moving &&
       livingInitialized &&
       !tileRes.crossfading &&
       (!tileRes.needTiles || tileRes.tilesLoaded >= tileRes.tilesVisible) &&
-      nowMs >= 2200 &&
+      nowMs >= 1500 &&
       !tileMgr._idleWarmScheduled &&
-      (nowMs - (tileMgr._lastIdleWarmMs || 0)) >= 250
+      (nowMs - (tileMgr._lastIdleWarmMs || 0)) >= 120
     ) {
       tileMgr._idleWarmScheduled = true;
       const runIdleWarm = (deadline) => {
@@ -629,7 +629,8 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
         const allowShade = !deadline || (typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() >= 16);
         tileMgr.warmIdleTiles(tileView, {
           mode: currentMode,
-          maxEnqueue: 2,
+          maxEnqueue: 3,
+          maxBlobFetch: 6,
           tileTransform: allowShade ? seasonalTileTransform : null,
           isTileReady: (allowShade && needsSeasonalTransform)
             ? (key) => seasonOverlay.isTileCached(key, activeSeason, activeSnowCover, currentMode)
@@ -637,7 +638,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
         });
       };
       if (typeof requestIdleCallback === 'function') {
-        requestIdleCallback(runIdleWarm, { timeout: 1000 });
+        requestIdleCallback(runIdleWarm, { timeout: 600 });
       } else {
         setTimeout(() => runIdleWarm(null), 50);
       }

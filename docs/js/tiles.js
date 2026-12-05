@@ -22,8 +22,12 @@ export function createTileManager(opts = {}) {
   let activeMode = 'day';
   const manifests = Object.create(null); // mode -> manifest | null
 
-  // LRU cache: key -> { bmp, width, height, readyAtMs }
+  // LRU cache of decoded GPU ImageBitmaps: key -> { bmp, width, height, readyAtMs }
   const cache = new Map();
+  // In-memory compressed WebP Blob cache (all 462 tiles of a mode ~33MB, zero GPU RAM!)
+  const MAX_BLOB_CACHE = opts.maxBlobCache || 500;
+  const blobCache = new Map();
+  const blobInflight = new Map(); // key -> AbortController
   // Active fetches: key -> { controller, mode, priority }
   const inflight = new Map();
   // Pending queue: key -> { key, url, mode, priority }
@@ -34,6 +38,17 @@ export function createTileManager(opts = {}) {
   const visibleKeys = new Set();
 
   let decodedCount = 0;
+
+  function storeBlob(key, blob) {
+    if (!key || !blob) return;
+    if (blobCache.has(key)) {
+      blobCache.delete(key);
+    } else if (blobCache.size >= MAX_BLOB_CACHE) {
+      const oldest = blobCache.keys().next().value;
+      if (oldest !== undefined) blobCache.delete(oldest);
+    }
+    blobCache.set(key, blob);
+  }
 
   function setMode(mode) {
     if (activeMode === mode) return;
@@ -48,6 +63,12 @@ export function createTileManager(opts = {}) {
     for (const [key, item] of queue.entries()) {
       if (item.mode !== activeMode) {
         queue.delete(key);
+      }
+    }
+    for (const [key, ctrl] of blobInflight.entries()) {
+      if (!key.startsWith(`${activeMode}:`)) {
+        try { ctrl.abort(); } catch (_) {}
+        blobInflight.delete(key);
       }
     }
   }
@@ -78,20 +99,31 @@ export function createTileManager(opts = {}) {
       try { item.controller.abort(); } catch (_) {}
     }
     inflight.clear();
+    for (const ctrl of blobInflight.values()) {
+      try { ctrl.abort(); } catch (_) {}
+    }
+    blobInflight.clear();
     queue.clear();
     for (const entry of cache.values()) {
       closeEntry(entry);
     }
     cache.clear();
+    blobCache.clear();
     errorKeys.clear();
     visibleKeys.clear();
   }
 
-  async function fetchAndDecode(url, signal) {
-    const resp = await fetch(url, { signal });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const blob = await resp.blob();
-    if (signal && signal.aborted) {
+  async function fetchAndDecode(url, signal, key = null) {
+    let blob = key ? blobCache.get(key) : null;
+    if (!blob) {
+      const resp = await fetch(url, { signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      blob = await resp.blob();
+      if (signal && signal.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      if (key) storeBlob(key, blob);
+    } else if (signal && signal.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
     if (typeof createImageBitmap === 'function') {
@@ -116,6 +148,30 @@ export function createTileManager(opts = {}) {
     }
   }
 
+  function prefetchBlobOnly(key, url) {
+    if (blobCache.has(key) || cache.has(key) || blobInflight.has(key) || inflight.has(key) || errorKeys.has(key)) {
+      return false;
+    }
+    const controller = new AbortController();
+    blobInflight.set(key, controller);
+    fetch(url, { signal: controller.signal })
+      .then((resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return resp.blob();
+      })
+      .then((blob) => {
+        if (blobInflight.get(key) === controller) blobInflight.delete(key);
+        if (!controller.signal.aborted) storeBlob(key, blob);
+      })
+      .catch((err) => {
+        if (blobInflight.get(key) === controller) blobInflight.delete(key);
+        if (!controller.signal.aborted && (!err || err.name !== 'AbortError')) {
+          errorKeys.add(key);
+        }
+      });
+    return true;
+  }
+
   function drainQueue() {
     if (inflight.size >= MAX_INFLIGHT || queue.size === 0) return;
 
@@ -137,7 +193,7 @@ export function createTileManager(opts = {}) {
       const controller = new AbortController();
       inflight.set(req.key, { controller, mode: req.mode, priority: req.priority });
 
-      fetchAndDecode(req.url, controller.signal)
+      fetchAndDecode(req.url, controller.signal, req.key)
         .then((bmp) => {
           const cur = inflight.get(req.key);
           if (cur && cur.controller === controller) inflight.delete(req.key);
@@ -584,8 +640,12 @@ export function createTileManager(opts = {}) {
   }
 
   /**
-   * Quietly pre-warm other zoom levels (z1 + l2) and optional seasonal tile transforms during idle time.
-   * Only runs in interactive mode when stationary and not competing with viewport fetches.
+   * Background-loads the ENTIRE active mode's tile pyramid into RAM:
+   *  1) Decodes nearby z1 & l2 tiles around the viewport into the bounded 128-slot ImageBitmap cache
+   *     so panning several screens in any direction is 0 ms instant.
+   *  2) Quietly fetches ALL remaining z1 (98) + l2 (364) compressed WebP blobs (~33 MB total, 0 GPU RAM)
+   *     into `blobCache` outward from viewport center so panning anywhere in Kilchberg has 0 ms network latency.
+   *  3) Optionally pre-shades 1 already-decoded off-viewport seasonal tile when spare idle time permits.
    */
   function warmIdleTiles(view, opts = {}) {
     const mode = opts.mode || activeMode;
@@ -597,61 +657,114 @@ export function createTileManager(opts = {}) {
     const { width: canvasW, height: canvasH, offsetX, offsetY, scale, worldW, worldH } = view;
     const cwx = (canvasW * 0.5 - offsetX) / Math.max(1e-6, scale);
     const cwy = (canvasH * 0.5 - offsetY) / Math.max(1e-6, scale);
-    const maxEnqueue = opts.maxEnqueue || 2;
-    let enqueued = 0;
+    const maxDecode = opts.maxEnqueue || 3;
+    const maxBlobFetch = opts.maxBlobFetch || 6;
+    let workDone = 0;
 
-    // 1. Enqueue up to `maxEnqueue` uncached tiles across z1 and l2 ordered by distance from viewport center
-    if (inflight.size < 2 && queue.size === 0) {
-      const candidates = [];
+    const ts = mf.tileSize || 1024;
+    const l2MidC = cwx / ts;
+    const l2MidR = cwy / ts;
+
+    // 1. Decode nearby z1 & l2 tiles around viewport into the 128-slot ImageBitmap cache (bounded <= 96 so room remains)
+    if (inflight.size < 3 && queue.size === 0 && cache.size < Math.max(32, MAX_CACHED_TILES - 24)) {
+      const decodeCands = [];
       if (z1) {
         const z1ts = z1.tileSize || 1024;
         const z1Path = z1.path || 'z1';
         const sx = worldW / z1.width;
         const sy = worldH / z1.height;
-        const midC = cwx / (z1ts * sx);
-        const midR = cwy / (z1ts * sy);
-        for (let r = 0; r < z1.rows; r++) {
-          for (let c = 0; c < z1.cols; c++) {
+        const zMidC = cwx / (z1ts * sx);
+        const zMidR = cwy / (z1ts * sy);
+        const zc0 = Math.max(0, Math.floor(zMidC) - 3);
+        const zc1 = Math.min(z1.cols - 1, Math.floor(zMidC) + 3);
+        const zr0 = Math.max(0, Math.floor(zMidR) - 2);
+        const zr1 = Math.min(z1.rows - 1, Math.floor(zMidR) + 2);
+        for (let r = zr0; r <= zr1; r++) {
+          for (let c = zc0; c <= zc1; c++) {
             const key = `${mode}:z1:${c}_${r}`;
             if (cache.has(key) || inflight.has(key) || errorKeys.has(key)) continue;
-            candidates.push({
+            decodeCands.push({
               key,
               url: `assets/tiles/${mode}/${z1Path}/${c}_${r}.webp?v=${assetVer}`,
-              priority: 2000 + Math.hypot(c + 0.5 - midC, r + 0.5 - midR),
+              priority: 2000 + Math.hypot(c + 0.5 - zMidC, r + 0.5 - zMidR),
             });
           }
         }
       }
-      const ts = mf.tileSize || 1024;
-      const l2MidC = cwx / ts;
-      const l2MidR = cwy / ts;
-      for (let r = 0; r < mf.rows; r++) {
-        for (let c = 0; c < mf.cols; c++) {
+      const lc0 = Math.max(0, Math.floor(l2MidC) - 3);
+      const lc1 = Math.min(mf.cols - 1, Math.floor(l2MidC) + 3);
+      const lr0 = Math.max(0, Math.floor(l2MidR) - 3);
+      const lr1 = Math.min(mf.rows - 1, Math.floor(l2MidR) + 3);
+      for (let r = lr0; r <= lr1; r++) {
+        for (let c = lc0; c <= lc1; c++) {
           const key = `${mode}:l2:${c}_${r}`;
           if (cache.has(key) || inflight.has(key) || errorKeys.has(key)) continue;
-          candidates.push({
+          decodeCands.push({
             key,
             url: `assets/tiles/${mode}/${c}_${r}.webp?v=${assetVer}`,
             priority: 2100 + Math.hypot(c + 0.5 - l2MidC, r + 0.5 - l2MidR),
           });
         }
       }
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => a.priority - b.priority);
-        for (let i = 0; i < candidates.length && enqueued < maxEnqueue; i++) {
-          const cand = candidates[i];
+      if (decodeCands.length > 0) {
+        decodeCands.sort((a, b) => a.priority - b.priority);
+        let enq = 0;
+        for (let i = 0; i < decodeCands.length && enq < maxDecode; i++) {
+          const cand = decodeCands[i];
           queue.set(cand.key, { key: cand.key, url: cand.url, mode, priority: cand.priority });
-          enqueued++;
+          enq++;
+          workDone++;
         }
-        if (enqueued > 0) drainQueue();
+        if (enq > 0) drainQueue();
       }
     }
 
-    // 2. Optionally pre-shade 1 already-decoded cached tile when a seasonal shader is active
+    // 2. Background-fetch compressed WebP Blobs for the ENTIRE active mode (all z1 + all l2, ~33MB, 0 GPU RAM)
+    if (blobInflight.size < maxBlobFetch && blobCache.size < MAX_BLOB_CACHE) {
+      const blobCands = [];
+      if (z1) {
+        const z1ts = z1.tileSize || 1024;
+        const z1Path = z1.path || 'z1';
+        const sx = worldW / z1.width;
+        const sy = worldH / z1.height;
+        const zMidC = cwx / (z1ts * sx);
+        const zMidR = cwy / (z1ts * sy);
+        for (let r = 0; r < z1.rows; r++) {
+          for (let c = 0; c < z1.cols; c++) {
+            const key = `${mode}:z1:${c}_${r}`;
+            if (blobCache.has(key) || cache.has(key) || blobInflight.has(key) || inflight.has(key) || errorKeys.has(key)) continue;
+            blobCands.push({
+              key,
+              url: `assets/tiles/${mode}/${z1Path}/${c}_${r}.webp?v=${assetVer}`,
+              dist: Math.hypot(c + 0.5 - zMidC, r + 0.5 - zMidR),
+            });
+          }
+        }
+      }
+      for (let r = 0; r < mf.rows; r++) {
+        for (let c = 0; c < mf.cols; c++) {
+          const key = `${mode}:l2:${c}_${r}`;
+          if (blobCache.has(key) || cache.has(key) || blobInflight.has(key) || inflight.has(key) || errorKeys.has(key)) continue;
+          blobCands.push({
+            key,
+            url: `assets/tiles/${mode}/${c}_${r}.webp?v=${assetVer}`,
+            dist: 100 + Math.hypot(c + 0.5 - l2MidC, r + 0.5 - l2MidR),
+          });
+        }
+      }
+      if (blobCands.length > 0) {
+        blobCands.sort((a, b) => a.dist - b.dist);
+        const slots = maxBlobFetch - blobInflight.size;
+        for (let i = 0; i < blobCands.length && i < slots; i++) {
+          if (prefetchBlobOnly(blobCands[i].key, blobCands[i].url)) {
+            workDone++;
+          }
+        }
+      }
+    }
+
+    // 3. Optionally pre-shade 1 already-decoded cached tile when a seasonal shader is active
     if (typeof opts.tileTransform === 'function' && typeof opts.isTileReady === 'function') {
-      const ts = mf.tileSize || 1024;
-      const l2MidC = cwx / ts;
-      const l2MidR = cwy / ts;
       let best = null;
       let bestDist = Infinity;
       for (let r = 0; r < mf.rows; r++) {
@@ -675,11 +788,11 @@ export function createTileManager(opts = {}) {
       }
       if (best) {
         opts.tileTransform(best.entry.bmp, best.key, best.u0, best.v0, best.u1, best.v1);
-        enqueued++;
+        workDone++;
       }
     }
 
-    return enqueued;
+    return workDone;
   }
 
   function isViewportCovered(view, modeOverride = null, isTileReadyFn = null) {
