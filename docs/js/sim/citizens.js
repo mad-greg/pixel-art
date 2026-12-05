@@ -97,6 +97,42 @@ function computeMeterPose(u, v, headingRad, out = _tmpPoseM) {
   return out;
 }
 
+const HOCHWEID_PITCH = {
+  cx: 0.31344,
+  cy: 0.22808,
+  hlx: 0.01366,
+  hly: -0.00941,
+  hwx: 0.00507,
+  hwy: 0.00951,
+};
+
+function applyBikeShoulderOffset(u, v, pose, out = _tmpUv) {
+  // Offset citizen bikes +1.85 m onto Swiss right-hand bike-lane shoulder (starboard normal: tyM, -txM)
+  const shoulderM = 1.85;
+  metersToUv(pose.xM + pose.tyM * shoulderM, pose.yM - pose.txM * shoulderM, out);
+  out.u = clamp(out.u, 0.002, 0.998);
+  out.v = clamp(out.v, 0.002, 0.998);
+  return out;
+}
+
+function placePitchSidelineSpectator(st, h, minOfDay) {
+  // Distribute spectators cleanly along the touchlines (|lv| = 1.14..1.24, outside the playing pitch)
+  const side = (h & 1) ? 1 : -1;
+  const alongBase = (((h >>> 3) % 1000) / 1000) * 1.40 - 0.70;
+  const sway = Math.sin(minOfDay * 0.25 + (h % 97)) * 0.025;
+  const lu = alongBase + sway;
+  const lv = side * (1.14 + ((h >>> 13) % 10) * 0.012);
+  st.u = clamp(HOCHWEID_PITCH.cx + HOCHWEID_PITCH.hlx * lu + HOCHWEID_PITCH.hwx * lv, 0.002, 0.998);
+  st.v = clamp(HOCHWEID_PITCH.cy + HOCHWEID_PITCH.hly * lu + HOCHWEID_PITCH.hwy * lv, 0.002, 0.998);
+  // Face inward toward the pitch
+  st.tx = -HOCHWEID_PITCH.hwx * side;
+  st.ty = -HOCHWEID_PITCH.hwy * side;
+  const mag = Math.hypot(st.tx, st.ty) || 1;
+  st.tx /= mag;
+  st.ty /= mag;
+  st.headingRad = Math.atan2(st.ty, st.tx);
+}
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
@@ -774,6 +810,9 @@ export function createCitizenSim(opts = {}) {
           st.state = 'cycling';
           st.speedMps = 4.6;
           const pose = computeMeterPose(st.u, st.v, st.headingRad);
+          const sh = applyBikeShoulderOffset(st.u, st.v, pose);
+          st.u = sh.u;
+          st.v = sh.v;
           activeBikeTrips.push({
             id: `cit_bike:${c.id}`,
             citizenId: c.id,
@@ -842,6 +881,9 @@ export function createCitizenSim(opts = {}) {
         st.state = 'cycling';
         st.speedMps = 4.6;
         const pose = computeMeterPose(st.u, st.v, st.headingRad);
+        const sh = applyBikeShoulderOffset(st.u, st.v, pose);
+        st.u = sh.u;
+        st.v = sh.v;
         activeBikeTrips.push({
           id: `cit_bike:${c.id}`,
           citizenId: c.id,
@@ -874,10 +916,9 @@ export function createCitizenSim(opts = {}) {
       st.renderKind = 'car';
 
       const anchors = determineLegAnchors(c, routine, si, slot, meta);
-      const route = getCachedLegRoute(st, c, anchors.from, anchors.to, 'car');
-
       let routeFrac = rawFrac;
       let isParked = false;
+      let isReturning = false;
       if (isSports || ROUND_TRIP_ACTIVITIES.has(slot.activity)) {
         if (rawFrac < 0.22) {
           routeFrac = rawFrac / 0.22;
@@ -885,9 +926,13 @@ export function createCitizenSim(opts = {}) {
           routeFrac = 1.0;
           isParked = true;
         } else {
-          routeFrac = 1.0 - (rawFrac - 0.78) / 0.22;
+          routeFrac = (rawFrac - 0.78) / 0.22;
+          isReturning = true;
         }
       }
+      const route = isReturning
+        ? getCachedLegRoute(st, c, anchors.to, anchors.from, 'car')
+        : getCachedLegRoute(st, c, anchors.from, anchors.to, 'car');
       st.isParked = isParked;
       st.state = isParked ? 'parked' : 'driving';
 
@@ -933,10 +978,10 @@ export function createCitizenSim(opts = {}) {
       st.renderKind = 'bike';
 
       const anchors = determineLegAnchors(c, routine, si, slot, meta);
-      const route = getCachedLegRoute(st, c, anchors.from, anchors.to, 'bike');
 
       let routeFrac = rawFrac;
       let atVenue = false;
+      let isReturning = false;
       if (isSports) {
         if (rawFrac < 0.20) {
           routeFrac = rawFrac / 0.20;
@@ -944,7 +989,8 @@ export function createCitizenSim(opts = {}) {
           routeFrac = 1.0;
           atVenue = true;
         } else {
-          routeFrac = 1.0 - (rawFrac - 0.80) / 0.20;
+          routeFrac = (rawFrac - 0.80) / 0.20;
+          isReturning = true;
         }
       } else if (ROUND_TRIP_ACTIVITIES.has(slot.activity)) {
         if (rawFrac < 0.48) {
@@ -952,9 +998,14 @@ export function createCitizenSim(opts = {}) {
         } else if (rawFrac <= 0.52) {
           routeFrac = 1.0;
         } else {
-          routeFrac = 1.0 - (rawFrac - 0.52) / 0.48;
+          routeFrac = (rawFrac - 0.52) / 0.48;
+          isReturning = true;
         }
       }
+
+      const route = isReturning
+        ? getCachedLegRoute(st, c, anchors.to, anchors.from, 'bike')
+        : getCachedLegRoute(st, c, anchors.from, anchors.to, 'bike');
 
       const pos = route ? evalRouteAtFrac(route, routeFrac) : null;
       if (pos) {
@@ -970,6 +1021,9 @@ export function createCitizenSim(opts = {}) {
         st.state = 'cycling';
         st.speedMps = 4.8;
         const pose = computeMeterPose(st.u, st.v, st.headingRad);
+        const sh = applyBikeShoulderOffset(st.u, st.v, pose);
+        st.u = sh.u;
+        st.v = sh.v;
         activeBikeTrips.push({
           id: `cit_bike:${c.id}`,
           citizenId: c.id,
@@ -986,15 +1040,19 @@ export function createCitizenSim(opts = {}) {
           speedMps: 4.8,
         });
       } else {
-        // Arrived at sports venue on bike — render as active walker near venue
+        // Arrived at sports venue on bike — render as sideline spectator (never clump in pitch center!)
         st.renderKind = 'walker';
         st.state = 'sports_active';
-        const patAng = (minOfDay * 0.45 + (h % 628) * 0.01);
-        const rUv = 0.00055;
-        st.u = clamp(st.u + Math.cos(patAng) * rUv, 0.002, 0.998);
-        st.v = clamp(st.v + Math.sin(patAng) * rUv * 0.6, 0.002, 0.998);
-        st.tx = -Math.sin(patAng);
-        st.ty = Math.cos(patAng) * 0.6;
+        if (slot.targetPoi === 'poi_sportplatz_hochweid' || anchors.to === 'poi_sportplatz_hochweid') {
+          placePitchSidelineSpectator(st, h, minOfDay);
+        } else {
+          const patAng = (minOfDay * 0.45 + (h % 628) * 0.01);
+          const rUv = 0.00055;
+          st.u = clamp(st.u + Math.cos(patAng) * rUv, 0.002, 0.998);
+          st.v = clamp(st.v + Math.sin(patAng) * rUv * 0.6, 0.002, 0.998);
+          st.tx = -Math.sin(patAng);
+          st.ty = Math.cos(patAng) * 0.6;
+        }
         st.stridePhase = (minOfDay * 60 * 3.6 + (h % 19));
       }
       return;
@@ -1007,10 +1065,10 @@ export function createCitizenSim(opts = {}) {
     st.renderKind = 'walker';
 
     const anchors = determineLegAnchors(c, routine, si, slot, meta);
-    const route = getCachedLegRoute(st, c, anchors.from, anchors.to, 'walk');
 
     let routeFrac = rawFrac;
     let isPatrolling = false;
+    let isReturning = false;
 
     if (ROUND_TRIP_ACTIVITIES.has(slot.activity) || meta.usedFallback) {
       // Smooth outbound -> brief destination stroll -> return so walkers never freeze at frac=1
@@ -1020,7 +1078,8 @@ export function createCitizenSim(opts = {}) {
         routeFrac = 1.0;
         isPatrolling = true;
       } else {
-        routeFrac = 1.0 - (rawFrac - 0.56) / 0.44;
+        routeFrac = (rawFrac - 0.56) / 0.44;
+        isReturning = true;
       }
     } else if (isSports) {
       if (rawFrac < 0.18) {
@@ -1029,9 +1088,14 @@ export function createCitizenSim(opts = {}) {
         routeFrac = 1.0;
         isPatrolling = true;
       } else {
-        routeFrac = 1.0 - (rawFrac - 0.82) / 0.18;
+        routeFrac = (rawFrac - 0.82) / 0.18;
+        isReturning = true;
       }
     }
+
+    const route = isReturning
+      ? getCachedLegRoute(st, c, anchors.to, anchors.from, 'walk')
+      : getCachedLegRoute(st, c, anchors.from, anchors.to, 'walk');
 
     const pos = route ? evalRouteAtFrac(route, routeFrac) : null;
     if (pos) {
@@ -1044,13 +1108,17 @@ export function createCitizenSim(opts = {}) {
     }
 
     if (isPatrolling) {
-      // Gentle deterministic stroll/activity loop around destination POI
-      const patAng = (minOfDay * 0.55 + (h % 628) * 0.01);
-      const rUv = isSports ? 0.00065 : 0.00045;
-      st.u = clamp(st.u + Math.cos(patAng) * rUv, 0.002, 0.998);
-      st.v = clamp(st.v + Math.sin(patAng) * rUv * 0.6, 0.002, 0.998);
-      st.tx = -Math.sin(patAng);
-      st.ty = Math.cos(patAng) * 0.6;
+      if (slot.targetPoi === 'poi_sportplatz_hochweid') {
+        placePitchSidelineSpectator(st, h, minOfDay);
+      } else {
+        // Gentle deterministic stroll/activity loop around destination POI
+        const patAng = (minOfDay * 0.55 + (h % 628) * 0.01);
+        const rUv = isSports ? 0.00065 : 0.00045;
+        st.u = clamp(st.u + Math.cos(patAng) * rUv, 0.002, 0.998);
+        st.v = clamp(st.v + Math.sin(patAng) * rUv * 0.6, 0.002, 0.998);
+        st.tx = -Math.sin(patAng);
+        st.ty = Math.cos(patAng) * 0.6;
+      }
       st.state = isSports ? 'sports_active' : 'walk_edge';
     } else {
       st.state = 'walk_edge';

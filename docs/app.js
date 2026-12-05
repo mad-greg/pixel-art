@@ -610,6 +610,39 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     // 2. Stream 2-level lossless WebP tile pyramid via async ImageBitmap tile manager
     const tileRes = tileMgr.drawTiles(ctx, tileView, { mode: currentMode, tileTransform: seasonalTileTransform });
 
+    // 2b. Quietly warm other zoom levels & off-viewport seasonal tiles during genuine browser idle (interactive only)
+    if (
+      fixedAnimTime === null &&
+      !moving &&
+      livingInitialized &&
+      !tileRes.crossfading &&
+      (!tileRes.needTiles || tileRes.tilesLoaded >= tileRes.tilesVisible) &&
+      nowMs >= 2200 &&
+      !tileMgr._idleWarmScheduled &&
+      (nowMs - (tileMgr._lastIdleWarmMs || 0)) >= 250
+    ) {
+      tileMgr._idleWarmScheduled = true;
+      const runIdleWarm = (deadline) => {
+        tileMgr._idleWarmScheduled = false;
+        if (moving || fixedAnimTime !== null) return;
+        tileMgr._lastIdleWarmMs = performance.now();
+        const allowShade = !deadline || (typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() >= 16);
+        tileMgr.warmIdleTiles(tileView, {
+          mode: currentMode,
+          maxEnqueue: 2,
+          tileTransform: allowShade ? seasonalTileTransform : null,
+          isTileReady: (allowShade && needsSeasonalTransform)
+            ? (key) => seasonOverlay.isTileCached(key, activeSeason, activeSnowCover, currentMode)
+            : null,
+        });
+      };
+      if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback(runIdleWarm, { timeout: 1000 });
+      } else {
+        setTimeout(() => runIdleWarm(null), 50);
+      }
+    }
+
     lastTileLevel = tileRes.tileLevel;
     lastTilesLoaded = tileRes.tilesLoaded;
 

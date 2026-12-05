@@ -428,9 +428,28 @@ export function createTileManager(opts = {}) {
         }
       }
 
-      // Bounded velocity-directed prefetch (only when moving moderately, <= 4 tiles ahead)
-      if (!renderQuick && speedPxPerSec > 40 && speedPxPerSec <= QUICK_SPEED_PX_SEC) {
-        // Camera offset moves opposite to viewport movement in world space
+      // Post-viewport 2-tile surrounding ring prefetch AFTER visible viewport tiles are loaded (throttled so 60fps drawMs never spikes)
+      if (!anyMissing && !renderQuick && fixedAnimTime === null && nowMs >= 600 && inflight.size < 2) {
+        const ringC0 = Math.max(0, c0 - 2);
+        const ringC1 = Math.min(mf.cols - 1, c1 + 2);
+        const ringR0 = Math.max(0, r0 - 2);
+        const ringR1 = Math.min(mf.rows - 1, r1 + 2);
+        let ringEnqueued = 0;
+        for (let r = ringR0; r <= ringR1 && ringEnqueued < 2; r++) {
+          for (let c = ringC0; c <= ringC1 && ringEnqueued < 2; c++) {
+            if (c >= c0 && c <= c1 && r >= r0 && r <= r1) continue;
+            const rKey = `${mode}:l2:${c}_${r}`;
+            if (cache.has(rKey) || inflight.has(rKey) || errorKeys.has(rKey)) {
+              visibleKeys.add(rKey);
+              continue;
+            }
+            const dist = Math.hypot(c - midC, r - midR);
+            requestTile(mode, 'l2', c, r, '', 200 + dist);
+            ringEnqueued++;
+          }
+        }
+      } else if (!renderQuick && speedPxPerSec > 40 && speedPxPerSec <= QUICK_SPEED_PX_SEC) {
+        // Bounded velocity-directed prefetch (deterministic/fast mode)
         const stepC = vx < -30 ? 1 : (vx > 30 ? -1 : 0);
         const stepR = vy < -30 ? 1 : (vy > 30 ? -1 : 0);
         let prefetched = 0;
@@ -451,6 +470,33 @@ export function createTileManager(opts = {}) {
               prefetched++;
             }
           }
+        }
+      }
+    }
+
+    // Also prefetch surrounding z1 ring AFTER visible z1 viewport tiles are loaded
+    if (needTiles && useZ1 && tilesLoaded >= tilesVisible && !renderQuick && fixedAnimTime === null && z1 && nowMs >= 600 && inflight.size < 2) {
+      const z1ts = z1.tileSize || 1024;
+      const z1Path = z1.path || 'z1';
+      const scaleX = worldW / z1.width;
+      const scaleY = worldH / z1.height;
+      const zc0 = Math.max(0, Math.floor((-offsetX / (scale * scaleX)) / z1ts));
+      const zc1 = Math.min(z1.cols - 1, Math.floor(((canvasW - offsetX) / (scale * scaleX)) / z1ts));
+      const zr0 = Math.max(0, Math.floor((-offsetY / (scale * scaleY)) / z1ts));
+      const zr1 = Math.min(z1.rows - 1, Math.floor(((canvasH - offsetY) / (scale * scaleY)) / z1ts));
+      const zMidC = (zc0 + zc1) * 0.5;
+      const zMidR = (zr0 + zr1) * 0.5;
+      let zRingEnq = 0;
+      for (let r = Math.max(0, zr0 - 2); r <= Math.min(z1.rows - 1, zr1 + 2) && zRingEnq < 2; r++) {
+        for (let c = Math.max(0, zc0 - 2); c <= Math.min(z1.cols - 1, zc1 + 2) && zRingEnq < 2; c++) {
+          if (c >= zc0 && c <= zc1 && r >= zr0 && r <= zr1) continue;
+          const zKey = `${mode}:z1:${c}_${r}`;
+          if (cache.has(zKey) || inflight.has(zKey) || errorKeys.has(zKey)) {
+            visibleKeys.add(zKey);
+            continue;
+          }
+          requestTile(mode, 'z1', c, r, z1Path, 200 + Math.hypot(c - zMidC, r - zMidR));
+          zRingEnq++;
         }
       }
     }
@@ -496,15 +542,25 @@ export function createTileManager(opts = {}) {
       }
     }
 
-    // Prune stale queued tiles no longer in the viewport or prefetch set
-    for (const key of queue.keys()) {
+    // Prune stale queued tiles no longer in the viewport or prefetch set (keep low-priority idle warm items when stationary)
+    const viewportAllCached = !needTiles || (tilesLoaded >= tilesVisible);
+    for (const [key, item] of queue.entries()) {
       if (!visibleKeys.has(key)) {
-        queue.delete(key);
+        if (moving || !viewportAllCached || item.priority < 2000) {
+          queue.delete(key);
+        }
       }
     }
 
-    // Abort stale off-viewport in-flight requests if urgent tiles are waiting
-    if (queue.size > 0) {
+    // Abort stale off-viewport in-flight requests if urgent viewport tiles are waiting
+    let hasUrgentWaiting = false;
+    for (const item of queue.values()) {
+      if (item.priority < 1000) {
+        hasUrgentWaiting = true;
+        break;
+      }
+    }
+    if (hasUrgentWaiting) {
       for (const [key, item] of inflight.entries()) {
         if (!visibleKeys.has(key)) {
           try { item.controller.abort(); } catch (_) {}
@@ -525,6 +581,105 @@ export function createTileManager(opts = {}) {
       tilesVisible,
       crossfading,
     };
+  }
+
+  /**
+   * Quietly pre-warm other zoom levels (z1 + l2) and optional seasonal tile transforms during idle time.
+   * Only runs in interactive mode when stationary and not competing with viewport fetches.
+   */
+  function warmIdleTiles(view, opts = {}) {
+    const mode = opts.mode || activeMode;
+    const mf = manifests[mode];
+    if (!mf || !mf.width || !mf.height || !mf.cols || !mf.rows) return 0;
+    if (view.moving || view.fixedAnimTime !== null) return 0;
+
+    const z1 = (mf.z1 && mf.z1.width && mf.z1.height && mf.z1.cols && mf.z1.rows) ? mf.z1 : null;
+    const { width: canvasW, height: canvasH, offsetX, offsetY, scale, worldW, worldH } = view;
+    const cwx = (canvasW * 0.5 - offsetX) / Math.max(1e-6, scale);
+    const cwy = (canvasH * 0.5 - offsetY) / Math.max(1e-6, scale);
+    const maxEnqueue = opts.maxEnqueue || 2;
+    let enqueued = 0;
+
+    // 1. Enqueue up to `maxEnqueue` uncached tiles across z1 and l2 ordered by distance from viewport center
+    if (inflight.size < 2 && queue.size === 0) {
+      const candidates = [];
+      if (z1) {
+        const z1ts = z1.tileSize || 1024;
+        const z1Path = z1.path || 'z1';
+        const sx = worldW / z1.width;
+        const sy = worldH / z1.height;
+        const midC = cwx / (z1ts * sx);
+        const midR = cwy / (z1ts * sy);
+        for (let r = 0; r < z1.rows; r++) {
+          for (let c = 0; c < z1.cols; c++) {
+            const key = `${mode}:z1:${c}_${r}`;
+            if (cache.has(key) || inflight.has(key) || errorKeys.has(key)) continue;
+            candidates.push({
+              key,
+              url: `assets/tiles/${mode}/${z1Path}/${c}_${r}.webp?v=${assetVer}`,
+              priority: 2000 + Math.hypot(c + 0.5 - midC, r + 0.5 - midR),
+            });
+          }
+        }
+      }
+      const ts = mf.tileSize || 1024;
+      const l2MidC = cwx / ts;
+      const l2MidR = cwy / ts;
+      for (let r = 0; r < mf.rows; r++) {
+        for (let c = 0; c < mf.cols; c++) {
+          const key = `${mode}:l2:${c}_${r}`;
+          if (cache.has(key) || inflight.has(key) || errorKeys.has(key)) continue;
+          candidates.push({
+            key,
+            url: `assets/tiles/${mode}/${c}_${r}.webp?v=${assetVer}`,
+            priority: 2100 + Math.hypot(c + 0.5 - l2MidC, r + 0.5 - l2MidR),
+          });
+        }
+      }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => a.priority - b.priority);
+        for (let i = 0; i < candidates.length && enqueued < maxEnqueue; i++) {
+          const cand = candidates[i];
+          queue.set(cand.key, { key: cand.key, url: cand.url, mode, priority: cand.priority });
+          enqueued++;
+        }
+        if (enqueued > 0) drainQueue();
+      }
+    }
+
+    // 2. Optionally pre-shade 1 already-decoded cached tile when a seasonal shader is active
+    if (typeof opts.tileTransform === 'function' && typeof opts.isTileReady === 'function') {
+      const ts = mf.tileSize || 1024;
+      const l2MidC = cwx / ts;
+      const l2MidR = cwy / ts;
+      let best = null;
+      let bestDist = Infinity;
+      for (let r = 0; r < mf.rows; r++) {
+        for (let c = 0; c < mf.cols; c++) {
+          const key = `${mode}:l2:${c}_${r}`;
+          const entry = cache.get(key);
+          if (!entry || opts.isTileReady(key)) continue;
+          const d = Math.hypot(c + 0.5 - l2MidC, r + 0.5 - l2MidR);
+          if (d < bestDist) {
+            bestDist = d;
+            best = {
+              key,
+              entry,
+              u0: (c * ts) / mf.width,
+              v0: (r * ts) / mf.height,
+              u1: (c * ts + entry.width) / mf.width,
+              v1: (r * ts + entry.height) / mf.height,
+            };
+          }
+        }
+      }
+      if (best) {
+        opts.tileTransform(best.entry.bmp, best.key, best.u0, best.v0, best.u1, best.v1);
+        enqueued++;
+      }
+    }
+
+    return enqueued;
   }
 
   function isViewportCovered(view, modeOverride = null, isTileReadyFn = null) {
@@ -606,6 +761,7 @@ export function createTileManager(opts = {}) {
     setMode,
     setManifest,
     drawTiles,
+    warmIdleTiles,
     isViewportCovered,
     getTileImage,
     getStats,

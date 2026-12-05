@@ -561,6 +561,7 @@ export class SoccerMatchSim {
     const firstCarrier = this.players.findIndex((p) => p.role !== 'gk');
     this.carrierIdx = firstCarrier >= 0 ? firstCarrier : 0;
     this.targetIdx = -1;
+    this.lastPasserIdx = -1;
     this.mode = 'POSSESSION_DRIBBLE';
     this.modeTimer = 0;
     this.dribbleLimit = 1.6 + this.rng() * 1.4;
@@ -709,14 +710,16 @@ export class SoccerMatchSim {
     const dir = carrier.team === 0 ? 1 : -1;
     let bestIdx = -1;
     let bestScore = -1e9;
+    const minDist = this.isMultisport ? 4.0 : 8.5;
+    const maxDist = this.isMultisport ? 24.0 : 52.0;
     for (let i = 0; i < this.players.length; i++) {
       const mate = this.players[i];
       if (i === carrier.idx || mate.team !== carrier.team || mate.role === 'gk') continue;
       const dx = mate.x - carrier.x;
       const dy = mate.y - carrier.y;
       const dist = Math.hypot(dx, dy);
-      if (dist < (this.isMultisport ? 4.0 : 8.0) || dist > (this.isMultisport ? 24.0 : 48.0)) continue;
-      // Prefer forward and open teammates
+      if (dist < minDist || dist > maxDist) continue;
+      // Prefer forward, progressive, and open teammates; avoid ping-pong triangles
       let nearestOpp = 999;
       for (let j = 0; j < this.players.length; j++) {
         const opp = this.players[j];
@@ -724,9 +727,12 @@ export class SoccerMatchSim {
         const od = Math.hypot(opp.x - mate.x, opp.y - mate.y);
         if (od < nearestOpp) nearestOpp = od;
       }
-      const forwardBonus = dir * dx * 0.35;
-      const opennessBonus = Math.min(12, nearestOpp) * 1.1;
-      const score = forwardBonus + opennessBonus + (this.rng() - 0.5) * 4.0;
+      const progX = dir * dx;
+      const forwardBonus = progX * 0.85;
+      const ownHalfBackPenalty = (dir * carrier.x < 0 && progX < 2.0) ? -7.5 : 0;
+      const pingPongPenalty = (i === this.lastPasserIdx) ? -10.0 : 0;
+      const opennessBonus = Math.min(10, nearestOpp) * 0.85;
+      const score = forwardBonus + ownHalfBackPenalty + pingPongPenalty + opennessBonus + (this.rng() - 0.5) * 4.5;
       if (score > bestScore) {
         bestScore = score;
         bestIdx = i;
@@ -903,6 +909,7 @@ export class SoccerMatchSim {
                 : (isLofted ? (12.0 + this.rng() * 3.0) : (11.5 + this.rng() * 4.5));
               const passVz = isLofted ? (3.8 + this.rng() * 1.8) : 0;
               this.targetIdx = tgt;
+              this.lastPasserIdx = carrier.idx;
               this._kickBallTo(leadX, leadY, passSpd, passVz);
               this._setMode('PASS_IN_FLIGHT');
             } else {
@@ -996,12 +1003,30 @@ export class SoccerMatchSim {
       this.ball.vz = 0;
 
       if (this.modeTimer >= 2.0) {
-        // Kick out to a teammate
-        const mate = this.players.find((p) => p.team === this.restartTeam && p.role !== 'gk');
-        const tgt = mate || this.players[0];
+        // Launch a proper goal kick upfield to a varied midfielder or forward (never loop to GK/def #1)
+        const candidates = [];
+        for (let i = 0; i < this.players.length; i++) {
+          const p = this.players[i];
+          if (p.team === this.restartTeam && (p.role === 'mid' || p.role === 'fwd')) {
+            candidates.push(p);
+          }
+        }
+        const fallbackMate = this.players.find((p) => p.team === this.restartTeam && p.role !== 'gk');
+        const tgt = candidates.length > 0
+          ? candidates[Math.floor(this.rng() * candidates.length)]
+          : (fallbackMate || this.players[0]);
+        const kickDir = this.restartTeam === 0 ? 1 : -1;
+        const aimX = clamp(tgt.x + kickDir * (this.isMultisport ? 2.0 : 5.0), -this.halfLengthM * 0.72, this.halfLengthM * 0.72);
+        const aimY = clamp(tgt.y + (this.rng() - 0.5) * 4.0, -this.halfWidthM * 0.72, this.halfWidthM * 0.72);
         this.targetIdx = tgt.idx;
+        this.lastPasserIdx = gk ? gk.idx : -1;
         this.lastTouchTeam = this.restartTeam;
-        this._kickBallTo(tgt.x, tgt.y, this.isMultisport ? 9.5 : 14.0, this.isMultisport ? 0 : 3.2);
+        this._kickBallTo(
+          aimX,
+          aimY,
+          this.isMultisport ? (10.5 + this.rng() * 2.5) : (15.5 + this.rng() * 4.0),
+          this.isMultisport ? 0 : (4.2 + this.rng() * 1.6),
+        );
         this._setMode('PASS_IN_FLIGHT');
       }
     } else if (this.mode === 'KICKOFF') {
@@ -1011,6 +1036,7 @@ export class SoccerMatchSim {
       if (this.modeTimer >= 1.5) {
         const starter = this.players.find((p) => p.team === this.restartTeam && p.role !== 'gk') || this.players[0];
         this.carrierIdx = starter.idx;
+        this.lastPasserIdx = -1;
         starter.isCarrier = true;
         this.dribbleLimit = 1.5 + this.rng() * 1.4;
         this._setMode('POSSESSION_DRIBBLE');
@@ -1030,6 +1056,7 @@ export class SoccerMatchSim {
         if (d < bestD) { bestD = d; presserIdx = i; }
       }
     }
+    const attackTeam = this.carrierIdx >= 0 ? this.players[this.carrierIdx].team : this.lastTouchTeam;
 
     for (let i = 0; i < this.players.length; i++) {
       const p = this.players[i];
@@ -1051,12 +1078,15 @@ export class SoccerMatchSim {
         // Active defender pressing the ball carrier
         this._movePlayer(p, this.ball.x, this.ball.y, 5.4, dt);
       } else {
-        // Formation anchor shifted smoothly with ball position
-        const shiftX = this.ball.x * 0.34;
-        const shiftY = this.ball.y * 0.28;
+        // Dynamic box-to-box formation shift: attacking team pushes upfield into channels
+        const teamDir = p.team === 0 ? 1 : -1;
+        const rolePush = p.role === 'fwd' ? 9.0 : (p.role === 'mid' ? 6.5 : 3.5);
+        const attackBias = (p.team === attackTeam) ? (teamDir * rolePush) : (-teamDir * 3.0);
+        const shiftX = this.ball.x * 0.46 + (this.isMultisport ? attackBias * 0.4 : attackBias);
+        const shiftY = this.ball.y * 0.30;
         const tx = clamp(p.homeX + shiftX, -this.halfLengthM * 0.85, this.halfLengthM * 0.85);
         const ty = clamp(p.homeY + shiftY, -this.halfWidthM * 0.82, this.halfWidthM * 0.82);
-        this._movePlayer(p, tx, ty, 3.3, dt);
+        this._movePlayer(p, tx, ty, 3.8, dt);
       }
     }
 
