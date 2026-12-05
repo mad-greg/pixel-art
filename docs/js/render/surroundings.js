@@ -1227,13 +1227,32 @@ export function createSurroundingsRenderer(opts = {}) {
   const activeWeatherKeyByMode = Object.create(null);
 
   // Tier 2 fitCollarCanvas (1 active mode+weatherKey)
+  // Bounded LRU caches (16 slots) for Tier 1 farCanvas and Tier 2A fitCollarCanvas
+  const FAR_LRU_MAX = 16;
+  const FIT_LRU_MAX = 16;
+  const farLru = new Map();
+  const fitCollarLru = new Map();
   let fitCollarCanvas = null;
   let fitCollarKey = '';
+  let farBufScratch = null;
+  let fitBufScratch = null;
 
   // Tier 2 lazy spatial collar chunk LRU (max 36 active canvas chunks; empty keys tracked separately)
   const collarCache = new Map();
   const emptyChunkKeys = new Set();
+  const chunkCanvasPool = [];
   let collarCacheKey = '';
+
+  function acquireChunkCanvas() {
+    if (chunkCanvasPool.length > 0) return chunkCanvasPool.pop();
+    return makeCanvas(CHUNK_SIZE, CHUNK_SIZE);
+  }
+
+  function releaseChunkCanvas(canvas) {
+    if (canvas && chunkCanvasPool.length < MAX_COLLAR_CHUNKS) {
+      chunkCanvasPool.push(canvas);
+    }
+  }
 
   // Reusable scratch buffers for 320x320 chunk synthesis & 4-level blur pyramid (zero per-chunk GC)
   let chunkScratch = null;
@@ -1257,7 +1276,53 @@ export function createSurroundingsRenderer(opts = {}) {
         farScratchCtx = farScratchCanvas.getContext('2d', { willReadFrequently: true });
       }
     }
-    return !!(farScratchCanvas && farScratchCtx);
+    if (!farBufScratch && farScratchCtx) {
+      const total = FAR_BUF_W * FAR_BUF_H;
+      farBufScratch = {
+        rBuf: new Float32Array(total),
+        gBuf: new Float32Array(total),
+        bBuf: new Float32Array(total),
+        tmpR: new Float32Array(total),
+        tmpG: new Float32Array(total),
+        tmpB: new Float32Array(total),
+        distArr: new Float32Array(total),
+        outImgData: farScratchCtx.createImageData(FAR_BUF_W, FAR_BUF_H),
+      };
+    }
+    return !!(farScratchCanvas && farScratchCtx && farBufScratch);
+  }
+
+  function ensureFitScratch(ctx) {
+    if (!fitBufScratch) {
+      const total = FIT_W * FIT_H;
+      const w2 = FIT_W >> 1;
+      const h2 = FIT_H >> 1;
+      const w3 = w2 >> 1;
+      const h3 = h2 >> 1;
+      fitBufScratch = {
+        distArr: new Float32Array(total),
+        lakeArr: new Uint8Array(total),
+        l0R: new Float32Array(total),
+        l0G: new Float32Array(total),
+        l0B: new Float32Array(total),
+        l1R: new Float32Array(total),
+        l1G: new Float32Array(total),
+        l1B: new Float32Array(total),
+        tmpR: new Float32Array(total),
+        tmpG: new Float32Array(total),
+        tmpB: new Float32Array(total),
+        l2R: new Float32Array(w2 * h2),
+        l2G: new Float32Array(w2 * h2),
+        l2B: new Float32Array(w2 * h2),
+        l3R: new Float32Array(w3 * h3),
+        l3G: new Float32Array(w3 * h3),
+        l3B: new Float32Array(w3 * h3),
+        outImgData: ctx ? ctx.createImageData(FIT_W, FIT_H) : null,
+      };
+    } else if (!fitBufScratch.outImgData && ctx) {
+      fitBufScratch.outImgData = ctx.createImageData(FIT_W, FIT_H);
+    }
+    return fitBufScratch;
   }
 
   function ensureChunkScratch() {
@@ -1341,26 +1406,61 @@ export function createSurroundingsRenderer(opts = {}) {
   }
 
   function clearTier2Caches() {
+    for (const v of collarCache.values()) {
+      if (v && v.canvas) releaseChunkCanvas(v.canvas);
+    }
     collarCache.clear();
     emptyChunkKeys.clear();
     collarCacheKey = '';
+    fitCollarLru.clear();
+    fitCollarCanvas = null;
     fitCollarKey = '';
+    farLru.clear();
+    for (const k of Object.keys(cache)) delete cache[k];
+    for (const k of Object.keys(activeWeatherKeyByMode)) delete activeWeatherKeyByMode[k];
   }
 
   // ==========================================================================
   // High-Res (1748x768) Top-Lip Surface Mask + Exact 2-Pass Euclidean SDF
   // ==========================================================================
 
-  function initSurfaceMask(dayOverviewImg, depthMgr = null, _animData = null) {
-    if (!isImageReady(dayOverviewImg)) return false;
+  function initSurfaceMask(dayOverviewImg, depthMgr = null, _animData = null, sharedHalfDay = null) {
+    if (!sharedHalfDay && !isImageReady(dayOverviewImg)) return false;
 
-    const sdfCanvas = makeCanvas(SDF_W, SDF_H);
-    if (!sdfCanvas) return false;
-    const sdfCtx = sdfCanvas.getContext('2d', { willReadFrequently: true });
-    sdfCtx.clearRect(0, 0, SDF_W, SDF_H);
-    sdfCtx.imageSmoothingEnabled = true;
-    sdfCtx.drawImage(dayOverviewImg, 0, 0, SDF_W, SDF_H);
-    const rgba = sdfCtx.getImageData(0, 0, SDF_W, SDF_H).data;
+    let rgba = null;
+    if (sharedHalfDay && sharedHalfDay.data && sharedHalfDay.w === SDF_W * 2 && sharedHalfDay.h === SDF_H * 2) {
+      // 2x2 box downsample from shared 3496x1536 buffer -> 1748x768 (zero GPU->CPU readback)
+      const src = sharedHalfDay.data;
+      const sw = sharedHalfDay.w;
+      const dst = new Uint8ClampedArray(SDF_W * SDF_H * 4);
+      for (let y = 0; y < SDF_H; y++) {
+        const sy0 = (y << 1) * sw;
+        const sy1 = sy0 + sw;
+        const dy = y * SDF_W;
+        for (let x = 0; x < SDF_W; x++) {
+          const sx = x << 1;
+          const p00 = (sy0 + sx) << 2;
+          const p10 = p00 + 4;
+          const p01 = (sy1 + sx) << 2;
+          const p11 = p01 + 4;
+          const o = (dy + x) << 2;
+          dst[o] = (src[p00] + src[p10] + src[p01] + src[p11] + 2) >> 2;
+          dst[o + 1] = (src[p00 + 1] + src[p10 + 1] + src[p01 + 1] + src[p11 + 1] + 2) >> 2;
+          dst[o + 2] = (src[p00 + 2] + src[p10 + 2] + src[p01 + 2] + src[p11 + 2] + 2) >> 2;
+          dst[o + 3] = 255;
+        }
+      }
+      rgba = dst;
+    } else {
+      if (!isImageReady(dayOverviewImg)) return false;
+      const sdfCanvas = makeCanvas(SDF_W, SDF_H);
+      if (!sdfCanvas) return false;
+      const sdfCtx = sdfCanvas.getContext('2d', { willReadFrequently: true });
+      sdfCtx.clearRect(0, 0, SDF_W, SDF_H);
+      sdfCtx.imageSmoothingEnabled = true;
+      sdfCtx.drawImage(dayOverviewImg, 0, 0, SDF_W, SDF_H);
+      rgba = sdfCtx.getImageData(0, 0, SDF_W, SDF_H).data;
+    }
 
     // Optional depthMgr.occMask (1 = 3D building/tree occluder, 0 = ground/cliff)
     const masks = (depthMgr && typeof depthMgr.getMasks === 'function') ? depthMgr.getMasks() : null;
@@ -1690,20 +1790,20 @@ export function createSurroundingsRenderer(opts = {}) {
     }
 
     const wNorm = normalizeWeatherSnap(buildOpts && buildOpts.weatherSnap);
-    if (cache[m] && cache[m].weatherKey === wNorm.key && !buildOpts.forceRebuild) {
-      return cache[m].canvas;
+    const farKey = `${m}|${wNorm.key}`;
+    if (!buildOpts.forceRebuild && farLru.has(farKey)) {
+      const hit = farLru.get(farKey);
+      farLru.delete(farKey);
+      farLru.set(farKey, hit);
+      cache[m] = hit;
+      activeWeatherKeyByMode[m] = wNorm.key;
+      return hit.canvas;
     }
 
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
     const pal = buildModeWeatherPalette(m, wNorm);
     const total = FAR_BUF_W * FAR_BUF_H;
-    const rBuf = new Float32Array(total);
-    const gBuf = new Float32Array(total);
-    const bBuf = new Float32Array(total);
-    const tmpR = new Float32Array(total);
-    const tmpG = new Float32Array(total);
-    const tmpB = new Float32Array(total);
-    const distArr = new Float32Array(total);
+    const { rBuf, gBuf, bBuf, tmpR, tmpG, tmpB, distArr, outImgData } = farBufScratch;
     const rgb = [0, 0, 0];
 
     for (let y = 0; y < FAR_BUF_H; y++) {
@@ -1714,6 +1814,14 @@ export function createSurroundingsRenderer(opts = {}) {
         const i = rowOff + x;
         const dM = sampleSdfM(u, v);
         distArr[i] = dM;
+
+        // Strictly outside radius=7 3-pass blur support of dM > 36m
+        if (maskReady && dM < -320) {
+          rBuf[i] = pal.hazeR;
+          gBuf[i] = pal.hazeG;
+          bBuf[i] = pal.hazeB;
+          continue;
+        }
 
         const isLake = synthContinuationPixel(u, v, Math.max(0, dM), pal, CORRIDORS, false, rgb);
         const mistT = computeMistT(Math.max(0, dM), isLake, pal);
@@ -1728,7 +1836,6 @@ export function createSurroundingsRenderer(opts = {}) {
 
     boxBlurRgbSeparable(rBuf, gBuf, bBuf, tmpR, tmpG, tmpB, FAR_BUF_W, FAR_BUF_H, FAR_BLUR_RADIUS, FAR_BLUR_PASSES);
 
-    const outImgData = farScratchCtx.createImageData(FAR_BUF_W, FAR_BUF_H);
     const outPixels = outImgData.data;
     for (let i = 0; i < total; i++) {
       const o = i * 4;
@@ -1745,7 +1852,22 @@ export function createSurroundingsRenderer(opts = {}) {
 
     farScratchCtx.putImageData(outImgData, 0, 0);
 
-    const outCanvas = (cache[m] && cache[m].canvas) ? cache[m].canvas : makeCanvas(FAR_OUT_W, FAR_OUT_H);
+    let outCanvas = null;
+    if (farLru.has(farKey)) {
+      outCanvas = farLru.get(farKey).canvas;
+      farLru.delete(farKey);
+    } else if (farLru.size >= FAR_LRU_MAX) {
+      const oldestKey = farLru.keys().next().value;
+      const oldest = farLru.get(oldestKey);
+      farLru.delete(oldestKey);
+      const evictedMode = oldestKey.split('|')[0];
+      if (cache[evictedMode] === oldest) {
+        delete cache[evictedMode];
+      }
+      outCanvas = (oldest && oldest.canvas) ? oldest.canvas : makeCanvas(FAR_OUT_W, FAR_OUT_H);
+    } else {
+      outCanvas = makeCanvas(FAR_OUT_W, FAR_OUT_H);
+    }
     if (!outCanvas) return null;
     const outCtx = outCanvas.getContext('2d');
     outCtx.clearRect(0, 0, FAR_OUT_W, FAR_OUT_H);
@@ -1755,7 +1877,9 @@ export function createSurroundingsRenderer(opts = {}) {
     }
     outCtx.drawImage(farScratchCanvas, 0, 0, FAR_OUT_W, FAR_OUT_H);
 
-    cache[m] = { weatherKey: wNorm.key, canvas: outCanvas };
+    const entry = { weatherKey: wNorm.key, canvas: outCanvas };
+    farLru.set(farKey, entry);
+    cache[m] = entry;
     activeWeatherKeyByMode[m] = wNorm.key;
     // fitCollarCanvas is built lazily in draw() ONLY when scale < FIT_LOD_MAX_SCALE (0.28)
     lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
@@ -1768,28 +1892,34 @@ export function createSurroundingsRenderer(opts = {}) {
 
   function ensureFitCollar(mode, wNorm) {
     const key = `${mode}|${wNorm.key}`;
-    if (fitCollarCanvas && fitCollarKey === key) return fitCollarCanvas;
+    if (fitCollarLru.has(key)) {
+      const hit = fitCollarLru.get(key);
+      fitCollarLru.delete(key);
+      fitCollarLru.set(key, hit);
+      fitCollarCanvas = hit;
+      fitCollarKey = key;
+      return hit;
+    }
 
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    if (!fitCollarCanvas) {
-      fitCollarCanvas = makeCanvas(FIT_W, FIT_H);
+    let targetCanvas = null;
+    if (fitCollarLru.size >= FIT_LRU_MAX) {
+      const oldestKey = fitCollarLru.keys().next().value;
+      targetCanvas = fitCollarLru.get(oldestKey);
+      fitCollarLru.delete(oldestKey);
+      if (fitCollarKey === oldestKey || fitCollarCanvas === targetCanvas) {
+        fitCollarCanvas = null;
+        fitCollarKey = '';
+      }
+    } else {
+      targetCanvas = makeCanvas(FIT_W, FIT_H);
     }
-    if (!fitCollarCanvas) return null;
-    const ctx = fitCollarCanvas.getContext('2d');
+    if (!targetCanvas) return null;
+    const ctx = targetCanvas.getContext('2d');
+    const sc = ensureFitScratch(ctx);
     const pal = buildModeWeatherPalette(mode, wNorm);
 
-    const total = FIT_W * FIT_H;
-    const distArr = new Float32Array(total);
-    const lakeArr = new Uint8Array(total);
-    const l0R = new Float32Array(total);
-    const l0G = new Float32Array(total);
-    const l0B = new Float32Array(total);
-    const l1R = new Float32Array(total);
-    const l1G = new Float32Array(total);
-    const l1B = new Float32Array(total);
-    const tmpR = new Float32Array(total);
-    const tmpG = new Float32Array(total);
-    const tmpB = new Float32Array(total);
+    const { distArr, lakeArr, l0R, l0G, l0B, l1R, l1G, l1B, tmpR, tmpG, tmpB, l2R, l2G, l2B, l3R, l3G, l3B, outImgData } = sc;
 
     const rgb = [0, 0, 0];
     for (let y = 0; y < FIT_H; y++) {
@@ -1802,12 +1932,15 @@ export function createSurroundingsRenderer(opts = {}) {
         distArr[i] = dM;
         const isLake = synthContinuationPixel(u, v, Math.max(0, dM), pal, CORRIDORS, false, rgb);
         lakeArr[i] = isLake ? 1 : 0;
-        l0R[i] = clampByte(rgb[0]);
-        l0G[i] = clampByte(rgb[1]);
-        l0B[i] = clampByte(rgb[2]);
-        l1R[i] = l0R[i];
-        l1G[i] = l0G[i];
-        l1B[i] = l0B[i];
+        const cr = clampByte(rgb[0]);
+        const cg = clampByte(rgb[1]);
+        const cb = clampByte(rgb[2]);
+        l0R[i] = cr;
+        l0G[i] = cg;
+        l0B[i] = cb;
+        l1R[i] = cr;
+        l1G[i] = cg;
+        l1B[i] = cb;
       }
     }
 
@@ -1816,22 +1949,16 @@ export function createSurroundingsRenderer(opts = {}) {
 
     const w2 = FIT_W >> 1;
     const h2 = FIT_H >> 1;
-    const l2R = new Float32Array(w2 * h2);
-    const l2G = new Float32Array(w2 * h2);
-    const l2B = new Float32Array(w2 * h2);
     downsample2x(l1R, l1G, l1B, FIT_W, FIT_H, l2R, l2G, l2B, w2, h2);
     boxBlurRgbSeparable(l2R, l2G, l2B, tmpR, tmpG, tmpB, w2, h2, 2, 2);
 
     const w3 = w2 >> 1;
     const h3 = h2 >> 1;
-    const l3R = new Float32Array(w3 * h3);
-    const l3G = new Float32Array(w3 * h3);
-    const l3B = new Float32Array(w3 * h3);
     downsample2x(l2R, l2G, l2B, w2, h2, l3R, l3G, l3B, w3, h3);
     boxBlurRgbSeparable(l3R, l3G, l3B, tmpR, tmpG, tmpB, w3, h3, 3, 2);
 
-    const outImgData = ctx.createImageData(FIT_W, FIT_H);
     const out = outImgData.data;
+    out.fill(0);
     const sA = [0, 0, 0];
     const sB = [0, 0, 0];
 
@@ -1886,9 +2013,11 @@ export function createSurroundingsRenderer(opts = {}) {
     }
 
     ctx.putImageData(outImgData, 0, 0);
+    fitCollarLru.set(key, targetCanvas);
+    fitCollarCanvas = targetCanvas;
     fitCollarKey = key;
     lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
-    return fitCollarCanvas;
+    return targetCanvas;
   }
 
   // ==========================================================================
@@ -1993,7 +2122,7 @@ export function createSurroundingsRenderer(opts = {}) {
     downsample2x(sc.l3R, sc.l3G, sc.l3B, s3, s3, sc.l4R, sc.l4G, sc.l4B, s4, s4);
     boxBlurRgbSeparable(sc.l4R, sc.l4G, sc.l4B, sc.tmpR, sc.tmpG, sc.tmpB, s4, s4, 1, 1);
 
-    const chunkCanvas = makeCanvas(CHUNK_SIZE, CHUNK_SIZE);
+    const chunkCanvas = acquireChunkCanvas();
     if (!chunkCanvas) return { empty: true, canvas: null };
     const cCtx = chunkCanvas.getContext('2d');
     const outImgData = sc.outImgData || cCtx.createImageData(CHUNK_SIZE, CHUNK_SIZE);
@@ -2098,8 +2227,10 @@ export function createSurroundingsRenderer(opts = {}) {
     if (collarCache.has(key)) collarCache.delete(key);
     collarCache.set(key, val);
     while (collarCache.size > MAX_COLLAR_CHUNKS) {
-      const oldest = collarCache.keys().next().value;
-      collarCache.delete(oldest);
+      const oldestKey = collarCache.keys().next().value;
+      const oldestVal = collarCache.get(oldestKey);
+      collarCache.delete(oldestKey);
+      if (oldestVal && oldestVal.canvas) releaseChunkCanvas(oldestVal.canvas);
     }
   }
 
@@ -2164,12 +2295,18 @@ export function createSurroundingsRenderer(opts = {}) {
 
     const m = normalizeMode(activeMode);
     const wNorm = normalizeWeatherSnap(activeWeather);
-    let entry = cache[m];
+    const stateKey = `${m}|${wNorm.key}`;
+    let entry = farLru.get(stateKey) || null;
     const srcImg = sourceImages[m] || fallbackImg;
 
-    if ((!entry || entry.weatherKey !== wNorm.key) && isImageReady(srcImg)) {
+    if (!entry && isImageReady(srcImg)) {
       buildForMode(m, srcImg, { weatherSnap: activeWeather });
-      entry = cache[m];
+      entry = farLru.get(stateKey) || null;
+    } else if (entry) {
+      farLru.delete(stateKey);
+      farLru.set(stateKey, entry);
+      cache[m] = entry;
+      activeWeatherKeyByMode[m] = wNorm.key;
     }
 
     if (!entry || !entry.canvas) {
@@ -2194,7 +2331,6 @@ export function createSurroundingsRenderer(opts = {}) {
     lastPendingChunks = 0;
 
     if (maskReady) {
-      const stateKey = `${m}|${wNorm.key}`;
       if (sc < FIT_LOD_MAX_SCALE) {
         activeLod = 'fit';
         const fitCanvas = ensureFitCollar(m, wNorm);
@@ -2211,8 +2347,11 @@ export function createSurroundingsRenderer(opts = {}) {
         const lod = sc >= 0.55 ? 'high' : 'med';
         activeLod = lod;
         if (collarCacheKey !== stateKey) {
+          for (const v of collarCache.values()) {
+            if (v && v.canvas) releaseChunkCanvas(v.canvas);
+          }
           collarCache.clear();
-          emptyChunkKeys.clear();
+          // NOTE: emptyChunkKeys depends strictly on static sdfDm geometry — never clear on mode/season/weather switch
           collarCacheKey = stateKey;
         }
 
@@ -2220,6 +2359,7 @@ export function createSurroundingsRenderer(opts = {}) {
           (drawOpts && drawOpts.syncBuild)
           || (typeof location !== 'undefined' && location.search && /[?&]t=/.test(location.search))
         );
+        const deferBuild = !syncBuild && !!(drawOpts && drawOpts.deferBuild);
         const chunkWorldPx = lod === 'high' ? 512 : 1024;
         const cx0 = Math.floor((vu0 * ww) / chunkWorldPx);
         const cx1 = Math.floor((vu1 * ww) / chunkWorldPx);
@@ -2227,7 +2367,23 @@ export function createSurroundingsRenderer(opts = {}) {
         const cy1 = Math.floor((vv1 * wh) / chunkWorldPx);
 
         let pal = null;
-        const maxBuild = syncBuild ? 1000 : MAX_CHUNKS_PER_FRAME_INTERACTIVE;
+        const maxBuild = syncBuild ? 1000 : (deferBuild ? 0 : MAX_CHUNKS_PER_FRAME_INTERACTIVE);
+
+        // If deferring chunk builds during active motion, draw cached fitCollarCanvas underneath as zero-cost fallback
+        if (deferBuild && fitCollarLru.has(stateKey)) {
+          const fallbackFit = fitCollarLru.get(stateKey);
+          if (fallbackFit) {
+            fitCollarLru.delete(stateKey);
+            fitCollarLru.set(stateKey, fallbackFit);
+            ctx2d.drawImage(
+              fallbackFit,
+              ox + FIT_U0 * ww * sc,
+              oy + FIT_V0 * wh * sc,
+              FIT_DU * ww * sc,
+              FIT_DV * wh * sc
+            );
+          }
+        }
 
         for (let cy = cy0; cy <= cy1; cy++) {
           for (let cx = cx0; cx <= cx1; cx++) {
@@ -2271,6 +2427,14 @@ export function createSurroundingsRenderer(opts = {}) {
     return true;
   }
 
+  function isMaskReady() {
+    return maskReady;
+  }
+
+  function getPendingCollarChunks() {
+    return lastPendingChunks;
+  }
+
   function getDebugState() {
     return {
       enabled: true,
@@ -2301,6 +2465,8 @@ export function createSurroundingsRenderer(opts = {}) {
     initSurfaceMask,
     buildForMode,
     draw,
+    isMaskReady,
+    getPendingCollarChunks,
     isInsideKilchberg,
     isPointInKilchberg: isInsideKilchberg,
     clampUvToKilchberg,

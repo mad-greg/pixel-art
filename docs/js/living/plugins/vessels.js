@@ -189,7 +189,14 @@ export function createVesselsPlugin() {
     if (ctx.shared) {
       ctx.shared.vesselSim = vesselSim;
     }
-    vesselSim.updateToTime(ctx.tSec, ctx.mode, ctx.depthMgr, ctx.clock, ctx.specs, ctx.weather);
+    if (vesselSim._lastUpdT !== ctx.tSec || vesselSim._lastUpdMode !== ctx.mode
+      || vesselSim._lastUpdClock !== ctx.clock || vesselSim._lastUpdWeather !== ctx.weather) {
+      vesselSim.updateToTime(ctx.tSec, ctx.mode, ctx.depthMgr, ctx.clock, ctx.specs, ctx.weather);
+      vesselSim._lastUpdT = ctx.tSec;
+      vesselSim._lastUpdMode = ctx.mode;
+      vesselSim._lastUpdClock = ctx.clock;
+      vesselSim._lastUpdWeather = ctx.weather;
+    }
     return vesselSim;
   }
 

@@ -119,9 +119,15 @@ export function createTileManager(opts = {}) {
   function drainQueue() {
     if (inflight.size >= MAX_INFLIGHT || queue.size === 0) return;
 
-    // Pick lowest-priority-number (highest urgency) items first
-    const candidates = Array.from(queue.values());
-    candidates.sort((a, b) => a.priority - b.priority);
+    const avail = MAX_INFLIGHT - inflight.size;
+    let candidates;
+    if (queue.size <= avail) {
+      candidates = Array.from(queue.values());
+    } else {
+      // Pick lowest-priority-number (highest urgency) items first
+      candidates = Array.from(queue.values());
+      candidates.sort((a, b) => a.priority - b.priority);
+    }
 
     for (let i = 0; i < candidates.length && inflight.size < MAX_INFLIGHT; i++) {
       const req = candidates[i];
@@ -308,7 +314,11 @@ export function createTileManager(opts = {}) {
                 (r * z1ts + entry.height) / z1.height,
               )
               : null;
-            drawSingleTile(ctx, entry, tx0, ty0, tw, th, false, alpha, tImg);
+            if (tImg === false) {
+              crossfading = true;
+            } else {
+              drawSingleTile(ctx, entry, tx0, ty0, tw, th, false, alpha, tImg);
+            }
           }
         }
       }
@@ -379,7 +389,11 @@ export function createTileManager(opts = {}) {
                   (r * z1ts + zEntry.height) / z1.height,
                 )
                 : null;
-              drawSingleTile(ctx, zEntry, tx0, ty0, tw, th, false, 1, zImg);
+              if (zImg === false) {
+                crossfading = true;
+              } else {
+                drawSingleTile(ctx, zEntry, tx0, ty0, tw, th, false, 1, zImg);
+              }
             }
           }
         }
@@ -407,7 +421,11 @@ export function createTileManager(opts = {}) {
             (r * ts + entry.height) / mf.height,
           )
           : null;
-        drawSingleTile(ctx, entry, tx0, ty0, tw, th, snapInt, alpha, tImg);
+        if (tImg === false) {
+          crossfading = true;
+        } else {
+          drawSingleTile(ctx, entry, tx0, ty0, tw, th, snapInt, alpha, tImg);
+        }
       }
 
       // Bounded velocity-directed prefetch (only when moving moderately, <= 4 tiles ahead)
@@ -509,6 +527,72 @@ export function createTileManager(opts = {}) {
     };
   }
 
+  function isViewportCovered(view, modeOverride = null, isTileReadyFn = null) {
+    const mode = modeOverride || activeMode;
+    const mf = manifests[mode];
+    if (!mf || !mf.width || !mf.height || !mf.cols || !mf.rows) return false;
+    const {
+      width: canvasW,
+      height: canvasH,
+      offsetX,
+      offsetY,
+      scale,
+      worldW,
+      worldH,
+      overview,
+      fixedAnimTime = null,
+      nowMs = performance.now(),
+    } = view;
+    if (canvasW <= 0 || canvasH <= 0 || scale <= 0) return false;
+    // World bounds must cover 100% of the viewport (no exposed surroundings/backdrop)
+    if (offsetX > 0 || offsetY > 0 || (offsetX + worldW * scale) < canvasW || (offsetY + worldH * scale) < canvasH) {
+      return false;
+    }
+    const ovWidth = overview ? (overview.naturalWidth || overview.width || 0) : 0;
+    const needTiles = (!overview || (worldW * scale) > ovWidth * 0.98);
+    if (!needTiles) return false;
+
+    const z1 = (mf.z1 && mf.z1.width && mf.z1.height && mf.z1.cols && mf.z1.rows) ? mf.z1 : null;
+    const useZ1 = !!(z1 && (worldW * scale) <= z1.width * 1.05);
+    const noFade = (fixedAnimTime !== null || CROSSFADE_MS <= 0);
+
+    if (useZ1) {
+      const z1ts = z1.tileSize || 1024;
+      const scaleX = worldW / z1.width;
+      const scaleY = worldH / z1.height;
+      const c0 = Math.max(0, Math.floor((-offsetX / (scale * scaleX)) / z1ts));
+      const c1 = Math.min(z1.cols - 1, Math.floor(((canvasW - offsetX) / (scale * scaleX)) / z1ts));
+      const r0 = Math.max(0, Math.floor((-offsetY / (scale * scaleY)) / z1ts));
+      const r1 = Math.min(z1.rows - 1, Math.floor(((canvasH - offsetY) / (scale * scaleY)) / z1ts));
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          const key = `${mode}:z1:${c}_${r}`;
+          const entry = cache.get(key);
+          if (!entry) return false;
+          if (!noFade && (nowMs - entry.readyAtMs) < CROSSFADE_MS) return false;
+          if (isTileReadyFn && !isTileReadyFn(key)) return false;
+        }
+      }
+      return true;
+    }
+
+    const ts = mf.tileSize;
+    const c0 = Math.max(0, Math.floor((-offsetX / scale) / ts));
+    const c1 = Math.min(mf.cols - 1, Math.floor(((canvasW - offsetX) / scale) / ts));
+    const r0 = Math.max(0, Math.floor((-offsetY / scale) / ts));
+    const r1 = Math.min(mf.rows - 1, Math.floor(((canvasH - offsetY) / scale) / ts));
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const key = `${mode}:l2:${c}_${r}`;
+        const entry = cache.get(key);
+        if (!entry) return false;
+        if (!noFade && (nowMs - entry.readyAtMs) < CROSSFADE_MS) return false;
+        if (isTileReadyFn && !isTileReadyFn(key)) return false;
+      }
+    }
+    return true;
+  }
+
   function getStats() {
     return {
       cacheSize: cache.size,
@@ -522,6 +606,7 @@ export function createTileManager(opts = {}) {
     setMode,
     setManifest,
     drawTiles,
+    isViewportCovered,
     getTileImage,
     getStats,
     clearAll,

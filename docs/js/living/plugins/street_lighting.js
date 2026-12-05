@@ -884,10 +884,17 @@ export function createStreetLightingPlugin(opts = {}) {
     if (!trafficSim || typeof trafficSim.getDrawableVehicles !== 'function') return;
 
     let drawables;
-    try {
-      drawables = trafficSim.getDrawableVehicles(ctx.worldW, ctx.worldH, ctx.wScale);
-    } catch {
-      return;
+    const sharedVeh = ctx.shared && ctx.shared._frameDrawableVehicles;
+    if (sharedVeh && sharedVeh.tSec === ctx.tSec && sharedVeh.mode === ctx.mode
+      && sharedVeh.worldW === ctx.worldW && sharedVeh.worldH === ctx.worldH
+      && sharedVeh.wScale === ctx.wScale) {
+      drawables = sharedVeh.data;
+    } else {
+      try {
+        drawables = trafficSim.getDrawableVehicles(ctx.worldW, ctx.worldH, ctx.wScale);
+      } catch {
+        return;
+      }
     }
     if (!drawables || typeof drawables !== 'object') return;
 
@@ -1378,6 +1385,10 @@ export function createStreetLightingPlugin(opts = {}) {
         bakeShadowCasters(ctx.meta || null);
       }
       refreshState(ctx);
+      this._lastRefreshT = ctx.tSec;
+      this._lastRefreshMode = ctx.mode;
+      this._lastRefreshClock = ctx.clock;
+      this._lastRefreshWeather = ctx.weather;
       publishTelemetry(ctx);
     },
 
@@ -1396,7 +1407,14 @@ export function createStreetLightingPlugin(opts = {}) {
       if (cachedMetaRef !== (ctx.meta || null)) {
         bakeShadowCasters(ctx.meta || null);
       }
-      refreshState(ctx);
+      if (this._lastRefreshT !== ctx.tSec || this._lastRefreshMode !== ctx.mode
+        || this._lastRefreshClock !== ctx.clock || this._lastRefreshWeather !== ctx.weather) {
+        refreshState(ctx);
+        this._lastRefreshT = ctx.tSec;
+        this._lastRefreshMode = ctx.mode;
+        this._lastRefreshClock = ctx.clock;
+        this._lastRefreshWeather = ctx.weather;
+      }
 
       const s = Number.isFinite(ctx.s) ? ctx.s : 1;
       const visU0 = Number.isFinite(ctx.visU0) ? ctx.visU0 : 0;
@@ -1404,7 +1422,7 @@ export function createStreetLightingPlugin(opts = {}) {
       const visV0 = Number.isFinite(ctx.visV0) ? ctx.visV0 : 0;
       const visV1 = Number.isFinite(ctx.visV1) ? ctx.visV1 : 1;
 
-      // 1. Dynamic sun-angle directional shadows (daylight only)
+      // 1. Lightweight UV-only count for daytime sun-shadow telemetry (no-op groundShadowDrawable omitted from ground_y sort)
       visShadCount = 0;
       if (currentState.shadowIntensity > 0.02 && s >= minShadowLod && casterCount > 0) {
         const padU = 0.015;
@@ -1417,17 +1435,7 @@ export function createStreetLightingPlugin(opts = {}) {
         for (let i = 0; i < casterCount; i++) {
           const u = casterU[i];
           const v = casterV[i];
-          if (u < u0 || u > u1 || v < v0 || v > v1) continue;
-          const sx = ctx.toX(u);
-          const sy = ctx.toY(v);
-          if (!Number.isFinite(sx) || !Number.isFinite(sy) || !ctx.inView(sx, sy, 96)) continue;
-
-          if (visShadCount >= visShadCap) growVisShads(visShadCount + 1);
-          const idx = visShadCount++;
-          visShadX[idx] = sx;
-          visShadY[idx] = sy;
-          visShadH[idx] = casterH[i];
-          visShadW[idx] = casterHalfW[i];
+          if (u >= u0 && u <= u1 && v >= v0 && v <= v1) visShadCount++;
         }
       }
 
@@ -1472,10 +1480,7 @@ export function createStreetLightingPlugin(opts = {}) {
 
       publishTelemetry(ctx);
 
-      const hasGround = visShadCount > 0;
       const hasOverlay = visLampCount > 0 || visVehCount > 0 || visTrCount > 0;
-      if (hasGround && hasOverlay) return bothList;
-      if (hasGround) return groundOnlyList;
       if (hasOverlay) return overlayOnlyList;
       return emptyList;
     },

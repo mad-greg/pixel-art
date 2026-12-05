@@ -441,6 +441,9 @@ export function createTrafficPlugin() {
       counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
 
       const veh = trafficSim.getDrawableVehicles(worldW, worldH, wScale);
+      if (ctx.shared) {
+        ctx.shared._frameDrawableVehicles = { tSec, mode, worldW, worldH, wScale, data: veh };
+      }
       if (!veh) {
         cachedInspectables = inspectables;
         return drawables;

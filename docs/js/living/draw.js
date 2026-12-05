@@ -90,16 +90,20 @@ export function blitGlow(ctx, x, y, radius, colorKey = 'warm', alpha = 0.42, rad
 
   const sprite = getOrCreateGlowSprite(colorKey);
   if (sprite) {
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    const a = Math.max(0, Math.min(1, alpha));
     if (rotRad) {
+      ctx.save();
+      ctx.globalAlpha = a;
       ctx.translate(x, y);
       ctx.rotate(rotRad);
       ctx.drawImage(sprite, -rx, -ry, rx * 2, ry * 2);
+      ctx.restore();
     } else {
+      const prevAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = a;
       ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+      ctx.globalAlpha = prevAlpha;
     }
-    ctx.restore();
     return;
   }
 

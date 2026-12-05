@@ -106,11 +106,19 @@ function buildTileableNoiseLUT(size, lattice, seed) {
   return lut;
 }
 
-// Precomputed tileable smooth noise LUTs (0 per-pixel hash/interp overhead)
-const NOISE_MACRO = buildTileableNoiseLUT(512, 4, 0x31a5);   // ~128px organic drifts / groves
-const NOISE_MESO  = buildTileableNoiseLUT(512, 16, 0x73c1);  // ~32px organic lobes / foliage hues
-const NOISE_CROWN = buildTileableNoiseLUT(512, 10, 0x51a7);  // ~51px tree-crown / blossom clusters
-const NOISE_FINE  = buildTileableNoiseLUT(256, 20, 0x417a);  // ~13px fine organic petal/drift edge detail
+// Lazily computed tileable smooth noise LUTs (0 ms at ES module import / Summer boot)
+let NOISE_MACRO = null;
+let NOISE_MESO = null;
+let NOISE_CROWN = null;
+let NOISE_FINE = null;
+
+function ensureNoiseLuts() {
+  if (NOISE_MACRO) return;
+  NOISE_MACRO = buildTileableNoiseLUT(512, 4, 0x31a5);   // ~128px organic drifts / groves
+  NOISE_MESO  = buildTileableNoiseLUT(512, 16, 0x73c1);  // ~32px organic lobes / foliage hues
+  NOISE_CROWN = buildTileableNoiseLUT(512, 10, 0x51a7);  // ~51px tree-crown / blossom clusters
+  NOISE_FINE  = buildTileableNoiseLUT(256, 20, 0x417a);  // ~13px fine organic petal/drift edge detail
+}
 
 /**
  * Fallback blue-water RGB heuristic matching docs/js/render/depth.js.
@@ -364,13 +372,85 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
   let lastSnowBucket = 0;
   let lastMode = 'day';
 
-  // Separate bounded LRU caches for tiles (56 slots), overview (6 slots), and pre-downscaled overview base (4 slots)
-  const TILE_CACHE_MAX = 56;
+  // Separate bounded LRU caches for tiles (128 slots matching tileMgr), overview (16 slots), and pre-downscaled overview base (4 slots)
+  const TILE_CACHE_MAX = 128;
   const tileCache = new Map();
-  const OVERVIEW_CACHE_MAX = 6;
+  const tileCanvasPool = [];
+  const OVERVIEW_CACHE_MAX = 16;
   const overviewCache = new Map();
   const OV_BASE_CACHE_MAX = 4;
   const ovBaseCache = new Map();
+
+  let _pendingDayImg = null;
+  let _pendingMasks = null;
+  let _pendingSharedHalfDay = null;
+
+  let _cachedMaskRef = null;
+  let _cachedMaskResult = null;
+  const _xLutScratch = {
+    cap: 0,
+    uArr: null,
+    wxWorldArr: null,
+    bxBitArr: null,
+    surfXArr: null,
+    occXArr: null,
+    waterXArr: null,
+  };
+
+  function ensureXLutScratch(w) {
+    if (_xLutScratch.cap < w) {
+      const cap = Math.max(w, 1024);
+      _xLutScratch.cap = cap;
+      _xLutScratch.uArr = new Float64Array(cap);
+      _xLutScratch.wxWorldArr = new Int32Array(cap);
+      _xLutScratch.bxBitArr = new Uint8Array(cap);
+      _xLutScratch.surfXArr = new Int32Array(cap);
+      _xLutScratch.occXArr = new Int32Array(cap);
+      _xLutScratch.waterXArr = new Int32Array(cap);
+    }
+    return _xLutScratch;
+  }
+
+  function acquireTileCanvas(w, h) {
+    for (let i = tileCanvasPool.length - 1; i >= 0; i--) {
+      const c = tileCanvasPool[i];
+      if (c.width === w && c.height === h) {
+        tileCanvasPool.splice(i, 1);
+        return c;
+      }
+    }
+    if (tileCanvasPool.length > 0) {
+      const c = tileCanvasPool.pop();
+      c.width = w;
+      c.height = h;
+      return c;
+    }
+    const c = makeCanvas(w, h);
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function releaseTileCanvas(c) {
+    if (c && tileCanvasPool.length < 16) {
+      tileCanvasPool.push(c);
+    }
+  }
+
+  function resolveMasksCached(masks) {
+    if (!masks) return resolveMaskAccessors(null);
+    if (_cachedMaskRef === masks && _cachedMaskResult) {
+      const raw = typeof masks.getMasks === 'function' ? masks.getMasks() : masks;
+      if (raw && raw.waterMask === _cachedMaskResult.waterMask
+        && raw.occMask === _cachedMaskResult.occMask
+        && raw.depthU16 === _cachedMaskResult.depthU16) {
+        return _cachedMaskResult;
+      }
+    }
+    _cachedMaskRef = masks;
+    _cachedMaskResult = resolveMaskAccessors(masks);
+    return _cachedMaskResult;
+  }
 
   async function prewarmOverview(key, srcImg) {
     if (!key || !srcImg) return false;
@@ -420,30 +500,58 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     }
   }
 
-  function initFromDayImage(dayImg, masks = null) {
+  /**
+   * Bind day overview for lazy live-summer initialization (0 ms at boot; computes surfaceClass on first non-summer/snow use).
+   */
+  function bindDayImage(dayImg, masks = null, sharedHalfDay = null) {
+    if (!dayImg && !sharedHalfDay) return false;
+    _pendingDayImg = dayImg || null;
+    _pendingMasks = masks || null;
+    _pendingSharedHalfDay = sharedHalfDay || null;
+    ready = true;
+    return true;
+  }
+
+  function initFromDayImage(dayImg, masks = null, sharedHalfDay = null) {
     ready = false;
     surfaceClass = null;
     tileCache.clear();
     overviewCache.clear();
+    _pendingDayImg = null;
+    _pendingMasks = null;
+    _pendingSharedHalfDay = null;
 
-    if (!dayImg) return false;
-    const srcW = dayImg.naturalWidth || dayImg.width || 0;
-    const srcH = dayImg.naturalHeight || dayImg.height || 0;
+    let srcW = dayImg ? (dayImg.naturalWidth || dayImg.width || 0) : 0;
+    let srcH = dayImg ? (dayImg.naturalHeight || dayImg.height || 0) : 0;
+    if (srcW <= 0 && sharedHalfDay && sharedHalfDay.w > 0) srcW = sharedHalfDay.w * 2;
+    if (srcH <= 0 && sharedHalfDay && sharedHalfDay.h > 0) srcH = sharedHalfDay.h * 2;
     if (srcW <= 0 || srcH <= 0) return false;
 
     const scale = Math.min(1, maxWidth / srcW, maxHeight / srcH);
     const w = Math.min(maxWidth, Math.max(1, Math.round(srcW * scale)));
     const h = Math.min(maxHeight, Math.max(1, Math.round(srcH * scale)));
 
-    const sampleCanvas = makeCanvas(w, h);
-    sampleCanvas.width = w;
-    sampleCanvas.height = h;
-    const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
-    if (!sampleCtx) return false;
+    let rgba = null;
+    let sampleCanvas = null;
 
-    sampleCtx.drawImage(dayImg, 0, 0, w, h);
-    const imgData = sampleCtx.getImageData(0, 0, w, h);
-    const rgba = imgData.data;
+    if (sharedHalfDay && sharedHalfDay.data && sharedHalfDay.w === w && sharedHalfDay.h === h) {
+      rgba = sharedHalfDay.data;
+      sampleCanvas = sharedHalfDay.canvas || dayImg;
+    } else {
+      const drawSrc = (sharedHalfDay && sharedHalfDay.canvas && sharedHalfDay.w >= w && sharedHalfDay.h >= h)
+        ? sharedHalfDay.canvas
+        : dayImg;
+      if (!drawSrc) return false;
+      sampleCanvas = makeCanvas(w, h);
+      sampleCanvas.width = w;
+      sampleCanvas.height = h;
+      const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+      if (!sampleCtx) return false;
+
+      sampleCtx.drawImage(drawSrc, 0, 0, w, h);
+      const imgData = sampleCtx.getImageData(0, 0, w, h);
+      rgba = imgData.data;
+    }
 
     const surf = new Uint8Array(w * h);
     const m = resolveMaskAccessors(masks);
@@ -636,6 +744,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     u1 = 1,
     v1 = 1,
     masks = null,
+    opts = null,
   ) {
     if (!srcImg) return srcImg;
     const normSeason = VALID_SEASONS.has(season) ? season : 'summer';
@@ -650,6 +759,12 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       lastSnowBucket = 0;
       lastMode = mode;
       return srcImg;
+    }
+
+    // Lazily build noise LUTs & day surfaceClass on first non-summer/snow use
+    ensureNoiseLuts();
+    if (!surfaceClass && (_pendingDayImg || _pendingSharedHalfDay)) {
+      initFromDayImage(_pendingDayImg, _pendingMasks || masks, _pendingSharedHalfDay);
     }
 
     const srcW = srcImg.naturalWidth || srcImg.width || 0;
@@ -675,6 +790,19 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       return cached;
     }
 
+    // Interactive per-frame miss budget: defer additional tile misses to next rAF
+    if (!isOverview && opts && opts.budget) {
+      const b = opts.budget;
+      if (b.misses >= b.maxMisses || (b.misses > 0 && b.spentMs >= b.maxMs)) {
+        b.deferred = true;
+        return false;
+      }
+    }
+
+    const missT0 = (!isOverview && opts && opts.budget && typeof performance !== 'undefined')
+      ? performance.now()
+      : 0;
+
     // Overview scales down to bounded dimensions (~1024x450); z1/l2 tiles stay native 1:1
     let w = srcW;
     let h = srcH;
@@ -684,9 +812,9 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       h = Math.max(1, Math.round(srcH * ovScale));
     }
 
-    const c = makeCanvas(w, h);
-    c.width = w;
-    c.height = h;
+    const c = isOverview ? makeCanvas(w, h) : acquireTileCanvas(w, h);
+    if (c.width !== w) c.width = w;
+    if (c.height !== h) c.height = h;
     const gctx = c.getContext('2d', { willReadFrequently: true });
     if (!gctx) return srcImg;
 
@@ -712,7 +840,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     }
     const data = imgData.data;
 
-    const m = resolveMaskAccessors(masks);
+    const m = resolveMasksCached(masks);
     if (m.hasDirectMasks) hasDirectMasks = true;
 
     const wm = m.waterMask;
@@ -758,13 +886,15 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     const hasPartialSnow = cov > 0.02 && cov <= 0.50;
     const hasFullSnow = cov > 0.50;
 
-    // Precompute X-axis coordinate lookup tables once per tile/overview (eliminates per-pixel floor/clamp)
-    const uArr = (!om && m.hasOccMask) || (!wm && m.hasWaterMask) ? new Float64Array(w) : null;
-    const wxWorldArr = new Int32Array(w);
-    const bxBitArr = new Uint8Array(w);
-    const surfXArr = surfMap ? new Int32Array(w) : null;
-    const occXArr = om ? new Int32Array(w) : null;
-    const waterXArr = wm ? new Int32Array(w) : null;
+    // Reuse pre-allocated X-axis coordinate lookup tables (zero typed-array allocation per tile)
+    const xlut = ensureXLutScratch(w);
+    const needUArr = (!om && m.hasOccMask) || (!wm && m.hasWaterMask);
+    const uArr = needUArr ? xlut.uArr : null;
+    const wxWorldArr = xlut.wxWorldArr;
+    const bxBitArr = xlut.bxBitArr;
+    const surfXArr = surfMap ? xlut.surfXArr : null;
+    const occXArr = om ? xlut.occXArr : null;
+    const waterXArr = wm ? xlut.waterXArr : null;
     for (let x = 0; x < w; x++) {
       const u = u0 + ((x + 0.5) * invW) * du;
       if (uArr) uArr[x] = u;
@@ -1212,10 +1342,33 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
 
     if (cache.size >= cacheMax) {
       const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
+      if (oldest !== undefined) {
+        const evicted = cache.get(oldest);
+        cache.delete(oldest);
+        if (!isOverview && evicted) releaseTileCanvas(evicted);
+      }
     }
     cache.set(cacheKey, c);
+
+    if (!isOverview && opts && opts.budget) {
+      opts.budget.misses++;
+      if (missT0 > 0 && typeof performance !== 'undefined') {
+        opts.budget.spentMs += (performance.now() - missT0);
+      }
+    }
+
     return c;
+  }
+
+  function isTileCached(key, season = 'summer', snowCover = 0, lightingMode = 'day') {
+    const normSeason = VALID_SEASONS.has(season) ? season : 'summer';
+    const covRaw = (typeof snowCover === 'number' && Number.isFinite(snowCover))
+      ? Math.max(0, Math.min(1, snowCover))
+      : 0;
+    if (normSeason === 'summer' && covRaw <= 0.02) return true;
+    const mode = (lightingMode === 'sunset' || lightingMode === 'night') ? lightingMode : 'day';
+    const snowBucket = covRaw > 0.02 ? Math.max(1, Math.round(covRaw * 20)) : 0;
+    return tileCache.has(`${key}|${normSeason}|${snowBucket}|${mode}`);
   }
 
   /**
@@ -1246,11 +1399,13 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
 
   return {
     initFromDayImage,
+    bindDayImage,
     buildMasks: initFromDayImage,
     prewarmOverview,
     draw,
     getSeasonalTile,
     getSnowTile,
+    isTileCached,
     getDebugState,
   };
 }

@@ -106,7 +106,7 @@ export function createLivingContext(opts = {}) {
   return ctx;
 }
 
-export function updateContextTime(ctx, tSec, dt, mode, clockSnapshot = undefined) {
+export function updateContextTime(ctx, tSec, dt, mode, clockSnapshot = undefined, weatherSnapshot = undefined) {
   const safeT = Number.isFinite(tSec) ? tSec : 0;
   const safeDt = Number.isFinite(dt) ? dt : 0.016;
   const normMode = (mode === 'night' || mode === 'sunset') ? mode : 'day';
@@ -120,7 +120,10 @@ export function updateContextTime(ctx, tSec, dt, mode, clockSnapshot = undefined
   } else if (ctx._clockSource && typeof ctx._clockSource.sample === 'function') {
     ctx.clock = ctx._clockSource.sample(Date.now(), safeT);
   }
-  if (ctx._weatherSource && typeof ctx._weatherSource.getSnapshot === 'function') {
+  if (weatherSnapshot !== undefined) {
+    ctx.weather = weatherSnapshot;
+    if (ctx.shared) ctx.shared.weather = weatherSnapshot;
+  } else if (ctx._weatherSource && typeof ctx._weatherSource.getSnapshot === 'function') {
     const wSnap = ctx._weatherSource.getSnapshot(ctx.clock);
     ctx.weather = wSnap;
     if (ctx.shared) ctx.shared.weather = wSnap;
@@ -175,11 +178,7 @@ export function updateContextFrame(ctx, params) {
   ctx.wScale = (ctx.worldW / Math.max(1, masterW)) * ctx.resFactor;
   ctx.fixedAnimTime = fixedAnimTime;
 
-  updateContextTime(ctx, tSec, dt, mode, clock);
-  if (weather !== undefined) {
-    ctx.weather = weather;
-    if (ctx.shared) ctx.shared.weather = weather;
-  }
+  updateContextTime(ctx, tSec, dt, mode, clock, weather);
 
   const safeCam = cam || DEFAULT_CAM;
   ctx.cam = safeCam;

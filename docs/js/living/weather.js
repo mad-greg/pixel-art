@@ -473,8 +473,17 @@ export function createWeatherService(options = {}) {
     return seasonFromMonth(getZurichMonth(nowMs()));
   }
 
+  let _cachedSnapKey = '';
+  let _cachedSnapRecord = null;
+  let _cachedSnap = null;
+
   function getSnapshot(clockSnap = null) {
     const season = resolveSeason(clockSnap);
+    const snapKey = `${season}|${seasonMode}|${weatherMode}`;
+    if (_cachedSnap && _cachedSnapKey === snapKey && _cachedSnapRecord === liveRecord) {
+      return _cachedSnap;
+    }
+
     const hasSeasonOverride = seasonMode !== 'auto';
     const hasWeatherOverride = weatherMode !== 'live';
 
@@ -540,7 +549,9 @@ export function createWeatherService(options = {}) {
     const wetness = computeWetness(condition, precipMm);
     const precipIntensity = computePrecipIntensity(condition, precipMm, snowfallCm);
 
-    return {
+    _cachedSnapKey = snapKey;
+    _cachedSnapRecord = liveRecord;
+    _cachedSnap = {
       condition,
       season,
       seasonMode,
@@ -559,6 +570,7 @@ export function createWeatherService(options = {}) {
       fetchedAtMs,
       source,
     };
+    return _cachedSnap;
   }
 
   function dispose() {

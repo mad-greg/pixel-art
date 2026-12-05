@@ -8,8 +8,20 @@
   <meta name="description" content="Ultra-high-fidelity 90s 3D isometric pixel-art diorama of Kilchberg (ZH), Switzerland, built from official swisstopo 0.5m LiDAR, 1,890 LOD2 3D buildings, and 10cm SWISSIMAGE aerial textures." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" /></noscript>
   <link rel="stylesheet" href="styles.css?v=15.0" />
+  <link rel="modulepreload" href="app.js?v=15.0" />
+  <link rel="modulepreload" href="js/tiles.js" />
+  <link rel="modulepreload" href="js/camera.js" />
+  <link rel="modulepreload" href="js/render/depth.js" />
+  <link rel="modulepreload" href="js/render/surroundings.js" />
+  <link rel="modulepreload" href="js/render/seasons.js" />
+  <link rel="modulepreload" href="js/living/index.js" />
+  <link rel="modulepreload" href="js/living/engine.js" />
+  <link rel="modulepreload" href="js/living/plugins/index.js" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=15.0" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=15.0" as="fetch" crossorigin />
 </head>
 <body>
   <header class="topbar" id="topbar">

@@ -127,3 +127,31 @@ export const VALID_SEASON_MODES  = new Set(['auto', 'spring', 'summer', 'autumn'
   - `tests/run_e2e.py` (register new suite)
 - **M3 (Final Milestone)**:
   - Targeted visual polish edits across `docs/js/render/seasons.js`, `docs/js/living/plugins/weather.js`, `docs/js/living/plugins/atmosphere.js`, `docs/js/render/surroundings.js` based on visual contact-sheet inspection & Tier 5 adversarial findings.
+
+---
+
+# Project Extension: v17 Performance Optimization (Zero Quality Degradation)
+
+## Feature Inventory (v17)
+Every Survey feature from `explorer_survey_1`, `explorer_survey_2`, and `explorer_survey_3` is assigned a milestone (0 unassigned).
+
+| # | Feature | Description | Milestone | Source |
+|---|---------|-------------|-----------|--------|
+| F11 | Loading & Startup Pipeline Optimization | Staged 3-phase progressive live boot (preserving synchronous `/?t=` E2E parity), Web Worker `loadDepthMap()` (`createImageBitmap` + `OffscreenCanvas` + transferable buffers), single shared `3496×1536` `diorama_day.webp` readback across `buildWaterMask`/`initSurfaceMask`/`initFromDayImage`, lazy `buildTileableNoiseLUT` & lazy live-summer `initFromDayImage`, `<link rel="modulepreload">` / `<link rel="preload">` / non-blocking Google Fonts in `docs/index.html`, `createImageBitmap` overview decode + idle-gated other-mode preloading | M_PERF_1 | survey_1, survey_3 |
+| F12 | Time-Budgeted Seasonal Tile Shading & Tile Streamer | Pool scratch canvas & X-LUT typed arrays in `seasons.js`; raise `TILE_CACHE_MAX` from 56 to 128; cap interactive (`fixedAnimTime === null`) `getSeasonalTile()` misses to 1 tile/frame with Z1/overview fallback + `scheduleDraw()` (keeping `?t=` 100% synchronous); add `tileMgr.isViewportCovered()` to skip redundant overview/backdrop overdraw; optimize `drainQueue()` | M_PERF_1 | survey_1, survey_2, survey_3 |
+| F13 | Surroundings Synthesis, LRU Caching & Motion Gating | Add bounded LRU caches (6–9 slots) for `fitCollarCanvas` and `farCanvas` in `surroundings.js`; reuse scratch `Float32Array` buffers; skip `synthContinuationPixel()` in `ensureFitCollar()` for `dM < -24` or `dM > 96`; preserve geometric `emptyChunkKeys` across mode/season/weather switches; motion-gate `buildCollarChunk()` during active interactive pan/zoom (`syncBuild` for `?t=`); pool evicted chunk canvases; add lightweight `isMaskReady()`/`getPendingCollarChunks()` getters | M_PERF_1 | survey_2, survey_3 |
+| F14 | Weather Fog/Snow & Glow Canvas State Optimization | Bake unit-alpha Bayer patterns in `docs/js/living/plugins/weather.js` (`getBayerPattern`) and apply `globalAlpha = bA` in `fillBayerBand()` (zero gradients, zero `Math.random()`); batch Snow Plane 1 & Plane 2 `fillStyle` switches (580 -> 4); fast-path `blitGlow()` in `docs/js/living/draw.js` when `rotRad === 0` | M_PERF_1 | survey_2, survey_3 |
+| F15 | Time-of-Day, Clock/Weather, Input & LivingEngine Steady-State Optimization | Cache Zurich TZ offset in `clock.js` (1000ms); single `clockSnap`/`weatherSnap` per frame; coalesce `#clock-scrub` `input` events; cache `viewportRect`/`minimapRect` in `resizeViewport()`; dirty-check `updatePins()`; lazy `p95FrameMs`; X-LUT + `Uint32Array` in `depth.js:drawDepthMasked()` (preserving all M1 depth invariants); lazy `_refreshLivingCounts()`, shared `getDrawableVehicles()`, guard duplicate `vesselSim.updateToTime()` / `street_lighting.refreshState()`, remove no-op `groundShadowDrawable` push | M_PERF_1 | survey_2, survey_3 |
+| F16 | Before/After Perf Benchmark, 12-State Visual Parity & Live Deployment | Create `tests/perf_benchmark.mjs` measuring cold load (TTFF/TTI), pan/scroll FPS & p95, zoom FPS & p95, time-of-day switch latency, season/weather switch latency, and 12-state deterministic PNG pixel parity (`/?t=10` `maxAbsDiff === 0`, others `<= 1`); capture unmodified `cd2412d` baseline; verify after-optimization speedup + 100% E2E pass (17 suites / 184 tests) + `verify_quality.py`; push to `origin/main` & confirm live HTTP 200 | M_PERF_0, M_PERF_1 | survey_1, survey_2, survey_3 |
+
+## Milestones (v17)
+
+| # | Name | Scope | Dependencies | Status |
+|---|------|-------|-------------|--------|
+| M_PERF_0 | Baseline Performance Benchmark & Visual Parity Harness | F16 (harness + unmodified `cd2412d` baseline capture) | none | DONE (`tests/perf_benchmark.mjs`, baseline in `/tmp/kilchberg_perf_baseline`) |
+| M_PERF_1 | Full Performance Optimization Pass & Verification Wave | F11, F12, F13, F14, F15, F16 (after benchmark, parity, full E2E, 5-agent verification wave, push & live HTTP 200) | M_PERF_0 | DONE (5/5 unanimous Iter 2 Gate PASS; 12/12 maxAbs=0 parity; 184/184 E2E; deploying to origin/main) |
+
+## Code Layout (v17)
+- **M_PERF_0**: `tests/perf_benchmark.mjs` (new; baseline JSON + PNGs written strictly outside git to `/tmp/kilchberg_perf_baseline`)
+- **M_PERF_1**: `docs/index.html`, `docs/app.js`, `docs/js/tiles.js`, `docs/js/render/{depth,seasons,surroundings}.js`, `docs/js/living/{clock,weather,context,engine,draw,index}.js`, `docs/js/living/plugins/{weather,traffic,street_lighting,vessels,pedestrians,atmosphere}.js`
+

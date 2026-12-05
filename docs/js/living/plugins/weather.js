@@ -45,6 +45,14 @@ const SNOW_PARTICLES = (() => {
   return arr;
 })();
 
+// Pre-allocated scratch coordinate buffers for interactive snow batching (zero per-frame alloc)
+const SNOW_P1_COUNT = 180;
+const SNOW_P2_COUNT = SNOW_COUNT - 370;
+const SNOW_P1_X = new Int32Array(SNOW_P1_COUNT);
+const SNOW_P1_Y = new Int32Array(SNOW_P1_COUNT);
+const SNOW_P2_X = new Int32Array(SNOW_P2_COUNT);
+const SNOW_P2_Y = new Int32Array(SNOW_P2_COUNT);
+
 // Pre-allocated deterministic rain streak table across 2 depth planes (0: far, 1: near)
 const RAIN_STREAKS = (() => {
   const arr = new Array(RAIN_COUNT);
@@ -150,7 +158,7 @@ const BAYER_PATTERN_CACHE = typeof WeakMap !== 'undefined' ? new WeakMap() : nul
 
 function getBayerPattern(targetCtx, r, g, b, alpha, level, cellPx) {
   const lvl = Math.max(0, Math.min(16, Math.round(level)));
-  if (lvl <= 0 || typeof document === 'undefined' || !targetCtx || typeof targetCtx.createPattern !== 'function') {
+  if (lvl <= 0 || alpha <= 0 || typeof document === 'undefined' || !targetCtx || typeof targetCtx.createPattern !== 'function') {
     return null;
   }
   const cPx = Math.max(1, Math.round(cellPx || 1));
@@ -178,14 +186,14 @@ function getBayerPattern(targetCtx, r, g, b, alpha, level, cellPx) {
       ctxMap = new Map();
       BAYER_PATTERN_CACHE.set(targetCtx, ctxMap);
     }
-    if (ctxMap.size > 96) ctxMap.clear();
+    if (ctxMap.size > 256) ctxMap.clear();
     ctxMap.set(key, pat);
   }
   return pat;
 }
 
 function fillBayerBand(targetCtx, x, y, w, h, r, g, b, alpha, level, cellPx) {
-  if (h <= 0 || w <= 0 || level <= 0) return;
+  if (h <= 0 || w <= 0 || level <= 0 || alpha <= 0) return;
   const pat = getBayerPattern(targetCtx, r, g, b, alpha, level, cellPx);
   if (pat) {
     targetCtx.fillStyle = pat;
@@ -534,37 +542,77 @@ export function createWeatherPlugin() {
               targetCtx.fillRect(Math.round(x), Math.round(y), uPx, uPx);
             }
 
-            // Plane 1: Mid 2x2 crisp 2-tone pixel blocks (ice-blue base + top-left white highlight)
             const u2 = uPx * 2;
-            for (let i = 190; i < 370; i++) {
-              const fl = SNOW_PARTICLES[i];
-              const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.72) / height) * (height + 24) - 12;
-              const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
-                + Math.cos(tSec * fl.swayFreq * 0.35 + fl.phase * 1.7) * (fl.swayAmp * 0.4);
-              const x = wrap01(fl.x0 + (tSec * (windDrift * 0.85) + sway + gust * 0.4) / width) * (width + 24) - 12;
-              const px = Math.round(x);
-              const py = Math.round(y);
-              targetCtx.fillStyle = midRimCol;
-              targetCtx.fillRect(px, py, u2, u2);
-              targetCtx.fillStyle = midCoreCol;
-              targetCtx.fillRect(px, py, uPx, uPx);
-            }
-
-            // Plane 2: Near 3x3 crisp 2-tone pixel crosses (+ shape)
             const u3 = uPx * 3;
-            for (let i = 370; i < SNOW_COUNT; i++) {
-              const fl = SNOW_PARTICLES[i];
-              const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.78) / height) * (height + 24) - 12;
-              const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
-                + Math.cos(tSec * fl.swayFreq * 0.35 + fl.phase * 1.7) * (fl.swayAmp * 0.4);
-              const x = wrap01(fl.x0 + (tSec * (windDrift * 1.1) + sway + gust * 0.8) / width) * (width + 24) - 12;
-              const px = Math.round(x);
-              const py = Math.round(y);
+            const detSnow = ctx && ctx.fixedAnimTime !== null;
+            if (detSnow) {
+              // Deterministic (?t=) exact per-flake overlap order
+              for (let i = 190; i < 370; i++) {
+                const fl = SNOW_PARTICLES[i];
+                const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.72) / height) * (height + 24) - 12;
+                const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
+                  + Math.cos(tSec * fl.swayFreq * 0.35 + fl.phase * 1.7) * (fl.swayAmp * 0.4);
+                const x = wrap01(fl.x0 + (tSec * (windDrift * 0.85) + sway + gust * 0.4) / width) * (width + 24) - 12;
+                const px = Math.round(x);
+                const py = Math.round(y);
+                targetCtx.fillStyle = midRimCol;
+                targetCtx.fillRect(px, py, u2, u2);
+                targetCtx.fillStyle = midCoreCol;
+                targetCtx.fillRect(px, py, uPx, uPx);
+              }
+              for (let i = 370; i < SNOW_COUNT; i++) {
+                const fl = SNOW_PARTICLES[i];
+                const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.78) / height) * (height + 24) - 12;
+                const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
+                  + Math.cos(tSec * fl.swayFreq * 0.35 + fl.phase * 1.7) * (fl.swayAmp * 0.4);
+                const x = wrap01(fl.x0 + (tSec * (windDrift * 1.1) + sway + gust * 0.8) / width) * (width + 24) - 12;
+                const px = Math.round(x);
+                const py = Math.round(y);
+                targetCtx.fillStyle = nearRimCol;
+                targetCtx.fillRect(px - uPx, py, u3, uPx);
+                targetCtx.fillRect(px, py - uPx, uPx, u3);
+                targetCtx.fillStyle = nearCoreCol;
+                targetCtx.fillRect(px, py, uPx, uPx);
+              }
+            } else {
+              // Plane 1: Mid 2x2 crisp 2-tone pixel blocks (batched: all rims then all cores)
+              targetCtx.fillStyle = midRimCol;
+              for (let i = 190, k = 0; i < 370; i++, k++) {
+                const fl = SNOW_PARTICLES[i];
+                const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.72) / height) * (height + 24) - 12;
+                const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
+                  + Math.cos(tSec * fl.swayFreq * 0.35 + fl.phase * 1.7) * (fl.swayAmp * 0.4);
+                const x = wrap01(fl.x0 + (tSec * (windDrift * 0.85) + sway + gust * 0.4) / width) * (width + 24) - 12;
+                const px = Math.round(x);
+                const py = Math.round(y);
+                SNOW_P1_X[k] = px;
+                SNOW_P1_Y[k] = py;
+                targetCtx.fillRect(px, py, u2, u2);
+              }
+              targetCtx.fillStyle = midCoreCol;
+              for (let k = 0; k < SNOW_P1_COUNT; k++) {
+                targetCtx.fillRect(SNOW_P1_X[k], SNOW_P1_Y[k], uPx, uPx);
+              }
+
+              // Plane 2: Near 3x3 crisp 2-tone pixel crosses (batched: all rims then all cores)
               targetCtx.fillStyle = nearRimCol;
-              targetCtx.fillRect(px - uPx, py, u3, uPx);
-              targetCtx.fillRect(px, py - uPx, uPx, u3);
+              for (let i = 370, k = 0; i < SNOW_COUNT; i++, k++) {
+                const fl = SNOW_PARTICLES[i];
+                const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.78) / height) * (height + 24) - 12;
+                const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
+                  + Math.cos(tSec * fl.swayFreq * 0.35 + fl.phase * 1.7) * (fl.swayAmp * 0.4);
+                const x = wrap01(fl.x0 + (tSec * (windDrift * 1.1) + sway + gust * 0.8) / width) * (width + 24) - 12;
+                const px = Math.round(x);
+                const py = Math.round(y);
+                SNOW_P2_X[k] = px;
+                SNOW_P2_Y[k] = py;
+                targetCtx.fillRect(px - uPx, py, u3, uPx);
+                targetCtx.fillRect(px, py - uPx, uPx, u3);
+              }
               targetCtx.fillStyle = nearCoreCol;
-              targetCtx.fillRect(px, py, uPx, uPx);
+              for (let k = 0; k < SNOW_P2_COUNT; k++) {
+                targetCtx.fillRect(SNOW_P2_X[k], SNOW_P2_Y[k], uPx, uPx);
+              }
             }
 
             targetCtx.restore();

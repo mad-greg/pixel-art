@@ -165,9 +165,9 @@ export class LivingEngine {
     }
   }
 
-  update(tSec, dt, mode) {
+  update(tSec, dt, mode, clockSnapshot = undefined, weatherSnapshot = undefined) {
     const t0 = nowMs();
-    updateContextTime(this._ctx, tSec, dt, mode);
+    updateContextTime(this._ctx, tSec, dt, mode, clockSnapshot, weatherSnapshot);
 
     // Deterministic cross-plugin ordering: pedestrians -> traffic -> remaining plugins
     const pedPlugin = this._pluginMap.get('pedestrians');
@@ -200,7 +200,7 @@ export class LivingEngine {
       }
     }
 
-    this._refreshLivingCounts();
+    this._countsDirty = true;
     this._updateMs = nowMs() - t0;
   }
 
@@ -229,9 +229,10 @@ export class LivingEngine {
         }
       }
     }
+    this._countsDirty = false;
   }
 
-  draw(ctx, cam, worldW, worldH, tSec, mode, fixedAnimTime = null) {
+  draw(ctx, cam, worldW, worldH, tSec, mode, fixedAnimTime = null, clockSnapshot = undefined, weatherSnapshot = undefined) {
     const t0 = nowMs();
     updateContextFrame(this._ctx, {
       cam,
@@ -240,6 +241,8 @@ export class LivingEngine {
       tSec,
       mode,
       fixedAnimTime,
+      clock: clockSnapshot,
+      weather: weatherSnapshot,
     });
 
     const depthMgr = this._ctx.depthMgr;
@@ -291,7 +294,7 @@ export class LivingEngine {
         }
       }
     }
-    this._refreshLivingCounts();
+    this._countsDirty = true;
 
     const canDepthMask = !!(depthMgr && typeof depthMgr.drawDepthMasked === 'function');
 
@@ -452,10 +455,12 @@ export class LivingEngine {
   }
 
   getLivingCounts() {
+    if (this._countsDirty) this._refreshLivingCounts();
     return { ...this._livingCounts };
   }
 
   getEngineStats() {
+    if (this._countsDirty) this._refreshLivingCounts();
     const pluginIds = [];
     const enabledPlugins = [];
     for (let i = 0; i < this._plugins.length; i++) {

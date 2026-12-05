@@ -81,6 +81,8 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+let _zurichSecCache = null;
+
 /**
  * Extract genuine DST-aware Europe/Zurich time components from a UTC epoch timestamp.
  */
@@ -88,6 +90,25 @@ export function getZurichTimeParts(nowMs = Date.now()) {
   const safeMs = (typeof nowMs === 'number' && Number.isFinite(nowMs) && Math.abs(nowMs) <= MAX_DATE_MS)
     ? nowMs
     : Date.now();
+  const secEpoch = Math.floor(safeMs / 1000);
+  const subMs = safeMs - secEpoch * 1000;
+  if (_zurichSecCache && _zurichSecCache.secEpoch === secEpoch) {
+    const c = _zurichSecCache;
+    return {
+      year: c.year,
+      month: c.month,
+      day: c.day,
+      dayOfYear: c.dayOfYear,
+      dayOfWeek: c.dayOfWeek,
+      hours: c.hours,
+      minutes: c.minutes,
+      seconds: c.seconds,
+      zurichSecOfDay: safeMod(c.baseZurichSec + subMs / 1000, 86400),
+      tzLabel: c.tzLabel,
+      utcHours: c.baseUtcHours + subMs / 3600000,
+    };
+  }
+
   let date = new Date(safeMs);
   if (Number.isNaN(date.getTime())) {
     date = new Date(Date.now());
@@ -130,12 +151,26 @@ export function getZurichTimeParts(nowMs = Date.now()) {
     tzLabel = diff === 2 ? 'CEST' : 'CET';
   }
 
-  const utcHours = date.getUTCHours()
+  const baseUtcHours = date.getUTCHours()
     + date.getUTCMinutes() / 60
-    + date.getUTCSeconds() / 3600
-    + date.getUTCMilliseconds() / 3600000;
+    + date.getUTCSeconds() / 3600;
+  const baseZurichSec = hours * 3600 + minutes * 60 + seconds;
+  const utcMs = date.getUTCMilliseconds();
 
-  const zurichSecOfDay = hours * 3600 + minutes * 60 + seconds + (date.getUTCMilliseconds() / 1000);
+  _zurichSecCache = {
+    secEpoch,
+    year,
+    month,
+    day,
+    dayOfYear,
+    dayOfWeek,
+    hours,
+    minutes,
+    seconds,
+    baseZurichSec,
+    tzLabel,
+    baseUtcHours,
+  };
 
   return {
     year,
@@ -146,9 +181,9 @@ export function getZurichTimeParts(nowMs = Date.now()) {
     hours,
     minutes,
     seconds,
-    zurichSecOfDay: safeMod(zurichSecOfDay, 86400),
+    zurichSecOfDay: safeMod(baseZurichSec + utcMs / 1000, 86400),
     tzLabel,
-    utcHours,
+    utcHours: baseUtcHours + utcMs / 3600000,
   };
 }
 

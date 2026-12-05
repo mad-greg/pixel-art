@@ -65,7 +65,7 @@ export function createDepthManager() {
     return waterMask[my * waterW + mx] === 1;
   }
 
-  function loadDepthMap(assetVer = '12.0') {
+  function loadDepthMapMainThread(relUrl) {
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
@@ -96,37 +96,116 @@ export function createDepthManager() {
         resolve();
       };
       img.onerror = () => resolve();
-      img.src = `assets/kilchberg_depth.png?v=${assetVer}`;
+      img.src = relUrl;
     });
   }
 
-  function buildWaterMask(dayImg) {
-    if (!dayImg || !dayImg.naturalWidth) return;
+  function loadDepthMap(assetVer = '12.0') {
+    const relUrl = `assets/kilchberg_depth.png?v=${assetVer}`;
+    const canWorker = (
+      typeof Worker === 'function'
+      && typeof OffscreenCanvas === 'function'
+      && typeof URL === 'function'
+      && typeof document !== 'undefined'
+    );
+    if (!canWorker) {
+      return loadDepthMapMainThread(relUrl);
+    }
+
+    return new Promise((resolve) => {
+      let worker = null;
+      let timerId = null;
+      let settled = false;
+      const cleanup = () => {
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        if (worker) {
+          try { worker.terminate(); } catch (_e) { /* ignore */ }
+          worker = null;
+        }
+      };
+      const fallback = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        loadDepthMapMainThread(relUrl).then(resolve);
+      };
+
+      try {
+        const absUrl = new URL(relUrl, document.baseURI || (typeof location !== 'undefined' ? location.href : '')).href;
+        const workerUrl = new URL('./depth_worker.js', import.meta.url);
+        worker = new Worker(workerUrl);
+        timerId = setTimeout(fallback, 6000);
+        worker.onmessage = (ev) => {
+          if (settled) return;
+          const msg = ev.data;
+          if (msg && msg.ok && msg.u16 && msg.occ && msg.w > 0 && msg.h > 0) {
+            settled = true;
+            depthU16 = msg.u16;
+            occMask = msg.occ;
+            depthW = msg.w;
+            depthH = msg.h;
+            cleanup();
+            resolve();
+          } else {
+            fallback();
+          }
+        };
+        worker.onerror = () => fallback();
+        worker.postMessage({ url: absUrl });
+      } catch (_err) {
+        fallback();
+      }
+    });
+  }
+
+  function buildWaterMask(dayImg, sharedHalfDay = null) {
+    const srcW = dayImg ? (dayImg.naturalWidth || dayImg.width || 0) : 0;
+    const srcH = dayImg ? (dayImg.naturalHeight || dayImg.height || 0) : 0;
+    if (!sharedHalfDay && (!srcW || !srcH)) return;
     try {
-      const mw = Math.floor(dayImg.naturalWidth / 2);
-      const mh = Math.floor(dayImg.naturalHeight / 2);
-      const wc = document.createElement('canvas');
-      wc.width = mw;
-      wc.height = mh;
-      const wctx = wc.getContext('2d', { willReadFrequently: true });
-      wctx.drawImage(dayImg, 0, 0, mw, mh);
-      const px = wctx.getImageData(0, 0, mw, mh).data;
+      let mw;
+      let mh;
+      let px;
+      if (sharedHalfDay && sharedHalfDay.data && sharedHalfDay.w > 0 && sharedHalfDay.h > 0) {
+        mw = sharedHalfDay.w;
+        mh = sharedHalfDay.h;
+        px = sharedHalfDay.data;
+      } else {
+        mw = Math.floor(srcW / 2);
+        mh = Math.floor(srcH / 2);
+        const wc = document.createElement('canvas');
+        wc.width = mw;
+        wc.height = mh;
+        const wctx = wc.getContext('2d', { willReadFrequently: true });
+        wctx.drawImage(dayImg, 0, 0, mw, mh);
+        px = wctx.getImageData(0, 0, mw, mh).data;
+      }
       const raw = new Uint8Array(mw * mh);
       const hasOcc = !!(occMask && depthW > 0 && depthH > 0);
+      let xToDx = null;
+      if (hasOcc) {
+        xToDx = new Int32Array(mw);
+        const maxDx = depthW - 1;
+        for (let x = 0; x < mw; x++) {
+          const dx = Math.floor((x / mw) * depthW);
+          xToDx[x] = dx > maxDx ? maxDx : dx;
+        }
+      }
       for (let y = 0; y < mh; y++) {
         const dy = hasOcc ? Math.min(depthH - 1, Math.floor((y / mh) * depthH)) : 0;
         const dRow = dy * depthW;
+        const rowBase = y * mw;
         for (let x = 0; x < mw; x++) {
-          const i = (y * mw + x) * 4;
+          const i = (rowBase + x) << 2;
           const r = px[i];
           const g = px[i + 1];
           const b = px[i + 2];
           if (b > r + 10 && g > r + 6 && b > 66 && r < 126) {
-            if (hasOcc) {
-              const dx = Math.min(depthW - 1, Math.floor((x / mw) * depthW));
-              if (occMask[dRow + dx]) continue;
-            }
-            raw[y * mw + x] = 1;
+            if (hasOcc && occMask[dRow + xToDx[x]]) continue;
+            raw[rowBase + x] = 1;
           }
         }
       }
@@ -325,9 +404,20 @@ export function createDepthManager() {
 
     const imgData = vehScratchCtx.getImageData(0, 0, sw, sh);
     const d = imgData.data;
+    const u32 = new Uint32Array(d.buffer, d.byteOffset, sw * sh);
     const invScale = 1 / scale;
     const invScratch = 1 / scratchScale;
     let anyVisible = false;
+
+    if (!drawDepthMasked._dxLut || drawDepthMasked._dxLut.length < sw) {
+      drawDepthMasked._dxLut = new Int32Array(Math.max(sw, 512));
+    }
+    const dxLut = drawDepthMasked._dxLut;
+    for (let lx = 0; lx < sw; lx++) {
+      const sx = x0 + (lx + 0.5) * invScratch;
+      const dx = Math.floor((sx - offsetX) * invWorldScaleX);
+      dxLut[lx] = (dx >= 0 && dx < depthW) ? dx : -1;
+    }
 
     for (let ly = 0; ly < sh; ly++) {
       const sy = y0 + (ly + 0.5) * invScratch;
@@ -337,14 +427,15 @@ export function createDepthManager() {
       const rowD16 = evalRowD16(dyW);
       const validY = dy >= 0 && dy < depthH;
       const rowOff = dy * depthW;
-      const pRow = ly * sw * 4;
+      const pixRow = ly * sw;
       for (let lx = 0; lx < sw; lx++) {
-        const p = pRow + lx * 4;
+        const pixIdx = pixRow + lx;
+        if (u32[pixIdx] === 0) continue;
+        const p = pixIdx << 2;
         if (d[p + 3] === 0) continue;
         if (validY) {
-          const sx = x0 + (lx + 0.5) * invScratch;
-          const dx = Math.floor((sx - offsetX) * invWorldScaleX);
-          if (dx >= 0 && dx < depthW) {
+          const dx = dxLut[lx];
+          if (dx >= 0) {
             const idx = rowOff + dx;
             if (occMask[idx] && rowD16 > depthU16[idx]) {
               d[p + 3] = 0;
