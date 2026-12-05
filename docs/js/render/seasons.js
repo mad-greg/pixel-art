@@ -259,7 +259,7 @@ function defaultCreateCanvas(w, h) {
   throw new Error('seasons.js: no document.createElement available; provide createCanvas option');
 }
 
-function resolveMaskAccessors(masks) {
+export function resolveMaskAccessors(masks) {
   if (!masks || typeof masks !== 'object') {
     return {
       hasWaterMask: false,
@@ -353,6 +353,529 @@ function resolveMaskAccessors(masks) {
   };
 }
 
+const _xLutScratch = {
+  cap: 0,
+  uArr: null,
+  wxWorldArr: null,
+  bxBitArr: null,
+  surfXArr: null,
+  occXArr: null,
+  waterXArr: null,
+};
+
+function ensureXLutScratch(w) {
+  if (_xLutScratch.cap < w) {
+    const cap = Math.max(w, 1024);
+    _xLutScratch.cap = cap;
+    _xLutScratch.uArr = new Float64Array(cap);
+    _xLutScratch.wxWorldArr = new Int32Array(cap);
+    _xLutScratch.bxBitArr = new Uint8Array(cap);
+    _xLutScratch.surfXArr = new Int32Array(cap);
+    _xLutScratch.occXArr = new Int32Array(cap);
+    _xLutScratch.waterXArr = new Int32Array(cap);
+  }
+  return _xLutScratch;
+}
+
+/**
+ * Pure, DOM-free 1:1 seasonal / snow pixel shader (shared verbatim by the main thread
+ * and the off-main-thread `season_worker.js`, guaranteeing bit-identical output).
+ * Mutates `data` (RGBA Uint8ClampedArray, w x h) in place.
+ */
+export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u1, v1, m, surfMap, surfW, surfH) {
+  ensureNoiseLuts();
+  const wm = m.waterMask;
+  const ww = m.waterW;
+  const wh = m.waterH;
+  const om = m.occMask;
+  const d16 = m.depthU16;
+  const dw = m.depthW;
+  const dh = m.depthH;
+  const hasDepth = m.hasDepth;
+
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const invW = 1 / w;
+  const invH = 1 / h;
+
+  // World-space pixel stride for Z1/Overview-safe seamless Bayer 2x2 dithering
+  const pxStepX = Math.max(1, Math.round((du * WORLD_W) / w));
+  const pxStepY = Math.max(1, Math.round((dv * WORLD_H) / h));
+  const invStepX = 1 / pxStepX;
+  const invStepY = 1 / pxStepY;
+
+  // Mode-calibrated luminance normalization & color tint multipliers
+  const isDay = mode === 'day';
+  const isSunset = mode === 'sunset';
+  const isNight = mode === 'night';
+
+  const invLumaScale = isNight ? (1 / 62) : (isSunset ? (1 / 120) : (1 / 145));
+  const modeMulR = isNight ? 0.56 : (isSunset ? 0.98 : 1.0);
+  const modeMulG = isNight ? 0.66 : (isSunset ? 0.86 : 1.0);
+  const modeMulB = isNight ? 0.82 : (isSunset ? 0.88 : 1.0);
+
+  // Foliage mix factors calibrated per lighting mode
+  const seasonModeAtten = isNight ? 0.68 : (isSunset ? 0.86 : 1.0);
+
+  const isSpring = normSeason === 'spring';
+  const isAutumn = normSeason === 'autumn';
+  const isWinter = normSeason === 'winter';
+  const hasPartialSnow = cov > 0.02 && cov <= 0.50;
+  const hasFullSnow = cov > 0.50;
+
+  // Reuse pre-allocated X-axis coordinate lookup tables (zero typed-array allocation per tile)
+  const xlut = ensureXLutScratch(w);
+  const needUArr = (!om && m.hasOccMask) || (!wm && m.hasWaterMask);
+  const uArr = needUArr ? xlut.uArr : null;
+  const wxWorldArr = xlut.wxWorldArr;
+  const bxBitArr = xlut.bxBitArr;
+  const surfXArr = surfMap ? xlut.surfXArr : null;
+  const occXArr = om ? xlut.occXArr : null;
+  const waterXArr = wm ? xlut.waterXArr : null;
+  for (let x = 0; x < w; x++) {
+    const u = u0 + ((x + 0.5) * invW) * du;
+    if (uArr) uArr[x] = u;
+    const wxW = Math.floor(u * WORLD_W + 1e-6);
+    wxWorldArr[x] = wxW;
+    bxBitArr[x] = Math.floor(wxW * invStepX) & 1;
+    if (surfXArr) surfXArr[x] = Math.min(surfW - 1, Math.max(0, Math.floor(u * surfW)));
+    if (occXArr) occXArr[x] = Math.min(dw - 1, Math.max(0, Math.floor(u * dw)));
+    if (waterXArr) waterXArr[x] = Math.min(ww - 1, Math.max(0, Math.floor(u * ww)));
+  }
+
+  for (let y = 0; y < h; y++) {
+    const v = v0 + ((y + 0.5) * invH) * dv;
+    const rowOff = y * w;
+    const wyWorld = Math.floor(v * WORLD_H + 1e-6);
+    const byBit = (Math.floor(wyWorld * invStepY) & 1) << 1;
+    const nRow512 = (wyWorld & 511) << 9;
+    const nRow256 = (wyWorld & 255) << 8;
+
+    const sRow = surfMap ? Math.min(surfH - 1, Math.max(0, Math.floor(v * surfH))) * surfW : 0;
+    const wRow = wm ? Math.min(wh - 1, Math.max(0, Math.floor(v * wh))) * ww : 0;
+    const dy = om ? Math.min(dh - 1, Math.max(0, Math.floor(v * dh))) : 0;
+    const oRow = om ? dy * dw : 0;
+
+    for (let x = 0; x < w; x++) {
+      const idx = (rowOff + x) << 2;
+      if (data[idx + 3] === 0) continue;
+
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+
+      let isOcc = false;
+      let dx = 0;
+      if (om) {
+        dx = occXArr[x];
+        isOcc = om[oRow + dx] === 1;
+      } else if (m.hasOccMask) {
+        isOcc = m.sampleOcc(uArr[x], v);
+      }
+
+      const surf = surfMap ? surfMap[sRow + surfXArr[x]] : SURF_OTHER;
+
+      let isWater = surf === SURF_WATER;
+      if (!isWater) {
+        if (wm) {
+          isWater = wm[wRow + waterXArr[x]] === 1;
+        } else if (m.hasWaterMask) {
+          isWater = m.sampleWater(uArr[x], v);
+        } else if (isDay && !isOcc && isFallbackWaterRgb(r, g, b)) {
+          isWater = true;
+        }
+      }
+      if (isWater) continue;
+
+      // Night warm light protection: keep glowing building windows 100% untouched
+      const isWarmLight = isNight && (r > b + 12) && (r >= 110);
+      if (isWarmLight && isOcc) continue;
+
+      const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
+      const chroma = maxC - minC;
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+
+      // Hybrid 1:1 active-tile surface classification
+      let cls = SURF_OTHER;
+      if (isDay) {
+        if (!isOcc) {
+          if (g >= r + 3 && g >= b + 2 && luma >= 22) {
+            cls = SURF_GRASS;
+          } else if (
+            surf === SURF_BLOSSOM ||
+            (r >= g + 8 && b >= g + 2 && r >= 135 && r >= b - 6 && (r - b) <= 64) ||
+            (r >= 224 && g >= 204 && b >= 208 && r > g + 2 && b >= g)
+          ) {
+            cls = SURF_BLOSSOM;
+          } else if (r > 145 && g > 125 && b < 95 && chroma > 42) {
+            cls = SURF_OTHER; // preserve yellow crosswalks
+          } else if (chroma <= 46 && luma >= 30 && luma <= 224) {
+            cls = SURF_ROAD;
+          }
+        } else {
+          if (g >= r + 3 && g >= b + 2 && luma >= 22) {
+            cls = SURF_CANOPY;
+          } else if (
+            surf === SURF_BLOSSOM ||
+            (r >= g + 8 && b >= g + 2 && r >= 135 && r >= b - 6 && (r - b) <= 64) ||
+            (r >= 224 && g >= 204 && b >= 208 && r > g + 2 && b >= g)
+          ) {
+            cls = SURF_BLOSSOM;
+          } else if (hasDepth) {
+            if (luma >= 34 && luma <= 244) {
+              const dIdx = oRow + dx;
+              const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
+              const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
+              if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+                if (r > b + 6 && r >= g) cls = SURF_ROOF_TERRA;
+                else if (chroma <= 52) cls = SURF_ROOF_FLAT;
+              }
+            }
+          } else if (r >= 120 && r > b + 20 && r > g + 5 && g > b + 5 && luma >= 92 && luma <= 218) {
+            cls = SURF_ROOF_TERRA;
+          }
+        }
+      } else if (isSunset) {
+        if (!isOcc) {
+          if (r > 140 && g > 110 && b < 85 && chroma > 40) {
+            cls = SURF_OTHER; // preserve yellow crosswalks
+          } else if (surf === SURF_BLOSSOM) {
+            cls = SURF_BLOSSOM;
+          } else if ((g >= r + 2 && g >= b + 6 && luma >= 20) || surf === SURF_GRASS) {
+            cls = SURF_GRASS;
+          } else if (surf === SURF_ROAD && luma >= 22) {
+            cls = SURF_ROAD;
+          }
+        } else {
+          if (surf === SURF_BLOSSOM) {
+            cls = SURF_BLOSSOM;
+          } else if (surf === SURF_CANOPY || (g >= r + 2 && g >= b + 6 && luma >= 20)) {
+            cls = SURF_CANOPY;
+          } else if (surf === SURF_ROOF_TERRA || (surf === SURF_ROOF_FLAT && chroma <= 54 && luma >= 28)) {
+            if (hasDepth) {
+              const dIdx = oRow + dx;
+              const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
+              const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
+              if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+                cls = surf;
+              }
+            } else {
+              cls = surf;
+            }
+          }
+        }
+      } else {
+        // Night mode: authoritative day-reference surfaceClass gated by 6992x3073 isOcc + 1:1 depth roof slope
+        if (!isOcc) {
+          if (surf === SURF_GRASS) cls = SURF_GRASS;
+          else if (surf === SURF_ROAD) cls = SURF_ROAD;
+          else if (surf === SURF_BLOSSOM) cls = SURF_BLOSSOM;
+        } else {
+          if (surf === SURF_CANOPY) cls = SURF_CANOPY;
+          else if (surf === SURF_BLOSSOM) cls = SURF_BLOSSOM;
+          else if (surf === SURF_ROOF_TERRA || surf === SURF_ROOF_FLAT) {
+            if (hasDepth) {
+              const dIdx = oRow + dx;
+              const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
+              const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
+              if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+                cls = surf;
+              }
+            } else {
+              cls = surf;
+            }
+          }
+        }
+      }
+
+      if (cls === SURF_OTHER) continue;
+
+      const lumaRef = Math.max(0.24, Math.min(1.45, luma * invLumaScale));
+      const wxWorld = wxWorldArr[x];
+      const bayer = BAYER_2X2[byBit | bxBitArr[x]];
+      const nIdx512 = nRow512 | (wxWorld & 511);
+      const nIdx256 = nRow256 | (wxWorld & 255);
+
+      let outR = r;
+      let outG = g;
+      let outB = b;
+      let modified = false;
+
+      // ------------------------------------------------------------------
+      // STAGE 1: Base Seasonal Foliage & Meadow Palette (Spring/Autumn/Winter)
+      // Uses precomputed tileable smooth noise LUTs (zero square grid cuts!).
+      // ------------------------------------------------------------------
+      if (!hasFullSnow) {
+        if (isSpring) {
+          if (cls === SURF_GRASS) {
+            const tr = 126 * lumaRef * modeMulR;
+            const tg = 212 * lumaRef * modeMulG;
+            const tb = 68 * lumaRef * modeMulB;
+            const mix = 0.44 * seasonModeAtten;
+            outR = r + (tr - r) * mix;
+            outG = g + (tg - g) * mix;
+            outB = b + (tb - b) * mix;
+            modified = true;
+          } else if (cls === SURF_CANOPY) {
+            // Sculpted 2-3 tone sakura petal clusters: solid interiors with crisp 1-2px Bayer rim
+            const blossomField = NOISE_CROWN[nIdx512] * 0.72 + NOISE_FINE[nIdx256] * 0.28;
+            let paintedBlossom = false;
+            if (blossomField > 0.61 && lumaRef > 0.40) {
+              const rimRamp = (blossomField - 0.61) * 14.0;
+              if (rimRamp > bayer) {
+                // 3-tone sculpted sakura shading driven by canopy luma + smooth petal lobe variation
+                const petalVal = lumaRef + (NOISE_FINE[nIdx256] - 0.5) * 0.28;
+                let pr;
+                let pg;
+                let pb;
+                if (petalVal > 0.92) {
+                  // Sunlit pale-blossom highlight (#ffeef5)
+                  pr = 255; pg = 238; pb = 245;
+                } else if (petalVal > 0.64) {
+                  // Rich mid sakura pink (#fbcfe8)
+                  pr = 251; pg = 207; pb = 232;
+                } else {
+                  // Shaded rose-sakura petal underside (#f48fb6)
+                  pr = 244; pg = 143; pb = 182;
+                }
+                const bScale = Math.min(1.06, 0.78 + lumaRef * 0.24);
+                const bMix = isNight ? 0.58 : (isSunset ? 0.80 : 0.92);
+                outR = r + (pr * bScale * modeMulR - r) * bMix;
+                outG = g + (pg * bScale * modeMulG - g) * bMix;
+                outB = b + (pb * bScale * modeMulB - b) * bMix;
+                paintedBlossom = true;
+                modified = true;
+              }
+            }
+            if (!paintedBlossom) {
+              const tr = 104 * lumaRef * modeMulR;
+              const tg = 198 * lumaRef * modeMulG;
+              const tb = 64 * lumaRef * modeMulB;
+              const mix = 0.40 * seasonModeAtten;
+              outR = r + (tr - r) * mix;
+              outG = g + (tg - g) * mix;
+              outB = b + (tb - b) * mix;
+              modified = true;
+            }
+          }
+        } else if (isAutumn) {
+          if (cls === SURF_GRASS) {
+            const tr = 186 * lumaRef * modeMulR;
+            const tg = 152 * lumaRef * modeMulG;
+            const tb = 62 * lumaRef * modeMulB;
+            const mix = 0.58 * seasonModeAtten;
+            outR = r + (tr - r) * mix;
+            outG = g + (tg - g) * mix;
+            outB = b + (tb - b) * mix;
+            modified = true;
+          } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
+            // Organic ~18% deep alpine evergreens + smooth multi-hue deciduous groves
+            const isEvergreen = cls === SURF_CANOPY && NOISE_CROWN[nIdx512] < 0.30;
+            if (isEvergreen) {
+              const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
+              const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
+              const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
+              const mix = 0.46 * seasonModeAtten;
+              outR = r + (tr - r) * mix;
+              outG = g + (tg - g) * mix;
+              outB = b + (tb - b) * mix;
+              modified = true;
+            } else {
+              const hueNoise = NOISE_MESO[nIdx512] * 0.78 + NOISE_FINE[nIdx256] * 0.22;
+              const hPos = Math.max(0, Math.min(2.999, ((hueNoise - 0.16) / 0.68) * 3.0));
+              const idx0 = Math.floor(hPos);
+              const idx1 = idx0 < 3 ? idx0 + 1 : 3;
+              const frac = hPos - idx0;
+              // Crisp Bayer-dithered hue transition across gold -> amber -> rust -> crimson
+              const pal = frac > bayer ? AUTUMN_CANOPY_PALETTE[idx1] : AUTUMN_CANOPY_PALETTE[idx0];
+              const tr = pal[0] * lumaRef * modeMulR;
+              const tg = pal[1] * lumaRef * modeMulG;
+              const tb = pal[2] * lumaRef * modeMulB;
+              const mix = (cls === SURF_BLOSSOM ? 0.92 : 0.76) * seasonModeAtten;
+              outR = r + (tr - r) * mix;
+              outG = g + (tg - g) * mix;
+              outB = b + (tb - b) * mix;
+              modified = true;
+            }
+          }
+        } else if (isWinter) {
+          if (cls === SURF_GRASS) {
+            // Dormant frosty olive-slate winter meadow
+            const tr = 118 * lumaRef * modeMulR;
+            const tg = 124 * lumaRef * modeMulG;
+            const tb = 112 * lumaRef * modeMulB;
+            const mix = 0.58 * seasonModeAtten;
+            outR = r + (tr - r) * mix;
+            outG = g + (tg - g) * mix;
+            outB = b + (tb - b) * mix;
+            modified = true;
+          } else if (cls === SURF_CANOPY) {
+            if (NOISE_CROWN[nIdx512] < 0.30) {
+              const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
+              const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
+              const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
+              const mix = 0.42 * seasonModeAtten;
+              outR = r + (tr - r) * mix;
+              outG = g + (tg - g) * mix;
+              outB = b + (tb - b) * mix;
+              modified = true;
+            } else {
+              const tr = 108 * lumaRef * modeMulR;
+              const tg = 104 * lumaRef * modeMulG;
+              const tb = 98 * lumaRef * modeMulB;
+              const mix = 0.62 * seasonModeAtten;
+              outR = r + (tr - r) * mix;
+              outG = g + (tg - g) * mix;
+              outB = b + (tb - b) * mix;
+              modified = true;
+            }
+          } else if (cls === SURF_BLOSSOM) {
+            // Desaturate baked pink blossoms into frosty bare winter branches
+            const tr = 142 * lumaRef * modeMulR;
+            const tg = 144 * lumaRef * modeMulG;
+            const tb = 148 * lumaRef * modeMulB;
+            const mix = 0.90 * seasonModeAtten;
+            outR = r + (tr - r) * mix;
+            outG = g + (tg - g) * mix;
+            outB = b + (tb - b) * mix;
+            modified = true;
+          }
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // STAGE 2: Partial Winter Frost / Light Dusting (0.02 < cov <= 0.50)
+      // Strictly geometry-preserving frost rime driven by surface class &
+      // underlying terrain/roof luminance (zero slapped-on noise blobs!).
+      // ------------------------------------------------------------------
+      if (hasPartialSnow) {
+        const frostAmt = Math.min(1, cov / 0.50);
+        const tL = Math.max(0, Math.min(1, (lumaRef - 0.25) / 1.05));
+        let sr = -1;
+        let sg = -1;
+        let sb = -1;
+        let sMix = 0;
+
+        if (cls === SURF_GRASS) {
+          // Crisp silvery-white rime frost hugging lawn & meadow contours
+          sr = (196 + tL * 54) * modeMulR;
+          sg = (212 + tL * 40) * modeMulG;
+          sb = (228 + tL * 26) * modeMulB;
+          sMix = (0.18 + frostAmt * 0.34) * (0.72 + tL * 0.38);
+        } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
+          // Clean uniform frost sheen preserving every roof ridge, tile & shadow
+          sr = (218 + tL * 32) * modeMulR;
+          sg = (222 + tL * 30) * modeMulG;
+          sb = (228 + tL * 26) * modeMulB;
+          sMix = (0.10 + frostAmt * 0.24) * (0.62 + tL * 0.52);
+        } else if (cls === SURF_ROAD) {
+          // Subtle cold-asphalt winter sheen keeping curbs & markings crisp
+          sr = (176 + tL * 44) * modeMulR;
+          sg = (186 + tL * 44) * modeMulG;
+          sb = (200 + tL * 42) * modeMulB;
+          sMix = (0.05 + frostAmt * 0.14) * (0.70 + tL * 0.40);
+        } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
+          // Gentle frost highlight only on sunlit upper tree crowns
+          if (lumaRef > 0.60) {
+            const crownT = Math.min(1, (lumaRef - 0.60) * 2.4);
+            sr = (198 + tL * 48) * modeMulR;
+            sg = (212 + tL * 38) * modeMulG;
+            sb = (226 + tL * 28) * modeMulB;
+            sMix = (0.14 + frostAmt * 0.24) * crownT;
+          }
+        }
+
+        if (sMix > 0 && sr >= 0) {
+          if (isNight) sMix *= 0.72;
+          if (isWarmLight) sMix *= 0.45;
+          if (sMix > 0.68) sMix = 0.68;
+          outR = outR + (sr - outR) * sMix;
+          outG = outG + (sg - outG) * sMix;
+          outB = outB + (sb - outB) * sMix;
+          modified = true;
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // STAGE 3: Full Snow Blanket (cov > 0.50)
+      // Distinct crisp snow whites: alpine grass, cool silver roads,
+      // warm-ivory roofs (both terracotta & flat/grey), frosted tree crowns.
+      // ------------------------------------------------------------------
+      if (hasFullSnow) {
+        const tL = Math.max(0, Math.min(1, (lumaRef - 0.22) / 1.08));
+        let sr = -1;
+        let sg = -1;
+        let sb = -1;
+        let sMix = cov;
+
+        if (cls === SURF_GRASS) {
+          // Bright alpine white preserving terrain contour shading
+          sr = (208 + tL * 47) * modeMulR;
+          sg = (222 + tL * 33) * modeMulG;
+          sb = (236 + tL * 19) * modeMulB;
+          sMix = Math.min(1, cov * 1.12);
+        } else if (cls === SURF_ROAD) {
+          // Cool silver-white winter street (yellow crosswalks preserved!)
+          sr = (184 + tL * 48) * modeMulR;
+          sg = (193 + tL * 47) * modeMulG;
+          sb = (206 + tL * 44) * modeMulB;
+          sMix = Math.min(1, cov * 0.94);
+        } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
+          // Warm-ivory roof snow on BOTH pitched terracotta AND flat/grey roofs
+          sr = (228 + tL * 26) * modeMulR;
+          sg = (224 + tL * 26) * modeMulG;
+          sb = (214 + tL * 30) * modeMulB;
+          sMix = Math.min(1, cov * 0.92);
+        } else if (cls === SURF_CANOPY) {
+          // Crisp Bayer-dithered frosted snow caps on sunlit upper crowns; dark undersides stay crisp
+          const crownCap = (lumaRef - 0.46) / 0.24;
+          if (crownCap > bayer) {
+            sr = (198 + tL * 50) * modeMulR;
+            sg = (212 + tL * 40) * modeMulG;
+            sb = (226 + tL * 26) * modeMulB;
+            sMix = Math.min(0.88, cov * 0.88);
+          } else if (isWinter) {
+            // Deep alpine evergreen/wintry undersides under snow caps
+            const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
+            const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
+            const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
+            sr = tr;
+            sg = tg;
+            sb = tb;
+            sMix = 0.35 * seasonModeAtten;
+          }
+        } else if (cls === SURF_BLOSSOM) {
+          // Frost baked cherry-blossom crowns cleanly into snow-covered winter canopies (zero pink tint)
+          sr = (196 + tL * 52) * modeMulR;
+          sg = (210 + tL * 42) * modeMulG;
+          sb = (224 + tL * 28) * modeMulB;
+          sMix = Math.min(1, cov * 1.12);
+        }
+
+        if (sr >= 0) {
+          if (isWarmLight) {
+            // Preserve warm streetlamp pools glowing naturally on snow at night
+            sMix *= 0.45;
+            sr = Math.min(255, sr * 1.12);
+            sg = Math.min(255, sg * 1.04);
+          }
+          outR = r + (sr - r) * sMix;
+          outG = g + (sg - g) * sMix;
+          outB = b + (sb - b) * sMix;
+          modified = true;
+        }
+      }
+
+      if (modified) {
+        data[idx] = outR <= 0 ? 0 : (outR >= 255 ? 255 : Math.round(outR));
+        data[idx + 1] = outG <= 0 ? 0 : (outG >= 255 ? 255 : Math.round(outG));
+        data[idx + 2] = outB <= 0 ? 0 : (outB >= 255 ? 255 : Math.round(outB));
+      }
+    }
+  }
+}
+
 /**
  * Create the unified 1:1 pixel-level 4-season & snow tile renderer.
  */
@@ -387,30 +910,6 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
 
   let _cachedMaskRef = null;
   let _cachedMaskResult = null;
-  const _xLutScratch = {
-    cap: 0,
-    uArr: null,
-    wxWorldArr: null,
-    bxBitArr: null,
-    surfXArr: null,
-    occXArr: null,
-    waterXArr: null,
-  };
-
-  function ensureXLutScratch(w) {
-    if (_xLutScratch.cap < w) {
-      const cap = Math.max(w, 1024);
-      _xLutScratch.cap = cap;
-      _xLutScratch.uArr = new Float64Array(cap);
-      _xLutScratch.wxWorldArr = new Int32Array(cap);
-      _xLutScratch.bxBitArr = new Uint8Array(cap);
-      _xLutScratch.surfXArr = new Int32Array(cap);
-      _xLutScratch.occXArr = new Int32Array(cap);
-      _xLutScratch.waterXArr = new Int32Array(cap);
-    }
-    return _xLutScratch;
-  }
-
   function acquireTileCanvas(w, h) {
     for (let i = tileCanvasPool.length - 1; i >= 0; i--) {
       const c = tileCanvasPool[i];
@@ -432,9 +931,30 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
   }
 
   function releaseTileCanvas(c) {
-    if (c && tileCanvasPool.length < 16) {
+    if (!c) return;
+    if (typeof ImageBitmap !== 'undefined' && c instanceof ImageBitmap) {
+      try { c.close(); } catch (_) { /* ignore */ }
+      return;
+    }
+    if (tileCanvasPool.length < 16) {
       tileCanvasPool.push(c);
     }
+  }
+
+  function insertTileResult(cacheKey, img) {
+    const prev = tileCache.get(cacheKey);
+    if (prev) {
+      tileCache.delete(cacheKey);
+      if (prev !== img) releaseTileCanvas(prev);
+    } else if (tileCache.size >= TILE_CACHE_MAX) {
+      const oldest = tileCache.keys().next().value;
+      if (oldest !== undefined) {
+        const evicted = tileCache.get(oldest);
+        tileCache.delete(oldest);
+        releaseTileCanvas(evicted);
+      }
+    }
+    tileCache.set(cacheKey, img);
   }
 
   function resolveMasksCached(masks) {
@@ -450,6 +970,191 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     _cachedMaskRef = masks;
     _cachedMaskResult = resolveMaskAccessors(masks);
     return _cachedMaskResult;
+  }
+
+  // --------------------------------------------------------------------------
+  // Off-main-thread shading pool (interactive mode only; `?t=` stays synchronous)
+  // Same pure kernel => bit-identical tiles, but 0 ms of pixel work on the main
+  // thread, so pans never hitch on a tile miss and whole rings can be pre-shaded.
+  // --------------------------------------------------------------------------
+  const asyncState = {
+    enabled: false,
+    workers: [],          // { w, busy: number }
+    maxPerWorker: 2,
+    queue: new Map(),     // cacheKey -> job
+    running: new Map(),   // id -> job
+    nextId: 1,
+    envVersion: 0,
+    envSurf: null,
+    envWater: null,
+    envOcc: null,
+    envDepth: null,
+    onReady: null,
+    done: 0,
+    failed: 0,
+    lastResultMs: 0,
+  };
+
+  function enableAsync(opts = {}) {
+    if (asyncState.enabled) return true;
+    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') {
+      return false;
+    }
+    const url = opts.workerUrl || new URL('./season_worker.js', import.meta.url);
+    const n = Math.max(1, Math.min(4, opts.workers || 2));
+    try {
+      for (let i = 0; i < n; i++) {
+        const w = new Worker(url, { type: 'module' });
+        const slot = { w, busy: 0, envVersion: -1 };
+        w.onmessage = (ev) => onWorkerMessage(slot, ev.data);
+        w.onerror = () => disableAsync();
+        asyncState.workers.push(slot);
+      }
+    } catch (_) {
+      disableAsync();
+      return false;
+    }
+    asyncState.onReady = typeof opts.onReady === 'function' ? opts.onReady : null;
+    asyncState.enabled = true;
+    return true;
+  }
+
+  function disableAsync() {
+    for (const slot of asyncState.workers) {
+      try { slot.w.terminate(); } catch (_) { /* ignore */ }
+    }
+    asyncState.workers.length = 0;
+    asyncState.queue.clear();
+    asyncState.running.clear();
+    asyncState.enabled = false;
+  }
+
+  function ensureEnv(m) {
+    // Re-broadcast the shared classification + masks whenever any underlying array changes identity
+    if (asyncState.envSurf !== surfaceClass || asyncState.envWater !== m.waterMask
+      || asyncState.envOcc !== m.occMask || asyncState.envDepth !== m.depthU16) {
+      asyncState.envSurf = surfaceClass;
+      asyncState.envWater = m.waterMask;
+      asyncState.envOcc = m.occMask;
+      asyncState.envDepth = m.depthU16;
+      asyncState.envVersion++;
+      // Jobs queued against an old env would be inconsistent: drop them (they are re-requested next frame)
+      asyncState.queue.clear();
+    }
+    return asyncState.envVersion;
+  }
+
+  function sendEnv(slot, m) {
+    if (slot.envVersion === asyncState.envVersion) return;
+    slot.envVersion = asyncState.envVersion;
+    slot.w.postMessage({
+      type: 'env',
+      version: asyncState.envVersion,
+      surf: surfaceClass,
+      surfW: width,
+      surfH: height,
+      masks: {
+        waterMask: m.waterMask, waterW: m.waterW, waterH: m.waterH,
+        occMask: m.occMask, depthU16: m.depthU16, depthW: m.depthW, depthH: m.depthH,
+      },
+    });
+  }
+
+  function onWorkerMessage(slot, msg) {
+    if (!msg) return;
+    const job = asyncState.running.get(msg.id);
+    asyncState.running.delete(msg.id);
+    slot.busy = Math.max(0, slot.busy - 1);
+    if (msg.type === 'done' && msg.bmp) {
+      if (job && msg.version === asyncState.envVersion) {
+        insertTileResult(job.cacheKey, msg.bmp);
+        asyncState.done++;
+        asyncState.lastResultMs = typeof performance !== 'undefined' ? performance.now() : 0;
+        if (asyncState.onReady) asyncState.onReady(job.cacheKey);
+      } else {
+        try { msg.bmp.close(); } catch (_) { /* ignore */ }
+      }
+    } else {
+      asyncState.failed++;
+    }
+    pumpAsync();
+  }
+
+  function pumpAsync() {
+    if (!asyncState.enabled || asyncState.queue.size === 0) return;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    const m = _cachedMaskResult;
+    if (!m) return;
+    for (const slot of asyncState.workers) {
+      while (slot.busy < asyncState.maxPerWorker && asyncState.queue.size > 0) {
+        // Pick the most urgent, still-wanted job (stale off-viewport requests expire)
+        let best = null;
+        for (const [k, job] of asyncState.queue) {
+          if (nowMs - job.stampMs > job.ttlMs) {
+            asyncState.queue.delete(k);
+            continue;
+          }
+          if (!best || job.priority < best.priority || (job.priority === best.priority && job.stampMs > best.stampMs)) {
+            best = job;
+          }
+        }
+        if (!best) return;
+        asyncState.queue.delete(best.cacheKey);
+        let copyPromise;
+        try {
+          copyPromise = createImageBitmap(best.src);
+        } catch (_) {
+          continue; // source bitmap was closed/evicted; the tile will be re-requested if still visible
+        }
+        sendEnv(slot, m);
+        const id = asyncState.nextId++;
+        best.id = id;
+        asyncState.running.set(id, best);
+        slot.busy++;
+        const version = asyncState.envVersion;
+        copyPromise.then((copy) => {
+          slot.w.postMessage({
+            type: 'job', id, version, bmp: copy, w: best.w, h: best.h,
+            season: best.season, cov: best.cov, mode: best.mode,
+            u0: best.u0, v0: best.v0, u1: best.u1, v1: best.v1,
+          }, [copy]);
+        }).catch(() => {
+          asyncState.running.delete(id);
+          slot.busy = Math.max(0, slot.busy - 1);
+          pumpAsync();
+        });
+        best.src = null;
+      }
+    }
+  }
+
+  function enqueueAsync(cacheKey, srcImg, w, h, normSeason, cov, mode, u0, v0, u1, v1, m, priority, ttlMs) {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    ensureEnv(m);
+    const existing = asyncState.queue.get(cacheKey);
+    if (existing) {
+      existing.stampMs = nowMs;
+      existing.src = srcImg;
+      if (priority < existing.priority) existing.priority = priority;
+      if (ttlMs > existing.ttlMs) existing.ttlMs = ttlMs;
+      return;
+    }
+    for (const job of asyncState.running.values()) {
+      if (job.cacheKey === cacheKey) return;
+    }
+    asyncState.queue.set(cacheKey, {
+      cacheKey, src: srcImg, w, h, season: normSeason, cov, mode, u0, v0, u1, v1,
+      priority, stampMs: nowMs, ttlMs,
+    });
+    // Bound queue growth (keep the most urgent ~96 requests)
+    if (asyncState.queue.size > 96) {
+      let worst = null;
+      for (const job of asyncState.queue.values()) {
+        if (!worst || job.priority > worst.priority) worst = job;
+      }
+      if (worst) asyncState.queue.delete(worst.cacheKey);
+    }
+    pumpAsync();
   }
 
   async function prewarmOverview(key, srcImg) {
@@ -515,6 +1220,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
   function initFromDayImage(dayImg, masks = null, sharedHalfDay = null) {
     ready = false;
     surfaceClass = null;
+    for (const v of tileCache.values()) releaseTileCanvas(v);
     tileCache.clear();
     overviewCache.clear();
     _pendingDayImg = null;
@@ -790,6 +1496,23 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       return cached;
     }
 
+    // Off-main-thread path (interactive only): enqueue for the worker pool and defer this frame
+    if (!isOverview && opts && opts.async && asyncState.enabled && surfaceClass) {
+      const am = resolveMasksCached(masks);
+      const transferable = (!am.hasWaterMask || !!am.waterMask) && (!am.hasOccMask || !!am.occMask);
+      if (transferable) {
+        if (am.hasDirectMasks) hasDirectMasks = true;
+        enqueueAsync(
+          cacheKey, srcImg, srcW, srcH, normSeason, cov, mode, u0, v0, u1, v1, am,
+          Number.isFinite(opts.priority) ? opts.priority : 0,
+          Number.isFinite(opts.ttlMs) ? opts.ttlMs : 1500,
+        );
+        if (opts.budget) opts.budget.deferred = true;
+        return false;
+      }
+    }
+    if (opts && opts.prefetchOnly) return false;
+
     // Interactive per-frame miss budget: defer additional tile misses to next rAF
     if (!isOverview && opts && opts.budget) {
       const b = opts.budget;
@@ -843,500 +1566,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     const m = resolveMasksCached(masks);
     if (m.hasDirectMasks) hasDirectMasks = true;
 
-    const wm = m.waterMask;
-    const ww = m.waterW;
-    const wh = m.waterH;
-    const om = m.occMask;
-    const d16 = m.depthU16;
-    const dw = m.depthW;
-    const dh = m.depthH;
-    const hasDepth = m.hasDepth;
-
-    const surfMap = surfaceClass;
-    const surfW = width;
-    const surfH = height;
-
-    const du = u1 - u0;
-    const dv = v1 - v0;
-    const invW = 1 / w;
-    const invH = 1 / h;
-
-    // World-space pixel stride for Z1/Overview-safe seamless Bayer 2x2 dithering
-    const pxStepX = Math.max(1, Math.round((du * WORLD_W) / w));
-    const pxStepY = Math.max(1, Math.round((dv * WORLD_H) / h));
-    const invStepX = 1 / pxStepX;
-    const invStepY = 1 / pxStepY;
-
-    // Mode-calibrated luminance normalization & color tint multipliers
-    const isDay = mode === 'day';
-    const isSunset = mode === 'sunset';
-    const isNight = mode === 'night';
-
-    const invLumaScale = isNight ? (1 / 62) : (isSunset ? (1 / 120) : (1 / 145));
-    const modeMulR = isNight ? 0.56 : (isSunset ? 0.98 : 1.0);
-    const modeMulG = isNight ? 0.66 : (isSunset ? 0.86 : 1.0);
-    const modeMulB = isNight ? 0.82 : (isSunset ? 0.88 : 1.0);
-
-    // Foliage mix factors calibrated per lighting mode
-    const seasonModeAtten = isNight ? 0.68 : (isSunset ? 0.86 : 1.0);
-
-    const isSpring = normSeason === 'spring';
-    const isAutumn = normSeason === 'autumn';
-    const isWinter = normSeason === 'winter';
-    const hasPartialSnow = cov > 0.02 && cov <= 0.50;
-    const hasFullSnow = cov > 0.50;
-
-    // Reuse pre-allocated X-axis coordinate lookup tables (zero typed-array allocation per tile)
-    const xlut = ensureXLutScratch(w);
-    const needUArr = (!om && m.hasOccMask) || (!wm && m.hasWaterMask);
-    const uArr = needUArr ? xlut.uArr : null;
-    const wxWorldArr = xlut.wxWorldArr;
-    const bxBitArr = xlut.bxBitArr;
-    const surfXArr = surfMap ? xlut.surfXArr : null;
-    const occXArr = om ? xlut.occXArr : null;
-    const waterXArr = wm ? xlut.waterXArr : null;
-    for (let x = 0; x < w; x++) {
-      const u = u0 + ((x + 0.5) * invW) * du;
-      if (uArr) uArr[x] = u;
-      const wxW = Math.floor(u * WORLD_W + 1e-6);
-      wxWorldArr[x] = wxW;
-      bxBitArr[x] = Math.floor(wxW * invStepX) & 1;
-      if (surfXArr) surfXArr[x] = Math.min(surfW - 1, Math.max(0, Math.floor(u * surfW)));
-      if (occXArr) occXArr[x] = Math.min(dw - 1, Math.max(0, Math.floor(u * dw)));
-      if (waterXArr) waterXArr[x] = Math.min(ww - 1, Math.max(0, Math.floor(u * ww)));
-    }
-
-    for (let y = 0; y < h; y++) {
-      const v = v0 + ((y + 0.5) * invH) * dv;
-      const rowOff = y * w;
-      const wyWorld = Math.floor(v * WORLD_H + 1e-6);
-      const byBit = (Math.floor(wyWorld * invStepY) & 1) << 1;
-      const nRow512 = (wyWorld & 511) << 9;
-      const nRow256 = (wyWorld & 255) << 8;
-
-      const sRow = surfMap ? Math.min(surfH - 1, Math.max(0, Math.floor(v * surfH))) * surfW : 0;
-      const wRow = wm ? Math.min(wh - 1, Math.max(0, Math.floor(v * wh))) * ww : 0;
-      const dy = om ? Math.min(dh - 1, Math.max(0, Math.floor(v * dh))) : 0;
-      const oRow = om ? dy * dw : 0;
-
-      for (let x = 0; x < w; x++) {
-        const idx = (rowOff + x) << 2;
-        if (data[idx + 3] === 0) continue;
-
-        const r = data[idx];
-        const g = data[idx + 1];
-        const b = data[idx + 2];
-
-        let isOcc = false;
-        let dx = 0;
-        if (om) {
-          dx = occXArr[x];
-          isOcc = om[oRow + dx] === 1;
-        } else if (m.hasOccMask) {
-          isOcc = m.sampleOcc(uArr[x], v);
-        }
-
-        const surf = surfMap ? surfMap[sRow + surfXArr[x]] : SURF_OTHER;
-
-        let isWater = surf === SURF_WATER;
-        if (!isWater) {
-          if (wm) {
-            isWater = wm[wRow + waterXArr[x]] === 1;
-          } else if (m.hasWaterMask) {
-            isWater = m.sampleWater(uArr[x], v);
-          } else if (isDay && !isOcc && isFallbackWaterRgb(r, g, b)) {
-            isWater = true;
-          }
-        }
-        if (isWater) continue;
-
-        // Night warm light protection: keep glowing building windows 100% untouched
-        const isWarmLight = isNight && (r > b + 12) && (r >= 110);
-        if (isWarmLight && isOcc) continue;
-
-        const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
-        const minC = r < g ? (r < b ? r : b) : (g < b ? g : b);
-        const chroma = maxC - minC;
-        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-
-        // Hybrid 1:1 active-tile surface classification
-        let cls = SURF_OTHER;
-        if (isDay) {
-          if (!isOcc) {
-            if (g >= r + 3 && g >= b + 2 && luma >= 22) {
-              cls = SURF_GRASS;
-            } else if (
-              surf === SURF_BLOSSOM ||
-              (r >= g + 8 && b >= g + 2 && r >= 135 && r >= b - 6 && (r - b) <= 64) ||
-              (r >= 224 && g >= 204 && b >= 208 && r > g + 2 && b >= g)
-            ) {
-              cls = SURF_BLOSSOM;
-            } else if (r > 145 && g > 125 && b < 95 && chroma > 42) {
-              cls = SURF_OTHER; // preserve yellow crosswalks
-            } else if (chroma <= 46 && luma >= 30 && luma <= 224) {
-              cls = SURF_ROAD;
-            }
-          } else {
-            if (g >= r + 3 && g >= b + 2 && luma >= 22) {
-              cls = SURF_CANOPY;
-            } else if (
-              surf === SURF_BLOSSOM ||
-              (r >= g + 8 && b >= g + 2 && r >= 135 && r >= b - 6 && (r - b) <= 64) ||
-              (r >= 224 && g >= 204 && b >= 208 && r > g + 2 && b >= g)
-            ) {
-              cls = SURF_BLOSSOM;
-            } else if (hasDepth) {
-              if (luma >= 34 && luma <= 244) {
-                const dIdx = oRow + dx;
-                const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
-                const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
-                if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
-                  if (r > b + 6 && r >= g) cls = SURF_ROOF_TERRA;
-                  else if (chroma <= 52) cls = SURF_ROOF_FLAT;
-                }
-              }
-            } else if (r >= 120 && r > b + 20 && r > g + 5 && g > b + 5 && luma >= 92 && luma <= 218) {
-              cls = SURF_ROOF_TERRA;
-            }
-          }
-        } else if (isSunset) {
-          if (!isOcc) {
-            if (r > 140 && g > 110 && b < 85 && chroma > 40) {
-              cls = SURF_OTHER; // preserve yellow crosswalks
-            } else if (surf === SURF_BLOSSOM) {
-              cls = SURF_BLOSSOM;
-            } else if ((g >= r + 2 && g >= b + 6 && luma >= 20) || surf === SURF_GRASS) {
-              cls = SURF_GRASS;
-            } else if (surf === SURF_ROAD && luma >= 22) {
-              cls = SURF_ROAD;
-            }
-          } else {
-            if (surf === SURF_BLOSSOM) {
-              cls = SURF_BLOSSOM;
-            } else if (surf === SURF_CANOPY || (g >= r + 2 && g >= b + 6 && luma >= 20)) {
-              cls = SURF_CANOPY;
-            } else if (surf === SURF_ROOF_TERRA || (surf === SURF_ROOF_FLAT && chroma <= 54 && luma >= 28)) {
-              if (hasDepth) {
-                const dIdx = oRow + dx;
-                const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
-                const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
-                if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
-                  cls = surf;
-                }
-              } else {
-                cls = surf;
-              }
-            }
-          }
-        } else {
-          // Night mode: authoritative day-reference surfaceClass gated by 6992x3073 isOcc + 1:1 depth roof slope
-          if (!isOcc) {
-            if (surf === SURF_GRASS) cls = SURF_GRASS;
-            else if (surf === SURF_ROAD) cls = SURF_ROAD;
-            else if (surf === SURF_BLOSSOM) cls = SURF_BLOSSOM;
-          } else {
-            if (surf === SURF_CANOPY) cls = SURF_CANOPY;
-            else if (surf === SURF_BLOSSOM) cls = SURF_BLOSSOM;
-            else if (surf === SURF_ROOF_TERRA || surf === SURF_ROOF_FLAT) {
-              if (hasDepth) {
-                const dIdx = oRow + dx;
-                const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
-                const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
-                if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
-                  cls = surf;
-                }
-              } else {
-                cls = surf;
-              }
-            }
-          }
-        }
-
-        if (cls === SURF_OTHER) continue;
-
-        const lumaRef = Math.max(0.24, Math.min(1.45, luma * invLumaScale));
-        const wxWorld = wxWorldArr[x];
-        const bayer = BAYER_2X2[byBit | bxBitArr[x]];
-        const nIdx512 = nRow512 | (wxWorld & 511);
-        const nIdx256 = nRow256 | (wxWorld & 255);
-
-        let outR = r;
-        let outG = g;
-        let outB = b;
-        let modified = false;
-
-        // ------------------------------------------------------------------
-        // STAGE 1: Base Seasonal Foliage & Meadow Palette (Spring/Autumn/Winter)
-        // Uses precomputed tileable smooth noise LUTs (zero square grid cuts!).
-        // ------------------------------------------------------------------
-        if (!hasFullSnow) {
-          if (isSpring) {
-            if (cls === SURF_GRASS) {
-              const tr = 126 * lumaRef * modeMulR;
-              const tg = 212 * lumaRef * modeMulG;
-              const tb = 68 * lumaRef * modeMulB;
-              const mix = 0.44 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
-              modified = true;
-            } else if (cls === SURF_CANOPY) {
-              // Sculpted 2-3 tone sakura petal clusters: solid interiors with crisp 1-2px Bayer rim
-              const blossomField = NOISE_CROWN[nIdx512] * 0.72 + NOISE_FINE[nIdx256] * 0.28;
-              let paintedBlossom = false;
-              if (blossomField > 0.61 && lumaRef > 0.40) {
-                const rimRamp = (blossomField - 0.61) * 14.0;
-                if (rimRamp > bayer) {
-                  // 3-tone sculpted sakura shading driven by canopy luma + smooth petal lobe variation
-                  const petalVal = lumaRef + (NOISE_FINE[nIdx256] - 0.5) * 0.28;
-                  let pr;
-                  let pg;
-                  let pb;
-                  if (petalVal > 0.92) {
-                    // Sunlit pale-blossom highlight (#ffeef5)
-                    pr = 255; pg = 238; pb = 245;
-                  } else if (petalVal > 0.64) {
-                    // Rich mid sakura pink (#fbcfe8)
-                    pr = 251; pg = 207; pb = 232;
-                  } else {
-                    // Shaded rose-sakura petal underside (#f48fb6)
-                    pr = 244; pg = 143; pb = 182;
-                  }
-                  const bScale = Math.min(1.06, 0.78 + lumaRef * 0.24);
-                  const bMix = isNight ? 0.58 : (isSunset ? 0.80 : 0.92);
-                  outR = r + (pr * bScale * modeMulR - r) * bMix;
-                  outG = g + (pg * bScale * modeMulG - g) * bMix;
-                  outB = b + (pb * bScale * modeMulB - b) * bMix;
-                  paintedBlossom = true;
-                  modified = true;
-                }
-              }
-              if (!paintedBlossom) {
-                const tr = 104 * lumaRef * modeMulR;
-                const tg = 198 * lumaRef * modeMulG;
-                const tb = 64 * lumaRef * modeMulB;
-                const mix = 0.40 * seasonModeAtten;
-                outR = r + (tr - r) * mix;
-                outG = g + (tg - g) * mix;
-                outB = b + (tb - b) * mix;
-                modified = true;
-              }
-            }
-          } else if (isAutumn) {
-            if (cls === SURF_GRASS) {
-              const tr = 186 * lumaRef * modeMulR;
-              const tg = 152 * lumaRef * modeMulG;
-              const tb = 62 * lumaRef * modeMulB;
-              const mix = 0.58 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
-              modified = true;
-            } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
-              // Organic ~18% deep alpine evergreens + smooth multi-hue deciduous groves
-              const isEvergreen = cls === SURF_CANOPY && NOISE_CROWN[nIdx512] < 0.30;
-              if (isEvergreen) {
-                const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
-                const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
-                const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
-                const mix = 0.46 * seasonModeAtten;
-                outR = r + (tr - r) * mix;
-                outG = g + (tg - g) * mix;
-                outB = b + (tb - b) * mix;
-                modified = true;
-              } else {
-                const hueNoise = NOISE_MESO[nIdx512] * 0.78 + NOISE_FINE[nIdx256] * 0.22;
-                const hPos = Math.max(0, Math.min(2.999, ((hueNoise - 0.16) / 0.68) * 3.0));
-                const idx0 = Math.floor(hPos);
-                const idx1 = idx0 < 3 ? idx0 + 1 : 3;
-                const frac = hPos - idx0;
-                // Crisp Bayer-dithered hue transition across gold -> amber -> rust -> crimson
-                const pal = frac > bayer ? AUTUMN_CANOPY_PALETTE[idx1] : AUTUMN_CANOPY_PALETTE[idx0];
-                const tr = pal[0] * lumaRef * modeMulR;
-                const tg = pal[1] * lumaRef * modeMulG;
-                const tb = pal[2] * lumaRef * modeMulB;
-                const mix = (cls === SURF_BLOSSOM ? 0.92 : 0.76) * seasonModeAtten;
-                outR = r + (tr - r) * mix;
-                outG = g + (tg - g) * mix;
-                outB = b + (tb - b) * mix;
-                modified = true;
-              }
-            }
-          } else if (isWinter) {
-            if (cls === SURF_GRASS) {
-              // Dormant frosty olive-slate winter meadow
-              const tr = 118 * lumaRef * modeMulR;
-              const tg = 124 * lumaRef * modeMulG;
-              const tb = 112 * lumaRef * modeMulB;
-              const mix = 0.58 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
-              modified = true;
-            } else if (cls === SURF_CANOPY) {
-              if (NOISE_CROWN[nIdx512] < 0.30) {
-                const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
-                const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
-                const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
-                const mix = 0.42 * seasonModeAtten;
-                outR = r + (tr - r) * mix;
-                outG = g + (tg - g) * mix;
-                outB = b + (tb - b) * mix;
-                modified = true;
-              } else {
-                const tr = 108 * lumaRef * modeMulR;
-                const tg = 104 * lumaRef * modeMulG;
-                const tb = 98 * lumaRef * modeMulB;
-                const mix = 0.62 * seasonModeAtten;
-                outR = r + (tr - r) * mix;
-                outG = g + (tg - g) * mix;
-                outB = b + (tb - b) * mix;
-                modified = true;
-              }
-            } else if (cls === SURF_BLOSSOM) {
-              // Desaturate baked pink blossoms into frosty bare winter branches
-              const tr = 142 * lumaRef * modeMulR;
-              const tg = 144 * lumaRef * modeMulG;
-              const tb = 148 * lumaRef * modeMulB;
-              const mix = 0.90 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
-              modified = true;
-            }
-          }
-        }
-
-        // ------------------------------------------------------------------
-        // STAGE 2: Partial Winter Frost / Light Dusting (0.02 < cov <= 0.50)
-        // Strictly geometry-preserving frost rime driven by surface class &
-        // underlying terrain/roof luminance (zero slapped-on noise blobs!).
-        // ------------------------------------------------------------------
-        if (hasPartialSnow) {
-          const frostAmt = Math.min(1, cov / 0.50);
-          const tL = Math.max(0, Math.min(1, (lumaRef - 0.25) / 1.05));
-          let sr = -1;
-          let sg = -1;
-          let sb = -1;
-          let sMix = 0;
-
-          if (cls === SURF_GRASS) {
-            // Crisp silvery-white rime frost hugging lawn & meadow contours
-            sr = (196 + tL * 54) * modeMulR;
-            sg = (212 + tL * 40) * modeMulG;
-            sb = (228 + tL * 26) * modeMulB;
-            sMix = (0.18 + frostAmt * 0.34) * (0.72 + tL * 0.38);
-          } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-            // Clean uniform frost sheen preserving every roof ridge, tile & shadow
-            sr = (218 + tL * 32) * modeMulR;
-            sg = (222 + tL * 30) * modeMulG;
-            sb = (228 + tL * 26) * modeMulB;
-            sMix = (0.10 + frostAmt * 0.24) * (0.62 + tL * 0.52);
-          } else if (cls === SURF_ROAD) {
-            // Subtle cold-asphalt winter sheen keeping curbs & markings crisp
-            sr = (176 + tL * 44) * modeMulR;
-            sg = (186 + tL * 44) * modeMulG;
-            sb = (200 + tL * 42) * modeMulB;
-            sMix = (0.05 + frostAmt * 0.14) * (0.70 + tL * 0.40);
-          } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
-            // Gentle frost highlight only on sunlit upper tree crowns
-            if (lumaRef > 0.60) {
-              const crownT = Math.min(1, (lumaRef - 0.60) * 2.4);
-              sr = (198 + tL * 48) * modeMulR;
-              sg = (212 + tL * 38) * modeMulG;
-              sb = (226 + tL * 28) * modeMulB;
-              sMix = (0.14 + frostAmt * 0.24) * crownT;
-            }
-          }
-
-          if (sMix > 0 && sr >= 0) {
-            if (isNight) sMix *= 0.72;
-            if (isWarmLight) sMix *= 0.45;
-            if (sMix > 0.68) sMix = 0.68;
-            outR = outR + (sr - outR) * sMix;
-            outG = outG + (sg - outG) * sMix;
-            outB = outB + (sb - outB) * sMix;
-            modified = true;
-          }
-        }
-
-        // ------------------------------------------------------------------
-        // STAGE 3: Full Snow Blanket (cov > 0.50)
-        // Distinct crisp snow whites: alpine grass, cool silver roads,
-        // warm-ivory roofs (both terracotta & flat/grey), frosted tree crowns.
-        // ------------------------------------------------------------------
-        if (hasFullSnow) {
-          const tL = Math.max(0, Math.min(1, (lumaRef - 0.22) / 1.08));
-          let sr = -1;
-          let sg = -1;
-          let sb = -1;
-          let sMix = cov;
-
-          if (cls === SURF_GRASS) {
-            // Bright alpine white preserving terrain contour shading
-            sr = (208 + tL * 47) * modeMulR;
-            sg = (222 + tL * 33) * modeMulG;
-            sb = (236 + tL * 19) * modeMulB;
-            sMix = Math.min(1, cov * 1.12);
-          } else if (cls === SURF_ROAD) {
-            // Cool silver-white winter street (yellow crosswalks preserved!)
-            sr = (184 + tL * 48) * modeMulR;
-            sg = (193 + tL * 47) * modeMulG;
-            sb = (206 + tL * 44) * modeMulB;
-            sMix = Math.min(1, cov * 0.94);
-          } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-            // Warm-ivory roof snow on BOTH pitched terracotta AND flat/grey roofs
-            sr = (228 + tL * 26) * modeMulR;
-            sg = (224 + tL * 26) * modeMulG;
-            sb = (214 + tL * 30) * modeMulB;
-            sMix = Math.min(1, cov * 0.92);
-          } else if (cls === SURF_CANOPY) {
-            // Crisp Bayer-dithered frosted snow caps on sunlit upper crowns; dark undersides stay crisp
-            const crownCap = (lumaRef - 0.46) / 0.24;
-            if (crownCap > bayer) {
-              sr = (198 + tL * 50) * modeMulR;
-              sg = (212 + tL * 40) * modeMulG;
-              sb = (226 + tL * 26) * modeMulB;
-              sMix = Math.min(0.88, cov * 0.88);
-            } else if (isWinter) {
-              // Deep alpine evergreen/wintry undersides under snow caps
-              const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
-              const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
-              const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
-              sr = tr;
-              sg = tg;
-              sb = tb;
-              sMix = 0.35 * seasonModeAtten;
-            }
-          } else if (cls === SURF_BLOSSOM) {
-            // Frost baked cherry-blossom crowns cleanly into snow-covered winter canopies (zero pink tint)
-            sr = (196 + tL * 52) * modeMulR;
-            sg = (210 + tL * 42) * modeMulG;
-            sb = (224 + tL * 28) * modeMulB;
-            sMix = Math.min(1, cov * 1.12);
-          }
-
-          if (sr >= 0) {
-            if (isWarmLight) {
-              // Preserve warm streetlamp pools glowing naturally on snow at night
-              sMix *= 0.45;
-              sr = Math.min(255, sr * 1.12);
-              sg = Math.min(255, sg * 1.04);
-            }
-            outR = r + (sr - r) * sMix;
-            outG = g + (sg - g) * sMix;
-            outB = b + (sb - b) * sMix;
-            modified = true;
-          }
-        }
-
-        if (modified) {
-          data[idx] = outR <= 0 ? 0 : (outR >= 255 ? 255 : Math.round(outR));
-          data[idx + 1] = outG <= 0 ? 0 : (outG >= 255 ? 255 : Math.round(outG));
-          data[idx + 2] = outB <= 0 ? 0 : (outB >= 255 ? 255 : Math.round(outB));
-        }
-      }
-    }
+    shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u1, v1, m, surfaceClass, width, height);
 
     gctx.putImageData(imgData, 0, 0);
 
@@ -1394,7 +1624,20 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       snowTileCacheSize: tileCache.size,
       overviewCacheSize: overviewCache.size,
       hasDirectMasks,
+      async: {
+        enabled: asyncState.enabled,
+        workers: asyncState.workers.length,
+        queued: asyncState.queue.size,
+        running: asyncState.running.size,
+        done: asyncState.done,
+        failed: asyncState.failed,
+        envVersion: asyncState.envVersion,
+      },
     };
+  }
+
+  function isAsyncEnabled() {
+    return asyncState.enabled;
   }
 
   return {
@@ -1407,5 +1650,8 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     getSnowTile,
     isTileCached,
     getDebugState,
+    enableAsync,
+    disableAsync,
+    isAsyncEnabled,
   };
 }

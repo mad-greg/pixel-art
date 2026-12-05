@@ -106,8 +106,7 @@ const FIT_LOD_MAX_SCALE = 0.28;
 const CHUNK_SIZE = 256;
 const GUTTER_PX = 32;
 const SCRATCH_SIZE = CHUNK_SIZE + GUTTER_PX * 2; // 320
-const MAX_COLLAR_CHUNKS = 36;
-const MAX_CHUNKS_PER_FRAME_INTERACTIVE = 1;
+const MAX_COLLAR_CHUNKS = 144; // 256x256 canvases (~36 MB max) so several screens of pan stay cached
 const COLLAR_MAX_DIST_M = 72.0;
 const SAFE_DIST_IN_M = 12.0;
 
@@ -2024,7 +2023,17 @@ export function createSurroundingsRenderer(opts = {}) {
   // Tier 2B: Lazy Spatial 256 x 256 Collar Chunks (320 x 320 Scratch w/ 32px Gutter)
   // ==========================================================================
 
+  // Synchronous wrapper (deterministic `?t=` / syncBuild): runs the resumable builder to completion.
   function buildCollarChunk(lod, cx, cy, worldW, worldH, pal) {
+    const gen = buildCollarChunkGen(lod, cx, cy, worldW, worldH, pal);
+    let step = gen.next();
+    while (!step.done) step = gen.next();
+    return step.value;
+  }
+
+  // Resumable (time-sliced) collar chunk builder: identical math, but yields every few rows so
+  // interactive frames never spend more than a few ms on it (was a single 90-160 ms long task).
+  function* buildCollarChunkGen(lod, cx, cy, worldW, worldH, pal) {
     const chunkWorldPx = lod === 'high' ? 512 : 1024;
     const pxPerStep = chunkWorldPx / CHUNK_SIZE; // 2 world px (0.22 m/px) or 4 world px (0.44 m/px)
 
@@ -2100,6 +2109,7 @@ export function createSurroundingsRenderer(opts = {}) {
         sc.l1G[i] = cg;
         sc.l1B[i] = cb;
       }
+      if ((y & 3) === 3) yield;
     }
 
     if (!hasVisiblePixel) {
@@ -2109,6 +2119,7 @@ export function createSurroundingsRenderer(opts = {}) {
     // 4-Level Progressive Blur Pyramid — cumulative L0-space support strictly <= GUTTER_PX (32 px):
     // L1 (320x320): 2-pass sep. box r=2 (support 4 px)
     boxBlurRgbSeparable(sc.l1R, sc.l1G, sc.l1B, sc.tmpR, sc.tmpG, sc.tmpB, s0, s0, 2, 2);
+    yield;
 
     // L2 (160x160): 2x down from L1, 2-pass sep. box r=1 (cumulative support 9 px)
     downsample2x(sc.l1R, sc.l1G, sc.l1B, s0, s0, sc.l2R, sc.l2G, sc.l2B, s2, s2);
@@ -2121,6 +2132,7 @@ export function createSurroundingsRenderer(opts = {}) {
     // L4 (40x40): 2x down from L3, 1-pass sep. box r=1 (cumulative support 31 px <= 32 px gutter)
     downsample2x(sc.l3R, sc.l3G, sc.l3B, s3, s3, sc.l4R, sc.l4G, sc.l4B, s4, s4);
     boxBlurRgbSeparable(sc.l4R, sc.l4G, sc.l4B, sc.tmpR, sc.tmpG, sc.tmpB, s4, s4, 1, 1);
+    yield;
 
     const chunkCanvas = acquireChunkCanvas();
     if (!chunkCanvas) return { empty: true, canvas: null };
@@ -2209,6 +2221,7 @@ export function createSurroundingsRenderer(opts = {}) {
         out[di + 2] = clampByte(Math.round(b));
         out[di + 3] = a;
       }
+      if ((cyPx & 7) === 7) yield;
     }
 
     cCtx.putImageData(outImgData, 0, 0);
@@ -2232,6 +2245,66 @@ export function createSurroundingsRenderer(opts = {}) {
       collarCache.delete(oldestKey);
       if (oldestVal && oldestVal.canvas) releaseChunkCanvas(oldestVal.canvas);
     }
+  }
+
+  // Time-sliced interactive collar synthesis: one resumable chunk job advanced within a ms budget
+  let collarJob = null;     // { cKey, cx, cy, lod, stateKey, gen }
+  let collarJobCtx = null;  // last draw's { lod, ww, wh, m, wNorm, stateKey, cands }
+  const collarPalCache = new Map();
+
+  function stepCollarJob(budgetMs) {
+    const built = [];
+    const ctxJ = collarJobCtx;
+    if (!ctxJ) return built;
+    const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    const t0 = now();
+    let guard = 0;
+    while (now() - t0 < budgetMs && guard++ < 100000) {
+      if (collarJob && (collarJob.stateKey !== ctxJ.stateKey || collarCache.has(collarJob.cKey))) collarJob = null;
+      if (!collarJob) {
+        let next = null;
+        while (ctxJ.cands.length > 0) {
+          const c = ctxJ.cands.shift();
+          if (!collarCache.has(c.cKey) && !emptyChunkKeys.has(c.cKey)) { next = c; break; }
+        }
+        if (!next) break;
+        let pal = collarPalCache.get(ctxJ.stateKey);
+        if (!pal) {
+          pal = buildModeWeatherPalette(ctxJ.m, ctxJ.wNorm);
+          collarPalCache.clear();
+          collarPalCache.set(ctxJ.stateKey, pal);
+        }
+        collarJob = {
+          cKey: next.cKey, cx: next.cx, cy: next.cy, lod: ctxJ.lod, stateKey: ctxJ.stateKey,
+          gen: buildCollarChunkGen(ctxJ.lod, next.cx, next.cy, ctxJ.ww, ctxJ.wh, pal),
+        };
+      }
+      const step = collarJob.gen.next();
+      if (step.done) {
+        const job = collarJob;
+        collarJob = null;
+        const chunk = step.value;
+        if (chunk.empty) {
+          emptyChunkKeys.add(job.cKey);
+        } else {
+          lruSet(job.cKey, chunk);
+          lastBuiltChunks++;
+          built.push({ cKey: job.cKey, cx: job.cx, cy: job.cy, lod: job.lod });
+        }
+      }
+    }
+    lastBuildMs = now() - t0;
+    return built;
+  }
+
+  /**
+   * Advance pending collar synthesis during browser idle time (requestIdleCallback).
+   * Returns true when more work remains.
+   */
+  function idleBuild(budgetMs = 8) {
+    if (!collarJobCtx) return false;
+    const built = stepCollarJob(Math.max(1, budgetMs));
+    return !!collarJob || collarJobCtx.cands.length > 0 || built.length > 0;
   }
 
   // ==========================================================================
@@ -2367,24 +2440,15 @@ export function createSurroundingsRenderer(opts = {}) {
         const cy1 = Math.floor((vv1 * wh) / chunkWorldPx);
 
         let pal = null;
-        const maxBuild = syncBuild ? 1000 : (deferBuild ? 0 : MAX_CHUNKS_PER_FRAME_INTERACTIVE);
+        // Interactive builds are time-sliced (see stepCollarJob); only `?t=` / syncBuild builds synchronously
+        const maxBuild = syncBuild ? 1000 : 0;
+        if (syncBuild) collarJob = null;
 
-        // If deferring chunk builds during active motion, draw cached fitCollarCanvas underneath as zero-cost fallback
-        if (deferBuild && fitCollarLru.has(stateKey)) {
-          const fallbackFit = fitCollarLru.get(stateKey);
-          if (fallbackFit) {
-            fitCollarLru.delete(stateKey);
-            fitCollarLru.set(stateKey, fallbackFit);
-            ctx2d.drawImage(
-              fallbackFit,
-              ox + FIT_U0 * ww * sc,
-              oy + FIT_V0 * wh * sc,
-              FIT_DU * ww * sc,
-              FIT_DV * wh * sc
-            );
-          }
-        }
-
+        // Pass 1: resolve cached chunks and collect the not-yet-built ones
+        const visChunks = [];
+        const missing = [];
+        const vcx = (cx0 + cx1) * 0.5;
+        const vcy = (cy0 + cy1) * 0.5;
         for (let cy = cy0; cy <= cy1; cy++) {
           for (let cx = cx0; cx <= cx1; cx++) {
             const cKey = `${lod}:${cx}:${cy}`;
@@ -2404,18 +2468,73 @@ export function createSurroundingsRenderer(opts = {}) {
                 }
               } else {
                 lastPendingChunks++;
+                missing.push({ cKey, cx, cy, d: Math.hypot(cx - vcx, cy - vcy) });
                 continue;
               }
             }
-            if (chunk && !chunk.empty && chunk.canvas) {
-              lastVisibleChunks++;
-              const x0 = Math.floor(ox + cx * chunkWorldPx * sc);
-              const y0 = Math.floor(oy + cy * chunkWorldPx * sc);
-              const x1 = Math.floor(ox + (cx + 1) * chunkWorldPx * sc);
-              const y1 = Math.floor(oy + (cy + 1) * chunkWorldPx * sc);
-              const cdw = Math.max(1, x1 - x0);
-              const cdh = Math.max(1, y1 - y0);
-              ctx2d.drawImage(chunk.canvas, x0, y0, cdw, cdh);
+            if (chunk && !chunk.empty && chunk.canvas) visChunks.push({ cx, cy, chunk });
+          }
+        }
+
+        // During motion, or while visible chunks are still being synthesized, draw the cached
+        // fitCollarCanvas underneath as a zero-cost fallback (never leaves holes in the collar)
+        if ((deferBuild || missing.length > 0) && fitCollarLru.has(stateKey)) {
+          const fallbackFit = fitCollarLru.get(stateKey);
+          if (fallbackFit) {
+            fitCollarLru.delete(stateKey);
+            fitCollarLru.set(stateKey, fallbackFit);
+            ctx2d.drawImage(
+              fallbackFit,
+              ox + FIT_U0 * ww * sc,
+              oy + FIT_V0 * wh * sc,
+              FIT_DU * ww * sc,
+              FIT_DV * wh * sc
+            );
+          }
+        }
+
+        const drawChunk = (cx, cy, chunk) => {
+          lastVisibleChunks++;
+          const x0 = Math.floor(ox + cx * chunkWorldPx * sc);
+          const y0 = Math.floor(oy + cy * chunkWorldPx * sc);
+          const x1 = Math.floor(ox + (cx + 1) * chunkWorldPx * sc);
+          const y1 = Math.floor(oy + (cy + 1) * chunkWorldPx * sc);
+          const cdw = Math.max(1, x1 - x0);
+          const cdh = Math.max(1, y1 - y0);
+          ctx2d.drawImage(chunk.canvas, x0, y0, cdw, cdh);
+        };
+        for (let i = 0; i < visChunks.length; i++) {
+          drawChunk(visChunks[i].cx, visChunks[i].cy, visChunks[i].chunk);
+        }
+
+        if (!syncBuild) {
+          // Visible chunks first (nearest the centre), then a 1-chunk ring so pans reveal ready collar
+          missing.sort((a, b) => a.d - b.d);
+          const cands = missing.slice();
+          for (let cy = cy0 - 1; cy <= cy1 + 1; cy++) {
+            for (let cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+              if (cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1) continue;
+              const cKey = `${lod}:${cx}:${cy}`;
+              if (emptyChunkKeys.has(cKey) || collarCache.has(cKey)) continue;
+              cands.push({ cKey, cx, cy, d: 100 + Math.hypot(cx - vcx, cy - vcy) });
+            }
+          }
+          collarJobCtx = { lod, ww, wh, m, wNorm, stateKey, cands };
+          const budgetMs = (drawOpts && Number.isFinite(drawOpts.buildBudgetMs))
+            ? drawOpts.buildBudgetMs
+            : (deferBuild ? 2.5 : 6);
+          if (cands.length > 0 || collarJob) {
+            const built = stepCollarJob(budgetMs);
+            // Paint visible chunks completed this frame right away
+            for (let i = 0; i < built.length; i++) {
+              const b = built[i];
+              if (b.cx >= cx0 && b.cx <= cx1 && b.cy >= cy0 && b.cy <= cy1 && b.lod === lod) {
+                const chunk = collarCache.get(b.cKey);
+                if (chunk && chunk.canvas) {
+                  drawChunk(b.cx, b.cy, chunk);
+                  lastPendingChunks = Math.max(0, lastPendingChunks - 1);
+                }
+              }
             }
           }
         }
@@ -2467,6 +2586,7 @@ export function createSurroundingsRenderer(opts = {}) {
     draw,
     isMaskReady,
     getPendingCollarChunks,
+    idleBuild,
     isInsideKilchberg,
     isPointInKilchberg: isInsideKilchberg,
     clampUvToKilchberg,

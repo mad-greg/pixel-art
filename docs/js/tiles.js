@@ -285,6 +285,7 @@ export function createTileManager(opts = {}) {
   function drawTiles(ctx, view, drawOpts = {}) {
     const mode = drawOpts.mode || activeMode;
     const tileTransform = typeof drawOpts.tileTransform === 'function' ? drawOpts.tileTransform : null;
+    const isTileReady = (tileTransform && typeof drawOpts.isTileReady === 'function') ? drawOpts.isTileReady : null;
     const mf = manifests[mode];
     const {
       width: canvasW,
@@ -317,7 +318,8 @@ export function createTileManager(opts = {}) {
     const effTargetScale = targetScale || scale;
     const targetNeedTiles = tiled && (!overview || (worldW * effTargetScale) > ovWidth * 0.98);
     const targetUseZ1 = !!(targetNeedTiles && z1 && (worldW * effTargetScale) <= z1.width * 1.05);
-    const renderQuick = speedPxPerSec > QUICK_SPEED_PX_SEC;
+    // Only while the camera is actually moving (a stale residual velocity must never block L2 loading)
+    const renderQuick = moving && speedPxPerSec > QUICK_SPEED_PX_SEC;
 
     // Snap cleanly ONLY when stationary at exact integer pixel zooms (1x/2x/4x)
     const snapInt = !moving && scale >= 0.95 && Math.abs(scale - Math.round(scale)) < 0.02;
@@ -325,6 +327,7 @@ export function createTileManager(opts = {}) {
     let tilesLoaded = 0;
     let tilesVisible = 0;
     let crossfading = false;
+    let tilesDeferred = 0;
     let tileLevel = 'overview';
     let activeMpp = mf ? mf.mpp : null;
 
@@ -368,10 +371,12 @@ export function createTileManager(opts = {}) {
                 (r * z1ts) / z1.height,
                 (c * z1ts + entry.width) / z1.width,
                 (r * z1ts + entry.height) / z1.height,
+                dist,
               )
               : null;
             if (tImg === false) {
               crossfading = true;
+              tilesDeferred++;
             } else {
               drawSingleTile(ctx, entry, tx0, ty0, tw, th, false, alpha, tImg);
             }
@@ -391,6 +396,7 @@ export function createTileManager(opts = {}) {
 
       const l2List = [];
       let anyMissing = false;
+      let anySeasonPending = false;
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           tilesVisible++;
@@ -408,6 +414,8 @@ export function createTileManager(opts = {}) {
           if (entry) {
             tilesLoaded++;
             l2List.push({ c, r, entry });
+            // Decoded but its seasonal shade is still being computed off-thread: paint shaded z1 underneath
+            if (isTileReady && !anySeasonPending && !isTileReady(key)) anySeasonPending = true;
           } else {
             anyMissing = true;
           }
@@ -415,7 +423,7 @@ export function createTileManager(opts = {}) {
       }
 
       // Progressive fallback: if any L2 tile is still decoding/deferred, paint cached z1 tiles underneath
-      if (anyMissing && z1) {
+      if ((anyMissing || anySeasonPending) && z1) {
         const z1ts = z1.tileSize || 1024;
         const scaleX = worldW / z1.width;
         const scaleY = worldH / z1.height;
@@ -443,6 +451,7 @@ export function createTileManager(opts = {}) {
                   (r * z1ts) / z1.height,
                   (c * z1ts + zEntry.width) / z1.width,
                   (r * z1ts + zEntry.height) / z1.height,
+                  10 + Math.hypot(c - (zc0 + zc1) * 0.5, r - (zr0 + zr1) * 0.5),
                 )
                 : null;
               if (zImg === false) {
@@ -475,10 +484,12 @@ export function createTileManager(opts = {}) {
             (r * ts) / mf.height,
             (c * ts + entry.width) / mf.width,
             (r * ts + entry.height) / mf.height,
+            Math.hypot(c - midC, r - midR),
           )
           : null;
         if (tImg === false) {
           crossfading = true;
+          tilesDeferred++;
         } else {
           drawSingleTile(ctx, entry, tx0, ty0, tw, th, snapInt, alpha, tImg);
         }
@@ -504,8 +515,8 @@ export function createTileManager(opts = {}) {
             ringEnqueued++;
           }
         }
-      } else if (!renderQuick && speedPxPerSec > 40 && speedPxPerSec <= QUICK_SPEED_PX_SEC) {
-        // Bounded velocity-directed prefetch (deterministic/fast mode)
+      } else if (fixedAnimTime !== null && !renderQuick && speedPxPerSec > 40 && speedPxPerSec <= QUICK_SPEED_PX_SEC) {
+        // Bounded velocity-directed prefetch (deterministic mode)
         const stepC = vx < -30 ? 1 : (vx > 30 ? -1 : 0);
         const stepR = vy < -30 ? 1 : (vy > 30 ? -1 : 0);
         let prefetched = 0;
@@ -524,6 +535,38 @@ export function createTileManager(opts = {}) {
             for (let c = c0; c <= c1 && prefetched < 4; c++) {
               requestTile(mode, 'l2', c, pr, '', 1000 + Math.abs(c - midC));
               prefetched++;
+            }
+          }
+        }
+      }
+
+      // Interactive velocity-directed lookahead: decode the next 2 tile columns/rows the pan is heading
+      // into (incl. diagonal corners). Blob-cached tiles decode off-thread in a few ms, so this also runs
+      // during fast flicks for tiles whose compressed bytes are already in RAM.
+      if (fixedAnimTime === null && moving && speedPxPerSec > 40) {
+        const stepC = vx < -30 ? 1 : (vx > 30 ? -1 : 0);
+        const stepR = vy < -30 ? 1 : (vy > 30 ? -1 : 0);
+        let ahead = 0;
+        const MAX_AHEAD = 10;
+        const want = (c, r, prio) => {
+          if (ahead >= MAX_AHEAD || c < 0 || r < 0 || c >= mf.cols || r >= mf.rows) return;
+          const k = `${mode}:l2:${c}_${r}`;
+          if (cache.has(k)) { visibleKeys.add(k); return; }
+          if (renderQuick && !blobCache.has(k)) return;
+          requestTile(mode, 'l2', c, r, '', prio);
+          ahead++;
+        };
+        for (let k = 1; k <= 2; k++) {
+          if (stepC !== 0) {
+            const pc = stepC > 0 ? c1 + k : c0 - k;
+            for (let r = r0 - (stepR < 0 ? k : 0); r <= r1 + (stepR > 0 ? k : 0); r++) {
+              want(pc, r, 150 + k * 10 + Math.abs(r - midR));
+            }
+          }
+          if (stepR !== 0) {
+            const pr = stepR > 0 ? r1 + k : r0 - k;
+            for (let c = c0; c <= c1; c++) {
+              want(c, pr, 150 + k * 10 + Math.abs(c - midC));
             }
           }
         }
@@ -635,6 +678,7 @@ export function createTileManager(opts = {}) {
       activeMpp,
       tilesLoaded,
       tilesVisible,
+      tilesDeferred,
       crossfading,
     };
   }
@@ -795,6 +839,79 @@ export function createTileManager(opts = {}) {
     return workDone;
   }
 
+  /**
+   * Requests off-main-thread seasonal shading for already-decoded tiles in a ring around the
+   * viewport (both z1 and l2), biased toward the current pan direction so tiles about to scroll
+   * into view are shaded before they appear. `tileTransform(bmp, key, u0, v0, u1, v1, priority)`
+   * must be non-blocking (enqueue-only). Returns the number of requests issued.
+   */
+  function prewarmSeasonalRing(view, opts = {}) {
+    const mode = opts.mode || activeMode;
+    const mf = manifests[mode];
+    const tf = typeof opts.tileTransform === 'function' ? opts.tileTransform : null;
+    const ready = typeof opts.isTileReady === 'function' ? opts.isTileReady : null;
+    if (!mf || !mf.width || !mf.height || !mf.cols || !mf.rows || !tf || !ready) return 0;
+    const ring = opts.ring != null ? opts.ring : 2;
+    const maxReq = opts.maxRequests || 24;
+    const { width: canvasW, height: canvasH, offsetX, offsetY, scale, worldW, worldH, vx = 0, vy = 0 } = view;
+    if (!(scale > 0)) return 0;
+    const speed = Math.hypot(vx, vy);
+    // Camera velocity is in screen px/s for offsets; content moves opposite to the reveal direction
+    const dirX = speed > 30 ? -vx / speed : 0;
+    const dirY = speed > 30 ? -vy / speed : 0;
+    const basePrio = opts.basePriority != null ? opts.basePriority : 40;
+    const cands = [];
+
+    const z1 = (mf.z1 && mf.z1.width && mf.z1.height && mf.z1.cols && mf.z1.rows) ? mf.z1 : null;
+    const addLevel = (level, cols, rows, tsX, tsY, ringN, prioOffset) => {
+      const c0 = Math.floor((-offsetX / scale) / tsX);
+      const c1 = Math.floor(((canvasW - offsetX) / scale) / tsX);
+      const r0 = Math.floor((-offsetY / scale) / tsY);
+      const r1 = Math.floor(((canvasH - offsetY) / scale) / tsY);
+      const midC = (c0 + c1) * 0.5;
+      const midR = (r0 + r1) * 0.5;
+      for (let r = Math.max(0, r0 - ringN); r <= Math.min(rows - 1, r1 + ringN); r++) {
+        for (let c = Math.max(0, c0 - ringN); c <= Math.min(cols - 1, c1 + ringN); c++) {
+          const key = `${mode}:${level}:${c}_${r}`;
+          const entry = cache.get(key);
+          if (!entry || ready(key)) continue;
+          const dc = c - midC;
+          const dr = r - midR;
+          const dist = Math.hypot(dc, dr);
+          const ahead = dist > 0 ? (dc * dirX + dr * dirY) / dist : 0;
+          cands.push({
+            key, entry,
+            prio: basePrio + prioOffset + dist - ahead * 1.5,
+            c, r, level,
+          });
+        }
+      }
+    };
+    const ts = mf.tileSize || 1024;
+    addLevel('l2', mf.cols, mf.rows, ts, ts, ring, 0);
+    if (z1) {
+      const z1ts = z1.tileSize || 1024;
+      addLevel('z1', z1.cols, z1.rows, z1ts * (worldW / z1.width), z1ts * (worldH / z1.height), Math.max(1, ring - 1), 4);
+    }
+    if (cands.length === 0) return 0;
+    cands.sort((a, b) => a.prio - b.prio);
+    let issued = 0;
+    for (let i = 0; i < cands.length && issued < maxReq; i++) {
+      const cd = cands[i];
+      const e = cd.entry;
+      if (cd.level === 'l2') {
+        tf(e.bmp, cd.key, (cd.c * ts) / mf.width, (cd.r * ts) / mf.height,
+          (cd.c * ts + e.width) / mf.width, (cd.r * ts + e.height) / mf.height, cd.prio);
+      } else {
+        const z1ts = z1.tileSize || 1024;
+        tf(e.bmp, cd.key, (cd.c * z1ts) / z1.width, (cd.r * z1ts) / z1.height,
+          (cd.c * z1ts + e.width) / z1.width, (cd.r * z1ts + e.height) / z1.height, cd.prio);
+      }
+      issued++;
+    }
+    return issued;
+  }
+
   function isViewportCovered(view, modeOverride = null, isTileReadyFn = null) {
     const mode = modeOverride || activeMode;
     const mf = manifests[mode];
@@ -875,6 +992,7 @@ export function createTileManager(opts = {}) {
     setManifest,
     drawTiles,
     warmIdleTiles,
+    prewarmSeasonalRing,
     isViewportCovered,
     getTileImage,
     getStats,

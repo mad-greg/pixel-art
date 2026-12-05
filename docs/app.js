@@ -55,6 +55,13 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   });
   const surroundingsRenderer = createSurroundingsRenderer();
   const seasonOverlay = createSeasonOverlay();
+  // Interactive mode: shade seasonal/snow tiles in a worker pool (same kernel, bit-identical, 0 ms main-thread pixel work).
+  // Deterministic `?t=` mode keeps the synchronous path for exact pixel parity of first frames.
+  const seasonAsync = fixedAnimTime === null && urlParams.get('sw') !== '0' && typeof seasonOverlay.enableAsync === 'function'
+    && seasonOverlay.enableAsync({
+      workers: Math.max(1, Math.min(2, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2)),
+      onReady: () => scheduleDraw(),
+    });
   const surroundingsBuiltModes = new Set();
 
   function formatMppCm(mpp) {
@@ -127,6 +134,11 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   const frameDurations = [];
   const MAX_FRAME_SAMPLES = 60;
   let lastFrameMs = 0;
+  let lastWorkMs = 0;
+  let lastSeasonPrewarmMs = 0;
+  let lastSimMs = 0;
+  const lastSeg = [0, 0, 0, 0, 0, 0];
+  let lastTileStats = { visible: 0, loaded: 0, deferred: 0, level: 'overview' };
   let p95FrameMs = 0;
   let droppedFrames = 0;
   let rafId = 0;
@@ -501,6 +513,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   }
 
   function draw(nowMs = performance.now(), simTimeSec = null, frameClockSnap = null, frameWeatherSnap = null) {
+    const drawT0 = performance.now();
     needsDraw = false;
 
     // While awaiting the next mode's overview/manifest, hold the previous mode's
@@ -550,9 +563,9 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       ? { misses: 0, maxMisses: 1, spentMs: 0, maxMs: 6, deferred: false }
       : null;
     const seasonalTileTransform = needsSeasonalTransform
-      ? (bmp, key, u0, v0, u1, v1) => seasonOverlay.getSeasonalTile(
+      ? (bmp, key, u0, v0, u1, v1, prio) => seasonOverlay.getSeasonalTile(
           bmp, key, activeSeason, activeSnowCover, currentMode, u0, v0, u1, v1, depthMgr,
-          tileBudget ? { budget: tileBudget } : null
+          tileBudget ? { budget: tileBudget, async: !!seasonAsync, priority: Number.isFinite(prio) ? prio : 0 } : null
         )
       : null;
 
@@ -608,7 +621,28 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     }
 
     // 2. Stream 2-level lossless WebP tile pyramid via async ImageBitmap tile manager
-    const tileRes = tileMgr.drawTiles(ctx, tileView, { mode: currentMode, tileTransform: seasonalTileTransform });
+    const segT0 = performance.now();
+    const tileRes = tileMgr.drawTiles(ctx, tileView, {
+      mode: currentMode,
+      tileTransform: seasonalTileTransform,
+      isTileReady: (seasonAsync && tileBudget) ? isTileReadyFn : null,
+    });
+
+    // 2a. Off-thread pre-shading of decoded tiles around/ahead of the viewport (pan never reveals unshaded tiles)
+    if (seasonAsync && tileBudget && isTileReadyFn && (nowMs - lastSeasonPrewarmMs) >= (moving ? 60 : 180)) {
+      lastSeasonPrewarmMs = nowMs;
+      tileMgr.prewarmSeasonalRing(tileView, {
+        mode: currentMode,
+        ring: 3,
+        maxRequests: 24,
+        isTileReady: isTileReadyFn,
+        tileTransform: (bmp, key, u0, v0, u1, v1, prio) => seasonOverlay.getSeasonalTile(
+          bmp, key, activeSeason, activeSnowCover, currentMode, u0, v0, u1, v1, depthMgr,
+          { async: true, prefetchOnly: true, priority: prio, ttlMs: 4000 }
+        ),
+      });
+    }
+    const segT1 = performance.now();
 
     // 2b. Quietly preload the entire map (nearby decoded tiles + all compressed WebP blobs) during browser idle
     if (
@@ -626,7 +660,12 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
         tileMgr._idleWarmScheduled = false;
         if (moving || fixedAnimTime !== null) return;
         tileMgr._lastIdleWarmMs = performance.now();
-        const allowShade = !deadline || (typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() >= 16);
+        // Advance time-sliced surroundings collar synthesis (visible + 1-chunk ring) within the idle slice
+        if (typeof surroundingsRenderer.idleBuild === 'function') {
+          const idleMs = deadline && typeof deadline.timeRemaining === 'function' ? deadline.timeRemaining() - 1 : 4;
+          if (idleMs > 1) surroundingsRenderer.idleBuild(Math.min(10, idleMs));
+        }
+        const allowShade = !seasonAsync && (!deadline || (typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() >= 16));
         tileMgr.warmIdleTiles(tileView, {
           mode: currentMode,
           maxEnqueue: 3,
@@ -646,6 +685,10 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
 
     lastTileLevel = tileRes.tileLevel;
     lastTilesLoaded = tileRes.tilesLoaded;
+    lastTileStats.visible = tileRes.tilesVisible;
+    lastTileStats.loaded = tileRes.tilesLoaded;
+    lastTileStats.deferred = tileRes.tilesDeferred || 0;
+    lastTileStats.level = tileRes.tileLevel;
 
     if (lodStatusEl) {
       let nextLodText;
@@ -664,6 +707,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     }
 
     // 3. Draw 4-season vegetation overlay over base tiles (0.0 ms no-op in summer/clear)
+    const segT2 = performance.now();
     seasonOverlay.draw(ctx, { dx: destX, dy: destY, dw: destW, dh: destH }, weatherSnap, currentMode);
 
     // 4. Draw blurred fake-continuation surroundings (transparent inside Kilchberg, opaque outside)
@@ -677,6 +721,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     });
     const pendingSurroundings = fixedAnimTime === null && surroundingsRenderer.getPendingCollarChunks() > 0;
 
+    const segT3 = performance.now();
     // 5. Draw Living Engine (18 plugins across 8 layers)
     if (animData) {
       // If draw() was called synchronously outside frameTick (e.g. boot/resize), ensure sim is up to date
@@ -688,6 +733,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       }
     }
 
+    const segT4 = performance.now();
     drawSelectionMarker(width, height);
 
     // Smooth 220 ms preset crossfade overlay (bypassed when fixedAnimTime !== null)
@@ -710,6 +756,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     if (showLoupe) drawLoupe(ov, width, height, tiled, mf);
 
     const nowStamp = performance.now();
+    lastSeg[0] = segT0 - drawT0; lastSeg[1] = segT1 - segT0; lastSeg[2] = segT2 - segT1; lastSeg[3] = segT3 - segT2; lastSeg[4] = segT4 - segT3; lastSeg[5] = nowStamp - segT4;
     renderStamps.push(nowStamp);
     while (renderStamps.length && nowStamp - renderStamps[0] > 1000) renderStamps.shift();
 
@@ -1957,6 +2004,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   }
 
   function frameTick(nowMs) {
+    const tickT0 = performance.now();
     rafId = 0;
     if (document.hidden) {
       lastRafTs = 0;
@@ -2007,7 +2055,12 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       }
     }
 
+    lastSimMs = performance.now() - tickT0;
     const activeFades = draw(nowMs, animSec, frameClockSnap, frameWeatherSnap);
+    lastWorkMs = performance.now() - tickT0;
+    if (window.__panProbe) {
+      window.__panProbe.push([lastWorkMs, lastTileStats.visible, lastTileStats.loaded, lastTileStats.deferred, camCtrl.isMoving() ? 1 : 0, lastSimMs, ...lastSeg]);
+    }
     recordFrameTiming(frameMs);
 
     const keepRunning = (showAnimations && !!animData && fixedAnimTime === null)
@@ -2785,6 +2838,8 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
           fps: renderStamps.length,
           p95FrameMs: Number(getP95FrameMs().toFixed(2)),
           lastFrameMs: Number(lastFrameMs.toFixed(2)),
+          lastWorkMs: Number(lastWorkMs.toFixed(2)),
+          tiles: { ...lastTileStats },
           droppedFrames,
           tileInflight: tStats.inflight,
           tileCacheSize: tStats.cacheSize,
