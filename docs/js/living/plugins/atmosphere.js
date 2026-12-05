@@ -479,8 +479,19 @@ export function createAtmospherePlugin() {
               const pts = rd.pts || [];
               const step = rd.id === 'seestrasse_sb' ? 28 : 26;
               for (let i = 10; i < pts.length - 10; i += step) {
-                const sx = ctx.toX(pts[i][0]);
-                const sy = ctx.toY(pts[i][1]);
+                const pt = pts[i];
+                if (!pt || pt[2] === 1) continue;
+                const d16 = pt[3];
+                if (depthMgr && Number.isFinite(d16)) {
+                  const wx = pt[0] * worldW;
+                  const wy = pt[1] * worldH;
+                  if (
+                    depthMgr.isOccludedAt(wx, wy, d16, worldW, worldH)
+                    || depthMgr.isOccludedAt(wx, wy - 3.5 * wScale, d16, worldW, worldH)
+                  ) continue;
+                }
+                const sx = ctx.toX(pt[0]);
+                const sy = ctx.toY(pt[1]);
                 if (!ctx.inView(sx, sy, 28)) continue;
                 const lr = Math.max(6, 12.5 * s);
                 blitGlow(targetCtx, sx, sy, lr * 1.15, '255,208,120', 0.30, lr * 0.72);

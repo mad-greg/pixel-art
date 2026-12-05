@@ -421,6 +421,7 @@ export function createStreetLightingPlugin(opts = {}) {
   let lampCount = 0;
   let lampU = new Float32Array(0);
   let lampV = new Float32Array(0);
+  let lampD16 = new Float32Array(0);
   let lampNx = new Float32Array(0);
   let lampNy = new Float32Array(0);
   let lampWarmOff = new Float32Array(0);
@@ -709,6 +710,7 @@ export function createStreetLightingPlugin(opts = {}) {
 
     const tmpU = [];
     const tmpV = [];
+    const tmpD16 = [];
     const tmpNx = [];
     const tmpNy = [];
     const tmpWarm = [];
@@ -762,6 +764,7 @@ export function createStreetLightingPlugin(opts = {}) {
 
         tmpU.push(u);
         tmpV.push(v);
+        tmpD16.push(Number.isFinite(pt[3]) ? pt[3] : -1);
         tmpNx.push(nx);
         tmpNy.push(ny);
         tmpWarm.push(warmOff);
@@ -774,6 +777,7 @@ export function createStreetLightingPlugin(opts = {}) {
     lampCount = tmpU.length;
     lampU = Float32Array.from(tmpU);
     lampV = Float32Array.from(tmpV);
+    lampD16 = Float32Array.from(tmpD16);
     lampNx = Float32Array.from(tmpNx);
     lampNy = Float32Array.from(tmpNy);
     lampWarmOff = Float32Array.from(tmpWarm);
@@ -1445,10 +1449,27 @@ export function createStreetLightingPlugin(opts = {}) {
         const baseRamp = currentState.lampIntensity * 1.28 - 0.14;
         const tSec = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
 
+        const depthMgr = ctx.depthMgr;
+        const hasDepth = !!(depthMgr && typeof depthMgr.isOccludedAt === 'function');
+        const worldW = ctx.worldW || 12331;
+        const worldH = ctx.worldH || 8000;
+        const wScale = ctx.wScale || 1;
+
         for (let i = 0; i < lampCount; i++) {
           const u = lampU[i];
           const v = lampV[i];
           if (u < visU0 || u > visU1 || v < visV0 || v > visV1) continue;
+          if (hasDepth) {
+            const d16 = lampD16[i];
+            if (d16 >= 0) {
+              const wx = u * worldW;
+              const wy = v * worldH;
+              if (
+                depthMgr.isOccludedAt(wx, wy, d16, worldW, worldH)
+                || depthMgr.isOccludedAt(wx, wy - 4.5 * wScale, d16, worldW, worldH)
+              ) continue;
+            }
+          }
           const sx = ctx.toX(u);
           const sy = ctx.toY(v);
           if (!Number.isFinite(sx) || !Number.isFinite(sy) || !ctx.inView(sx, sy, 32)) continue;
