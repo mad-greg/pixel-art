@@ -24,6 +24,77 @@ const SNOW_COUNT = 480;
 const RAIN_COUNT = 180;
 const RIPPLE_COUNT = 40;
 const SPLASH_COUNT = 32;
+const SHIMMER_COUNT = 64;
+const PETAL_COUNT = 56;
+const LEAF_COUNT = 64;
+
+const SEASON_DEFAULT_DOY = {
+  winter: 20,
+  spring: 115,
+  summer: 196,
+  autumn: 290,
+};
+
+// Pre-allocated deterministic Lake Zurich seasonal / winter ice shimmer points (world UV)
+const LAKE_SHIMMER = (() => {
+  const arr = new Array(SHIMMER_COUNT);
+  for (let i = 0; i < SHIMMER_COUNT; i++) {
+    arr[i] = {
+      u: 0.32 + hash01(i * 4.73 + 0.91) * 0.64,
+      v: 0.24 + hash01(i * 7.19 + 2.37) * 0.68,
+      period: 1.8 + hash01(i * 3.17 + 1.13) * 2.4,
+      phase: hash01(i * 9.41 + 0.53) * Math.PI * 2,
+      len: 2 + Math.floor(hash01(i * 5.83 + 3.11) * 3),
+    };
+  }
+  return arr;
+})();
+
+// Pre-allocated deterministic drifting spring cherry/apple/magnolia petals
+const BLOSSOM_PETALS = (() => {
+  const arr = new Array(PETAL_COUNT);
+  for (let i = 0; i < PETAL_COUNT; i++) {
+    arr[i] = {
+      x0: hash01(i * 2.71 + 0.43),
+      y0: hash01(i * 4.39 + 1.17),
+      fallSpeed: 18 + hash01(i * 6.13 + 0.89) * 22,
+      swayAmp: 12 + hash01(i * 8.27 + 2.41) * 18,
+      swayFreq: 0.7 + hash01(i * 3.53 + 0.61) * 0.9,
+      phase: hash01(i * 11.29 + 0.33) * Math.PI * 2,
+      tone: i % 3, // 0: sakura pink, 1: pale blossom white, 2: magnolia rose
+    };
+  }
+  return arr;
+})();
+
+// Pre-allocated deterministic drifting autumn falling leaves
+const AUTUMN_LEAVES = (() => {
+  const arr = new Array(LEAF_COUNT);
+  for (let i = 0; i < LEAF_COUNT; i++) {
+    arr[i] = {
+      x0: hash01(i * 3.89 + 0.71),
+      y0: hash01(i * 5.23 + 2.09),
+      fallSpeed: 24 + hash01(i * 7.43 + 1.37) * 28,
+      swayAmp: 14 + hash01(i * 9.17 + 0.47) * 22,
+      swayFreq: 0.85 + hash01(i * 4.61 + 1.83) * 1.1,
+      phase: hash01(i * 12.77 + 0.19) * Math.PI * 2,
+      tone: i % 4, // 0: gold, 1: amber, 2: copper-rust, 3: crimson
+    };
+  }
+  return arr;
+})();
+
+function resolvePluginDoy(weather, clock) {
+  const seasonMode = weather && typeof weather.seasonMode === 'string' ? weather.seasonMode : 'auto';
+  if (seasonMode !== 'auto' && SEASON_DEFAULT_DOY[seasonMode]) {
+    return SEASON_DEFAULT_DOY[seasonMode];
+  }
+  if (clock && Number.isFinite(clock.dayOfYear)) {
+    return Math.max(1, Math.min(366, Math.round(clock.dayOfYear)));
+  }
+  const s = (weather && weather.season) || (clock && clock.season) || 'summer';
+  return SEASON_DEFAULT_DOY[s] || 196;
+}
 
 // Pre-allocated deterministic snowflake table across 3 depth planes:
 // plane 0: far (1x1), plane 1: mid (soft 5x5 halo), plane 2: near (soft 7x7 halo)
@@ -360,16 +431,19 @@ export function createWeatherPlugin() {
       const season = weather.season || 'summer';
       const source = weather.source || 'fallback';
       const windSpeedKmh = Number.isFinite(weather.windSpeedKmh) ? weather.windSpeedKmh : 10;
+      const wetness = Number.isFinite(weather.wetness) ? Math.max(0, Math.min(1, weather.wetness)) : 0;
+      const snowCover = Number.isFinite(weather.snowCover) ? Math.max(0, Math.min(1, weather.snowCover)) : 0;
       const precipIntensity = Number.isFinite(weather.precipIntensity)
         ? Math.max(0, Math.min(1, weather.precipIntensity))
         : (condition === 'rain' || condition === 'snow' ? 0.75 : 0);
 
-      // Skip sunny wash in deterministic summer mode for 100% ?t= E2E pixel parity
-      if (condition === 'sunny' && source === 'deterministic' && season === 'summer') {
+      // Skip sunny wash & seasonal particles in deterministic summer mode for 100% ?t= E2E pixel parity
+      if (condition === 'sunny' && source === 'deterministic' && season === 'summer' && wetness <= 0.05) {
         counts = { weatherParticles: 0, weatherRipples: 0 };
         return [];
       }
 
+      const doy = resolvePluginDoy(weather, ctx && ctx.clock ? ctx.clock : null);
       const { tSec, mode } = getTimeAndMode(ctx);
       const isNight = mode === 'night';
       const isSunset = mode === 'sunset';
@@ -780,6 +854,116 @@ export function createWeatherPlugin() {
         }
       } else {
         counts = { weatherParticles: 0, weatherRipples: 0 };
+      }
+
+      // ------------------------------------------------------------------
+      // Seasonal Lake Zurich shimmer & winter ice-crystal glints (water_fx)
+      // ------------------------------------------------------------------
+      if (condition !== 'rain' && depthMgr && typeof depthMgr.isWaterUV === 'function') {
+        const isColdWinter = doy <= 62 || doy >= 336 || snowCover >= 0.25;
+        const showWaterShimmer = isColdWinter || (condition === 'sunny' && !isNight);
+        if (showWaterShimmer) {
+          drawables.push({
+            layer: 'water_fx',
+            sortY: 2,
+            draw(targetCtx) {
+              const maskReady = typeof depthMgr.isWaterMaskReady === 'function'
+                ? depthMgr.isWaterMaskReady()
+                : true;
+              if (!maskReady) return;
+              const toX = ctx.toX;
+              const toY = ctx.toY;
+              const inView = ctx.inView;
+              if (typeof toX !== 'function' || typeof toY !== 'function') return;
+
+              targetCtx.save();
+              const uPx = Math.max(1, Math.round(dpr));
+              const colRgb = isColdWinter
+                ? (isNight ? '164, 206, 240' : (isSunset ? '240, 218, 228' : '226, 244, 255'))
+                : (isSunset ? '255, 220, 184' : '220, 246, 255');
+              const baseAlpha = isColdWinter ? (isNight ? 0.28 : 0.46) : 0.30;
+
+              for (let i = 0; i < SHIMMER_COUNT; i++) {
+                const sh = LAKE_SHIMMER[i];
+                if (!depthMgr.isWaterUV(sh.u, sh.v)) continue;
+                const sx = toX(sh.u);
+                const sy = toY(sh.v);
+                if (typeof inView === 'function' && !inView(sx, sy, 16)) continue;
+                const pulse = 0.5 + 0.5 * Math.sin(tSec * (Math.PI * 2 / sh.period) + sh.phase);
+                if (pulse < 0.55) continue;
+                const a = ((pulse - 0.55) / 0.45) * baseAlpha;
+                targetCtx.fillStyle = `rgba(${colRgb}, ${a.toFixed(3)})`;
+                const wPx = Math.max(uPx, Math.round(sh.len * Math.max(0.7, s * 0.85)));
+                targetCtx.fillRect(Math.round(sx), Math.round(sy), wPx, uPx);
+              }
+              targetCtx.restore();
+            },
+          });
+        }
+      }
+
+      // ------------------------------------------------------------------
+      // Seasonal drifting blossom petals (spring) & falling leaves (autumn)
+      // ------------------------------------------------------------------
+      const inBlossomWindow = doy >= 88 && doy <= 138 && condition !== 'rain' && condition !== 'snow';
+      const inLeafFallWindow = doy >= 274 && doy <= 332 && condition !== 'snow';
+
+      if (inBlossomWindow) {
+        const peakDist = Math.abs(doy - 113) / 25;
+        const activePetals = Math.max(14, Math.round(PETAL_COUNT * Math.max(0.25, 1 - peakDist * 0.75)));
+        counts.weatherParticles += activePetals;
+        drawables.push({
+          layer: 'overlay',
+          sortY: 102,
+          draw(targetCtx) {
+            targetCtx.save();
+            const uPx = Math.max(1, Math.round(dpr));
+            const windDrift = 14 + windSpeedKmh * 1.1;
+            const tones = isNight
+              ? ['rgba(206, 164, 188, 0.55)', 'rgba(222, 212, 224, 0.55)', 'rgba(196, 134, 166, 0.55)']
+              : (isSunset
+                ? ['rgba(255, 206, 216, 0.78)', 'rgba(255, 236, 232, 0.78)', 'rgba(242, 162, 186, 0.76)']
+                : ['rgba(251, 207, 232, 0.82)', 'rgba(255, 244, 248, 0.84)', 'rgba(244, 152, 190, 0.78)']);
+            for (let i = 0; i < activePetals; i++) {
+              const pt = BLOSSOM_PETALS[i];
+              const y = wrap01(pt.y0 + (tSec * pt.fallSpeed) / height) * (height + 24) - 12;
+              const sway = Math.sin(tSec * pt.swayFreq + pt.phase) * pt.swayAmp;
+              const x = wrap01(pt.x0 + (tSec * windDrift + sway) / width) * (width + 24) - 12;
+              targetCtx.fillStyle = tones[pt.tone];
+              const flip = Math.sin(tSec * 2.4 + pt.phase) > 0;
+              targetCtx.fillRect(Math.round(x), Math.round(y), flip ? uPx * 2 : uPx, uPx);
+            }
+            targetCtx.restore();
+          },
+        });
+      } else if (inLeafFallWindow) {
+        const peakDist = Math.abs(doy - 304) / 30;
+        const activeLeaves = Math.max(16, Math.round(LEAF_COUNT * Math.max(0.28, 1 - peakDist * 0.7)));
+        counts.weatherParticles += activeLeaves;
+        drawables.push({
+          layer: 'overlay',
+          sortY: 102,
+          draw(targetCtx) {
+            targetCtx.save();
+            const uPx = Math.max(1, Math.round(dpr));
+            const windDrift = 18 + windSpeedKmh * 1.25;
+            const tones = isNight
+              ? ['rgba(162, 132, 42, 0.58)', 'rgba(154, 96, 36, 0.58)', 'rgba(132, 68, 28, 0.58)', 'rgba(140, 44, 42, 0.58)']
+              : (isSunset
+                ? ['rgba(242, 184, 48, 0.82)', 'rgba(228, 132, 34, 0.82)', 'rgba(192, 92, 26, 0.80)', 'rgba(196, 48, 42, 0.80)']
+                : ['rgba(234, 179, 24, 0.84)', 'rgba(217, 119, 18, 0.84)', 'rgba(180, 83, 18, 0.82)', 'rgba(185, 36, 34, 0.82)']);
+            for (let i = 0; i < activeLeaves; i++) {
+              const lf = AUTUMN_LEAVES[i];
+              const y = wrap01(lf.y0 + (tSec * lf.fallSpeed) / height) * (height + 24) - 12;
+              const sway = Math.sin(tSec * lf.swayFreq + lf.phase) * lf.swayAmp;
+              const x = wrap01(lf.x0 + (tSec * windDrift + sway) / width) * (width + 24) - 12;
+              targetCtx.fillStyle = tones[lf.tone];
+              const flip = Math.sin(tSec * 2.8 + lf.phase) > 0;
+              targetCtx.fillRect(Math.round(x), Math.round(y), flip ? uPx * 2 : uPx, flip ? uPx : uPx * 2);
+            }
+            targetCtx.restore();
+          },
+        });
       }
 
       return drawables;

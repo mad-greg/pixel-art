@@ -1,9 +1,11 @@
 /**
- * Off-main-thread 1:1 seasonal / snow tile shader (ES module worker).
+ * Off-main-thread 1:1 continuous phenology / snow / wetness tile shader (ES module worker).
  *
  * Runs the exact same pure `shadeSeasonalPixels()` kernel as the main thread
- * (imported verbatim from seasons.js), so shaded tiles are bit-identical while
- * the ~20-60 ms per-tile pixel pass never blocks pan/zoom frames.
+ * (imported verbatim from seasons.js), accepting both legacy season strings
+ * ('spring'|'summer'|'autumn'|'winter') and continuous phase keys ('p<doy>w<wet>'),
+ * so shaded tiles are bit-identical while the ~20-60 ms per-tile pixel pass never
+ * blocks pan/zoom frames.
  *
  * Protocol:
  *   { type: 'env', version, surf, surfW, surfH, masks }   -> stores shared classification + masks

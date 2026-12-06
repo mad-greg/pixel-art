@@ -1,20 +1,36 @@
 /**
- * Unified Native 1:1 Pixel-Level 4-Season & Snow Tile Renderer (v16.0).
+ * Unified Native 1:1 Pixel-Level Continuous Phenology & Snow Tile Renderer (v17.0).
  *
  * Builds a compact day-reference surface classification map (3496x1536 Uint8Array)
  * once at boot from `diorama_day.webp` + `depthMgr.getMasks()` (`occMask`,
  * `waterMask`, `depthU16` vertical slope `dz`), then recolors tiles at native 1:1
- * pixel resolution via `getSeasonalTile()` across all 4 seasons (Spring, Summer,
- * Autumn, Winter), partial winter dusting, and full snow in Day, Alpenglow
- * (Sunset), and Night lighting modes.
+ * pixel resolution via `getSeasonalTile()` across the full continuous day-of-year
+ * cycle (late-winter bare branches, spring fresh green + cherry/apple/magnolia
+ * blossoms, summer lushness + mown meadows, vineyard budding/harvest/gold cycle,
+ * early autumn yellowing, peak per-species autumn foliage, leaf-fall, bare
+ * November, winter snow with organic melting patches, seasonal lake color/ice
+ * shimmer, and weather-consistent surface wetness) in Day, Alpenglow (Sunset),
+ * and Night lighting modes.
  *
- * - Summer with `snowCover <= 0.02` is a 0.0 ms no-op fast path (`return srcImg`).
+ * - Legacy 4-season strings ('spring', 'summer', 'autumn', 'winter') remain 100%
+ *   supported alongside continuous phase keys ('p<doy>w<wet>').
+ * - Legacy 'summer' with `snowCover <= 0.02` is a 0.0 ms no-op fast path (`return srcImg`).
  * - Overview transforms (`ov:...`) use a bounded canvas (`1024x450`) in a
- *   dedicated `overviewCache` separate from the 56-slot tile LRU.
- * - Fully deterministic (zero `Math.random()`).
+ *   dedicated `overviewCache` separate from the 128-slot tile LRU.
+ * - Fully deterministic (zero `Math.random()`), bit-identical across main thread
+ *   and `season_worker.js`.
  */
 
 const VALID_SEASONS = new Set(['spring', 'summer', 'autumn', 'winter']);
+const PHASE_KEY_RE = /^p(\d{1,3})w([0-3])$/;
+
+// Representative day-of-year for legacy 4-season overrides
+const SEASON_DEFAULT_DOY = {
+  winter: 20,  // Jan 20 — bare winter branches, conifers, dormant fields
+  spring: 115, // Apr 25 — peak cherry/apple/magnolia blossom & fresh green
+  summer: 196, // Jul 15 — lush summer & mown meadows
+  autumn: 290, // Oct 17 — peak per-species autumn blaze & golden vineyards
+};
 
 // Canonical master world dimensions (L2 tile pyramid)
 const WORLD_W = 27971;
@@ -27,12 +43,267 @@ const OVERVIEW_MAX_H = 450;
 // Surface classes stored in the day-reference surfaceClass Uint8Array
 const SURF_OTHER      = 0; // vertical facades, cast shadows, crosswalks, vehicles, walls
 const SURF_WATER      = 1; // Lake Zurich open water + 1px eroded shoreline rim
-const SURF_GRASS      = 2; // open meadows, lawns, parks, vineyards
+const SURF_GRASS      = 2; // residential lawns, parks, roadside verges
 const SURF_ROAD       = 3; // asphalt roads, sidewalks, paths, plazas (non-crosswalk)
 const SURF_ROOF_TERRA = 4; // pitched warm terracotta / clay-tile roofs
 const SURF_ROOF_FLAT  = 5; // flat / grey / slate / gravel roofs (dz >= 2)
 const SURF_CANOPY     = 6; // 3D tree canopies (isOcc && green)
 const SURF_BLOSSOM    = 7; // baked pink cherry/apple blossoms (isOcc && pink)
+const SURF_VINEYARD   = 8; // Kilchberg vineyards (Schlimberg, Weinberg, Schwelle)
+const SURF_MEADOW     = 9; // open agricultural meadows & pastures (Stockengut, west ridge, Sanatorium)
+
+// Exact UV polygons for Kilchberg's real vineyards (checked once at initFromDayImage)
+const VINEYARD_POLYS = [
+  // Schlimberg / Stockengut main hillside vineyard
+  [[0.503, 0.305], [0.544, 0.280], [0.557, 0.297], [0.516, 0.323]],
+  // Weinbergstrasse / Schulhaus strip vineyard
+  [[0.569, 0.382], [0.593, 0.370], [0.597, 0.381], [0.573, 0.392]],
+  // Lower Schwelle / C.F. Meyer vineyard
+  [[0.421, 0.540], [0.453, 0.524], [0.458, 0.549], [0.425, 0.559]],
+];
+
+// Exact UV polygons for Kilchberg's open meadows & pastures (for summer hay-mowing cycles)
+const MEADOW_POLYS = [
+  // Stockengut hilltop pastures (east of Hochweid sports pitches)
+  [[0.370, 0.140], [0.580, 0.060], [0.615, 0.145], [0.555, 0.215], [0.420, 0.235], [0.370, 0.185]],
+  // Western ridge pastures (Broelberg / Spinnergut meadows)
+  [[0.055, 0.355], [0.295, 0.355], [0.315, 0.455], [0.180, 0.495], [0.060, 0.425]],
+  // Sanatorium ridge open meadow
+  [[0.620, 0.250], [0.690, 0.230], [0.700, 0.280], [0.630, 0.300]],
+];
+
+function pointInPoly(u, v, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0];
+    const yi = poly[i][1];
+    const xj = poly[j][0];
+    const yj = poly[j][1];
+    const intersect = ((yi > v) !== (yj > v)) && (u < ((xj - xi) * (v - yi)) / (yj - yi) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function isInAnyPoly(u, v, polys) {
+  for (let i = 0; i < polys.length; i++) {
+    if (pointInPoly(u, v, polys[i])) return true;
+  }
+  return false;
+}
+
+function clamp01(x) {
+  return x <= 0 ? 0 : (x >= 1 ? 1 : x);
+}
+
+function smoothstep(e0, e1, x) {
+  if (e1 === e0) return x >= e1 ? 1 : 0;
+  const t = clamp01((x - e0) / (e1 - e0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Normalize a season or continuous phenology key ('spring'|'summer'|'autumn'|'winter'|'p<doy>w<wet>').
+ */
+export function normalizeSeasonSpec(season) {
+  if (typeof season !== 'string') return 'summer';
+  if (VALID_SEASONS.has(season)) return season;
+  const m = PHASE_KEY_RE.exec(season);
+  if (m) {
+    const doy = Math.max(1, Math.min(366, parseInt(m[1], 10)));
+    const wet = Math.max(0, Math.min(3, parseInt(m[2], 10)));
+    return `p${doy}w${wet}`;
+  }
+  return 'summer';
+}
+
+/**
+ * Parse a normalized season/phase string into { doy, wetness, isLegacySummer, legacySeason }.
+ */
+export function parseSeasonSpec(season) {
+  const norm = normalizeSeasonSpec(season);
+  const m = PHASE_KEY_RE.exec(norm);
+  if (m) {
+    const doy = Math.max(1, Math.min(366, parseInt(m[1], 10)));
+    const wetBucket = Math.max(0, Math.min(3, parseInt(m[2], 10)));
+    return {
+      key: norm,
+      doy,
+      wetness: wetBucket / 3,
+      wetBucket,
+      isLegacySummer: false,
+      legacySeason: doy < 60 || doy >= 335 ? 'winter' : (doy < 152 ? 'spring' : (doy < 244 ? 'summer' : 'autumn')),
+    };
+  }
+  return {
+    key: norm,
+    doy: SEASON_DEFAULT_DOY[norm] || 196,
+    wetness: 0,
+    wetBucket: 0,
+    isLegacySummer: norm === 'summer',
+    legacySeason: norm,
+  };
+}
+
+/**
+ * Resolve a continuous phenology + wetness cache key from weatherSnap & clockSnap.
+ * Preserves the exact 'summer' 0.0 ms no-op fast path for deterministic dry summer mode.
+ */
+export function resolveSeasonKey(weatherSnap, clockSnap) {
+  const w = weatherSnap && typeof weatherSnap === 'object' ? weatherSnap : null;
+  const c = clockSnap && typeof clockSnap === 'object' ? clockSnap : null;
+  const seasonMode = (w && typeof w.seasonMode === 'string') ? w.seasonMode : 'auto';
+  const rawWet = (w && Number.isFinite(w.wetness)) ? clamp01(w.wetness) : 0;
+  const wetBucket = rawWet > 0.08 ? Math.max(1, Math.min(3, Math.round(rawWet * 3))) : 0;
+
+  // Preserve 0.0 ms no-op fast path for deterministic dry summer (?t= E2E parity)
+  const isDet = !!(w && w.source === 'deterministic');
+  if (isDet && seasonMode === 'auto' && wetBucket === 0) {
+    const s = (w && w.season) || (c && c.season) || 'summer';
+    if (s === 'summer') return 'summer';
+  }
+
+  // Explicit 4-season override button or ?season= URL param
+  if (seasonMode !== 'auto' && VALID_SEASONS.has(seasonMode)) {
+    if (seasonMode === 'summer' && wetBucket === 0) return 'summer';
+    const doy = SEASON_DEFAULT_DOY[seasonMode] || 196;
+    return `p${doy}w${wetBucket}`;
+  }
+
+  // Continuous day-of-year driven by clockSnap.dayOfYear (quantized to 5-day buckets for cache stability)
+  let doy = null;
+  if (c && Number.isFinite(c.dayOfYear)) {
+    doy = c.dayOfYear;
+  } else if (w && Number.isFinite(w.dayOfYear)) {
+    doy = w.dayOfYear;
+  } else {
+    const fallbackSeason = (w && w.season) || (c && c.season) || 'summer';
+    if (fallbackSeason === 'summer' && wetBucket === 0) return 'summer';
+    doy = SEASON_DEFAULT_DOY[fallbackSeason] || 196;
+  }
+
+  const clampedDoy = Math.max(1, Math.min(366, Math.round(doy)));
+  const doyBucket = clampedDoy <= 2 ? 1 : Math.min(365, Math.round(clampedDoy / 5) * 5);
+  return `p${doyBucket}w${wetBucket}`;
+}
+
+/**
+ * Pure continuous annual phenology curve for Kilchberg ZH (47.32°N, 430m).
+ * Maps day-of-year (1..366), wetness (0..1), and snowCover (0..1) into smooth weights.
+ */
+export function computePhenology(doy, wetness = 0, snowCover = 0) {
+  const d = Math.max(1, Math.min(366, Number.isFinite(doy) ? doy : 196));
+
+  // 1. Deciduous dormancy / bare branches (late Nov through early Mar)
+  const bareWinter = d < 180
+    ? (1 - smoothstep(66, 102, d))
+    : smoothstep(304, 334, d);
+
+  // 2. Spring fresh light-green flush (mid Mar -> late May, maturing in June)
+  const springGreen = smoothstep(74, 110, d) * (1 - smoothstep(138, 170, d));
+
+  // 3. Three staggered spring blossom waves in gardens & orchards
+  const magnoliaAmt = smoothstep(76, 92, d) * (1 - smoothstep(106, 118, d));
+  const cherryAmt   = smoothstep(94, 108, d) * (1 - smoothstep(122, 136, d));
+  const appleAmt    = smoothstep(108, 120, d) * (1 - smoothstep(132, 145, d));
+  const blossomAmt  = Math.max(magnoliaAmt, cherryAmt, appleAmt);
+
+  // 4. Summer lushness & hay-mowing cycles on open meadows (Jun-Aug)
+  const summerLush = smoothstep(132, 162, d) * (1 - smoothstep(236, 266, d));
+  const mowWave1 = smoothstep(152, 160, d) * (1 - smoothstep(174, 184, d));
+  const mowWave2 = smoothstep(188, 196, d) * (1 - smoothstep(210, 220, d));
+  const mowWave3 = smoothstep(222, 229, d) * (1 - smoothstep(238, 246, d));
+  const mowAmt = Math.max(mowWave1, mowWave2, mowWave3);
+  const mowCycle = d < 186 ? 0 : (d < 221 ? 1 : 2);
+
+  // 5. Autumn progression: early yellowing -> peak blaze -> leaf-fall -> bare Nov
+  const autumnEarly = smoothstep(238, 266, d) * (1 - smoothstep(276, 294, d));
+  const autumnPeak  = smoothstep(266, 286, d) * (1 - smoothstep(304, 326, d));
+  const leafFall    = smoothstep(296, 314, d) * (1 - smoothstep(326, 344, d));
+  const autumnTotal = clamp01(autumnEarly * 0.7 + autumnPeak + leafFall * 0.45);
+
+  // 6. Grass / meadow dormancy (winter straw-olive)
+  const grassDormant = d < 180
+    ? (1 - smoothstep(58, 96, d))
+    : smoothstep(310, 342, d);
+
+  // 7. Vineyard annual cycle (budding -> lush -> veraison/harvest -> autumn gold -> bare)
+  const vineBud     = smoothstep(82, 104, d) * (1 - smoothstep(120, 140, d));
+  const vineHarvest = smoothstep(246, 260, d) * (1 - smoothstep(278, 290, d));
+  const vineGold    = smoothstep(272, 290, d) * (1 - smoothstep(312, 328, d));
+  const vineBare    = d < 180
+    ? (1 - smoothstep(78, 104, d))
+    : smoothstep(312, 332, d);
+
+  // 8. Late-winter / spring snow-melt patchiness bias
+  const thawBias = smoothstep(42, 78, d) * (1 - smoothstep(105, 130, d));
+  const coldWinter = d < 180 ? (1 - smoothstep(48, 76, d)) : smoothstep(336, 358, d);
+
+  // 9. Seasonal Lake Zurich water tint (R, G, B) & blend strength
+  // Interpolate smoothly around the year: Winter slate -> Spring glacier teal -> Summer azure -> Autumn petrol
+  let waterR; let waterG; let waterB; let waterMix;
+  if (d < 65) {
+    // Deep winter steel-slate
+    waterR = 56; waterG = 84; waterB = 116; waterMix = 0.28;
+  } else if (d < 145) {
+    const t = smoothstep(65, 125, d);
+    waterR = 56 + (48 - 56) * t;
+    waterG = 84 + (126 - 84) * t;
+    waterB = 116 + (148 - 116) * t;
+    waterMix = 0.28 + (0.20 - 0.28) * t;
+  } else if (d < 245) {
+    const t = smoothstep(145, 185, d);
+    waterR = 48 + (42 - 48) * t;
+    waterG = 126 + (112 - 126) * t;
+    waterB = 148 + (146 - 148) * t;
+    waterMix = 0.20 + (0.10 - 0.20) * t;
+  } else if (d < 335) {
+    const t = smoothstep(245, 305, d);
+    waterR = 42 + (50 - 42) * t;
+    waterG = 112 + (84 - 112) * t;
+    waterB = 146 + (114 - 146) * t;
+    waterMix = 0.10 + (0.24 - 0.10) * t;
+  } else {
+    const t = smoothstep(335, 360, d);
+    waterR = 50 + (56 - 50) * t;
+    waterG = 84;
+    waterB = 114 + (116 - 114) * t;
+    waterMix = 0.24 + (0.28 - 0.24) * t;
+  }
+
+  // Ice shimmer strength on Lake Zurich during cold winter / snow
+  const iceShimmer = clamp01(coldWinter * 0.65 + (snowCover > 0.20 ? snowCover * 0.75 : 0));
+
+  return {
+    doy: d,
+    wetness: clamp01(wetness),
+    bareWinter,
+    springGreen,
+    magnoliaAmt,
+    cherryAmt,
+    appleAmt,
+    blossomAmt,
+    summerLush,
+    mowAmt,
+    mowCycle,
+    autumnEarly,
+    autumnPeak,
+    leafFall,
+    autumnTotal,
+    grassDormant,
+    vineBud,
+    vineHarvest,
+    vineGold,
+    vineBare,
+    thawBias,
+    coldWinter,
+    waterR,
+    waterG,
+    waterB,
+    waterMix,
+    iceShimmer,
+  };
+}
 
 // Bayer 2x2 ordered dithering thresholds in (0, 1)
 const BAYER_2X2 = [
@@ -378,12 +649,15 @@ function ensureXLutScratch(w) {
 }
 
 /**
- * Pure, DOM-free 1:1 seasonal / snow pixel shader (shared verbatim by the main thread
- * and the off-main-thread `season_worker.js`, guaranteeing bit-identical output).
- * Mutates `data` (RGBA Uint8ClampedArray, w x h) in place.
+ * Pure, DOM-free 1:1 continuous phenology / snow / wetness pixel shader
+ * (shared verbatim by the main thread and `season_worker.js`, guaranteeing
+ * bit-identical output). Mutates `data` (RGBA Uint8ClampedArray, w x h) in place.
  */
 export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u1, v1, m, surfMap, surfW, surfH) {
   ensureNoiseLuts();
+  const spec = parseSeasonSpec(normSeason);
+  const ph = computePhenology(spec.doy, spec.wetness, cov);
+
   const wm = m.waterMask;
   const ww = m.waterW;
   const wh = m.waterH;
@@ -416,12 +690,43 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
 
   // Foliage mix factors calibrated per lighting mode
   const seasonModeAtten = isNight ? 0.68 : (isSunset ? 0.86 : 1.0);
+  const waterModeAtten = isNight ? 0.55 : (isSunset ? 0.72 : 1.0);
 
-  const isSpring = normSeason === 'spring';
-  const isAutumn = normSeason === 'autumn';
-  const isWinter = normSeason === 'winter';
-  const hasPartialSnow = cov > 0.02 && cov <= 0.50;
-  const hasFullSnow = cov > 0.50;
+  const hasSnow = cov > 0.02;
+  const hasWet = ph.wetness > 0.05;
+  const isLegacySummer = spec.isLegacySummer;
+
+  // Pre-unpack phenology scalars outside inner pixel loop
+  const bareWinter = ph.bareWinter;
+  const springGreen = ph.springGreen;
+  const magnoliaAmt = ph.magnoliaAmt;
+  const cherryAmt = ph.cherryAmt;
+  const appleAmt = ph.appleAmt;
+  const blossomAmt = ph.blossomAmt;
+  const mowAmt = ph.mowAmt;
+  const mowCycle = ph.mowCycle;
+  const autumnEarly = ph.autumnEarly;
+  const autumnPeak = ph.autumnPeak;
+  const leafFall = ph.leafFall;
+  const autumnTotal = ph.autumnTotal;
+  const grassDormant = ph.grassDormant;
+  const vineBud = ph.vineBud;
+  const vineHarvest = ph.vineHarvest;
+  const vineGold = ph.vineGold;
+  const vineBare = ph.vineBare;
+  const thawBias = ph.thawBias;
+  const waterR = ph.waterR;
+  const waterG = ph.waterG;
+  const waterB = ph.waterB;
+  const waterMixBase = ph.waterMix * waterModeAtten;
+  const iceShimmer = ph.iceShimmer;
+  const wetness = ph.wetness;
+
+  // Snow melt threshold: lower cov or spring thaw exposes organic melt pockets
+  const snowCoverageEff = hasSnow ? clamp01(cov * 1.12 - thawBias * 0.24) : 0;
+  const meltPatchStrength = hasSnow
+    ? clamp01((1 - Math.abs(cov - 0.45) * 1.6) * 0.75 + thawBias * 0.65)
+    : 0;
 
   // Reuse pre-allocated X-axis coordinate lookup tables (zero typed-array allocation per tile)
   const xlut = ensureXLutScratch(w);
@@ -485,7 +790,58 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           isWater = true;
         }
       }
-      if (isWater) continue;
+
+      const wxWorld = wxWorldArr[x];
+      const bayer = BAYER_2X2[byBit | bxBitArr[x]];
+      const nIdx512 = nRow512 | (wxWorld & 511);
+      const nIdx256 = nRow256 | (wxWorld & 255);
+
+      // ------------------------------------------------------------------
+      // WATER: Seasonal Lake Zurich color & winter ice-crystal shimmer
+      // ------------------------------------------------------------------
+      if (isWater) {
+        if (isLegacySummer && !hasWet && !hasSnow) continue;
+        const lumaW = 0.299 * r + 0.587 * g + 0.114 * b;
+        const lumaRefW = Math.max(0.28, Math.min(1.40, lumaW * invLumaScale));
+        let wr = waterR;
+        let wg = waterG;
+        let wb = waterB;
+        let wMix = waterMixBase;
+
+        // Wet / rainy overcast shifts lake water toward cooler muted slate
+        if (hasWet) {
+          const wt = wetness * 0.45;
+          wr = wr + (72 - wr) * wt;
+          wg = wg + (88 - wg) * wt;
+          wb = wb + (108 - wb) * wt;
+          wMix = Math.min(0.45, wMix + wetness * 0.14 * waterModeAtten);
+        }
+
+        let outWR = r + (wr * lumaRefW * modeMulR - r) * wMix;
+        let outWG = g + (wg * lumaRefW * modeMulG - g) * wMix;
+        let outWB = b + (wb * lumaRefW * modeMulB - b) * wMix;
+
+        // Subtle winter ice-crystal sheen concentrated along cold sunlit/shallow water bands
+        if (iceShimmer > 0.30 && !isNight) {
+          const shimmerField = NOISE_MACRO[nIdx512] * 0.45 + NOISE_MESO[nIdx512] * 0.35 + NOISE_FINE[nIdx256] * 0.20;
+          const isShallow = lumaRefW > 0.68;
+          const glintThresh = (isShallow ? 0.72 : 0.84) - iceShimmer * 0.05;
+          if (shimmerField > glintThresh) {
+            const glintRamp = (shimmerField - glintThresh) * 10.0;
+            if (glintRamp > bayer) {
+              const gMix = (isShallow ? 0.22 : 0.12) * iceShimmer * waterModeAtten;
+              outWR = outWR + (206 * modeMulR - outWR) * gMix;
+              outWG = outWG + (226 * modeMulG - outWG) * gMix;
+              outWB = outWB + (242 * modeMulB - outWB) * gMix;
+            }
+          }
+        }
+
+        data[idx] = outWR <= 0 ? 0 : (outWR >= 255 ? 255 : Math.round(outWR));
+        data[idx + 1] = outWG <= 0 ? 0 : (outWG >= 255 ? 255 : Math.round(outWG));
+        data[idx + 2] = outWB <= 0 ? 0 : (outWB >= 255 ? 255 : Math.round(outWB));
+        continue;
+      }
 
       // Night warm light protection: keep glowing building windows 100% untouched
       const isWarmLight = isNight && (r > b + 12) && (r >= 110);
@@ -501,7 +857,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       if (isDay) {
         if (!isOcc) {
           if (g >= r + 3 && g >= b + 2 && luma >= 22) {
-            cls = SURF_GRASS;
+            cls = (surf === SURF_VINEYARD || surf === SURF_MEADOW) ? surf : SURF_GRASS;
           } else if (
             surf === SURF_BLOSSOM ||
             (r >= g + 8 && b >= g + 2 && r >= 135 && r >= b - 6 && (r - b) <= 64) ||
@@ -542,6 +898,8 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             cls = SURF_OTHER; // preserve yellow crosswalks
           } else if (surf === SURF_BLOSSOM) {
             cls = SURF_BLOSSOM;
+          } else if (surf === SURF_VINEYARD || surf === SURF_MEADOW) {
+            cls = surf;
           } else if ((g >= r + 2 && g >= b + 6 && luma >= 20) || surf === SURF_GRASS) {
             cls = SURF_GRASS;
           } else if (surf === SURF_ROAD && luma >= 22) {
@@ -568,7 +926,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       } else {
         // Night mode: authoritative day-reference surfaceClass gated by 6992x3073 isOcc + 1:1 depth roof slope
         if (!isOcc) {
-          if (surf === SURF_GRASS) cls = SURF_GRASS;
+          if (surf === SURF_GRASS || surf === SURF_VINEYARD || surf === SURF_MEADOW) cls = surf;
           else if (surf === SURF_ROAD) cls = SURF_ROAD;
           else if (surf === SURF_BLOSSOM) cls = SURF_BLOSSOM;
         } else {
@@ -592,10 +950,10 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       if (cls === SURF_OTHER) continue;
 
       const lumaRef = Math.max(0.24, Math.min(1.45, luma * invLumaScale));
-      const wxWorld = wxWorldArr[x];
-      const bayer = BAYER_2X2[byBit | bxBitArr[x]];
-      const nIdx512 = nRow512 | (wxWorld & 511);
-      const nIdx256 = nRow256 | (wxWorld & 255);
+      const nMacro = NOISE_MACRO[nIdx512];
+      const nMeso = NOISE_MESO[nIdx512];
+      const nCrown = NOISE_CROWN[nIdx512];
+      const nFine = NOISE_FINE[nIdx256];
 
       let outR = r;
       let outG = g;
@@ -603,267 +961,428 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       let modified = false;
 
       // ------------------------------------------------------------------
-      // STAGE 1: Base Seasonal Foliage & Meadow Palette (Spring/Autumn/Winter)
-      // Uses precomputed tileable smooth noise LUTs (zero square grid cuts!).
+      // STAGE 1: Continuous Day-of-Year Phenology (Vegetation, Vineyards, Meadows)
+      // Skipped only for legacy 'summer' no-op snow-only calls.
       // ------------------------------------------------------------------
-      if (!hasFullSnow || isWinter) {
-        if (isSpring) {
-          if (cls === SURF_GRASS) {
-            const tr = 126 * lumaRef * modeMulR;
-            const tg = 212 * lumaRef * modeMulG;
-            const tb = 68 * lumaRef * modeMulB;
-            const mix = 0.44 * seasonModeAtten;
-            outR = r + (tr - r) * mix;
-            outG = g + (tg - g) * mix;
-            outB = b + (tb - b) * mix;
+      if (!isLegacySummer) {
+        if (cls === SURF_VINEYARD) {
+          // Kilchberg vineyards (Schlimberg, Weinberg, Schwelle):
+          // Distinguish dark vine rows (lower luma) from inter-row turf strips (higher luma)
+          const isVineRow = lumaRef < 0.66;
+          if (vineBare > 0.04) {
+            // Bare pruned winter trellises + dormant earth/straw inter-rows
+            const tr = (isVineRow ? (94 + nFine * 18) : (126 + nMeso * 16)) * lumaRef * modeMulR;
+            const tg = (isVineRow ? (80 + nFine * 14) : (112 + nMeso * 12)) * lumaRef * modeMulG;
+            const tb = (isVineRow ? (68 + nFine * 10) : (84 + nMeso * 10)) * lumaRef * modeMulB;
+            const mix = vineBare * (isVineRow ? 0.88 : 0.82) * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
             modified = true;
-          } else if (cls === SURF_CANOPY) {
-            // Sculpted 2-3 tone sakura petal clusters: solid interiors with crisp 1-2px Bayer rim
-            const blossomField = NOISE_CROWN[nIdx512] * 0.72 + NOISE_FINE[nIdx256] * 0.28;
-            let paintedBlossom = false;
-            if (blossomField > 0.61 && lumaRef > 0.40) {
-              const rimRamp = (blossomField - 0.61) * 14.0;
-              if (rimRamp > bayer) {
-                // 3-tone sculpted sakura shading driven by canopy luma + smooth petal lobe variation
-                const petalVal = lumaRef + (NOISE_FINE[nIdx256] - 0.5) * 0.28;
-                let pr;
-                let pg;
-                let pb;
-                if (petalVal > 0.92) {
-                  // Sunlit pale-blossom highlight (#ffeef5)
-                  pr = 255; pg = 238; pb = 245;
-                } else if (petalVal > 0.64) {
-                  // Rich mid sakura pink (#fbcfe8)
-                  pr = 251; pg = 207; pb = 232;
-                } else {
-                  // Shaded rose-sakura petal underside (#f48fb6)
-                  pr = 244; pg = 143; pb = 182;
-                }
-                const bScale = Math.min(1.06, 0.78 + lumaRef * 0.24);
-                const bMix = isNight ? 0.58 : (isSunset ? 0.80 : 0.92);
-                outR = r + (pr * bScale * modeMulR - r) * bMix;
-                outG = g + (pg * bScale * modeMulG - g) * bMix;
-                outB = b + (pb * bScale * modeMulB - b) * bMix;
-                paintedBlossom = true;
-                modified = true;
-              }
-            }
-            if (!paintedBlossom) {
-              const tr = 104 * lumaRef * modeMulR;
-              const tg = 198 * lumaRef * modeMulG;
-              const tb = 64 * lumaRef * modeMulB;
-              const mix = 0.40 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
+          }
+          if (vineBud > 0.04) {
+            // Spring tender pale lime-yellow vine buds emerging along dark rows
+            const tr = (isVineRow ? 148 : 132) * lumaRef * modeMulR;
+            const tg = (isVineRow ? 214 : 210) * lumaRef * modeMulG;
+            const tb = (isVineRow ? 70 : 72) * lumaRef * modeMulB;
+            const mix = vineBud * (isVineRow ? 0.62 : 0.45) * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
+            modified = true;
+          }
+          if (vineHarvest > 0.04) {
+            // September veraison & harvest: warm chartreuse rows + burgundy Pinot Noir grape accents
+            const hasGrape = isVineRow && nFine > 0.68 && ((nFine - 0.68) * 3.8 > bayer);
+            const tr = (hasGrape ? 124 : (isVineRow ? 176 : 164)) * lumaRef * modeMulR;
+            const tg = (hasGrape ? 44 : (isVineRow ? 182 : 168)) * lumaRef * modeMulG;
+            const tb = (hasGrape ? 92 : (isVineRow ? 54 : 68)) * lumaRef * modeMulB;
+            const mix = vineHarvest * (hasGrape ? 0.82 : 0.56) * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
+            modified = true;
+          }
+          if (vineGold > 0.04) {
+            // Peak October Lake Zurich vineyard blaze: glowing gold & copper-amber rows
+            const goldShift = nMeso * 0.7 + nFine * 0.3;
+            const isCopper = goldShift > 0.62 && ((goldShift - 0.62) * 3.2 > bayer);
+            const tr = (isVineRow ? (isCopper ? 204 : 234) : 178) * lumaRef * modeMulR;
+            const tg = (isVineRow ? (isCopper ? 110 : 186) : 146) * lumaRef * modeMulG;
+            const tb = (isVineRow ? (isCopper ? 22 : 24) : 58) * lumaRef * modeMulB;
+            const mix = vineGold * (isVineRow ? 0.84 : 0.58) * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
+            modified = true;
+          }
+        } else if (cls === SURF_GRASS || cls === SURF_MEADOW) {
+          // 1. Winter/late-Nov dormant straw-olive turf
+          if (grassDormant > 0.04) {
+            const tr = (118 + nMeso * 18) * lumaRef * modeMulR;
+            const tg = (106 + nMeso * 14) * lumaRef * modeMulG;
+            const tb = (80 + nMeso * 10) * lumaRef * modeMulB;
+            const mix = grassDormant * 0.84 * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
+            modified = true;
+          }
+          // 2. Spring luminous fresh light green
+          if (springGreen > 0.04) {
+            const tr = (124 + nMeso * 10) * lumaRef * modeMulR;
+            const tg = (214 + nMeso * 8) * lumaRef * modeMulG;
+            const tb = (66 + nMeso * 8) * lumaRef * modeMulB;
+            const mix = springGreen * 0.46 * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
+            modified = true;
+          }
+          // 3. Summer mown meadows (Stockengut / western ridge / Sanatorium open pastures)
+          if (cls === SURF_MEADOW && mowAmt > 0.06) {
+            // Smooth non-wrapping parcel mask shifted by mowing cycle (zero % 1 wrap seam!)
+            const mShiftX = (wxWorld + mowCycle * 173) & 511;
+            const mShiftY = ((wyWorld + mowCycle * 97) & 511) << 9;
+            const parcelField = NOISE_MACRO[mShiftY | mShiftX] * 0.74 + nMeso * 0.26;
+            const parcelEdge = (parcelField - 0.44) * 7.5;
+            if (parcelEdge > bayer) {
+              // Crisp 1.8m-wide isometric hay-mowing swaths & subtle golden windrows
+              const diag = wxWorld + wyWorld * 2;
+              const isLightSwath = ((diag >> 4) & 1) === 0;
+              const isHayWindrow = (diag & 31) <= 1 && nFine > 0.32;
+              const tr = (isHayWindrow ? 218 : (isLightSwath ? 186 : 148)) * lumaRef * modeMulR;
+              const tg = (isHayWindrow ? 188 : (isLightSwath ? 198 : 172)) * lumaRef * modeMulG;
+              const tb = (isHayWindrow ? 88 : (isLightSwath ? 82 : 68)) * lumaRef * modeMulB;
+              const mix = mowAmt * (isHayWindrow ? 0.56 : 0.42) * seasonModeAtten;
+              outR += (tr - outR) * mix;
+              outG += (tg - outG) * mix;
+              outB += (tb - outB) * mix;
               modified = true;
             }
           }
-        } else if (isAutumn) {
-          if (cls === SURF_GRASS) {
-            const tr = 186 * lumaRef * modeMulR;
-            const tg = 152 * lumaRef * modeMulG;
-            const tb = 62 * lumaRef * modeMulB;
-            const mix = 0.58 * seasonModeAtten;
-            outR = r + (tr - r) * mix;
-            outG = g + (tg - g) * mix;
-            outB = b + (tb - b) * mix;
+          // 4. Autumn grass warming (early olive-gold -> peak ochre -> damp Nov)
+          if (autumnTotal > 0.04) {
+            const warmT = clamp01(autumnEarly * 0.55 + autumnPeak * 0.95 + leafFall * 0.55);
+            const tr = (176 + nMeso * 18) * lumaRef * modeMulR;
+            const tg = (154 - autumnPeak * 10 + nMeso * 12) * lumaRef * modeMulG;
+            const tb = (66 - autumnPeak * 6 + nMeso * 8) * lumaRef * modeMulB;
+            const mix = warmT * 0.56 * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
             modified = true;
-          } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
-            // Organic ~18% deep alpine evergreens + smooth multi-hue deciduous groves
-            const isEvergreen = cls === SURF_CANOPY && NOISE_CROWN[nIdx512] < 0.30;
-            if (isEvergreen) {
-              const tr = AUTUMN_EVERGREEN_RGB[0] * lumaRef * modeMulR;
-              const tg = AUTUMN_EVERGREEN_RGB[1] * lumaRef * modeMulG;
-              const tb = AUTUMN_EVERGREEN_RGB[2] * lumaRef * modeMulB;
-              const mix = 0.46 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
+          }
+          // 5. Fallen autumn leaf litter specks on grass/lawns during leaf-fall
+          if (leafFall > 0.15 && cls === SURF_GRASS) {
+            const litterField = nCrown * 0.55 + nFine * 0.45;
+            if (litterField > 0.64 && ((litterField - 0.64) * 5.2 > bayer)) {
+              const lMix = leafFall * 0.52 * seasonModeAtten;
+              const isRust = nMeso > 0.5;
+              const lr = (isRust ? 186 : 216) * lumaRef * modeMulR;
+              const lg = (isRust ? 96 : 152) * lumaRef * modeMulG;
+              const lb = (isRust ? 34 : 38) * lumaRef * modeMulB;
+              outR += (lr - outR) * lMix;
+              outG += (lg - outG) * lMix;
+              outB += (lb - outB) * lMix;
               modified = true;
-            } else {
-              const hueNoise = NOISE_MESO[nIdx512] * 0.78 + NOISE_FINE[nIdx256] * 0.22;
-              const hPos = Math.max(0, Math.min(2.999, ((hueNoise - 0.16) / 0.68) * 3.0));
+            }
+          }
+        } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
+          // Determine per-tree-crown species using macro (grove/area) + crown noise
+          // Conifers (~22%, clustered in ridge/park groves + naturally darker cool-green pixels)
+          const coniferField = nMacro * 0.35 + nCrown * 0.65;
+          const isConifer = cls === SURF_CANOPY && (coniferField < 0.28 || (b > r + 4 && luma < 88));
+
+          if (isConifer) {
+            // Evergreens stay deep alpine spruce/pine year-round (slightly cooler blue-green in winter)
+            if (bareWinter > 0.08 || autumnTotal > 0.08) {
+              const coldT = bareWinter;
+              const tr = (47 - coldT * 5) * lumaRef * modeMulR;
+              const tg = (104 - coldT * 28) * lumaRef * modeMulG;
+              const tb = (62 - coldT * 4) * lumaRef * modeMulB;
+              const mix = Math.max(bareWinter * 0.68, autumnTotal * 0.46) * seasonModeAtten;
+              outR += (tr - outR) * mix;
+              outG += (tg - outG) * mix;
+              outB += (tb - outB) * mix;
+              modified = true;
+            }
+          } else {
+            // Deciduous tree crown!
+            // Assign coherent species index (0: Birch/Linden, 1: Beech, 2: Oak/Chestnut, 3: Maple/Cherry)
+            const speciesVal = clamp01(nMacro * 0.42 + nCrown * 0.58);
+            const isBirch = speciesVal < 0.32;
+            const isOak = speciesVal >= 0.56 && speciesVal < 0.78;
+
+            // Baked pink blossoms outside spring blossom window become normal foliage/twigs
+            if (cls === SURF_BLOSSOM && blossomAmt < 0.55) {
+              const greenBack = (1 - blossomAmt / 0.55) * (1 - bareWinter) * (1 - autumnPeak * 0.7);
+              if (greenBack > 0.05) {
+                const tr = 88 * lumaRef * modeMulR;
+                const tg = 152 * lumaRef * modeMulG;
+                const tb = 62 * lumaRef * modeMulB;
+                const mix = greenBack * 0.88 * seasonModeAtten;
+                outR += (tr - outR) * mix;
+                outG += (tg - outG) * mix;
+                outB += (tb - outB) * mix;
+                modified = true;
+              }
+            }
+
+            // A. Spring fresh light green & staggered garden blossoms (Magnolia -> Cherry -> Apple)
+            if (springGreen > 0.04 && cls === SURF_CANOPY) {
+              const tr = (102 + nMeso * 14) * lumaRef * modeMulR;
+              const tg = (198 + nMeso * 12) * lumaRef * modeMulG;
+              const tb = (62 + nMeso * 8) * lumaRef * modeMulB;
+              const mix = springGreen * 0.42 * seasonModeAtten;
+              outR += (tr - outR) * mix;
+              outG += (tg - outG) * mix;
+              outB += (tb - outB) * mix;
+              modified = true;
+            }
+
+            if (blossomAmt > 0.08 && cls === SURF_CANOPY && lumaRef > 0.38) {
+              // Staggered garden orchard blossoms: cherry, apple, magnolia on distinct tree crowns
+              const blossomField = nCrown * 0.72 + nFine * 0.28;
+              let waveStrength = 0;
+              let bType = 0; // 0: cherry pink, 1: magnolia creamy-rose, 2: apple white-blush
+              if (nMacro < 0.36 && magnoliaAmt > 0.08) {
+                waveStrength = magnoliaAmt;
+                bType = 1;
+              } else if (nMacro > 0.66 && appleAmt > 0.08) {
+                waveStrength = appleAmt;
+                bType = 2;
+              } else if (cherryAmt > 0.08) {
+                waveStrength = cherryAmt;
+                bType = 0;
+              }
+              const thresh = 0.68 - waveStrength * 0.09;
+              if (waveStrength > 0.08 && blossomField > thresh) {
+                const rimRamp = (blossomField - thresh) * 14.0;
+                if (rimRamp > bayer) {
+                  const petalVal = lumaRef + (nFine - 0.5) * 0.26;
+                  let pr; let pg; let pb;
+                  if (bType === 1) {
+                    // Magnolia: creamy porcelain white + soft rose-magenta base
+                    if (petalVal > 0.88) { pr = 255; pg = 248; pb = 250; }
+                    else if (petalVal > 0.62) { pr = 248; pg = 216; pb = 234; }
+                    else { pr = 224; pg = 152; pb = 188; }
+                  } else if (bType === 2) {
+                    // Apple/pear blossom: crisp orchard white with delicate blush shadow
+                    if (petalVal > 0.86) { pr = 255; pg = 252; pb = 250; }
+                    else if (petalVal > 0.60) { pr = 252; pg = 236; pb = 240; }
+                    else { pr = 234; pg = 194; pb = 204; }
+                  } else {
+                    // Cherry/sakura: sunlit pale-pink -> mid sakura -> shaded rose
+                    if (petalVal > 0.90) { pr = 255; pg = 238; pb = 245; }
+                    else if (petalVal > 0.64) { pr = 251; pg = 207; pb = 232; }
+                    else { pr = 244; pg = 143; pb = 182; }
+                  }
+                  const bScale = Math.min(1.06, 0.78 + lumaRef * 0.24);
+                  const bMix = waveStrength * (isNight ? 0.58 : (isSunset ? 0.80 : 0.92));
+                  outR += (pr * bScale * modeMulR - outR) * bMix;
+                  outG += (pg * bScale * modeMulG - outG) * bMix;
+                  outB += (pb * bScale * modeMulB - outB) * bMix;
+                  modified = true;
+                }
+              }
+            }
+
+            // B. Early autumn yellowing (birch/linden turn first; oaks stay olive-green)
+            if (autumnEarly > 0.04) {
+              const turnFactor = isBirch ? 1.0 : (isOak ? 0.22 : 0.55);
+              const eMix = autumnEarly * turnFactor * (cls === SURF_BLOSSOM ? 0.85 : 0.62) * seasonModeAtten;
+              if (eMix > 0.03) {
+                const tr = (isBirch ? 228 : 172) * lumaRef * modeMulR;
+                const tg = (isBirch ? 192 : 170) * lumaRef * modeMulG;
+                const tb = (isBirch ? 34 : 46) * lumaRef * modeMulB;
+                outR += (tr - outR) * eMix;
+                outG += (tg - outG) * eMix;
+                outB += (tb - outB) * eMix;
+                modified = true;
+              }
+            }
+
+            // C. Peak autumn: coherent per-tree-species / per-area palette with Bayer dithering
+            if (autumnPeak > 0.04) {
+              const hueField = clamp01(speciesVal * 0.72 + nMeso * 0.20 + nFine * 0.08);
+              const hPos = Math.max(0, Math.min(2.999, ((hueField - 0.14) / 0.72) * 3.0));
               const idx0 = Math.floor(hPos);
               const idx1 = idx0 < 3 ? idx0 + 1 : 3;
               const frac = hPos - idx0;
-              // Crisp Bayer-dithered hue transition across gold -> amber -> rust -> crimson
               const pal = frac > bayer ? AUTUMN_CANOPY_PALETTE[idx1] : AUTUMN_CANOPY_PALETTE[idx0];
               const tr = pal[0] * lumaRef * modeMulR;
               const tg = pal[1] * lumaRef * modeMulG;
               const tb = pal[2] * lumaRef * modeMulB;
-              const mix = (cls === SURF_BLOSSOM ? 0.92 : 0.76) * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
+              const pMix = autumnPeak * (cls === SURF_BLOSSOM ? 0.92 : 0.78) * seasonModeAtten;
+              outR += (tr - outR) * pMix;
+              outG += (tg - outG) * pMix;
+              outB += (tb - outB) * pMix;
               modified = true;
             }
-          }
-        } else if (isWinter) {
-          if (cls === SURF_GRASS) {
-            // Dormant winter straw / muted olive-ochre meadow (distinct from summer green)
-            const grassTone = NOISE_MESO[nIdx512];
-            const tr = (118 + grassTone * 16) * lumaRef * modeMulR;
-            const tg = (106 + grassTone * 12) * lumaRef * modeMulG;
-            const tb = (82 + grassTone * 10) * lumaRef * modeMulB;
-            const mix = 0.86 * seasonModeAtten;
-            outR = r + (tr - r) * mix;
-            outG = g + (tg - g) * mix;
-            outB = b + (tb - b) * mix;
-            modified = true;
-          } else if (cls === SURF_CANOPY) {
-            // Distinguish evergreens (dark alpine blue-green) from bare deciduous winter crowns
-            const isConifer = NOISE_CROWN[nIdx512] < 0.30 || (b > r + 4 && luma < 92);
-            if (isConifer) {
-              const tr = 44 * lumaRef * modeMulR;
-              const tg = 72 * lumaRef * modeMulG;
-              const tb = 58 * lumaRef * modeMulB;
-              const mix = 0.70 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
-              modified = true;
-            } else {
-              // Bare winter deciduous canopy: twiggy grey-brown / warm umber bark tones
-              const barkTone = NOISE_MESO[nIdx512] * 0.72 + NOISE_FINE[nIdx256] * 0.28;
-              const twigShade = lumaRef < 0.55 ? 0.86 : 1.0;
-              const tr = (104 + barkTone * 22) * lumaRef * twigShade * modeMulR;
-              const tg = (92 + barkTone * 12) * lumaRef * twigShade * modeMulG;
-              const tb = (86 + (1 - barkTone) * 14) * lumaRef * twigShade * modeMulB;
-              const mix = 0.88 * seasonModeAtten;
-              outR = r + (tr - r) * mix;
-              outG = g + (tg - g) * mix;
-              outB = b + (tb - b) * mix;
+
+            // D. Leaf-fall & bare branches (late Oct -> Nov -> Jan-Feb -> early Mar)
+            // Birch/maple shed early; oaks hold russet marcescent leaves slightly longer
+            const speciesBare = clamp01(
+              bareWinter * (isOak ? 0.92 : 1.0)
+              + leafFall * (isBirch ? 0.65 : (isOak ? 0.18 : 0.42))
+            );
+            if (speciesBare > 0.04) {
+              // Subtle twig-lattice contrast via fine noise + Bayer dither so bare crowns read as branches
+              const twigPattern = nMeso * 0.65 + nFine * 0.35;
+              const isDarkBranch = twigPattern < 0.42 && ((0.42 - twigPattern) * 3.0 > bayer);
+              const twigShade = (lumaRef < 0.55 ? 0.84 : 1.0) * (isDarkBranch ? 0.80 : 1.04);
+              // Hold a hint of dry russet-umber on late-autumn oaks
+              const russetHint = (isOak && leafFall > 0.2) ? leafFall * 22 : 0;
+              const tr = (102 + twigPattern * 22 + russetHint) * lumaRef * twigShade * modeMulR;
+              const tg = (90 + twigPattern * 12 + russetHint * 0.45) * lumaRef * twigShade * modeMulG;
+              const tb = (84 + (1 - twigPattern) * 14) * lumaRef * twigShade * modeMulB;
+              const bMix = speciesBare * (cls === SURF_BLOSSOM ? 0.96 : 0.88) * seasonModeAtten;
+              outR += (tr - outR) * bMix;
+              outG += (tg - outG) * bMix;
+              outB += (tb - outB) * bMix;
               modified = true;
             }
-          } else if (cls === SURF_BLOSSOM) {
-            // Desaturate baked pink blossoms completely into bare winter twigs
-            const tr = 104 * lumaRef * modeMulR;
-            const tg = 92 * lumaRef * modeMulG;
-            const tb = 84 * lumaRef * modeMulB;
-            const mix = 0.96 * seasonModeAtten;
-            outR = r + (tr - r) * mix;
-            outG = g + (tg - g) * mix;
-            outB = b + (tb - b) * mix;
-            modified = true;
           }
         }
       }
 
       // ------------------------------------------------------------------
-      // STAGE 2: Partial Winter Frost / Light Dusting (0.02 < cov <= 0.50)
-      // Strictly geometry-preserving frost rime driven by surface class &
-      // underlying terrain/roof luminance (zero slapped-on noise blobs!).
+      // STAGE 2: Weather-Consistent Surface Wetness (Rain / Wet Overcast / Melt)
+      // Darkens & cools asphalt roads with subtle specular sky-glint pixels,
+      // deepens wet clay/slate roofs, and slightly dampens grass/vineyards.
       // ------------------------------------------------------------------
-      if (hasPartialSnow) {
-        const frostAmt = Math.min(1, cov / 0.50);
-        const tL = Math.max(0, Math.min(1, (lumaRef - 0.25) / 1.05));
-        let sr = -1;
-        let sg = -1;
-        let sb = -1;
-        let sMix = 0;
-
-        if (cls === SURF_GRASS) {
-          // Subtle silvery rime frost hugging sunlit lawn contours, letting dormant grass show
-          sr = (188 + tL * 48) * modeMulR;
-          sg = (200 + tL * 40) * modeMulG;
-          sb = (214 + tL * 30) * modeMulB;
-          sMix = (0.08 + frostAmt * 0.22) * (0.62 + tL * 0.42);
-        } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-          // Delicate frost sheen preserving terracotta warmth, roof ridges & tile detail
-          sr = (210 + tL * 32) * modeMulR;
-          sg = (214 + tL * 30) * modeMulG;
-          sb = (220 + tL * 26) * modeMulB;
-          sMix = (0.06 + frostAmt * 0.18) * (0.58 + tL * 0.48);
-        } else if (cls === SURF_ROAD) {
-          // Cleared cold-asphalt street with barely perceptible edge sheen
-          sr = (156 + tL * 38) * modeMulR;
-          sg = (164 + tL * 38) * modeMulG;
-          sb = (176 + tL * 36) * modeMulB;
-          sMix = (0.02 + frostAmt * 0.06) * (0.60 + tL * 0.40);
-        } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
-          // Delicate rime highlight only on topmost sunlit tree tips
-          if (lumaRef > 0.68) {
-            const crownT = Math.min(1, (lumaRef - 0.68) * 2.8);
-            sr = (192 + tL * 44) * modeMulR;
-            sg = (204 + tL * 38) * modeMulG;
-            sb = (216 + tL * 30) * modeMulB;
-            sMix = (0.08 + frostAmt * 0.16) * crownT;
+      if (hasWet) {
+        if (cls === SURF_ROAD) {
+          const damp = 1 - wetness * (isNight ? 0.18 : 0.24);
+          outR = outR * damp;
+          outG = outG * (damp + wetness * 0.02);
+          outB = outB * (damp + wetness * 0.08);
+          // Crisp Bayer-dithered wet-asphalt sheen on lighter road pixels
+          if (lumaRef > 0.58 && nFine > 0.54 && ((nFine - 0.54) * 2.8 > bayer)) {
+            const glintMix = wetness * (isNight ? 0.20 : 0.26);
+            outR += (166 * modeMulR - outR) * glintMix;
+            outG += (188 * modeMulG - outG) * glintMix;
+            outB += (216 * modeMulB - outB) * glintMix;
           }
-        }
-
-        if (sMix > 0 && sr >= 0) {
-          if (isNight) sMix *= 0.72;
-          if (isWarmLight) sMix *= 0.45;
-          if (sMix > 0.48) sMix = 0.48;
-          outR = outR + (sr - outR) * sMix;
-          outG = outG + (sg - outG) * sMix;
-          outB = outB + (sb - outB) * sMix;
+          modified = true;
+        } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
+          const damp = 1 - wetness * 0.15;
+          outR = outR * damp;
+          outG = outG * damp;
+          outB = outB * (damp + wetness * 0.04);
+          modified = true;
+        } else if (cls === SURF_GRASS || cls === SURF_MEADOW || cls === SURF_VINEYARD) {
+          const damp = 1 - wetness * 0.09;
+          outR = outR * damp;
+          outG = outG * (damp + wetness * 0.02);
+          outB = outB * (damp + wetness * 0.03);
           modified = true;
         }
       }
 
       // ------------------------------------------------------------------
-      // STAGE 3: Snow Cover (cov > 0.50)
-      // Realistic Swiss lakeside winter (~430m): patchy/textured snow on
-      // lawns & roofs, plowed dark-wet roads with light slush, lightly
-      // dusted winter tree crowns with bare branches & conifers visible.
+      // STAGE 3: Continuous Snow Cover & Organic Melting Patches (cov > 0.02)
+      // Smoothly scales from delicate frost rime through patchy melting drifts
+      // (revealing damp ground/tiles with crisp Bayer borders) to full alpine snow.
       // ------------------------------------------------------------------
-      if (hasFullSnow) {
+      if (hasSnow) {
         const tL = Math.max(0, Math.min(1, (lumaRef - 0.22) / 1.08));
+        const meltField = nMacro * 0.62 + nMeso * 0.38;
+        // Local effective snow cover modulated by organic melt pockets
+        const localPatchDelta = (meltField - 0.50) * meltPatchStrength * 0.85;
+        const localCov = clamp01(snowCoverageEff + localPatchDelta);
+
         let sr = -1;
         let sg = -1;
         let sb = -1;
-        let sMix = cov;
+        let sMix = 0;
 
-        if (cls === SURF_GRASS) {
-          // Textured alpine snow preserving meadow contours & dark turf crevices
-          sr = (192 + tL * 46) * modeMulR;
-          sg = (204 + tL * 38) * modeMulG;
-          sb = (218 + tL * 26) * modeMulB;
-          sMix = Math.min(0.78, cov * 1.05) * (0.70 + tL * 0.36);
-        } else if (cls === SURF_ROAD) {
-          // Plowed & salted Swiss winter street: wet dark asphalt with subtle slush on light curbs
-          sr = (158 + tL * 42) * modeMulR;
-          sg = (166 + tL * 42) * modeMulG;
-          sb = (178 + tL * 40) * modeMulB;
-          sMix = Math.min(0.32, cov * 0.40) * (0.52 + tL * 0.56);
-        } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-          // Warm-ivory roof snow letting steeper/darker tiles & ridges peek through
-          sr = (216 + tL * 28) * modeMulR;
-          sg = (214 + tL * 28) * modeMulG;
-          sb = (208 + tL * 30) * modeMulB;
-          sMix = Math.min(0.68, cov * 0.86) * (0.55 + tL * 0.50);
-        } else if (cls === SURF_CANOPY) {
-          // Light Bayer-dithered snow dusting on upper sunlit crown tips only; bare/conifer undersides visible
-          const crownCap = (lumaRef - 0.58) / 0.24;
-          if (crownCap > bayer) {
-            sr = (194 + tL * 46) * modeMulR;
-            sg = (206 + tL * 38) * modeMulG;
-            sb = (218 + tL * 28) * modeMulB;
-            sMix = Math.min(0.56, cov * 0.72);
+        if (localCov <= 0.14 && meltPatchStrength > 0.22 && cov > 0.20) {
+          // Melted patch: damp dark thaw-melt edge on exposed grass/roof/road
+          if (cls === SURF_GRASS || cls === SURF_MEADOW || cls === SURF_VINEYARD || cls === SURF_ROAD) {
+            outR *= 0.86;
+            outG *= 0.87;
+            outB *= 0.90;
+            modified = true;
           }
-        } else if (cls === SURF_BLOSSOM) {
-          // Dusting on upper bare tips without turning whole crown into a white blob
-          const crownCap = (lumaRef - 0.56) / 0.26;
-          if (crownCap > bayer) {
-            sr = (194 + tL * 46) * modeMulR;
-            sg = (206 + tL * 38) * modeMulG;
-            sb = (218 + tL * 28) * modeMulB;
-            sMix = Math.min(0.56, cov * 0.72);
+        } else if (cov <= 0.45) {
+          // Light frost rime & early/melting snow patches
+          const frostAmt = Math.min(1, localCov / 0.45);
+          if (cls === SURF_GRASS || cls === SURF_MEADOW || cls === SURF_VINEYARD) {
+            const patchEdge = (localCov - 0.08) * 3.8;
+            if (patchEdge > bayer * 0.85) {
+              sr = (190 + tL * 48) * modeMulR;
+              sg = (202 + tL * 40) * modeMulG;
+              sb = (216 + tL * 28) * modeMulB;
+              sMix = (0.10 + frostAmt * 0.36) * (0.62 + tL * 0.42);
+            }
+          } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
+            const patchEdge = (localCov - 0.10) * 3.4;
+            if (patchEdge > bayer * 0.9) {
+              sr = (212 + tL * 32) * modeMulR;
+              sg = (214 + tL * 30) * modeMulG;
+              sb = (220 + tL * 26) * modeMulB;
+              sMix = (0.08 + frostAmt * 0.28) * (0.58 + tL * 0.48);
+            }
+          } else if (cls === SURF_ROAD) {
+            sr = (156 + tL * 38) * modeMulR;
+            sg = (164 + tL * 38) * modeMulG;
+            sb = (176 + tL * 36) * modeMulB;
+            sMix = (0.02 + frostAmt * 0.08) * (0.60 + tL * 0.40);
+          } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
+            if (lumaRef > 0.66) {
+              const crownT = Math.min(1, (lumaRef - 0.66) * 2.8);
+              sr = (192 + tL * 44) * modeMulR;
+              sg = (204 + tL * 38) * modeMulG;
+              sb = (216 + tL * 30) * modeMulB;
+              sMix = (0.08 + frostAmt * 0.20) * crownT;
+            }
+          }
+          if (sMix > 0.56) sMix = 0.56;
+        } else {
+          // Deep alpine winter snow with organic melting pockets where localCov dips
+          const snowRamp = (localCov - 0.16) * 2.8;
+          const patchPasses = localCov > 0.52 || snowRamp > bayer;
+          if (patchPasses) {
+            if (cls === SURF_GRASS || cls === SURF_MEADOW || cls === SURF_VINEYARD) {
+              sr = (192 + tL * 46) * modeMulR;
+              sg = (204 + tL * 38) * modeMulG;
+              sb = (218 + tL * 26) * modeMulB;
+              sMix = Math.min(0.82, localCov * 1.06) * (0.70 + tL * 0.36);
+            } else if (cls === SURF_ROAD) {
+              // Plowed & salted Swiss winter street: dark wet asphalt with light edge slush
+              sr = (158 + tL * 42) * modeMulR;
+              sg = (166 + tL * 42) * modeMulG;
+              sb = (178 + tL * 40) * modeMulB;
+              sMix = Math.min(0.32, localCov * 0.38) * (0.52 + tL * 0.56);
+            } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
+              sr = (216 + tL * 28) * modeMulR;
+              sg = (214 + tL * 28) * modeMulG;
+              sb = (208 + tL * 30) * modeMulB;
+              sMix = Math.min(0.72, localCov * 0.88) * (0.55 + tL * 0.50);
+            } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
+              const crownCap = (lumaRef - 0.56) / 0.25;
+              if (crownCap > bayer) {
+                sr = (194 + tL * 46) * modeMulR;
+                sg = (206 + tL * 38) * modeMulG;
+                sb = (218 + tL * 28) * modeMulB;
+                sMix = Math.min(0.58, localCov * 0.74);
+              }
+            }
           }
         }
 
-        if (sr >= 0) {
+        if (sMix > 0 && sr >= 0) {
+          if (isNight) sMix *= 0.80;
           if (isWarmLight) {
-            // Preserve warm streetlamp pools glowing naturally on snow at night
             sMix *= 0.45;
             sr = Math.min(255, sr * 1.12);
             sg = Math.min(255, sg * 1.04);
           }
-          outR = outR + (sr - outR) * sMix;
-          outG = outG + (sg - outG) * sMix;
-          outB = outB + (sb - outB) * sMix;
+          outR += (sr - outR) * sMix;
+          outG += (sg - outG) * sMix;
+          outB += (sb - outB) * sMix;
           modified = true;
         }
       }
@@ -895,6 +1414,22 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
   let lastSeason = 'summer';
   let lastSnowBucket = 0;
   let lastMode = 'day';
+  let phenologyOverride = null; // optional debug override: 'p<doy>w<wet>' or null
+
+  function setPhenologyOverride(doy, wetness = 0) {
+    if (doy === null || doy === undefined) {
+      phenologyOverride = null;
+      return null;
+    }
+    if (typeof doy === 'string') {
+      phenologyOverride = normalizeSeasonSpec(doy);
+      return phenologyOverride;
+    }
+    const d = Math.max(1, Math.min(366, Math.round(Number(doy) || 196)));
+    const w = Math.max(0, Math.min(3, Math.round(clamp01(Number(wetness) || 0) * 3)));
+    phenologyOverride = `p${d}w${w}`;
+    return phenologyOverride;
+  }
 
   // Separate bounded LRU caches for tiles (128 slots matching tileMgr), overview (16 slots), and pre-downscaled overview base (4 slots)
   const TILE_CACHE_MAX = 128;
@@ -1337,7 +1872,13 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
 
         if (!isOcc) {
           if (g >= r + 3 && g >= b + 2 && luma >= 22) {
-            surf[idx] = SURF_GRASS;
+            if (isInAnyPoly(u, v, VINEYARD_POLYS)) {
+              surf[idx] = SURF_VINEYARD;
+            } else if (isInAnyPoly(u, v, MEADOW_POLYS)) {
+              surf[idx] = SURF_MEADOW;
+            } else {
+              surf[idx] = SURF_GRASS;
+            }
             vCount++;
           } else if (
             (r >= g + 8 && b >= g + 2 && r >= 135 && r >= b - 6 && (r - b) <= 64) ||
@@ -1454,13 +1995,13 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     opts = null,
   ) {
     if (!srcImg) return srcImg;
-    const normSeason = VALID_SEASONS.has(season) ? season : 'summer';
+    const normSeason = phenologyOverride || normalizeSeasonSpec(season);
     const covRaw = (typeof snowCover === 'number' && Number.isFinite(snowCover))
       ? Math.max(0, Math.min(1, snowCover))
       : 0;
     const mode = (lightingMode === 'sunset' || lightingMode === 'night') ? lightingMode : 'day';
 
-    // 0.0 ms no-op fast path for Summer with no snow
+    // 0.0 ms no-op fast path for legacy dry Summer with no snow
     if (normSeason === 'summer' && covRaw <= 0.02) {
       lastSeason = 'summer';
       lastSnowBucket = 0;
@@ -1592,7 +2133,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
   }
 
   function isTileCached(key, season = 'summer', snowCover = 0, lightingMode = 'day') {
-    const normSeason = VALID_SEASONS.has(season) ? season : 'summer';
+    const normSeason = phenologyOverride || normalizeSeasonSpec(season);
     const covRaw = (typeof snowCover === 'number' && Number.isFinite(snowCover))
       ? Math.max(0, Math.min(1, snowCover))
       : 0;
@@ -1621,6 +2162,8 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       lastSeason,
       lastSnowBucket,
       lastMode,
+      phenologyOverride,
+      setPhenologyOverride,
       cacheSize: tileCache.size,
       snowTileCacheSize: tileCache.size,
       overviewCacheSize: overviewCache.size,
@@ -1650,6 +2193,10 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     getSeasonalTile,
     getSnowTile,
     isTileCached,
+    resolveSeasonKey,
+    computePhenology,
+    parseSeasonSpec,
+    setPhenologyOverride,
     getDebugState,
     enableAsync,
     disableAsync,
