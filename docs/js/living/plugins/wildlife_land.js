@@ -18,9 +18,9 @@
  * Emits spatial audio signals for `sound` worker: crickets, frogs, owls.
  */
 
-import { shadeHex } from '../../render/vehicles.js';
-import { createRng } from '../../sim/rng.js';
-import { drawWaterRipples } from '../draw.js';
+import { shadeHex } from '../../render/vehicles.js?v=16.1';
+import { createRng } from '../../sim/rng.js?v=16.1';
+import { drawWaterRipples } from '../draw.js?v=16.1';
 
 // Verified open-ground forest-edge Roe Deer (Reh) habitats
 const DEER_HERDS = [
