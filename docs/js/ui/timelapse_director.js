@@ -12,19 +12,22 @@
 
 import { computeSolarElevationDeg, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG } from '../living/clock.js';
 
-export const DEFAULT_TIMELAPSE_DURATION_SEC = 32;
+export const DEFAULT_TIMELAPSE_DURATION_SEC = 44;
 const MINUTES_PER_DAY = 1440;
-const LUT_MAX_SAMPLES = 1920;
+const LUT_MAX_SAMPLES = 2640;
 
 // Verified Kilchberg (ZH) landmarks from docs/data/kilchberg_interactive.json
 export const DIRECTOR_LANDMARKS = Object.freeze({
   overview: { u: 0.515, v: 0.500, name: 'Kilchberg Panorama' },
   bendlikon_pier: { u: 0.5843, v: 0.5793, name: 'Bendlikon Bay & ZSG Pier' },
   bahnhof: { u: 0.5196, v: 0.5078, name: 'Bahnhof Kilchberg' },
+  lindenstrasse_26: { u: 0.2895, v: 0.6580, name: 'Lindenstrasse 26' },
   lindt: { u: 0.3787, v: 0.6545, name: 'Lindt Home of Chocolate' },
   schooren: { u: 0.4102, v: 0.6987, name: 'Schooren & Seebad' },
+  hochweid: { u: 0.3134, v: 0.2281, name: 'Sportplatz Hochweid' },
+  tennis: { u: 0.1605, v: 0.3789, name: 'TC Kilchberg Clay Courts' },
   kirche: { u: 0.2923, v: 0.3153, name: 'Reformierte Kirche' },
-  gemeindehaus: { u: 0.5602, v: 0.3663, name: 'Gemeindehaus' },
+  gemeindehaus: { u: 0.5602, v: 0.3663, name: 'Gemeindehaus & Alte Landstrasse' },
   sanatorium: { u: 0.6609, v: 0.2929, name: 'Sanatorium Ridge' },
   morfanlage: { u: 0.6627, v: 0.4955, name: 'Morfanlage Promenade' },
   waterfront_night: { u: 0.448, v: 0.615, name: 'Lake Zurich Waterfront' },
@@ -170,100 +173,168 @@ export function buildDirectedStoryboard(opts = {}) {
     : 0.05;
   const maxZoom = (typeof opts.maxZoom === 'number' && Number.isFinite(opts.maxZoom) && opts.maxZoom > fitZoom * 2)
     ? opts.maxZoom
-    : Math.max(fitZoom * 10, 1.5);
-  const zoomAt = (mult) => clamp(fitZoom * mult, fitZoom, maxZoom);
+    : Math.max(fitZoom * 10, 2.5);
+  // Direct CSS pixel-art zoom helper: keeps transit pans moderate (never tiny-island overview)
+  // and close-up hero moments crisp & intimate (1.45x-1.95x native pixel art)
+  const minTransitZoom = Math.min(maxZoom * 0.45, Math.max(fitZoom * 3.0, 0.48));
+  const absZoom = (z) => clamp(z, minTransitZoom, maxZoom);
 
   const startU = (typeof opts.startU === 'number' && Number.isFinite(opts.startU)) ? clamp(opts.startU, 0.15, 0.85) : 0.515;
   const startV = (typeof opts.startV === 'number' && Number.isFinite(opts.startV)) ? clamp(opts.startV, 0.15, 0.85) : 0.500;
   const startZoom = (typeof opts.startZoom === 'number' && Number.isFinite(opts.startZoom) && opts.startZoom > 0)
     ? clamp(opts.startZoom, fitZoom, maxZoom)
-    : fitZoom;
+    : absZoom(0.75);
 
   const { sunriseMin, sunsetMin } = findSolarTransitionMinutes(dayOfYear, tzOffsetH);
-  const morningRailMin = snapToScheduleMinute(Math.max(sunriseMin + 75, 7 * 60 + 45), SBB_STOP_MINUTES);
-  const middaySteamerMin = snapToScheduleMinute(12 * 60 + 45, ZSG_DOCK_MINUTES);
-  const afternoonRidgeMin = normalizeMin(Math.min(sunsetMin - 110, 15 * 60 + 40));
-  const starryNightMin = normalizeMin(sunsetMin + 170);
+  const daySpan = Math.max(260, sunsetMin - sunriseMin);
+  const dayLo = sunriseMin + 28;
+  const dayHi = sunsetMin - 28;
 
-  // 6 signature chapters with distinct landmarks, zoom levels, and exact virtual-minute spans
+  // Season-safe daytime anchors strictly inside daylight across both winter & summer solstices
+  const morningRailMin = clamp(
+    snapToScheduleMinute(sunriseMin + Math.max(36, daySpan * 0.10), SBB_STOP_MINUTES),
+    dayLo,
+    dayHi - 180,
+  );
+  const mx5Min = clamp(Math.round(sunriseMin + daySpan * 0.24), morningRailMin + 28, dayHi - 140);
+  const villageMin = clamp(Math.round(sunriseMin + daySpan * 0.38), mx5Min + 28, dayHi - 105);
+  const middaySteamerMin = clamp(
+    snapToScheduleMinute(sunriseMin + daySpan * 0.53, ZSG_DOCK_MINUTES),
+    villageMin + 28,
+    dayHi - 70,
+  );
+  const soccerMin = clamp(Math.round(sunriseMin + daySpan * 0.68), middaySteamerMin + 28, dayHi - 35);
+  const afternoonRidgeMin = clamp(Math.round(sunriseMin + daySpan * 0.84), soccerMin + 28, dayHi);
+  const nightHarborMin = normalizeMin(sunsetMin + 85);
+  const starryNightMin = normalizeMin(sunsetMin + 185);
+
+  // 10 signature close-up Kilchberg chapters spanning the full 24h cycle
   const rawChapters = [
     {
       id: 'alpenglow_dawn',
-      label: 'Alpenglow Dawn · Bendlikon Bay',
-      shortName: 'Alpenglow Dawn',
+      label: 'Alpenglow Dawn · Bendlikon Bay & Pier',
+      shortName: 'Bendlikon Dawn',
       kind: 'slowmo',
       mode: 'sunset',
       anchorMin: sunriseMin,
-      halfSpanMin: 18,
-      weightSec: 4.1,
-      entryPose: { u: 0.545, v: 0.545, zoom: zoomAt(2.2) },
-      heroPose: { u: DIRECTOR_LANDMARKS.bendlikon_pier.u, v: DIRECTOR_LANDMARKS.bendlikon_pier.v, zoom: zoomAt(4.2) },
+      halfSpanMin: 12,
+      weightSec: 2.9,
+      entryPose: { u: 0.562, v: 0.565, zoom: absZoom(1.15) },
+      heroPose: { u: DIRECTOR_LANDMARKS.bendlikon_pier.u, v: DIRECTOR_LANDMARKS.bendlikon_pier.v, zoom: absZoom(1.65) },
     },
     {
       id: 'morning_sbahn',
       label: 'Morning S-Bahn · Bahnhof Kilchberg',
-      shortName: 'Morning S-Bahn',
+      shortName: 'Bahnhof S-Bahn',
       kind: 'slowmo',
       mode: 'day',
       anchorMin: morningRailMin,
-      halfSpanMin: 18,
-      weightSec: 4.2,
-      entryPose: { u: 0.505, v: 0.485, zoom: zoomAt(3.2) },
-      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: zoomAt(5.2) },
+      halfSpanMin: 12,
+      weightSec: 3.1,
+      entryPose: { u: 0.508, v: 0.495, zoom: absZoom(1.25) },
+      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(1.85) },
+    },
+    {
+      id: 'lindenstrasse_mx5',
+      label: 'Morning Roadster · Lindenstrasse 26',
+      shortName: 'Lindenstrasse 26',
+      kind: 'slowmo',
+      mode: 'day',
+      anchorMin: mx5Min,
+      halfSpanMin: 12,
+      weightSec: 2.8,
+      entryPose: { u: 0.302, v: 0.648, zoom: absZoom(1.30) },
+      heroPose: { u: DIRECTOR_LANDMARKS.lindenstrasse_26.u, v: DIRECTOR_LANDMARKS.lindenstrasse_26.v, zoom: absZoom(1.95) },
+    },
+    {
+      id: 'village_bustle',
+      label: 'Village Life · Gemeindehaus & Alte Landstrasse',
+      shortName: 'Gemeindehaus',
+      kind: 'slowmo',
+      mode: 'day',
+      anchorMin: villageMin,
+      halfSpanMin: 12,
+      weightSec: 2.8,
+      entryPose: { u: 0.548, v: 0.382, zoom: absZoom(1.20) },
+      heroPose: { u: DIRECTOR_LANDMARKS.gemeindehaus.u, v: DIRECTOR_LANDMARKS.gemeindehaus.v, zoom: absZoom(1.70) },
     },
     {
       id: 'midday_steamer',
-      label: 'Midday Steamer · Lindt & Lake Pier',
-      shortName: 'Midday Steamer',
+      label: 'Midday Steamer · Lindt & Schooren Seebad',
+      shortName: 'Lindt & Seebad',
       kind: 'slowmo',
       mode: 'day',
       anchorMin: middaySteamerMin,
-      halfSpanMin: 20,
-      weightSec: 4.3,
-      entryPose: { u: DIRECTOR_LANDMARKS.lindt.u, v: DIRECTOR_LANDMARKS.lindt.v, zoom: zoomAt(3.8) },
-      heroPose: { u: DIRECTOR_LANDMARKS.schooren.u, v: DIRECTOR_LANDMARKS.schooren.v, zoom: zoomAt(4.6) },
+      halfSpanMin: 14,
+      weightSec: 3.2,
+      entryPose: { u: DIRECTOR_LANDMARKS.lindt.u, v: DIRECTOR_LANDMARKS.lindt.v, zoom: absZoom(1.35) },
+      heroPose: { u: DIRECTOR_LANDMARKS.schooren.u, v: DIRECTOR_LANDMARKS.schooren.v, zoom: absZoom(1.75) },
+    },
+    {
+      id: 'hochweid_soccer',
+      label: 'Matchday · FC Kilchberg at Hochweid',
+      shortName: 'Hochweid Match',
+      kind: 'slowmo',
+      mode: 'day',
+      anchorMin: soccerMin,
+      halfSpanMin: 12,
+      weightSec: 3.0,
+      entryPose: { u: 0.324, v: 0.240, zoom: absZoom(1.30) },
+      heroPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(1.90) },
     },
     {
       id: 'afternoon_ridge',
-      label: 'Afternoon Sweep · Kirche & Ridge',
-      shortName: 'Afternoon Sweep',
-      kind: 'sweep',
+      label: 'Afternoon Clay Rally · TC Kilchberg & Kirche',
+      shortName: 'Tennis & Kirche',
+      kind: 'slowmo',
       mode: 'day',
       anchorMin: afternoonRidgeMin,
-      halfSpanMin: 36,
-      weightSec: 2.8,
-      entryPose: { u: DIRECTOR_LANDMARKS.kirche.u, v: DIRECTOR_LANDMARKS.kirche.v, zoom: zoomAt(2.6) },
-      heroPose: { u: DIRECTOR_LANDMARKS.sanatorium.u, v: DIRECTOR_LANDMARKS.sanatorium.v, zoom: zoomAt(1.8) },
+      halfSpanMin: 14,
+      weightSec: 2.9,
+      entryPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(1.85) },
+      heroPose: { u: DIRECTOR_LANDMARKS.kirche.u, v: DIRECTOR_LANDMARKS.kirche.v, zoom: absZoom(1.50) },
     },
     {
       id: 'golden_hour',
-      label: 'Golden Hour · Village Core & Lamps',
+      label: 'Golden Hour · Morfanlage & Streetlamps Ignite',
       shortName: 'Golden Hour',
       kind: 'slowmo',
       mode: 'sunset',
       anchorMin: sunsetMin,
+      halfSpanMin: 14,
+      weightSec: 3.2,
+      entryPose: { u: DIRECTOR_LANDMARKS.morfanlage.u, v: DIRECTOR_LANDMARKS.morfanlage.v, zoom: absZoom(1.25) },
+      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(1.75) },
+    },
+    {
+      id: 'night_harbor',
+      label: 'Evening Glow · Schooren Waterfront & Windows',
+      shortName: 'Night Waterfront',
+      kind: 'slowmo',
+      mode: 'night',
+      anchorMin: nightHarborMin,
       halfSpanMin: 18,
-      weightSec: 4.5,
-      entryPose: { u: DIRECTOR_LANDMARKS.morfanlage.u, v: DIRECTOR_LANDMARKS.morfanlage.v, zoom: zoomAt(2.6) },
-      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: zoomAt(4.8) },
+      weightSec: 2.7,
+      entryPose: { u: DIRECTOR_LANDMARKS.waterfront_night.u, v: DIRECTOR_LANDMARKS.waterfront_night.v, zoom: absZoom(1.15) },
+      heroPose: { u: DIRECTOR_LANDMARKS.schooren.u, v: DIRECTOR_LANDMARKS.schooren.v, zoom: absZoom(1.60) },
     },
     {
       id: 'starry_night',
-      label: 'Starry Night · Lake Zurich Panorama',
+      label: 'Starry Night · Bendlikon Beacon & Night Rail',
       shortName: 'Starry Night',
-      kind: 'sweep',
+      kind: 'slowmo',
       mode: 'night',
       anchorMin: starryNightMin,
-      halfSpanMin: 55,
-      weightSec: 3.1,
-      entryPose: { u: DIRECTOR_LANDMARKS.waterfront_night.u, v: DIRECTOR_LANDMARKS.waterfront_night.v, zoom: zoomAt(2.4) },
-      heroPose: { u: DIRECTOR_LANDMARKS.overview.u, v: DIRECTOR_LANDMARKS.overview.v, zoom: zoomAt(1.0) },
+      halfSpanMin: 22,
+      weightSec: 2.9,
+      entryPose: { u: 0.560, v: 0.545, zoom: absZoom(1.15) },
+      heroPose: { u: DIRECTOR_LANDMARKS.bendlikon_pier.u, v: DIRECTOR_LANDMARKS.bendlikon_pier.v, zoom: absZoom(1.55) },
     },
   ];
 
   // Order chapters strictly by forward offset from startMinutes in [0, 1440)
-  const EDGE_PAD_MIN = 6;
-  const MIN_CHAPTER_SPAN = 20;
+  const EDGE_PAD_MIN = 5;
+  const MIN_CHAPTER_SPAN = 16;
   const ordered = rawChapters.map((ch) => {
     const forwardMin = normalizeMin(ch.anchorMin - startMinutes);
     return { ...ch, forwardMin };
@@ -275,26 +346,13 @@ export function buildDirectedStoryboard(opts = {}) {
     const ch = ordered[i];
     let vStart = ch.forwardMin - ch.halfSpanMin;
     let vEnd = ch.forwardMin + ch.halfSpanMin;
-    if (ch.kind === 'sweep') {
-      // Clamp sweep windows inward first so they never drift into the wrong lighting mode
-      vStart = Math.max(EDGE_PAD_MIN, vStart);
-      vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, vEnd);
-      if (vEnd - vStart < MIN_CHAPTER_SPAN) {
-        if (vStart <= EDGE_PAD_MIN + 1e-6) {
-          vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, vStart + MIN_CHAPTER_SPAN);
-        } else {
-          vStart = Math.max(EDGE_PAD_MIN, vEnd - MIN_CHAPTER_SPAN);
-        }
-      }
-    } else {
-      const span = 2 * ch.halfSpanMin;
-      if (vStart < EDGE_PAD_MIN) {
-        vStart = EDGE_PAD_MIN;
-        vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, vStart + span);
-      } else if (vEnd > MINUTES_PER_DAY - EDGE_PAD_MIN) {
-        vEnd = MINUTES_PER_DAY - EDGE_PAD_MIN;
-        vStart = Math.max(EDGE_PAD_MIN, vEnd - span);
-      }
+    const span = Math.max(MIN_CHAPTER_SPAN, 2 * ch.halfSpanMin);
+    if (vStart < EDGE_PAD_MIN) {
+      vStart = EDGE_PAD_MIN;
+      vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, vStart + span);
+    } else if (vEnd > MINUTES_PER_DAY - EDGE_PAD_MIN) {
+      vEnd = MINUTES_PER_DAY - EDGE_PAD_MIN;
+      vStart = Math.max(EDGE_PAD_MIN, vEnd - span);
     }
     ch.vStart = vStart;
     ch.vEnd = vEnd;
@@ -304,21 +362,23 @@ export function buildDirectedStoryboard(opts = {}) {
   for (let i = 0; i < ordered.length - 1; i++) {
     if (ordered[i].vEnd > ordered[i + 1].vStart) {
       const mid = 0.5 * (ordered[i].vEnd + ordered[i + 1].vStart);
-      ordered[i].vEnd = Math.max(ordered[i].vStart + 8, mid);
+      ordered[i].vEnd = Math.max(ordered[i].vStart + 6, mid);
       ordered[i + 1].vStart = ordered[i].vEnd;
-      if (ordered[i + 1].vEnd < ordered[i + 1].vStart + 8) {
-        ordered[i + 1].vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, ordered[i + 1].vStart + 8);
+      if (ordered[i + 1].vEnd < ordered[i + 1].vStart + 6) {
+        ordered[i + 1].vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, ordered[i + 1].vStart + 6);
       }
     }
   }
 
   // Build exact contiguous timeline beats spanning [0, 1440]:
-  // opening + ordered chapters + fast hyperlapse bridges across inter-chapter gaps + closing
+  // opening + 10 zoomed-in chapters + brisk medium-zoom hyperlapse glides directly between places + closing
   const rawBeats = [];
   const openSpan = Math.max(EDGE_PAD_MIN, ordered[0].vStart);
+  const firstMidU = clamp(0.5 * (startU + ordered[0].entryPose.u), 0.16, 0.84);
+  const firstMidV = clamp(0.5 * (startV + ordered[0].entryPose.v), 0.16, 0.84);
   rawBeats.push({
     id: 'opening',
-    label: 'Opening Panorama · Kilchberg ZH',
+    label: `Opening Glide · Toward ${ordered[0].shortName}`,
     kind: 'sweep',
     shape: 'opening',
     mode: evaluateTwilightBlend(
@@ -326,9 +386,9 @@ export function buildDirectedStoryboard(opts = {}) {
     ).primaryMode,
     vStart: 0,
     vEnd: openSpan,
-    weightSec: clamp(1.2 + openSpan / 260, 1.2, 2.4),
-    entryPose: { u: startU, v: startV, zoom: startZoom },
-    heroPose: { u: DIRECTOR_LANDMARKS.overview.u, v: DIRECTOR_LANDMARKS.overview.v, zoom: zoomAt(1.0) },
+    weightSec: clamp(1.0 + openSpan / 280, 1.0, 1.9),
+    entryPose: { u: startU, v: startV, zoom: Math.max(startZoom, absZoom(0.68)) },
+    heroPose: { u: firstMidU, v: firstMidV, zoom: absZoom(0.62) },
   });
 
   let transitCounter = 0;
@@ -336,14 +396,14 @@ export function buildDirectedStoryboard(opts = {}) {
     const ch = ordered[i];
     const nextCh = i < ordered.length - 1 ? ordered[i + 1] : null;
     const gapToNext = nextCh ? (nextCh.vStart - ch.vEnd) : 0;
-    const absorbTinyGap = nextCh && gapToNext > 0 && gapToNext < 16;
+    const absorbTinyGap = nextCh && gapToNext > 0 && gapToNext < 12;
     const beatVEnd = absorbTinyGap ? nextCh.vStart : ch.vEnd;
 
     rawBeats.push({
       id: ch.id,
       label: ch.label,
       kind: ch.kind,
-      shape: ch.kind === 'slowmo' ? 'slowmo' : 'sweep',
+      shape: 'slowmo',
       mode: ch.mode,
       vStart: ch.vStart,
       vEnd: beatVEnd,
@@ -353,26 +413,32 @@ export function buildDirectedStoryboard(opts = {}) {
       anchorMin: ch.anchorMin,
     });
 
-    if (nextCh && !absorbTinyGap && gapToNext >= 16) {
+    if (nextCh && !absorbTinyGap && gapToNext >= 12) {
       transitCounter++;
-      const midU = clamp(0.5 * (ch.heroPose.u + nextCh.entryPose.u), 0.25, 0.75);
-      const midV = clamp(0.5 * (ch.heroPose.v + nextCh.entryPose.v), 0.25, 0.75);
+      // Pull back only moderately (0.56x-0.68x) and pan directly toward the next scene
+      const u1 = ch.heroPose.u + (nextCh.entryPose.u - ch.heroPose.u) * 0.35;
+      const v1 = ch.heroPose.v + (nextCh.entryPose.v - ch.heroPose.v) * 0.35;
+      const u2 = ch.heroPose.u + (nextCh.entryPose.u - ch.heroPose.u) * 0.72;
+      const v2 = ch.heroPose.v + (nextCh.entryPose.v - ch.heroPose.v) * 0.72;
+      const hopDist = Math.hypot(nextCh.entryPose.u - ch.heroPose.u, nextCh.entryPose.v - ch.heroPose.v);
+      const cruiseZoom = absZoom(hopDist > 0.30 ? 0.56 : 0.68);
       rawBeats.push({
         id: `hyperlapse_${transitCounter}`,
-        label: `Hyperlapse · Toward ${nextCh.shortName}`,
+        label: `Hyperlapse · Panning to ${nextCh.shortName}`,
         kind: 'sweep',
         shape: 'sweep',
         mode: nextCh.mode,
         vStart: ch.vEnd,
         vEnd: nextCh.vStart,
-        weightSec: clamp(0.75 + gapToNext / 240, 0.85, 2.2),
-        entryPose: { u: midU, v: midV, zoom: zoomAt(1.55) },
-        heroPose: { u: DIRECTOR_LANDMARKS.overview.u, v: DIRECTOR_LANDMARKS.overview.v, zoom: zoomAt(1.1) },
+        weightSec: clamp(0.85 + gapToNext / 260, 0.85, 1.85),
+        entryPose: { u: clamp(u1, 0.14, 0.86), v: clamp(v1, 0.14, 0.86), zoom: cruiseZoom },
+        heroPose: { u: clamp(u2, 0.14, 0.86), v: clamp(v2, 0.14, 0.86), zoom: absZoom(0.76) },
       });
     }
   }
 
-  const lastChEnd = ordered[ordered.length - 1].vEnd;
+  const lastCh = ordered[ordered.length - 1];
+  const lastChEnd = lastCh.vEnd;
   const closeSpan = Math.max(EDGE_PAD_MIN, MINUTES_PER_DAY - lastChEnd);
   rawBeats.push({
     id: 'closing',
@@ -382,9 +448,9 @@ export function buildDirectedStoryboard(opts = {}) {
     mode: rawBeats[0].mode,
     vStart: lastChEnd,
     vEnd: MINUTES_PER_DAY,
-    weightSec: clamp(1.4 + closeSpan / 260, 1.4, 2.5),
-    entryPose: { u: 0.54, v: 0.52, zoom: zoomAt(1.5) },
-    heroPose: { u: DIRECTOR_LANDMARKS.overview.u, v: DIRECTOR_LANDMARKS.overview.v, zoom: zoomAt(1.0) },
+    weightSec: clamp(1.2 + closeSpan / 280, 1.2, 2.0),
+    entryPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(1.20) },
+    heroPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.95) },
   });
 
   // Allocate real-time beat durations summing to durationSec and exact integer sample ranges
@@ -670,19 +736,21 @@ export function computeStoryboardPrewarmTiles(
   maxDecoded = 48,
 ) {
   if (!storyboard || !storyboard.samples || !manifests) return [];
-  const capDecode = clamp(Math.floor(maxDecoded), 8, 48);
+  const capDecode = clamp(Math.floor(maxDecoded), 6, 10);
   const seen = new Set();
   const specs = [];
   const safeW = Math.max(320, viewportW * Math.max(1, dpr));
   const safeH = Math.max(240, viewportH * Math.max(1, dpr));
 
-  // Prioritize every beat hero center first (so close-up slow-mo tiles are pre-warmed),
-  // followed by ~28 evenly spaced points along the storyboard
-  const stride = Math.max(1, Math.floor(storyboard.sampleCount / 28));
+  // Prioritize the center hero tile of each close-up chapter first (fast precompute,
+  // while remaining tiles stream seamlessly via lookahead & background worker during playback)
+  const stride = Math.max(1, Math.floor(storyboard.sampleCount / 14));
   const indices = [];
   for (let b = 0; b < storyboard.beats.length; b++) {
-    const midT = (storyboard.beats[b].startSec + storyboard.beats[b].endSec) * 0.55;
-    indices.push(clamp(Math.round(midT / storyboard.dt), 0, storyboard.sampleCount));
+    if (storyboard.beats[b].kind === 'slowmo') {
+      const midT = (storyboard.beats[b].startSec + storyboard.beats[b].endSec) * 0.55;
+      indices.push(clamp(Math.round(midT / storyboard.dt), 0, storyboard.sampleCount));
+    }
   }
   for (let i = 0; i <= storyboard.sampleCount; i += stride) {
     indices.push(i);
@@ -710,49 +778,39 @@ export function computeStoryboardPrewarmTiles(
       const z1Path = z1.path || 'z1';
       const sx = worldW / z1.width;
       const sy = worldH / z1.height;
-      const c0 = Math.max(0, Math.floor((-offsetX / (scale * sx)) / z1ts));
-      const c1 = Math.min(z1.cols - 1, Math.floor(((safeW - offsetX) / (scale * sx)) / z1ts));
-      const r0 = Math.max(0, Math.floor((-offsetY / (scale * sy)) / z1ts));
-      const r1 = Math.min(z1.rows - 1, Math.floor(((safeH - offsetY) / (scale * sy)) / z1ts));
-      for (let r = r0; r <= r1; r++) {
-        for (let c = c0; c <= c1; c++) {
-          const key = `${mode}:z1:${c}_${r}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          specs.push({
-            mode,
-            level: 'z1',
-            col: c,
-            row: r,
-            subPath: z1Path,
-            decode: specs.length < capDecode,
-          });
-        }
+      const c = clamp(Math.floor(((s.u * worldW) / sx) / z1ts), 0, z1.cols - 1);
+      const r = clamp(Math.floor(((s.v * worldH) / sy) / z1ts), 0, z1.rows - 1);
+      const key = `${mode}:z1:${c}_${r}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        specs.push({
+          mode,
+          level: 'z1',
+          col: c,
+          row: r,
+          subPath: z1Path,
+          decode: specs.length < capDecode,
+        });
       }
     } else {
       const ts = mf.tileSize || 1024;
-      const c0 = Math.max(0, Math.floor((-offsetX / scale) / ts));
-      const c1 = Math.min(mf.cols - 1, Math.floor(((safeW - offsetX) / scale) / ts));
-      const r0 = Math.max(0, Math.floor((-offsetY / scale) / ts));
-      const r1 = Math.min(mf.rows - 1, Math.floor(((safeH - offsetY) / scale) / ts));
-      for (let r = r0; r <= r1; r++) {
-        for (let c = c0; c <= c1; c++) {
-          const key = `${mode}:l2:${c}_${r}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          specs.push({
-            mode,
-            level: 'l2',
-            col: c,
-            row: r,
-            subPath: '',
-            decode: specs.length < capDecode,
-          });
-        }
+      const c = clamp(Math.floor((s.u * worldW) / ts), 0, mf.cols - 1);
+      const r = clamp(Math.floor((s.v * worldH) / ts), 0, mf.rows - 1);
+      const key = `${mode}:l2:${c}_${r}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        specs.push({
+          mode,
+          level: 'l2',
+          col: c,
+          row: r,
+          subPath: '',
+          decode: specs.length < capDecode,
+        });
       }
     }
-    if (specs.length >= 36) break;
+    if (specs.length >= 14) break;
   }
 
-  return specs.slice(0, 36);
+  return specs.slice(0, 14);
 }
