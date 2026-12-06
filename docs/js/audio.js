@@ -1280,6 +1280,7 @@ export function createAudioEngine(options = {}) {
 
     // ── Procedural Layer 6: Soccer Pitch Spatial Events (kicks, whistles, goal cheers) ──
     let bestSoccer = { level: 0, brightness: 0.1, pan: 0 };
+    const activeSoccerPids = new Set();
     for (let i = 0; i < livingSignals.length; i++) {
       const sig = livingSignals[i];
       if (!sig || sig.channel !== 'soccer') continue;
@@ -1291,6 +1292,7 @@ export function createAudioEngine(options = {}) {
         bestSoccer = { level: lvl, brightness: sp.brightness, pan: sp.pan };
       }
       const pid = sig.id || `pitch_${i}`;
+      activeSoccerPids.add(pid);
       const prev = soccerPitchState.get(pid);
       const curKicks = sig.kickCount || 0;
       const curGoals = sig.goalCount || 0;
@@ -1306,6 +1308,9 @@ export function createAudioEngine(options = {}) {
         }
       }
       soccerPitchState.set(pid, { kicks: curKicks, goals: curGoals, whistles: curWhistles });
+    }
+    for (const pid of Array.from(soccerPitchState.keys())) {
+      if (!activeSoccerPids.has(pid)) soccerPitchState.delete(pid);
     }
     soccerProximity = bestSoccer.level;
     const soccerTrim = mixLevels.nature != null ? mixLevels.nature : 1;

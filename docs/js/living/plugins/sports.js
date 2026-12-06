@@ -600,7 +600,7 @@ export function createSportsPlugin() {
       const signals = [];
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       const mainPitch = sportsSim.getSoccerPitch('sportplatz_hochweid');
-      if (mainPitch) {
+      if (mainPitch && sportsSim.isVenueActive('sportplatz_hochweid')) {
         const pitch = vig.sportplatz_hochweid;
         const cu = (pitch && Array.isArray(pitch.center)) ? pitch.center[0] : 0.31344;
         const cv = (pitch && Array.isArray(pitch.center)) ? pitch.center[1] : 0.22808;
@@ -618,11 +618,14 @@ export function createSportsPlugin() {
           isMultisport: false,
         });
       }
-      const fields = (animData && animData.ambient && animData.ambient.sports_fields) || [];
-      for (let i = 0; i < fields.length; i++) {
-        const fld = fields[i];
+      const extraSports = (animData && animData.network && Array.isArray(animData.network.extra_sports))
+        ? animData.network.extra_sports
+        : [];
+      for (let i = 0; i < extraSports.length; i++) {
+        const fld = extraSports[i];
         if (!fld || (fld.kind !== 'football' && fld.kind !== 'multisport')) continue;
-        const fid = fld.id || `field_${i}`;
+        const fid = fld.id || `extra_sport_${i}`;
+        if (!sportsSim.isVenueActive(fid)) continue;
         const pSim = sportsSim.getSoccerPitch(fid);
         if (!pSim) continue;
         signals.push({
