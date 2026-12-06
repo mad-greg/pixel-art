@@ -83,6 +83,8 @@ export function createLandmarksPlugin() {
       } = ctx;
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       const isWater = (u, v) => (!depthMgr || !depthMgr.isWaterMaskReady || !depthMgr.isWaterMaskReady() || depthMgr.isWaterUV(u, v));
+      // Smooth detail ramp visible from 0.5x through 1.0x zoom (since max zoom is capped at 1.0x)
+      const fineAlpha = Math.max(detailAlpha, Math.min(1, (s - 0.90) / 0.45));
 
       const drawables = [];
       const inspectables = [];
@@ -90,7 +92,7 @@ export function createLandmarksPlugin() {
       // ── 1. REFORMIERTE KIRCHE KILCHBERG ──
       const rkClock = (vig.reformierte_kirche && vig.reformierte_kirche.clock) || [0.29037, 0.31779];
       const rkSpire = (vig.reformierte_kirche && vig.reformierte_kirche.spire) || [0.29037, 0.30554];
-      if (ctx.boxInView(rkClock[0] - 0.006, rkSpire[1] - 0.008, rkClock[0] + 0.007, rkClock[1] + 0.009)) {
+      if (ctx.boxInView(rkClock[0] - 0.010, rkSpire[1] - 0.008, rkClock[0] + 0.006, rkClock[1] + 0.020)) {
         inspectables.push({
           kind: 'vignette',
           id: 'landmark:reformierte_kirche_clock',
@@ -115,49 +117,83 @@ export function createLandmarksPlugin() {
             const cy = ctx.toY(rkClock[1]);
             const rDial = 5.4 * s;
             if (rDial >= 2.2) {
-              drawSwissClockDial(targetCtx, cx, cy, rDial, tSec, { mode, style: 'church', s, detailAlpha, clock: ctx.clock });
+              drawSwissClockDial(targetCtx, cx, cy, rDial, tSec, { mode, style: 'church', s, detailAlpha: fineAlpha, clock: ctx.clock });
             }
             if (!isNight) {
               const spX = ctx.toX(rkSpire[0]);
               const spY = ctx.toY(rkSpire[1]);
               const wGlint = Math.pow(0.5 + 0.5 * Math.sin(tSec * 1.9 + 0.5), 5);
-              if (detailAlpha > 0.01 && wGlint > 0.20) {
-                targetCtx.fillStyle = `rgba(255, 248, 196, ${(0.85 * wGlint * detailAlpha).toFixed(2)})`;
+              if (fineAlpha > 0.01 && wGlint > 0.20) {
+                targetCtx.fillStyle = `rgba(255, 248, 196, ${(0.85 * wGlint * fineAlpha).toFixed(2)})`;
                 const gs = Math.max(2, Math.round(2.4 * s));
                 targetCtx.fillRect(Math.round(spX - gs * 0.5), Math.round(spY - gs * 0.5), gs, gs);
               }
             }
+            // C.F. Meyer obelisk & Thomas Mann family grave monuments in the Friedhof (SW of church)
+            if (fineAlpha > 0.01) {
+              const p = Math.max(0.85, s);
+              // 1. C.F. Meyer stone obelisk grave (near church wall, SW of apse)
+              const cfmX = Math.round(ctx.toX(0.2862));
+              const cfmY = Math.round(ctx.toY(0.3292));
+              targetCtx.save();
+              targetCtx.globalAlpha = fineAlpha;
+              // Soft isometric ground shadow
+              targetCtx.fillStyle = isNight ? 'rgba(6, 10, 18, 0.45)' : 'rgba(18, 28, 22, 0.28)';
+              targetCtx.fillRect(cfmX + Math.round(0.6 * p), cfmY, Math.max(2, Math.round(3.6 * p)), Math.max(1, Math.round(1.6 * p)));
+              // Stone plinth
+              targetCtx.fillStyle = isNight ? '#5c6674' : (isSunset ? '#b8a898' : '#b4b0a6');
+              targetCtx.fillRect(cfmX - Math.round(1.4 * p), cfmY - Math.round(1.0 * p), Math.max(2, Math.round(2.8 * p)), Math.max(1, Math.round(1.4 * p)));
+              // Sandstone obelisk shaft & cap
+              targetCtx.fillStyle = isNight ? '#7a8494' : (isSunset ? '#e2ccb4' : '#dedad0');
+              targetCtx.fillRect(cfmX - Math.round(0.8 * p), cfmY - Math.round(4.2 * p), Math.max(1, Math.round(1.6 * p)), Math.max(3, Math.round(3.4 * p)));
+              targetCtx.fillStyle = isNight ? '#94a0b2' : '#f4f0e6';
+              targetCtx.fillRect(cfmX - Math.round(0.5 * p), cfmY - Math.round(5.0 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(1.0 * p)));
+              // Small floral accent at base
+              targetCtx.fillStyle = isNight ? '#6e3848' : '#d96b78';
+              targetCtx.fillRect(cfmX - Math.round(1.2 * p), cfmY + Math.round(0.1 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.8 * p)));
+
+              // 2. Thomas Mann family grave (granite ledger slab & floral border in Friedhof terrace)
+              const tmX = Math.round(ctx.toX(0.2835));
+              const tmY = Math.round(ctx.toY(0.3318));
+              targetCtx.fillStyle = isNight ? 'rgba(6, 10, 18, 0.42)' : 'rgba(18, 28, 22, 0.24)';
+              targetCtx.fillRect(tmX - Math.round(2.4 * p), tmY - Math.round(0.2 * p), Math.max(4, Math.round(5.4 * p)), Math.max(2, Math.round(2.4 * p)));
+              // Low stone curb & dark granite headstone
+              targetCtx.fillStyle = isNight ? '#586472' : (isSunset ? '#b4a698' : '#a8acb0');
+              targetCtx.fillRect(tmX - Math.round(2.2 * p), tmY - Math.round(1.0 * p), Math.max(4, Math.round(4.6 * p)), Math.max(2, Math.round(2.2 * p)));
+              targetCtx.fillStyle = isNight ? '#3d4756' : '#6c727a';
+              targetCtx.fillRect(tmX - Math.round(1.5 * p), tmY - Math.round(2.2 * p), Math.max(3, Math.round(3.0 * p)), Math.max(1, Math.round(1.4 * p)));
+              // Subtle tended ivy & pale blossoms on the Mann family grave
+              targetCtx.fillStyle = isNight ? '#2a4a3a' : '#4a8552';
+              targetCtx.fillRect(tmX - Math.round(1.6 * p), tmY - Math.round(0.4 * p), Math.max(2, Math.round(3.2 * p)), Math.max(1, Math.round(1.1 * p)));
+              targetCtx.fillStyle = isNight ? '#b8a88a' : '#f4e6c8';
+              targetCtx.fillRect(tmX - Math.round(0.6 * p), tmY - Math.round(0.3 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.8 * p)));
+              targetCtx.restore();
+            }
             if ((isSunset || isNight) && s >= 0.32) {
-              const lancetCols = [
-                { rgb: '251,191,36', hex: '#fde68a' },
-                { rgb: '248,113,113', hex: '#fecaca' },
-                { rgb: '96,165,250', hex: '#bfdbfe' },
+              // Subtle stained-glass choir/apse lancet glows aligned to the white hexagonal apse (left of tower)
+              const lancets = [
+                { du: -0.00245, dv: 0.0079, rgb: '251,191,36' },
+                { du: -0.00180, dv: 0.0086, rgb: '248,140,120' },
+                { du: -0.00110, dv: 0.0080, rgb: '130,185,248' },
               ];
-              for (let li = 0; li < lancetCols.length; li++) {
-                const lx = ctx.toX(rkClock[0] + 0.0014 + li * 0.0011);
-                const ly = ctx.toY(rkClock[1] + 0.0030 + li * 0.0005);
-                const flick = 0.86 + 0.14 * Math.sin(tSec * 2.4 + li * 1.7);
-                const rw = Math.max(1.8, 2.2 * s);
-                const rh = Math.max(3.5, 4.8 * s);
-                blitGlow(targetCtx, lx, ly, 7.5 * s, lancetCols[li].rgb, (isNight ? 0.44 : 0.26) * flick);
-                targetCtx.fillStyle = lancetCols[li].hex;
-                targetCtx.fillRect(Math.round(lx - rw * 0.5), Math.round(ly - rh * 0.5), Math.round(rw), Math.round(rh));
+              for (let li = 0; li < lancets.length; li++) {
+                const lx = ctx.toX(rkClock[0] + lancets[li].du);
+                const ly = ctx.toY(rkClock[1] + lancets[li].dv);
+                const flick = 0.88 + 0.12 * Math.sin(tSec * 2.4 + li * 1.7);
+                blitGlow(targetCtx, lx, ly, 4.8 * s, lancets[li].rgb, (isNight ? 0.36 : 0.20) * flick, 6.4 * s);
               }
               if (s >= 0.35) {
-                drawLanternGlow(targetCtx, ctx.toX(rkClock[0] + 0.0036), ctx.toY(rkClock[1] + 0.0062), 8.0 * s, isNight);
-                drawLanternGlow(targetCtx, ctx.toX(rkClock[0] + 0.0050), ctx.toY(rkClock[1] + 0.0054), 8.0 * s, isNight);
+                // Warm churchyard portal & path lanterns beside the church entrance
+                drawLanternGlow(targetCtx, ctx.toX(rkClock[0] - 0.0005), ctx.toY(rkClock[1] + 0.0094), 7.2 * s, isNight, 'amber', '#fff0be', 0.85);
+                drawLanternGlow(targetCtx, ctx.toX(rkClock[0] - 0.0033), ctx.toY(rkClock[1] + 0.0098), 6.5 * s, isNight, 'amber', '#fff0be', 0.78);
               }
-              if (plaqueAlpha > 0.01) {
-                const cFlick = 0.80 + 0.20 * Math.sin(tSec * 5.2);
-                drawLanternGlow(targetCtx, ctx.toX(0.2918), ctx.toY(0.3238), 3.8 * s * cFlick, isNight, '255,207,112', '#ffcf70', 0.85 * plaqueAlpha);
-                drawLanternGlow(targetCtx, ctx.toX(0.2925), ctx.toY(0.3228), 3.8 * s * cFlick, isNight, '255,207,112', '#ffcf70', 0.85 * plaqueAlpha);
+              // Memorial votive candles at C.F. Meyer obelisk & Thomas Mann family grave in the Friedhof (SW of church)
+              if (fineAlpha > 0.01) {
+                const cFlick1 = 0.82 + 0.18 * Math.sin(tSec * 5.2);
+                const cFlick2 = 0.82 + 0.18 * Math.sin(tSec * 4.7 + 1.9);
+                drawLanternGlow(targetCtx, ctx.toX(0.2862), ctx.toY(0.3292), 3.6 * s * cFlick1, isNight, '255,207,112', '#ffcf70', 0.82 * fineAlpha);
+                drawLanternGlow(targetCtx, ctx.toX(0.2835), ctx.toY(0.3318), 3.6 * s * cFlick2, isNight, '255,207,112', '#ffcf70', 0.82 * fineAlpha);
               }
-            }
-            if (plaqueAlpha > 0.01) {
-              const dfGl = 0.5 + 0.5 * Math.sin(tSec * 3.4);
-              targetCtx.fillStyle = `rgba(218, 246, 255, ${(0.65 * dfGl * plaqueAlpha).toFixed(2)})`;
-              const dfSz = Math.max(1.5, Math.round(1.6 * s));
-              targetCtx.fillRect(Math.round(ctx.toX(0.2932) - dfSz * 0.5), Math.round(ctx.toY(0.3188) - dfSz * 0.5), dfSz, dfSz);
             }
           },
         });
@@ -307,16 +343,14 @@ export function createLandmarksPlugin() {
                 const coneH = 9.5 * s;
                 blitGlow(targetCtx, ux, uy - coneH * 0.35, 4.2 * s, isNight ? '255,218,126' : '255,210,122', isNight ? 0.40 : 0.24, coneH * 0.75);
               }
-              const ex = ctx.toX(lindtPlaza[0]);
-              const ey = ctx.toY(lindtPlaza[1] - 0.0018);
-              const cw = Math.max(6, 12 * s);
-              const ch = Math.max(1.5, 2.0 * s);
-              targetCtx.fillStyle = isNight ? 'rgba(255, 232, 168, 0.82)' : 'rgba(255, 224, 152, 0.54)';
-              targetCtx.fillRect(Math.round(ex - cw * 0.5), Math.round(ey - ch * 0.5), Math.round(cw), Math.round(ch));
+              // Soft golden plaza spill glow in front of the curved glass atrium doors (no floating bar)
+              const ex = ctx.toX(0.3784);
+              const ey = ctx.toY(0.6502);
+              blitGlow(targetCtx, ex, ey, 16 * s, '255,216,132', (isNight ? 0.32 : 0.18) * shimmer, 7.5 * s);
             }
 
-            if (detailAlpha > 0.01) {
-              const benches = [[0.3772, 0.6502], [0.3786, 0.6512], [0.3798, 0.6505]];
+            if (fineAlpha > 0.01) {
+              const benches = [[0.3766, 0.6530], [0.3780, 0.6538], [0.3794, 0.6536]];
               targetCtx.fillStyle = isNight ? '#5a4838' : '#9c7858';
               for (let bi = 0; bi < benches.length; bi++) {
                 const bx = ctx.toX(benches[bi][0]);
@@ -324,18 +358,22 @@ export function createLandmarksPlugin() {
                 targetCtx.fillRect(Math.round(bx - 1.8 * s), Math.round(by - 0.6 * s), Math.max(3, Math.round(3.6 * s)), Math.max(1.5, Math.round(1.2 * s)));
               }
               if (!isNight) {
-                const parasols = [[0.3796, 0.6494], [0.3806, 0.6502]];
+                const parasols = [[0.3790, 0.6524], [0.3802, 0.6531]];
                 for (let pi = 0; pi < parasols.length; pi++) {
                   const px = ctx.toX(parasols[pi][0]);
                   const py = ctx.toY(parasols[pi][1]);
                   targetCtx.fillStyle = 'rgba(24, 28, 32, 0.28)';
                   targetCtx.beginPath();
-                  targetCtx.ellipse(px + 0.8 * s, py + 1.0 * s, 2.8 * s, 1.6 * s, 0, 0, Math.PI * 2);
+                  targetCtx.ellipse(px + 0.8 * s, py + 1.1 * s, 2.8 * s, 1.5 * s, 0, 0, Math.PI * 2);
                   targetCtx.fill();
+                  targetCtx.fillStyle = '#5c4a38';
+                  targetCtx.fillRect(Math.round(px - 0.4 * s), Math.round(py), Math.max(1, Math.round(0.8 * s)), Math.max(1, Math.round(1.4 * s)));
                   targetCtx.fillStyle = '#efe9dc';
                   targetCtx.beginPath();
-                  targetCtx.ellipse(px, py, 2.6 * s, 1.5 * s, 0, 0, Math.PI * 2);
+                  targetCtx.ellipse(px, py - 0.4 * s, 2.6 * s, 1.5 * s, 0, 0, Math.PI * 2);
                   targetCtx.fill();
+                  targetCtx.fillStyle = '#fffdf7';
+                  targetCtx.fillRect(Math.round(px - 0.6 * s), Math.round(py - 0.9 * s), Math.max(1, Math.round(1.2 * s)), Math.max(1, Math.round(0.7 * s)));
                 }
               }
             }
@@ -420,20 +458,50 @@ export function createLandmarksPlugin() {
         });
       }
 
-      // ── 4. LINDT & SPRÜNGLI HISTORIC FACTORY (id=1642) ──
-      if (ctx.boxInView(0.364, 0.664, 0.382, 0.688)) {
-        drawables.push({
-          layer: 'landmark',
-          sortY: 0.675 * worldH,
-          draw(targetCtx) {
-            if (isNight || isSunset) {
-              drawLanternGlow(targetCtx, ctx.toX(0.3738), ctx.toY(0.6710), 14.0 * s, isNight, '255,214,102', '#ffe89c', 0.35);
-            }
-            if (detailAlpha > 0.01) {
-              drawSwissClockDial(targetCtx, ctx.toX(0.3692), ctx.toY(0.6805), 2.4 * s, tSec, { mode, style: 'civic', s, detailAlpha, clock: ctx.clock });
-            }
-          },
-        });
+      // ── 4. LINDT & SPRÜNGLI HISTORIC FACTORY (1899) & 43.6m BRICK CHIMNEY (id=1773) ──
+      if (ctx.boxInView(0.358, 0.630, 0.382, 0.692)) {
+        if (isNight || isSunset) {
+          drawables.push({
+            layer: 'landmark',
+            sortY: 0.684 * worldH,
+            draw(targetCtx) {
+              // Warm golden architectural wash over the historic LINDT & SPRÜNGLI facade lettering
+              blitGlow(targetCtx, ctx.toX(0.3680), ctx.toY(0.6846), 18.0 * s, '255,214,102', isNight ? 0.24 : 0.14, 9.0 * s, -0.34);
+              // Subtle red aviation obstruction beacon atop the 43.6m brick chimney
+              if (isNight) {
+                const pulse = 0.55 + 0.45 * Math.sin(tSec * 2.2);
+                const chX = ctx.toX(0.36318);
+                const chY = ctx.toY(0.6368);
+                blitGlow(targetCtx, chX, chY, 3.8 * s, '255,72,72', 0.38 * pulse);
+                targetCtx.fillStyle = `rgba(255, 110, 110, ${(0.85 * pulse).toFixed(2)})`;
+                const d = Math.max(1, Math.round(1.2 * s));
+                targetCtx.fillRect(Math.round(chX - d * 0.5), Math.round(chY - d * 0.5), d, d);
+              }
+            },
+          });
+        }
+        // Subtle warm cocoa/roasting steam wisps drifting from the 43.6m brick chimney crown
+        if (s >= 0.40) {
+          drawables.push({
+            layer: 'air',
+            sortY: 0.652 * worldH,
+            draw(targetCtx) {
+              drawSmokePuffs(targetCtx, ctx.toX(0.36318), ctx.toY(0.6368), s * 0.78, tSec, wind, {
+                count: 5,
+                rate: 0.20,
+                phaseOff: 0.41,
+                drift: 16,
+                rise: 20,
+                baseSz: 1.5,
+                growSz: 3.0,
+                isNight,
+                isSunset,
+                alpha: isNight ? 0.22 : (isSunset ? 0.34 : 0.32),
+                colRgb: isNight ? '196, 206, 224' : (isSunset ? '255, 226, 192' : '246, 248, 252'),
+              });
+            },
+          });
+        }
       }
 
       // ── 5. BENDLIKON ZSG PIER (Gangplank, Festoon Lights, Piling Ripples, Vitrine) ──
@@ -516,8 +584,8 @@ export function createLandmarksPlugin() {
                 });
               }
             }
-            if (detailAlpha > 0.01 && (isSunset || isNight)) {
-              drawLanternGlow(targetCtx, ctx.toX(0.5836), ctx.toY(0.5789), 4.5 * s, isNight, '255,240,178', '#fffbeb', 0.88 * detailAlpha);
+            if (fineAlpha > 0.01 && (isSunset || isNight)) {
+              drawLanternGlow(targetCtx, ctx.toX(0.5836), ctx.toY(0.5789), 4.5 * s, isNight, '255,240,178', '#fffbeb', 0.88 * fineAlpha);
             }
             if ((isSunset || isNight) && isWater(bpPier[0] + 0.0016, bpPier[1] + 0.0024)) {
               const rx = ctx.toX(bpPier[0] + 0.0016);
@@ -591,10 +659,10 @@ export function createLandmarksPlugin() {
                 targetCtx.fillStyle = `rgba(255, 222, 144, ${((isNight ? 0.84 : 0.56) * lampPulse).toFixed(2)})`;
                 targetCtx.fillRect(Math.round(wx - ww * 0.5), Math.round(wy - wh * 0.5), Math.round(ww), Math.round(wh));
               }
-              if (detailAlpha > 0.01) {
+              if (fineAlpha > 0.01) {
                 const sx = ctx.toX(cfCenter[0]);
                 const sy = ctx.toY(cfCenter[1] - 0.0006);
-                drawLanternGlow(targetCtx, sx, sy, 6.2 * s, isNight, '255,226,150', '#fff4cc', 0.86 * detailAlpha);
+                drawLanternGlow(targetCtx, sx, sy, 6.2 * s, isNight, '255,226,150', '#fff4cc', 0.86 * fineAlpha);
                 targetCtx.fillStyle = 'rgba(54, 42, 34, 0.65)';
                 targetCtx.fillRect(Math.round(sx - 0.35 * s), Math.round(sy - 1.5 * s), Math.max(1, Math.round(0.7 * s)), Math.max(2, Math.round(3.0 * s)));
               }
@@ -615,11 +683,11 @@ export function createLandmarksPlugin() {
         });
       }
 
-      // ── 8. BAHNHOF KILCHBERG (Warm Platform Lamps & Station House Windows) ──
+      // ── 8. BAHNHOF KILCHBERG (Warm Platform Lamps & Historic Station Canopy Glow) ──
       const bhVig = vig.bahnhof_kilchberg || { plat_sw: [0.55049, 0.50304], plat_ne: [0.56449, 0.49558] };
       const platSw = bhVig.plat_sw || [0.55049, 0.50304];
       const platNe = bhVig.plat_ne || [0.56449, 0.49558];
-      if ((isNight || isSunset) && ctx.boxInView(platSw[0] - 0.005, platNe[1] - 0.006, Math.max(platNe[0], 0.583) + 0.004, platSw[1] + 0.006)) {
+      if ((isNight || isSunset) && ctx.boxInView(platSw[0] - 0.005, platNe[1] - 0.006, Math.max(platNe[0], 0.585) + 0.004, platSw[1] + 0.006)) {
         drawables.push({
           layer: 'landmark',
           sortY: platSw[1] * worldH,
@@ -629,17 +697,13 @@ export function createLandmarksPlugin() {
               const lx = ctx.toX(platSw[0] + f * (platNe[0] - platSw[0]));
               const ly = ctx.toY(platSw[1] + f * (platNe[1] - platSw[1]));
               if (!ctx.inView(lx, ly, 36)) continue;
-              blitGlow(targetCtx, lx, ly, 14 * s, isNight ? '255,224,146' : '255,214,140', isNight ? 0.36 : 0.18);
+              blitGlow(targetCtx, lx, ly, 13 * s, isNight ? '255,224,146' : '255,214,140', isNight ? 0.34 : 0.17);
             }
-            if (s >= 0.32) {
-              for (let swi = 0; swi < 3; swi++) {
-                const sx = ctx.toX(platSw[0] - 0.0012 + swi * 0.0012);
-                const sy = ctx.toY(platSw[1] - 0.0016 - swi * 0.0005);
-                const ww = Math.max(2, 2.6 * s);
-                const wh = Math.max(2.2, 3.0 * s);
-                targetCtx.fillStyle = isNight ? 'rgba(255, 224, 146, 0.78)' : 'rgba(255, 214, 140, 0.48)';
-                targetCtx.fillRect(Math.round(sx - ww * 0.5), Math.round(sy - wh * 0.5), Math.round(ww), Math.round(wh));
-              }
+            // Soft warm canopy/platform glow at the historic Bahnhof Kilchberg station building (Bahnhofstrasse 2)
+            const stX = ctx.toX(0.5784);
+            const stY = ctx.toY(0.4946);
+            if (ctx.inView(stX, stY, 48)) {
+              blitGlow(targetCtx, stX, stY, 16 * s, '255,222,148', isNight ? 0.30 : 0.16, 10 * s);
             }
           },
         });
@@ -725,10 +789,14 @@ export function createLandmarksPlugin() {
                 targetCtx.fillRect(Math.round(rx - 1.5 * s), Math.round(ry - 1.0 * s), Math.max(2, Math.round(3.0 * s)), Math.max(4, Math.round(6.5 * s)));
               }
             }
-            if (detailAlpha > 0.01 && !isNight) {
+            if (fineAlpha > 0.01 && !isNight) {
               for (let pi = 0; pi < 3; pi++) {
                 const px = ctx.toX(mhTerr[0] - 0.0012 + pi * 0.0012);
                 const py = ctx.toY(mhTerr[1] - 0.0003 + (pi % 2) * 0.0008);
+                targetCtx.fillStyle = 'rgba(20, 26, 22, 0.24)';
+                targetCtx.beginPath();
+                targetCtx.ellipse(px + 0.6 * s, py + 0.8 * s, 2.4 * s, 1.3 * s, 0, 0, Math.PI * 2);
+                targetCtx.fill();
                 targetCtx.fillStyle = '#c6ae7c';
                 targetCtx.beginPath();
                 targetCtx.ellipse(px, py, 2.4 * s, 1.4 * s, 0, 0, Math.PI * 2);
@@ -763,7 +831,8 @@ export function createLandmarksPlugin() {
           sortY: sgVilla[1] * worldH,
           draw(targetCtx) {
             if (isSunset || isNight) {
-              drawLanternGlow(targetCtx, ctx.toX(sgVilla[0]), ctx.toY(sgVilla[1]), 12.0 * s, isNight, '255,214,136', '#ffedb8');
+              // Soft warm chalet-villa architectural glow (no harsh rooftop dot)
+              blitGlow(targetCtx, ctx.toX(sgVilla[0]), ctx.toY(sgVilla[1] + 0.0012), 13.0 * s, '255,214,136', isNight ? 0.34 : 0.18, 9.5 * s);
               drawLanternGlow(targetCtx, ctx.toX(sgPathLamp[0]), ctx.toY(sgPathLamp[1]), 6.0 * s, isNight);
               const refU = sgPathLamp[0] + 0.0014;
               const refV = sgPathLamp[1] + 0.0022;
@@ -815,19 +884,13 @@ export function createLandmarksPlugin() {
             drawSwissOrMuniFlag(targetCtx, ctx.toX(ghFlagMuni[0]), ctx.toY(ghFlagMuni[1]), s, tSec, wind, 'kilchberg', { isNight, phaseIdx: 3 });
 
             if ((isSunset || isNight) && s >= 0.28) {
-              drawLanternGlow(targetCtx, ctx.toX(ghCenter[0]), ctx.toY(ghCenter[1]), 13.0 * s, isNight, '255,222,148', '#fff2c6');
-              for (let ci = 0; ci < 3; ci++) {
-                const sx = ctx.toX(ghSchul[0] - 0.0014 + ci * 0.0014);
-                const sy = ctx.toY(ghSchul[1] + (ci - 1) * 0.0004);
-                const ww = Math.max(2, 2.8 * s);
-                const wh = Math.max(2.2, 3.0 * s);
-                targetCtx.fillStyle = isNight ? 'rgba(255, 224, 146, 0.78)' : 'rgba(255, 214, 140, 0.48)';
-                targetCtx.fillRect(Math.round(sx - ww * 0.5), Math.round(sy - wh * 0.5), Math.round(ww), Math.round(wh));
-              }
+              // Soft warm courtyard/facade glow on Gemeindehaus & Schulhaus (no misaligned window squares)
+              blitGlow(targetCtx, ctx.toX(ghCenter[0]), ctx.toY(ghCenter[1] + 0.0022), 14.0 * s, '255,222,148', isNight ? 0.32 : 0.18, 10.0 * s);
+              blitGlow(targetCtx, ctx.toX(ghSchul[0]), ctx.toY(ghSchul[1] + 0.0008), 13.0 * s, '255,220,144', isNight ? 0.24 : 0.13, 9.0 * s);
             }
-            // Schulhaus Alte Landstrasse (120) Dachreiter cupola clock (Gemeindehaus 110 has NO clock)
-            if (detailAlpha > 0.01) {
-              drawSwissClockDial(targetCtx, ctx.toX(ghSchul[0]), ctx.toY(ghSchul[1] - 0.0182), 2.2 * s, tSec, { mode, style: 'civic', s, detailAlpha, clock: ctx.clock });
+            // Schulhaus Alte Landstrasse (120) Dachreiter cupola clock (aligned to green verdigris turret; Gemeindehaus 110 has NO clock)
+            if (fineAlpha > 0.01) {
+              drawSwissClockDial(targetCtx, ctx.toX(ghSchul[0]), ctx.toY(ghSchul[1] - 0.0156), 2.1 * s, tSec, { mode, style: 'civic', s, detailAlpha: fineAlpha, clock: ctx.clock });
             }
           },
         });
@@ -862,7 +925,8 @@ export function createLandmarksPlugin() {
             }
             if (isSunset || isNight) {
               drawLanternGlow(targetCtx, ctx.toX(sfHof[0]), ctx.toY(sfHof[1]), 9.5 * s, isNight, '255,210,134', '#ffebb8');
-              drawLanternGlow(targetCtx, ctx.toX(sfBarn[0]), ctx.toY(sfBarn[1]), 10.5 * s, isNight, '255,198,118', '#ffe4ad', 0.72);
+              // Barn lantern at eaves/courtyard doorway (not mid-roof)
+              drawLanternGlow(targetCtx, ctx.toX(sfBarn[0] - 0.0012), ctx.toY(sfBarn[1] + 0.0052), 10.5 * s, isNight, '255,198,118', '#ffe4ad', 0.72);
               drawLanternGlow(targetCtx, ctx.toX(sfGh[0]), ctx.toY(sfGh[1]), 7.8 * s, isNight, '255,228,162', '#fef3c7', 0.55);
             }
           },
@@ -878,28 +942,29 @@ export function createLandmarksPlugin() {
           layer: 'landmark',
           sortY: hhPool[1] * worldH,
           draw(targetCtx) {
-            const px = ctx.toX(hhPool[0]);
-            const py = ctx.toY(hhPool[1]);
+            // Aligned to the glazed pool-hall window facade (down-right from roof ridge)
+            const px = ctx.toX(hhPool[0] + 0.0046);
+            const py = ctx.toY(hhPool[1] + 0.0018);
             const aqPulse = 0.84 + 0.16 * Math.sin(tSec * 2.6);
-            const pw = Math.max(7, 13.5 * s);
-            const ph = Math.max(2, 3.0 * s);
+            const pw = Math.max(8, 15.0 * s);
+            const ph = Math.max(2.5, 4.0 * s);
             if (isSunset || isNight) {
               const aRad = 18 * s;
-              blitGlow(targetCtx, px, py, aRad * 1.25, '210,236,232', (isNight ? 0.38 : 0.22) * aqPulse, aRad * 0.72, -0.18);
+              blitGlow(targetCtx, px, py, aRad * 1.25, '196,238,242', (isNight ? 0.36 : 0.20) * aqPulse, aRad * 0.68, -0.14);
             }
             targetCtx.fillStyle = isNight
-              ? `rgba(232, 240, 228, ${(0.55 * aqPulse).toFixed(2)})`
-              : (isSunset ? `rgba(216, 228, 220, ${(0.38 * aqPulse).toFixed(2)})` : `rgba(112, 186, 198, ${(0.18 * aqPulse).toFixed(2)})`);
+              ? `rgba(218, 244, 246, ${(0.44 * aqPulse).toFixed(2)})`
+              : (isSunset ? `rgba(206, 234, 236, ${(0.32 * aqPulse).toFixed(2)})` : `rgba(112, 192, 208, ${(0.18 * aqPulse).toFixed(2)})`);
             targetCtx.fillRect(Math.round(px - pw * 0.5), Math.round(py - ph * 0.5), Math.round(pw), Math.round(ph));
             for (let ci = 0; ci < 4; ci++) {
               const drift = (((tSec * 0.24 + ci * 0.25) % 1) + 1) % 1;
               const cx = px - pw * 0.42 + drift * pw * 0.84;
-              const cAlpha = Math.sin(drift * Math.PI) * (isNight ? 0.46 : 0.32);
-              targetCtx.fillStyle = `rgba(210, 244, 246, ${cAlpha.toFixed(2)})`;
+              const cAlpha = Math.sin(drift * Math.PI) * (isNight ? 0.44 : 0.30);
+              targetCtx.fillStyle = `rgba(210, 248, 252, ${cAlpha.toFixed(2)})`;
               targetCtx.fillRect(Math.round(cx), Math.round(py - ph * 0.38), Math.max(1.5, Math.round(1.4 * s)), Math.max(1.5, Math.round(ph * 0.76)));
             }
             if (isSunset || isNight) {
-              drawLanternGlow(targetCtx, ctx.toX(hhEntry[0]), ctx.toY(hhEntry[1]), 9.0 * s, isNight);
+              drawLanternGlow(targetCtx, ctx.toX(hhEntry[0]), ctx.toY(hhEntry[1]), 8.5 * s, isNight);
             }
           },
         });
@@ -938,24 +1003,35 @@ export function createLandmarksPlugin() {
                 targetCtx.fillStyle = `rgba(255, 250, 234, ${(0.52 * vPulse).toFixed(2)})`;
                 targetCtx.fillRect(Math.round(vx - 1.8 * s), Math.round(vy - 1.2 * s), Math.max(2, Math.round(3.6 * s)), Math.max(1.5, Math.round(2.4 * s)));
               }
-              if (detailAlpha > 0.01) {
+              if (fineAlpha > 0.01) {
+                // Tennis-green parasols on the TC Kilchberg clubhouse patio/terrace (off the flat roof)
                 const pCols = ['#1e8c4c', '#249854'];
+                const pCoords = [
+                  [vsClub[0] + 0.0006, vsClub[1] + 0.0054],
+                  [vsClub[0] + 0.0022, vsClub[1] + 0.0046],
+                ];
                 for (let pi = 0; pi < 2; pi++) {
+                  const px = ctx.toX(pCoords[pi][0]);
+                  const py = ctx.toY(pCoords[pi][1]);
+                  targetCtx.fillStyle = 'rgba(18, 26, 20, 0.28)';
+                  targetCtx.beginPath();
+                  targetCtx.ellipse(px + 0.7 * s, py + 0.9 * s, 2.4 * s, 1.3 * s, 0, 0, Math.PI * 2);
+                  targetCtx.fill();
                   targetCtx.fillStyle = pCols[pi];
                   targetCtx.beginPath();
-                  targetCtx.ellipse(ctx.toX(vsClub[0] - 0.0008 + pi * 0.0016), ctx.toY(vsClub[1] + 0.0012), 2.3 * s, 1.4 * s, 0, 0, Math.PI * 2);
+                  targetCtx.ellipse(px, py, 2.3 * s, 1.4 * s, 0, 0, Math.PI * 2);
                   targetCtx.fill();
+                  targetCtx.fillStyle = '#e8f5ec';
+                  targetCtx.fillRect(Math.round(px - 0.5 * s), Math.round(py - 0.5 * s), Math.max(1, Math.round(1.0 * s)), Math.max(1, Math.round(0.6 * s)));
                 }
               }
             }
             if (isSunset || isNight) {
-              drawLanternGlow(targetCtx, ctx.toX(vsVilla[0]), ctx.toY(vsVilla[1]), 13.0 * s, isNight, '255,214,138', '#ffedb8');
-              for (let cb = -1; cb <= 1; cb++) {
-                targetCtx.fillStyle = isNight ? 'rgba(255, 216, 136, 0.80)' : 'rgba(255, 216, 136, 0.48)';
-                targetCtx.fillRect(Math.round(ctx.toX(vsVilla[0] + cb * 0.0005) - 0.9 * s), Math.round(ctx.toY(vsVilla[1] + 0.0006) - 1.4 * s), Math.max(1.5, Math.round(1.8 * s)), Math.max(2, Math.round(2.8 * s)));
-              }
+              // Soft conservatory facade glow on Villa Spinnergut (below roof ridge)
+              blitGlow(targetCtx, ctx.toX(vsVilla[0] + 0.0004), ctx.toY(vsVilla[1] + 0.0042), 14.0 * s, '255,214,138', isNight ? 0.34 : 0.18, 9.0 * s);
               drawLanternGlow(targetCtx, ctx.toX(vsPav[0]), ctx.toY(vsPav[1]), 8.0 * s, isNight);
-              drawLanternGlow(targetCtx, ctx.toX(vsClub[0]), ctx.toY(vsClub[1]), 10.5 * s, isNight, '255,224,148', '#fff0c4');
+              // Clubhouse terrace lantern (off the flat roof)
+              drawLanternGlow(targetCtx, ctx.toX(vsClub[0] + 0.0010), ctx.toY(vsClub[1] + 0.0046), 9.5 * s, isNight, '255,224,148', '#fff0c4');
             }
           },
         });

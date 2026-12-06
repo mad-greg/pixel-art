@@ -154,27 +154,35 @@ export function createSeebadPlugin() {
             layer: 'landmark',
             sortY: 0.702 * worldH,
             draw(targetCtx) {
-              const p = Math.max(1.0, s);
-              const w = (n) => Math.max(1, Math.round(n * p));
+              const p = Math.max(0.95, s);
               for (let i = 0; i < umbrellaCount; i++) {
                 const um = UMBRELLAS[i];
-                const ux = Math.round(ctx.toX(um.u));
-                const uy = Math.round(ctx.toY(um.v));
-                targetCtx.fillStyle = 'rgba(16, 28, 22, 0.34)';
-                targetCtx.fillRect(ux - w(2), uy + w(1), w(7), w(2));
+                const ux = ctx.toX(um.u);
+                const uy = ctx.toY(um.v);
+                // Soft elliptical ground shadow on the lawn
+                targetCtx.fillStyle = 'rgba(16, 30, 20, 0.26)';
+                targetCtx.beginPath();
+                targetCtx.ellipse(ux + 1.1 * p, uy + 0.9 * p, 3.6 * p, 1.9 * p, 0, 0, Math.PI * 2);
+                targetCtx.fill();
+                // Slender timber pole
                 targetCtx.fillStyle = '#5c4028';
-                targetCtx.fillRect(ux, uy - w(2), w(1), w(3));
-                targetCtx.fillStyle = 'rgba(22, 26, 32, 0.82)';
-                targetCtx.fillRect(ux - w(4), uy - w(4), w(9), w(3));
-                targetCtx.fillRect(ux - w(3), uy - w(5), w(7), w(5));
+                targetCtx.fillRect(Math.round(ux - 0.4 * p), Math.round(uy - 2.6 * p), Math.max(1, Math.round(0.8 * p)), Math.max(2, Math.round(3.0 * p)));
+                // Rounded lakeside sunshade canopy (clean, no heavy black box border)
                 targetCtx.fillStyle = shadeHex(um.dk, 1.0, mode);
-                targetCtx.fillRect(ux - w(3), uy - w(2), w(7), w(1.2));
+                targetCtx.beginPath();
+                targetCtx.ellipse(ux, uy - 2.5 * p, 3.4 * p, 2.0 * p, 0, 0, Math.PI * 2);
+                targetCtx.fill();
                 targetCtx.fillStyle = shadeHex(um.c1, 1.04, mode);
-                targetCtx.fillRect(ux - w(3), uy - w(4), w(7), w(2.2));
+                targetCtx.beginPath();
+                targetCtx.ellipse(ux, uy - 2.9 * p, 3.2 * p, 1.8 * p, 0, 0, Math.PI * 2);
+                targetCtx.fill();
+                // Crisp contrasting center stripe & sunlit finial dot
                 targetCtx.fillStyle = shadeHex(um.c2, 1.04, mode);
-                targetCtx.fillRect(ux - w(1), uy - w(4.5), w(3), w(3.2));
-                targetCtx.fillStyle = '#ffffff';
-                targetCtx.fillRect(ux, uy - w(4.5), w(1), w(1));
+                targetCtx.beginPath();
+                targetCtx.ellipse(ux, uy - 3.0 * p, 1.3 * p, 1.6 * p, 0, 0, Math.PI * 2);
+                targetCtx.fill();
+                targetCtx.fillStyle = '#fffef8';
+                targetCtx.fillRect(Math.round(ux - 0.5 * p), Math.round(uy - 3.4 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.9 * p)));
               }
             },
           });
@@ -489,11 +497,12 @@ export function createSeebadPlugin() {
           sortY: 0.70 * worldH,
           draw(targetCtx) {
             if (s >= 0.35) {
+              // Chez Fritz lakeside terrace deck string-lights (along waterfront edge below roof)
               for (let cf = 0; cf < 4; cf++) {
                 drawWarmLantern(
                   targetCtx,
-                  ctx.toX(0.4248 + cf * 0.0007),
-                  ctx.toY(0.6932 + cf * 0.0002),
+                  ctx.toX(0.4252 + cf * 0.0008),
+                  ctx.toY(0.6968 + cf * 0.0004),
                   4.6 * s,
                   isNight,
                   '255,214,134',
@@ -502,15 +511,16 @@ export function createSeebadPlugin() {
                 );
               }
             }
+            // Historic Schooren courtyard doorway lantern (aligned to Seestrasse 197.3 facade, not Seebad grass)
             drawWarmLantern(
               targetCtx,
-              ctx.toX(seebadPool[0] - 0.0055),
-              ctx.toY(seebadPool[1] - 0.0068),
-              10.5 * s,
+              ctx.toX(0.4148),
+              ctx.toY(0.7015),
+              9.5 * s,
               isNight,
               '255,198,128',
               '#ffe4b5',
-              0.92,
+              0.88,
             );
           },
         });
