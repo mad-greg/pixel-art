@@ -1042,7 +1042,7 @@ export function createCitizenSim(opts = {}) {
       } else {
         // Arrived at sports venue on bike: indoor pool (Hallenbad) or closed night venue -> go indoors
         const isIndoorVenue = slot.targetPoi === 'poi_hallenbad_hochweid' || anchors.to === 'poi_hallenbad_hochweid';
-        const isClosedNight = isSports && (currentMode === 'night' || minOfDay >= 1290 || minOfDay < 420);
+        const isClosedNight = isSports && (minOfDay >= 1290 || minOfDay < 420);
         if (isIndoorVenue || isClosedNight) {
           st.renderKind = 'indoor';
           st.state = 'indoor';
@@ -1117,7 +1117,7 @@ export function createCitizenSim(opts = {}) {
 
     if (isPatrolling) {
       const isIndoorVenue = slot.targetPoi === 'poi_hallenbad_hochweid' || anchors.to === 'poi_hallenbad_hochweid';
-      const isClosedNight = isSports && (currentMode === 'night' || minOfDay >= 1290 || minOfDay < 420);
+      const isClosedNight = isSports && (minOfDay >= 1290 || minOfDay < 420);
       if (isIndoorVenue || isClosedNight) {
         st.renderKind = 'indoor';
         st.state = 'indoor';
