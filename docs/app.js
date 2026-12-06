@@ -1967,7 +1967,6 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js';
 
   const timelapseCtrl = createTimelapseController({
     clock: kilchbergClock,
-    durationSec: 32,
     loop: false,
     returnToPresentOnStop: false,
     getClockSnapshot: () => livingRuntime.getClockSnapshot(getAnimTimeSec()),
