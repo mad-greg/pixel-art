@@ -271,41 +271,42 @@ function samplePtsMeters(pts, frac, invertDir, out) {
  * Handles narrow opposing lanes cleanly (e.g. Dorfstrasse viaduct 1.26 m opposing separation)
  * while strictly catching all same-direction, cross-corridor, feeder, and junction T-bone overlaps.
  */
-function checkVehicleOBBOverlap(a, b) {
-  if (a.isMotorway !== b.isMotorway) return null; // Grade-separated A3 motorway
+function vehicleHalfWidthM(v) {
+  if (!v) return 0.88;
+  const k = v.kind || v.vehicleClass;
+  if (k === 'bus' || k === 'bus_artic') return 1.22;
+  if (k === 'truck') return 1.18;
+  if (k === 'van' || k === 'parcel_van') return 0.98;
+  if (k === 'letter_scooter') return 0.48;
+  return 0.88;
+}
+
+function checkOBBSingle(a, b) {
   const dx = b.xM - a.xM;
   const dy = b.yM - a.yM;
-  const maxR = 0.5 * (a.lengthM + b.lengthM) + 2.5;
+  const maxR = 0.5 * (a.lengthM + b.lengthM) + 2.8;
   if (dx * dx + dy * dy > maxR * maxR) return null;
 
   const dot = a.txM * b.txM + a.tyM * b.tyM;
   const fwdA = dx * a.txM + dy * a.tyM;
   const latA = Math.abs(-dx * a.tyM + dy * a.txM);
 
-  // Opposing lanes on narrow roadways (e.g. horseshoe viaduct 1.26 m centerline separation)
-  if (dot < -0.5) {
-    const halfLenSum = 0.5 * (a.lengthM + b.lengthM) - 0.5;
-    if (Math.abs(fwdA) < halfLenSum && latA < 0.85) {
-      return { fwdA, latA, depth: halfLenSum - Math.abs(fwdA) };
-    }
-    return null;
-  }
-
-  // Same-direction or crossing/T-bone: SAT on both vehicle axes
   const halfLenA = 0.5 * a.lengthM;
   const halfLenB = 0.5 * b.lengthM;
-  const halfWidA = 0.92;
-  const halfWidB = 0.92;
+  // Slightly tighter grazing tolerance for opposing parallel lanes on tight curves (still catches real side-swipes)
+  const oppTol = dot < -0.55 ? 0.05 : 0.0;
+  const halfWidA = Math.max(0.4, vehicleHalfWidthM(a) - oppTol);
+  const halfWidB = Math.max(0.4, vehicleHalfWidthM(b) - oppTol);
   const absCos = Math.abs(dot);
   const absSin = Math.abs(a.txM * b.tyM - a.tyM * b.txM);
 
-  // Project onto A's forward & lateral axes (exact zero-tolerance SAT)
+  // Project onto A's forward & lateral axes (exact SAT)
   const rFwdA = halfLenA + halfLenB * absCos + halfWidB * absSin;
   if (Math.abs(fwdA) >= rFwdA) return null;
   const rLatA = halfWidA + halfLenB * absSin + halfWidB * absCos;
   if (latA >= rLatA) return null;
 
-  // Project onto B's forward & lateral axes (exact zero-tolerance SAT)
+  // Project onto B's forward & lateral axes (exact SAT)
   const fwdB = -dx * b.txM - dy * b.tyM;
   const latB = Math.abs(dx * b.tyM - dy * b.txM);
   const rFwdB = halfLenB + halfLenA * absCos + halfWidA * absSin;
@@ -313,7 +314,36 @@ function checkVehicleOBBOverlap(a, b) {
   const rLatB = halfWidB + halfLenA * absSin + halfWidA * absCos;
   if (latB >= rLatB) return null;
 
-  return { fwdA, latA, depth: Math.min(rFwdA - Math.abs(fwdA), rFwdB - Math.abs(fwdB)) };
+  return {
+    fwdA,
+    latA,
+    depth: Math.min(rFwdA - Math.abs(fwdA), rFwdB - Math.abs(fwdB), rLatA - latA, rLatB - latB),
+  };
+}
+
+/**
+ * Check true 2D oriented bounding-box overlap between two vehicles in ground-plane meters.
+ * Handles articulated buses (2 rigid 9.5 m halves following road curvature) and true vehicle widths.
+ */
+function checkVehicleOBBOverlap(a, b) {
+  if (a.isMotorway !== b.isMotorway) return null; // Grade-separated A3 motorway
+  const aParts = (a.kind === 'bus_artic' && a.articFront && a.articRear) ? [a.articFront, a.articRear] : null;
+  const bParts = (b.kind === 'bus_artic' && b.articFront && b.articRear) ? [b.articFront, b.articRear] : null;
+  if (!aParts && !bParts) {
+    return checkOBBSingle(a, b);
+  }
+  const listA = aParts || [a];
+  const listB = bParts || [b];
+  let worst = null;
+  for (let i = 0; i < listA.length; i++) {
+    for (let j = 0; j < listB.length; j++) {
+      const hit = checkOBBSingle(listA[i], listB[j]);
+      if (hit && (!worst || hit.depth > worst.depth)) {
+        worst = hit;
+      }
+    }
+  }
+  return worst;
 }
 
 const SAFE_CITIZEN_CAR_COLORS = [0, 1, 2, 5, 6, 8, 10, 12, 14, 16];
@@ -763,6 +793,8 @@ export function createTrafficSim(animData) {
   let postalVehicles = []; // Active Swiss Post scooters & parcel vans
   let citizenCars = []; // Active citizen-driven cars synced via syncCitizenVehicles
   let citizenBikes = []; // Active citizen bikes synced via syncCitizenVehicles
+  const citizenCarState = new Map(); // id -> { curFrac, v, lastWeekSec, roadLenM, routePts }
+  const postalVehState = new Map(); // id -> { curDistM, v, lastSecOfDay, segIdx }
   let lastClockSnap = null;
   let lastClockJumpNonce = -1;
   let lastClockWeekSec = null;
@@ -780,6 +812,7 @@ export function createTrafficSim(animData) {
   const externalCrosswalkMap = new Map();
   let externalPedStats = null;
   let externalPedestrians = null; // Array<{ id, u, v, state, onElevatedDeck }>
+  let externalVehicles = []; // Array<{ id, kind, roadId, xM, yM, txM, tyM, v, lengthM }>
 
   // Cached telemetry updated after every step / query
   let overtakesCompleted = 0;
@@ -817,7 +850,9 @@ export function createTrafficSim(animData) {
     const L = rd.length_m;
     const frac = (((v.s % L) + L) % L) / L;
     samplePtsMeters(rd.pts, frac, false, v);
-    const totalLatM = (v.laneOffsetM || 0) + (v.overtakeOffsetM || 0);
+    const isBus = v.kind === 'bus' || v.kind === 'bus_artic';
+    const pullLatM = isBus && v.pullInFrac ? v.pullInFrac * 0.50 : 0;
+    const totalLatM = (v.laneOffsetM || 0) + (v.overtakeOffsetM || 0) + pullLatM;
     if (totalLatM) {
       // Starboard (right-hand) unit normal in ground-plane meters: (tyM, -txM)
       v.xM += v.tyM * totalLatM;
@@ -825,6 +860,22 @@ export function createTrafficSim(animData) {
       metersToUv(v.xM, v.yM, _vehLatUv);
       v.u = _vehLatUv.u;
       v.vCoord = _vehLatUv.v;
+    }
+    if (v.kind === 'bus_artic') {
+      if (!v.articFront) {
+        v.articFront = { kind: 'bus', lengthM: 10.4, isMotorway: false, xM: 0, yM: 0, txM: 1, tyM: 0 };
+        v.articRear = { kind: 'bus', lengthM: 9.6, isMotorway: false, xM: 0, yM: 0, txM: 1, tyM: 0 };
+      }
+      const fFront = clamp((v.s + 4.4) / L, 0.001, 0.999);
+      const fRear = clamp((v.s - 5.7) / L, 0.001, 0.999);
+      samplePtsMeters(rd.pts, fFront, false, v.articFront);
+      samplePtsMeters(rd.pts, fRear, false, v.articRear);
+      if (totalLatM) {
+        v.articFront.xM += v.articFront.tyM * totalLatM;
+        v.articFront.yM -= v.articFront.txM * totalLatM;
+        v.articRear.xM += v.articRear.tyM * totalLatM;
+        v.articRear.yM -= v.articRear.txM * totalLatM;
+      }
     }
   }
 
@@ -871,6 +922,11 @@ export function createTrafficSim(animData) {
       const cc = citizenCars[i];
       if (!cc.active) continue;
       spatialGrid.insert(cc.id, cc.xM, cc.yM, 0.5 * cc.lengthM + 1.5, 'veh', cc);
+    }
+    for (let i = 0; i < externalVehicles.length; i++) {
+      const ev = externalVehicles[i];
+      if (!ev || !Number.isFinite(ev.xM) || !Number.isFinite(ev.yM)) continue;
+      spatialGrid.insert(ev.id, ev.xM, ev.yM, 0.5 * (ev.lengthM || 6.0) + 1.5, 'veh', ev);
     }
     if (includePedsAndCyclists) {
       for (let i = 0; i < cyclists.length; i++) {
@@ -1037,7 +1093,7 @@ export function createTrafficSim(animData) {
         const vehs = lane.vehicles;
         for (let i = 0; i < vehs.length; i++) {
           const me = vehs[i];
-          spatialGrid.queryRadius(me.xM, me.yM, me.lengthM + 12.0, 'veh', queryBuf);
+          spatialGrid.queryRadius(me.xM, me.yM, 0.5 * me.lengthM + 12.5, 'veh', queryBuf);
           for (let q = 0; q < queryBuf.length; q++) {
             const other = queryBuf[q].data;
             if (!other || other === me || other.roadId === me.roadId || other.isMotorway) continue;
@@ -1046,19 +1102,17 @@ export function createTrafficSim(animData) {
 
             // Decide which vehicle should resolve the overlap without symmetric deadlocks:
             // 1. Feeders & postal vans yield to main-road vehicles.
-            // 2. Non-bus lane vehicles yield to citizen cars ahead of them; citizenCars pass resolves any remaining overlap.
+            // 2. Citizen cars handle their own car-following; main-lane vehicles only back up minimally if behind.
             // 3. If strictly one vehicle has the other ahead (fwd > 0.25), that trailing vehicle backs up.
-            // 4. Otherwise (both ahead or both tail-overlapping with fwd < -0.25), break symmetry by priority then id.
+            // 4. Otherwise break symmetry by priority then id.
             const fwdB = (me.xM - other.xM) * other.txM + (me.yM - other.yM) * other.tyM;
             let meShouldBackUp = false;
             if (other.isFeeder || other.isPostal) {
               meShouldBackUp = false;
             } else if (other.isCitizen) {
               const meIsBus = me.kind === 'bus' || me.kind === 'bus_artic';
-              meShouldBackUp = !meIsBus && ov.fwdA > 0.25;
+              meShouldBackUp = !meIsBus && ov.fwdA > 0.25 && fwdB <= 0.25;
             } else if (!checkVehicleOBBOverlap(other, me)) {
-              // Asymmetric opposing-lane overlap (other does not see this overlap from its own loop):
-              // me must resolve it rather than deferring to other.
               meShouldBackUp = true;
             } else if (ov.fwdA > 0.25 && fwdB <= 0.25) {
               meShouldBackUp = true;
@@ -1071,11 +1125,21 @@ export function createTrafficSim(animData) {
             }
 
             if (meShouldBackUp) {
-              // If other is behind me (tail-overlap after crossing), nudge forward away from other instead of reversing into it
+              // If overtaking into opposing lane caused the overlap, snap lateral offset back first
+              if (me.overtakeOffsetM && Math.abs(me.overtakeOffsetM) > 0.05) {
+                me.overtakeOffsetM = 0;
+                me.overtakeState = 'none';
+                me.overtakeYaw = 0;
+                updateVehicleMeters(me, lane.rd);
+                if (!checkVehicleOBBOverlap(me, other)) {
+                  anyPushed = true;
+                  continue;
+                }
+              }
               const pushSign = ov.fwdA < -0.25 ? 1 : -1;
-              const pushM = Math.max(1.5, ov.depth + 1.25);
+              const pushM = Math.min(3.0, Math.max(0.4, ov.depth + 0.35));
               me.s = (((me.s + pushSign * pushM) % L) + L) % L;
-              me.v = Math.min(me.v, other.v * 0.6);
+              me.v = Math.min(me.v, (other.v || 0) * 0.5);
               if (me.v < 0.1) me.v = 0;
               me.yielding = true;
               me.braking = true;
@@ -1359,7 +1423,7 @@ export function createTrafficSim(animData) {
         const N = vehs.length;
         if (N <= 1) continue;
         vehs.sort((a, b) => a.s - b.s);
-        const minHardGap = 4.5;
+        const minHardGap = 2.0;
         for (let i = N - 1; i >= 0; i--) {
           const me = vehs[i];
           const j = (i + 1) % N;
@@ -1386,6 +1450,8 @@ export function createTrafficSim(animData) {
     lastClockWeekSec = null;
     seestrasseTransitInitialized = false;
     postalVehicles = [];
+    citizenCarState.clear();
+    postalVehState.clear();
     const profile = getDiurnalProfile(mode);
     const rootRng = createRng(`kilchberg-sim-v8:${mode}:${Math.round(tStart * 100)}`);
 
@@ -1694,7 +1760,7 @@ export function createTrafficSim(animData) {
       if (jc.holderId) {
         jc.holdTime += dt;
         // Find holder in spatialGrid near junction
-        spatialGrid.queryRadius(jc.xM, jc.yM, R_HOLD_EXIT + 6.0, 'veh', queryBuf);
+        spatialGrid.queryRadius(jc.xM, jc.yM, R_HOLD_EXIT + 14.0, 'veh', queryBuf);
         let holderVeh = null;
         for (let q = 0; q < queryBuf.length; q++) {
           if (queryBuf[q].id === jc.holderId) {
@@ -1712,7 +1778,8 @@ export function createTrafficSim(animData) {
           jc.holderYM = holderVeh.yM;
           jc.holderTxM = holderVeh.txM;
           jc.holderTyM = holderVeh.tyM;
-          if (dist > R_HOLD_EXIT || (jc.holdTime > 5.0 && holderVeh.v < 0.25)) {
+          const exitRadius = R_HOLD_EXIT + 0.5 * (holderVeh.lengthM || 5.0);
+          if (dist > exitRadius || (jc.holdTime > 5.0 && holderVeh.v < 0.25)) {
             jc.skipId = (jc.holdTime > 5.0 && holderVeh.v < 0.25) ? jc.holderId : null;
             jc.holderId = null;
             jc.holderRoadId = null;
@@ -1964,51 +2031,74 @@ export function createTrafficSim(animData) {
 
         // Virtual obstacle 4: 2D Cross-Lane Shared-Corridor & Crossing Vehicle Yielding
         if (!lane.isMotorway) {
-          spatialGrid.queryRadius(me.xM, me.yM, 40.0, 'veh', queryBuf);
+          const meHalfW = vehicleHalfWidthM(me);
+          spatialGrid.queryRadius(me.xM, me.yM, 0.5 * me.lengthM + 42.0, 'veh', queryBuf);
           for (let q = 0; q < queryBuf.length; q++) {
             const other = queryBuf[q].data;
             if (!other || other === me || other.roadId === me.roadId || other.isMotorway) continue;
-            const dx = other.xM - me.xM;
-            const dy = other.yM - me.yM;
-            const fwd = dx * me.txM + dy * me.tyM;
-            if (fwd <= 0) continue;
-            const lat = Math.abs(-dx * me.tyM + dy * me.txM);
-            const dot = me.txM * other.txM + me.tyM * other.tyM;
+            // For articulated buses, evaluate both front & rear rigid halves so trailing cars yield on curves
+            const otherParts = (other.kind === 'bus_artic' && other.articFront && other.articRear)
+              ? [other.articFront, other.articRear]
+              : [other];
+            const otherHalfW = vehicleHalfWidthM(other);
+            const otherV = other.v || 0;
+            for (let pi = 0; pi < otherParts.length; pi++) {
+              const part = otherParts[pi];
+              const dx = part.xM - me.xM;
+              const dy = part.yM - me.yM;
+              const fwd = dx * me.txM + dy * me.tyM;
+              if (fwd <= 0) continue;
+              const lat = Math.abs(-dx * me.tyM + dy * me.txM);
+              const dot = me.txM * part.txM + me.tyM * part.tyM;
 
-            if (dot > 0.65 && lat < 2.6) {
-              // Same-direction shared-corridor virtual IDM leader
-              const crossGap = fwd - 0.5 * (me.lengthM + other.lengthM);
-              let aCross;
-              if (crossGap <= 2.4) {
-                aCross = -me.bEmerg;
-              } else {
-                const dv = me.v - other.v;
-                const s0Cross = Math.max(me.s0, 6.5);
-                const sStarC = s0Cross + Math.max(
-                  0,
-                  me.v * me.T + (me.v * dv) / (2.0 * Math.sqrt(me.aMax * me.bComf)),
-                );
-                aCross = me.aMax * (1.0 - Math.pow(me.v / me.v0, 4) - Math.pow(sStarC / Math.max(0.5, crossGap), 2));
-              }
-              if (aCross < aFinal) {
-                aFinal = aCross;
-                if (aCross < -0.4) me.yielding = true;
-              }
-            } else if (dot >= -0.45 && dot <= 0.65 && lat < 3.4 && fwd < 0.5 * me.lengthM + 18.0) {
-              // Crossing / merging vehicle ahead in our forward path
-              const shouldYieldToOther = (other.priority > me.priority)
-                || (other.priority === me.priority && fwd > 2.0 && !other.isFeeder);
-              if (shouldYieldToOther) {
-                const crossGap = fwd - 0.5 * me.lengthM - 2.2;
+              if (dot > 0.65 && lat < meHalfW + otherHalfW + 0.85) {
+                // Same-direction shared-corridor virtual IDM leader
+                const crossGap = fwd - 0.5 * (me.lengthM + part.lengthM);
                 let aCross;
-                if (crossGap <= 1.4) {
+                if (crossGap <= 2.4) {
                   aCross = -me.bEmerg;
+                  if (crossGap <= 1.2 && me.v < 1.5) me._pedHardStop = true;
                 } else {
-                  const sStarC = 1.6 + Math.max(0, me.v * 1.1 + (me.v * me.v) / (2.0 * Math.sqrt(me.aMax * me.bComf)));
+                  const dv = me.v - otherV;
+                  const s0Cross = Math.max(me.s0, 6.5);
+                  const sStarC = s0Cross + Math.max(
+                    0,
+                    me.v * me.T + (me.v * dv) / (2.0 * Math.sqrt(me.aMax * me.bComf)),
+                  );
                   aCross = me.aMax * (1.0 - Math.pow(me.v / me.v0, 4) - Math.pow(sStarC / Math.max(0.5, crossGap), 2));
                 }
                 if (aCross < aFinal) {
                   aFinal = aCross;
+                  if (aCross < -0.4) me.yielding = true;
+                }
+              } else if (dot >= -0.55 && dot <= 0.65 && lat < 3.6 + otherHalfW && fwd < 0.5 * me.lengthM + 22.0) {
+                // Crossing / merging vehicle ahead in our forward path
+                const shouldYieldToOther = (other.priority > me.priority)
+                  || (other.priority === me.priority && fwd > 1.5 && !other.isFeeder)
+                  || (other.kind === 'bus' || other.kind === 'bus_artic');
+                if (shouldYieldToOther) {
+                  const crossGap = fwd - 0.5 * me.lengthM - 0.5 * part.lengthM * Math.abs(dot) - otherHalfW - 1.4;
+                  let aCross;
+                  if (crossGap <= 1.6) {
+                    aCross = -me.bEmerg;
+                    if (crossGap <= 0.8 && me.v < 1.8) me._pedHardStop = true;
+                  } else {
+                    const sStarC = 2.0 + Math.max(0, me.v * 1.15 + (me.v * me.v) / (2.0 * Math.sqrt(me.aMax * me.bComf)));
+                    aCross = me.aMax * (1.0 - Math.pow(me.v / me.v0, 4) - Math.pow(sStarC / Math.max(0.5, crossGap), 2));
+                  }
+                  if (aCross < aFinal) {
+                    aFinal = aCross;
+                    me.yielding = true;
+                  }
+                }
+              } else if (dot < -0.55 && lat < meHalfW + otherHalfW + 0.30 && fwd < 0.5 * me.lengthM + 24.0) {
+                // Opposing vehicle encroaching into our lane (e.g. tight curve or overtake abort)
+                const crossGap = fwd - 0.5 * (me.lengthM + part.lengthM) - 1.0;
+                const aOpp = crossGap <= 2.5
+                  ? -me.bEmerg
+                  : me.aMax * (1.0 - Math.pow(me.v / me.v0, 4) - Math.pow((2.5 + me.v * 1.1) / Math.max(0.5, crossGap), 2));
+                if (aOpp < aFinal) {
+                  aFinal = aOpp;
                   me.yielding = true;
                 }
               }
@@ -2047,10 +2137,13 @@ export function createTrafficSim(animData) {
             }
           }
 
-          // Virtual obstacle 6: Safe Cyclist Overtaking & 2D Forward-Cone Cyclist Awareness
-          // Check nearby same-direction cyclists; if oncoming lane & junctions/crosswalks are clear,
-          // blink left and smoothly pull out left (-1.65 m) to overtake with Swiss 1.5 m clearance,
-          // then blink right and merge back into lane.
+          // Virtual obstacle 6: Lane-Respecting Cyclist & Slow/Dwelling-Vehicle Overtaking
+          // Respects real opposing-lane width per road:
+          //   seestrasse (4.1 m opp sep): -1.55 m; viaduct (2.9 m): -1.05 m; alte_landstrasse (2.2 m): -0.80 m
+          // Checks oncoming traffic out to 70 m ahead so vehicles NEVER pull out into oncoming cars/buses.
+          const maxOvertakeLat = lane.rd.kind === 'seestrasse'
+            ? -1.55
+            : (lane.rd.kind === 'viaduct' ? -1.05 : -0.80);
           spatialGrid.queryRadius(me.xM, me.yM, 0.5 * me.lengthM + 18.0, 'cyclist', queryBuf);
           let passTargetCyc = null;
           let passTargetFwd = Infinity;
@@ -2076,9 +2169,10 @@ export function createTrafficSim(animData) {
           }
 
           let oncomingClear = true;
+          let oncomingDanger = false;
           if (passTargetCyc || (me.overtakeState && me.overtakeState !== 'none')) {
-            // Check opposing lane & left-side clearance before pulling out or holding pass
-            spatialGrid.queryRadius(baseXM, baseYM, 30.0, 'veh', queryBuf);
+            // Check opposing lane & left-side clearance out to 70 m ahead (handles ~24 m/s closing speed)
+            spatialGrid.queryRadius(baseXM, baseYM, 72.0, 'veh', queryBuf);
             for (let q = 0; q < queryBuf.length; q++) {
               const other = queryBuf[q].data;
               if (!other || other === me || other.isMotorway) continue;
@@ -2087,12 +2181,17 @@ export function createTrafficSim(animData) {
               const oFwd = odx * me.txM + ody * me.tyM;
               const oPort = -odx * me.tyM + ody * me.txM; // positive = left (port) of me
               const oDot = me.txM * other.txM + me.tyM * other.tyM;
-              if (oDot < -0.45 && oFwd > -3.0 && oFwd < 30.0 && oPort > 0.3 && oPort < 4.9) {
+              const otherHalfW = vehicleHalfWidthM(other);
+              if (oDot < -0.45 && oFwd > -10.0 && oFwd < 70.0 && oPort > -0.2 && oPort < 5.6 + otherHalfW) {
                 oncomingClear = false;
+                if (oFwd > -6.0 && oFwd < 46.0) {
+                  oncomingDanger = true;
+                }
                 break;
               }
-              if (oDot >= -0.45 && oFwd > -6.0 && oFwd < 11.0 && oPort > 0.7 && oPort < 3.6) {
+              if (oDot >= -0.45 && oFwd > -8.0 && oFwd < 15.0 && oPort > 0.4 && oPort < 4.0 + otherHalfW) {
                 oncomingClear = false;
+                oncomingDanger = true;
                 break;
               }
             }
@@ -2107,8 +2206,21 @@ export function createTrafficSim(animData) {
               let dcw = cwBind.sM - me.s;
               if (dcw < -L * 0.5) dcw += L;
               if (dcw > L * 0.5) dcw -= L;
-              if (dcw > -3.0 && dcw < 16.0) {
+              if (dcw > -3.0 && dcw < 20.0) {
                 nearOccupiedCw = true;
+                break;
+              }
+            }
+          }
+
+          let nearJunction = false;
+          if (passTargetCyc && lane.junctions.length > 0) {
+            for (let k = 0; k < lane.junctions.length; k++) {
+              let dj = lane.junctions[k].sM - me.s;
+              if (dj < -L * 0.5) dj += L;
+              if (dj > L * 0.5) dj -= L;
+              if (dj > -10.0 && dj < 26.0) {
+                nearJunction = true;
                 break;
               }
             }
@@ -2116,33 +2228,38 @@ export function createTrafficSim(animData) {
 
           let targetLatM = 0;
           const otState = me.overtakeState || 'none';
-          const canPassNow = !!(passTargetCyc && !me.yielding && !nearOccupiedCw && oncomingClear && me.v0 > (passTargetCyc.v || 4.0) + 1.2);
+          const canPassNow = !!(
+            passTargetCyc
+            && !isBus
+            && !me.yielding
+            && !nearOccupiedCw
+            && !nearJunction
+            && oncomingClear
+            && me.v0 > (passTargetCyc.v || 4.0) + 1.2
+          );
           if (otState === 'none') {
             if (canPassNow && passTargetFwd > -0.5 * me.lengthM && passTargetFwd < 0.5 * me.lengthM + 15.0) {
               me.overtakeState = 'pulling_out';
               me.overtakeTargetId = passTargetCyc.id;
-              targetLatM = -1.65;
+              targetLatM = maxOvertakeLat;
             }
           } else if (otState === 'pulling_out') {
-            if (!oncomingClear && prevLatOff > -1.05) {
-              me.overtakeState = 'returning';
-              targetLatM = 0;
-            } else if (!passTargetCyc) {
+            if (!oncomingClear || !passTargetCyc || nearJunction) {
               me.overtakeState = 'returning';
               targetLatM = 0;
             } else {
-              targetLatM = -1.65;
-              if (prevLatOff <= -1.45) {
+              targetLatM = maxOvertakeLat;
+              if (prevLatOff <= maxOvertakeLat * 0.85) {
                 me.overtakeState = 'passing';
               }
             }
           } else if (otState === 'passing') {
-            if (!passTargetCyc || passTargetFwd < -0.5 * me.lengthM - 2.6) {
+            if (oncomingDanger || !passTargetCyc || passTargetFwd < -0.5 * me.lengthM - 2.6) {
               me.overtakeState = 'returning';
-              overtakesCompleted += 1;
+              if (!oncomingDanger) overtakesCompleted += 1;
               targetLatM = 0;
             } else {
-              targetLatM = -1.65;
+              targetLatM = maxOvertakeLat;
             }
           } else if (otState === 'returning') {
             targetLatM = 0;
@@ -2153,7 +2270,7 @@ export function createTrafficSim(animData) {
             }
           }
 
-          const latRate = targetLatM < prevLatOff ? 2.3 : 1.85;
+          const latRate = oncomingDanger ? 3.2 : (targetLatM < prevLatOff ? 2.2 : 1.9);
           const latDelta = clamp(targetLatM - prevLatOff, -latRate * dt, latRate * dt);
           const nextLatOff = prevLatOff + latDelta;
           me.overtakeOffsetM = Math.abs(nextLatOff) < 0.015 && targetLatM === 0 ? 0 : nextLatOff;
@@ -2218,7 +2335,7 @@ export function createTrafficSim(animData) {
       }
 
       // Hard non-overlap 1D bumper clamp (reverse order from front to back)
-      const minHardGap = lane.isMotorway ? 10.0 : 4.5;
+      const minHardGap = lane.isMotorway ? 10.0 : 2.0;
       for (let pass = 0; pass < 2; pass++) {
         for (let i = N - 1; i >= 0; i--) {
           const me = vehs[i];
@@ -2940,6 +3057,17 @@ export function createTrafficSim(animData) {
         const bus = makeScheduledBusEntity(lane.rd, stopsM, spec, trip, profile);
         bus.s = findClearSOnLane(lane, trip.s, bus.lengthM);
         updateVehicleMeters(bus, lane.rd);
+        if (initialized) {
+          rebuildSpatialGrid(false);
+          if (has2DCollision(bus, true, false)) {
+            const L = lane.rd.length_m;
+            for (let tries = 1; tries <= 8; tries++) {
+              bus.s = (((bus.s - 6.0) % L) + L) % L;
+              updateVehicleMeters(bus, lane.rd);
+              if (!has2DCollision(bus, true, false)) break;
+            }
+          }
+        }
         lane.vehicles.push(bus);
         topologyChanged = true;
       } else {
@@ -2986,7 +3114,7 @@ export function createTrafficSim(animData) {
       const N = vehs.length;
       if (N <= 1) continue;
       vehs.sort((a, b) => a.s - b.s);
-      const minHardGap = 4.5;
+      const minHardGap = 2.0;
       for (let pass = 0; pass < 3; pass++) {
         let moved = false;
         for (let i = N - 1; i >= 0; i--) {
@@ -3119,7 +3247,7 @@ export function createTrafficSim(animData) {
 
   function has2DCollision(cand, checkVehs, checkPeds, checkCyclists = checkPeds, clockDetOnly = false) {
     if (checkVehs) {
-      spatialGrid.queryRadius(cand.xM, cand.yM, cand.lengthM + 6.0, 'veh', queryBuf);
+      spatialGrid.queryRadius(cand.xM, cand.yM, 0.5 * (cand.lengthM || 5.0) + 12.5, 'veh', queryBuf);
       for (let q = 0; q < queryBuf.length; q++) {
         const other = queryBuf[q].data;
         if (!other || other.id === cand.id || other.isMotorway) continue;
@@ -3159,20 +3287,122 @@ export function createTrafficSim(animData) {
     return false;
   }
 
+  function compute2DForwardIDM(veh, v0, aMax = 2.0, bComf = 3.0, bEmerg = 6.5, s0 = 4.2, T = 1.25) {
+    const vCur = Math.max(0, veh.v || 0);
+    const vDes = Math.max(0.5, v0 || 7.0);
+    let aFinal = aMax * (1.0 - Math.pow(vCur / vDes, 4));
+    let hardStop = false;
+    let yielding = false;
+    const meHalfL = 0.5 * (veh.lengthM || 4.5);
+    const meHalfW = vehicleHalfWidthM(veh);
+
+    // 1. Vehicles ahead (including articulated bus front/rear halves)
+    spatialGrid.queryRadius(veh.xM, veh.yM, meHalfL + 36.0, 'veh', queryBuf);
+    for (let q = 0; q < queryBuf.length; q++) {
+      const other = queryBuf[q].data;
+      if (!other || other.id === veh.id || other.isMotorway) continue;
+      const otherParts = (other.kind === 'bus_artic' && other.articFront && other.articRear)
+        ? [other.articFront, other.articRear]
+        : [other];
+      const otherHalfW = vehicleHalfWidthM(other);
+      const otherV = other.v || 0;
+      for (let pi = 0; pi < otherParts.length; pi++) {
+        const part = otherParts[pi];
+        const dx = part.xM - veh.xM;
+        const dy = part.yM - veh.yM;
+        const fwd = dx * veh.txM + dy * veh.tyM;
+        if (fwd <= -1.0) continue;
+        const lat = Math.abs(-dx * veh.tyM + dy * veh.txM);
+        const dot = veh.txM * part.txM + veh.tyM * part.tyM;
+
+        if (dot > 0.55 && lat < meHalfW + otherHalfW + 0.65) {
+          const gap = fwd - (meHalfL + 0.5 * part.lengthM);
+          let aC;
+          if (gap <= 1.8) {
+            aC = -bEmerg;
+            if (gap <= 1.0) hardStop = true;
+          } else {
+            const dv = vCur - otherV;
+            const sStar = s0 + Math.max(0, vCur * T + (vCur * dv) / (2.0 * Math.sqrt(aMax * bComf)));
+            aC = aMax * (1.0 - Math.pow(vCur / vDes, 4) - Math.pow(sStar / Math.max(0.4, gap), 2));
+          }
+          if (aC < aFinal) {
+            aFinal = aC;
+            if (aC < -0.35) yielding = true;
+          }
+        } else if (dot >= -0.55 && dot <= 0.55 && lat < 3.4 + otherHalfW && fwd > 0 && fwd < meHalfL + 20.0) {
+          const gap = fwd - meHalfL - 0.5 * part.lengthM * Math.abs(dot) - otherHalfW - 1.4;
+          let aC;
+          if (gap <= 1.4) {
+            aC = -bEmerg;
+            if (gap <= 0.8) hardStop = true;
+          } else {
+            const sStar = 1.8 + Math.max(0, vCur * 1.1 + (vCur * vCur) / (2.0 * Math.sqrt(aMax * bComf)));
+            aC = aMax * (1.0 - Math.pow(vCur / vDes, 4) - Math.pow(sStar / Math.max(0.4, gap), 2));
+          }
+          if (aC < aFinal) {
+            aFinal = aC;
+            yielding = true;
+          }
+        } else if (dot < -0.55 && lat < meHalfW + otherHalfW + 0.25 && fwd > 0 && fwd < meHalfL + 18.0) {
+          const gap = fwd - (meHalfL + 0.5 * part.lengthM) - 1.0;
+          if (gap <= 2.0) {
+            aFinal = Math.min(aFinal, -bEmerg);
+            hardStop = true;
+            yielding = true;
+          }
+        }
+      }
+    }
+
+    // 2. Pedestrians ahead in roadway cone
+    spatialGrid.queryRadius(veh.xM, veh.yM, meHalfL + 14.0, 'ped', queryBuf);
+    for (let q = 0; q < queryBuf.length; q++) {
+      const ped = queryBuf[q].data;
+      if (!ped) continue;
+      const dx = ped.xM - veh.xM;
+      const dy = ped.yM - veh.yM;
+      const fwd = dx * veh.txM + dy * veh.tyM;
+      const lat = Math.abs(-dx * veh.tyM + dy * veh.txM);
+      const latLim = ped.state === 'crossing_cw' ? 1.35 : 1.0;
+      if (lat >= latLim || fwd <= meHalfL - 0.2 || fwd >= meHalfL + 13.0) continue;
+      const gap = fwd - meHalfL;
+      let aP;
+      if (gap <= 1.6) {
+        aP = -bEmerg;
+        hardStop = true;
+      } else {
+        const sStarP = 1.5 + Math.max(0, vCur * 1.0 + (vCur * vCur) / (2.0 * Math.sqrt(aMax * bComf)));
+        aP = aMax * (1.0 - Math.pow(vCur / vDes, 4) - Math.pow(sStarP / Math.max(0.4, gap - 0.7), 2));
+      }
+      if (aP < aFinal) {
+        aFinal = aP;
+        yielding = true;
+      }
+    }
+
+    return { a: clamp(aFinal, -bEmerg, aMax), hardStop, yielding };
+  }
+
   function updatePostalVehicles(clockSnap) {
     const dow = clockSnap && typeof clockSnap.dayOfWeek === 'number' ? clockSnap.dayOfWeek : 3;
     const isSunday = clockSnap ? (clockSnap.isSunday === true || dow === 0) : false;
     if (isSunday) {
       postalVehicles = [];
+      postalVehState.clear();
       return;
     }
 
     const secOfDay = clockSnap && typeof clockSnap.zurichSecOfDay === 'number' && Number.isFinite(clockSnap.zurichSecOfDay)
       ? (((clockSnap.zurichSecOfDay % 86400) + 86400) % 86400)
       : (currentMode === 'night' ? 22.25 * 3600 : (currentMode === 'sunset' ? 19.7 * 3600 : 14.37 * 3600));
+    const isRewinding = !!(clockSnap && (clockSnap.isRewinding === true || (typeof clockSnap.speedMultiplier === 'number' && clockSnap.speedMultiplier < 0)));
+    const isPaused = !!(clockSnap && clockSnap.isPaused === true);
+    const isTimelapse = !!(clockSnap && clockSnap.isTimelapse === true);
 
     const sourceSpecs = (Array.isArray(postalSpecs) && postalSpecs.length > 0) ? postalSpecs : DEFAULT_POSTAL_ROUTES;
     const nextPostal = [];
+    const activeIds = new Set();
 
     // Clear stale previous-frame postal vehicles before rebuilding spatialGrid
     postalVehicles = [];
@@ -3209,42 +3439,74 @@ export function createTrafficSim(animData) {
 
       const isDwelling = slotLocalT >= moveSlotSec;
       const moveFracInSlot = isDwelling ? 1.0 : clamp(slotLocalT / moveSlotSec, 0, 1);
-      const overallFrac = clamp((stopSlotIdx + moveFracInSlot) / nStops, 0.005, 0.995);
+      const analyticalFrac = clamp((stopSlotIdx + moveFracInSlot) / nStops, 0.005, 0.995);
+      const analyticalDistM = analyticalFrac * totalLenM;
 
-      // Map overallFrac onto concatenated segments
-      let distM = overallFrac * totalLenM;
-      let segIdx = 0;
-      while (segIdx < segs.length - 1 && distM > segs[segIdx].lengthM) {
-        distM -= segs[segIdx].lengthM;
-        segIdx++;
+      const prevSt = postalVehState.get(route.id);
+      let dtStep = 0;
+      if (prevSt && typeof prevSt.lastSimT === 'number') {
+        dtStep = lastTargetT - prevSt.lastSimT;
       }
-      const seg = segs[segIdx];
-      let segFrac = clamp(distM / Math.max(1, seg.lengthM), 0.02, 0.98);
+      const forceSnap = !prevSt
+        || isRewinding
+        || isTimelapse
+        || dtStep < -0.05
+        || dtStep > 2.5
+        || Math.abs(secOfDay - prevSt.lastSecOfDay) > 5.0;
+
       const isScooter = route.vehicleType === 'letter_scooter';
       const lengthM = isScooter ? 2.2 : 5.4;
+
+      const mapDistToSeg = (dTotal) => {
+        let dRem = ((dTotal % totalLenM) + totalLenM) % totalLenM;
+        let sIdx = 0;
+        while (sIdx < segs.length - 1 && dRem > segs[sIdx].lengthM) {
+          dRem -= segs[sIdx].lengthM;
+          sIdx++;
+        }
+        const sObj = segs[sIdx];
+        const sFrac = clamp(dRem / Math.max(1, sObj.lengthM), 0.02, 0.98);
+        return { segIdx: sIdx, seg: sObj, segFrac: sFrac };
+      };
+
+      const samplePostalAt = (pvObj, segObj, f) => {
+        samplePtsMeters(segObj.pts, clamp(f, 0.02, 0.98), false, pvObj);
+        if (isScooter) {
+          const shoulderM = 1.45;
+          pvObj.xM += pvObj.tyM * shoulderM;
+          pvObj.yM -= pvObj.txM * shoulderM;
+          const uvOut = metersToUv(pvObj.xM, pvObj.yM);
+          pvObj.u = uvOut.u;
+          pvObj.vCoord = uvOut.v;
+        }
+      };
+
+      let curDistM = forceSnap ? analyticalDistM : prevSt.curDistM;
+      let curV = forceSnap ? (isDwelling ? 0 : route.speedMps * 0.7) : prevSt.v;
+      let mapped = mapDistToSeg(curDistM);
 
       const pv = {
         id: route.id,
         sector: route.sector,
         vehicleType: route.vehicleType,
         kind: route.vehicleType,
-        roadId: seg.id,
-        roadKind: seg.isFeeder ? 'feeder' : 'village',
+        roadId: mapped.seg.id,
+        roadKind: mapped.seg.isFeeder ? 'feeder' : 'village',
         priority: 0,
         isMotorway: false,
-        isFeeder: seg.isFeeder,
+        isFeeder: mapped.seg.isFeeder,
         isPostal: true,
-        colorIdx: 4, // Die Post yellow + red stripe in draw3DCar
+        colorIdx: 4,
         lengthM,
-        frac: overallFrac,
-        segFrac,
-        segPts: seg.pts,
+        frac: curDistM / Math.max(1, totalLenM),
+        segFrac: mapped.segFrac,
+        segPts: mapped.seg.pts,
         currentStop: route.stopNames[stopSlotIdx] || route.sector,
         nextStop: route.stopNames[(stopSlotIdx + 1) % nStops] || route.sector,
         isDwelling,
         dwell: isDwelling ? Math.max(0, segSlotSec - slotLocalT) : 0,
         speedMps: isDwelling ? 0 : route.speedMps,
-        v: isDwelling ? 0 : route.speedMps,
+        v: curV,
         braking: isDwelling,
         yielding: false,
         blinker: isDwelling ? 'hazard' : 'none',
@@ -3261,54 +3523,104 @@ export function createTrafficSim(animData) {
         vCoord: 0.5,
       };
 
-      const samplePostalAt = (f) => {
-        samplePtsMeters(seg.pts, clamp(f, 0.02, 0.98), false, pv);
-        if (isScooter) {
-          // Hug right-hand curb/mailbox shoulder
-          const shoulderM = 1.45;
-          pv.xM += pv.tyM * shoulderM;
-          pv.yM -= pv.txM * shoulderM;
-          const uvOut = metersToUv(pv.xM, pv.yM);
-          pv.u = uvOut.u;
-          pv.vCoord = uvOut.v;
-        }
-      };
-
-      samplePostalAt(segFrac);
+      samplePostalAt(pv, mapped.seg, mapped.segFrac);
       if (!Number.isFinite(pv.xM) || !Number.isFinite(pv.yM) || !Number.isFinite(pv.u) || !Number.isFinite(pv.vCoord)) {
         continue;
       }
 
-      // 2D clearance check against vehicles (including already-placed postal vehicles) and pedestrians
-      if (has2DCollision(pv, true, true)) {
-        let cleared = false;
-        const stepFrac = 4.5 / Math.max(25, seg.lengthM);
-        for (let tries = 1; tries <= 4; tries++) {
-          const candF = clamp(segFrac - tries * stepFrac, 0.02, 0.98);
-          samplePostalAt(candF);
-          if (Number.isFinite(pv.xM) && Number.isFinite(pv.yM) && !has2DCollision(pv, true, true)) {
-            pv.segFrac = candF;
-            pv.yielding = true;
-            pv.braking = true;
-            pv.v = 0;
-            cleared = true;
-            break;
+      if (forceSnap) {
+        if (has2DCollision(pv, true, true)) {
+          let cleared = false;
+          for (let tries = 1; tries <= 6; tries++) {
+            const candDist = curDistM - tries * 4.5;
+            const cm = mapDistToSeg(candDist);
+            samplePostalAt(pv, cm.seg, cm.segFrac);
+            if (!has2DCollision(pv, true, true)) {
+              curDistM = ((candDist % totalLenM) + totalLenM) % totalLenM;
+              mapped = cm;
+              pv.roadId = cm.seg.id;
+              pv.segPts = cm.seg.pts;
+              pv.segFrac = cm.segFrac;
+              pv.frac = curDistM / Math.max(1, totalLenM);
+              curV = 0;
+              pv.v = 0;
+              pv.yielding = true;
+              pv.braking = true;
+              cleared = true;
+              break;
+            }
+          }
+          if (!cleared) {
+            pv.active = false;
           }
         }
-        if (!cleared) {
-          pv.yielding = true;
+      } else if (!isPaused && dtStep > 1e-4) {
+        const dtClamp = Math.min(0.25, dtStep);
+        if (isDwelling) {
+          curV = Math.max(0, curV - 3.5 * dtClamp);
+          pv.v = curV;
           pv.braking = true;
-          pv.v = 0;
-          pv.active = false;
+        } else {
+          let lagM = analyticalDistM - curDistM;
+          if (lagM < -totalLenM * 0.5) lagM += totalLenM;
+          if (lagM > totalLenM * 0.5) lagM -= totalLenM;
+          const vTarget = clamp(route.speedMps * clamp(1.0 + lagM * 0.012, 0.4, 1.25), 1.5, route.speedMps * 1.25);
+          const idm = compute2DForwardIDM(pv, vTarget, 2.0, 3.0, 6.5, 4.5, 1.25);
+          curV = idm.hardStop ? 0 : clamp(curV + idm.a * dtClamp, 0, vTarget);
+          const candDist = (((curDistM + curV * dtClamp) % totalLenM) + totalLenM) % totalLenM;
+          const cm = mapDistToSeg(candDist);
+          const origX = pv.xM;
+          const origY = pv.yM;
+          const origU = pv.u;
+          const origV = pv.vCoord;
+          const origTx = pv.txM;
+          const origTy = pv.tyM;
+          samplePostalAt(pv, cm.seg, cm.segFrac);
+          if (has2DCollision(pv, true, true)) {
+            pv.xM = origX;
+            pv.yM = origY;
+            pv.u = origU;
+            pv.vCoord = origV;
+            pv.txM = origTx;
+            pv.tyM = origTy;
+            curV = 0;
+            pv.v = 0;
+            pv.yielding = true;
+            pv.braking = true;
+            if (has2DCollision(pv, true, false)) {
+              pv.active = false;
+            }
+          } else {
+            curDistM = candDist;
+            mapped = cm;
+            pv.roadId = cm.seg.id;
+            pv.segPts = cm.seg.pts;
+            pv.segFrac = cm.segFrac;
+            pv.frac = curDistM / Math.max(1, totalLenM);
+            pv.v = curV;
+            pv.yielding = idm.yielding;
+            pv.braking = idm.a < -0.5 || curV < 0.2;
+          }
         }
       }
 
       if (pv.active) {
+        activeIds.add(route.id);
+        postalVehState.set(route.id, {
+          curDistM,
+          v: curV,
+          lastSecOfDay: secOfDay,
+          lastSimT: lastTargetT,
+          segIdx: mapped.segIdx,
+        });
         nextPostal.push(pv);
         spatialGrid.insert(pv.id, pv.xM, pv.yM, 0.5 * pv.lengthM + 1.5, 'veh', pv);
       }
     }
 
+    for (const k of postalVehState.keys()) {
+      if (!activeIds.has(k)) postalVehState.delete(k);
+    }
     postalVehicles = nextPostal;
   }
 
@@ -3358,9 +3670,30 @@ export function createTrafficSim(animData) {
     return null;
   }
 
+  function computePolylineLengthM(pts) {
+    if (!pts || pts.length < 2) return 100;
+    let total = 0;
+    const a = { xM: 0, yM: 0 };
+    const b = { xM: 0, yM: 0 };
+    uvToMeters(pts[0][0], pts[0][1], a);
+    for (let i = 1; i < pts.length; i++) {
+      uvToMeters(pts[i][0], pts[i][1], b);
+      total += Math.hypot(b.xM - a.xM, b.yM - a.yM);
+      a.xM = b.xM;
+      a.yM = b.yM;
+    }
+    return Math.max(10, total);
+  }
+
   function syncCitizenVehicles(activeCarTrips = [], activeBikeTrips = [], clockSnap = null) {
     const nextCars = [];
     const nextBikes = [];
+    const activeCarIds = new Set();
+
+    const isRewinding = !!(clockSnap && (clockSnap.isRewinding === true || (typeof clockSnap.speedMultiplier === 'number' && clockSnap.speedMultiplier < 0)));
+    const isPaused = !!(clockSnap && clockSnap.isPaused === true);
+    const isTimelapse = !!(clockSnap && clockSnap.isTimelapse === true);
+    const weekSec = clockSnap ? resolveTransitClockParams(clockSnap, lastTargetT, currentMode).weekSec : lastTargetT;
 
     // Clear stale previous-frame citizen vehicles before rebuilding spatialGrid
     citizenCars = [];
@@ -3375,10 +3708,58 @@ export function createTrafficSim(animData) {
         const trip = activeCarTrips[i];
         const ev = evaluateCitizenTripPos(trip);
         if (!ev) continue;
+        const id = trip.id || `citizen_car:${trip.citizenId || i}`;
         const rawIdx = typeof trip.colorIdx === 'number' ? Math.abs(Math.floor(trip.colorIdx)) : i;
         const safeColorIdx = SAFE_CITIZEN_CAR_COLORS[rawIdx % SAFE_CITIZEN_CAR_COLORS.length];
+        const pts = ev.pts;
+        const targetFrac = clamp(typeof trip.frac === 'number' && Number.isFinite(trip.frac) ? trip.frac : ev.frac, 0.001, 0.999);
+        const nominalSpeed = trip.isParked ? 0 : (typeof trip.speedMps === 'number' ? trip.speedMps : 8.5);
+
+        const prevSt = citizenCarState.get(id);
+        let dtStep = 0;
+        if (prevSt && typeof prevSt.lastSimT === 'number') {
+          dtStep = lastTargetT - prevSt.lastSimT;
+        }
+        const sameRoute = !!(prevSt && pts && prevSt.pts === pts);
+        const dClock = prevSt ? Math.abs(weekSec - prevSt.lastWeekSec) : 999;
+        const forceSnap = !prevSt
+          || !sameRoute
+          || !pts
+          || isRewinding
+          || isTimelapse
+          || dtStep < -0.05
+          || dtStep > 2.5
+          || dClock > 5.0;
+
+        let curFrac = targetFrac;
+        let curV = nominalSpeed * 0.7;
+        let routeLenM = (trip.route && typeof trip.route.totalLenM === 'number' && trip.route.totalLenM > 1)
+          ? trip.route.totalLenM
+          : (sameRoute ? prevSt.routeLenM : (pts ? computePolylineLengthM(pts) : 200));
+
+        if (!forceSnap && sameRoute) {
+          curFrac = prevSt.curFrac;
+          curV = prevSt.v;
+        }
+
+        const evalAtFrac = (f) => {
+          const out = { xM: 0, yM: 0, txM: 1, tyM: 0, u: 0.5, vCoord: 0.5 };
+          samplePtsMeters(pts, clamp(f, 0.001, 0.999), false, out);
+          const n = pts.length;
+          const i0 = Math.min(n - 2, Math.floor(clamp(f, 0.001, 0.999) * (n - 1)));
+          const d16 = pts[i0] && typeof pts[i0][3] === 'number' ? pts[i0][3] : ev.d16;
+          const pA = pts[i0];
+          const pB = pts[i0 + 1];
+          const headingRad = (pA && pB) ? Math.atan2(pB[1] - pA[1], pB[0] - pA[0]) : ev.headingRad;
+          return { u: out.u, vCoord: out.vCoord, xM: out.xM, yM: out.yM, txM: out.txM, tyM: out.tyM, headingRad, d16 };
+        };
+
+        const curPose = pts ? evalAtFrac(curFrac) : {
+          u: ev.u, vCoord: ev.v, xM: ev.xM, yM: ev.yM, txM: ev.txM, tyM: ev.tyM, headingRad: ev.headingRad, d16: ev.d16,
+        };
+
         const car = {
-          id: trip.id || `citizen_car:${trip.citizenId || i}`,
+          id,
           citizenId: trip.citizenId || null,
           name: trip.name || trip.label || 'Kilchberg Resident',
           label: trip.label || `${trip.name || 'Resident'} · Car`,
@@ -3392,45 +3773,123 @@ export function createTrafficSim(animData) {
           lengthM: 4.5,
           colorIdx: safeColorIdx,
           isParked: !!trip.isParked,
-          v: trip.isParked ? 0 : (typeof trip.speedMps === 'number' ? trip.speedMps : 7.0),
+          v: trip.isParked ? 0 : curV,
           braking: !!trip.isParked,
           yielding: false,
           blinker: 'none',
           headlightDim: 1.0,
           active: true,
-          u: ev.u,
-          vCoord: ev.v,
-          xM: ev.xM,
-          yM: ev.yM,
-          txM: ev.txM,
-          tyM: ev.tyM,
-          headingRad: ev.headingRad,
-          d16: ev.d16,
-          pts: ev.pts,
-          frac: ev.frac,
+          u: curPose.u,
+          vCoord: curPose.vCoord,
+          xM: curPose.xM,
+          yM: curPose.yM,
+          txM: curPose.txM,
+          tyM: curPose.tyM,
+          headingRad: curPose.headingRad,
+          d16: curPose.d16,
+          pts,
+          frac: curFrac,
         };
 
-        if (initialized && has2DCollision(car, true, true)) {
-          // Nudge back along heading to avoid vehicle/ped overlap
-          car.xM -= car.txM * 5.0;
-          car.yM -= car.tyM * 5.0;
-          const nudgedUv = metersToUv(car.xM, car.yM);
-          car.u = nudgedUv.u;
-          car.vCoord = nudgedUv.v;
-          car.yielding = true;
-          car.braking = true;
-          car.v = 0;
-          if (has2DCollision(car, true, true)) {
-            car.active = false;
+        if (initialized) {
+          if (forceSnap || !pts) {
+            if (has2DCollision(car, true, true)) {
+              let cleared = false;
+              if (pts) {
+                const stepF = 4.8 / Math.max(20, routeLenM);
+                for (let tries = 1; tries <= 6; tries++) {
+                  const candF = clamp(curFrac - tries * stepF, 0.001, 0.999);
+                  const cp = evalAtFrac(candF);
+                  car.u = cp.u; car.vCoord = cp.vCoord;
+                  car.xM = cp.xM; car.yM = cp.yM;
+                  car.txM = cp.txM; car.tyM = cp.tyM;
+                  car.headingRad = cp.headingRad; car.d16 = cp.d16;
+                  car.frac = candF;
+                  if (!has2DCollision(car, true, true)) {
+                    curFrac = candF;
+                    curV = 0;
+                    car.v = 0;
+                    car.yielding = true;
+                    car.braking = true;
+                    cleared = true;
+                    break;
+                  }
+                }
+              }
+              if (!cleared) {
+                car.active = false;
+              }
+            }
+          } else if (!isPaused && !trip.isParked && dtStep > 1e-4) {
+            const dtClamp = Math.min(0.25, dtStep);
+            // Smoothly pace toward targetFrac along route while obeying full 2D IDM car-following
+            const lagM = (targetFrac - curFrac) * routeLenM;
+            const vTarget = clamp(nominalSpeed * clamp(1.0 + lagM * 0.015, 0.35, 1.35), 1.5, nominalSpeed * 1.35);
+            const idm = compute2DForwardIDM(car, vTarget, 2.2, 3.0, 6.5, 4.5, 1.25);
+            curV = idm.hardStop ? 0 : clamp(curV + idm.a * dtClamp, 0, vTarget);
+            const candFrac = clamp(curFrac + (curV * dtClamp) / Math.max(10, routeLenM), 0.001, 0.999);
+            const candPose = evalAtFrac(candFrac);
+            const origPose = {
+              u: car.u, vCoord: car.vCoord, xM: car.xM, yM: car.yM, txM: car.txM, tyM: car.tyM, headingRad: car.headingRad, d16: car.d16,
+            };
+            car.u = candPose.u; car.vCoord = candPose.vCoord;
+            car.xM = candPose.xM; car.yM = candPose.yM;
+            car.txM = candPose.txM; car.tyM = candPose.tyM;
+            car.headingRad = candPose.headingRad; car.d16 = candPose.d16;
+            car.frac = candFrac;
+            if (has2DCollision(car, true, true)) {
+              // Hold smoothly at previous clear position instead of teleporting or popping invisible
+              car.u = origPose.u; car.vCoord = origPose.vCoord;
+              car.xM = origPose.xM; car.yM = origPose.yM;
+              car.txM = origPose.txM; car.tyM = origPose.tyM;
+              car.headingRad = origPose.headingRad; car.d16 = origPose.d16;
+              car.frac = curFrac;
+              curV = 0;
+              car.v = 0;
+              car.yielding = true;
+              car.braking = true;
+              // If an oncoming/crossing vehicle encroached onto our held spot, keep state & pause briefly
+              if (has2DCollision(car, true, false)) {
+                car.active = false;
+                activeCarIds.add(id);
+                citizenCarState.set(id, {
+                  curFrac,
+                  v: 0,
+                  lastWeekSec: weekSec,
+                  lastSimT: lastTargetT,
+                  routeLenM,
+                  pts,
+                });
+              }
+            } else {
+              curFrac = candFrac;
+              car.v = curV;
+              car.yielding = idm.yielding;
+              car.braking = idm.a < -0.5 || curV < 0.2;
+            }
           }
         }
+
         if (car.active) {
+          activeCarIds.add(id);
+          citizenCarState.set(id, {
+            curFrac,
+            v: curV,
+            lastWeekSec: weekSec,
+            lastSimT: lastTargetT,
+            routeLenM,
+            pts,
+          });
           nextCars.push(car);
           if (initialized) {
             spatialGrid.insert(car.id, car.xM, car.yM, 0.5 * car.lengthM + 1.5, 'veh', car);
           }
         }
       }
+    }
+
+    for (const k of citizenCarState.keys()) {
+      if (!activeCarIds.has(k)) citizenCarState.delete(k);
     }
 
     if (Array.isArray(activeBikeTrips)) {
@@ -4795,6 +5254,10 @@ export function createTrafficSim(animData) {
     externalPedestrians = Array.isArray(pedList) ? pedList : null;
   }
 
+  function setExternalVehicles(vehList) {
+    externalVehicles = Array.isArray(vehList) ? vehList : [];
+  }
+
   function setExternalCrosswalkState(cwId, occupied) {
     useExternalCrosswalks = true;
     externalCrosswalkMap.set(cwId, !!occupied);
@@ -4820,6 +5283,7 @@ export function createTrafficSim(animData) {
     setBusRouteSpecs,
     setPostalSpecs,
     setExternalPedestrians,
+    setExternalVehicles,
     syncCitizenVehicles,
     getBusTelemetry,
     getPostalTelemetry,
