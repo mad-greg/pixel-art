@@ -12,9 +12,9 @@
 
 import { computeSolarElevationDeg, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG } from '../living/clock.js';
 
-export const DEFAULT_TIMELAPSE_DURATION_SEC = 44;
+export const DEFAULT_TIMELAPSE_DURATION_SEC = 56;
 const MINUTES_PER_DAY = 1440;
-const LUT_MAX_SAMPLES = 2640;
+const LUT_MAX_SAMPLES = 3360;
 
 // Verified Kilchberg (ZH) landmarks from docs/data/kilchberg_interactive.json
 export const DIRECTOR_LANDMARKS = Object.freeze({
@@ -176,7 +176,7 @@ export function buildDirectedStoryboard(opts = {}) {
     : Math.max(fitZoom * 10, 2.5);
   // Direct CSS pixel-art zoom helper: keeps transit pans moderate (never tiny-island overview)
   // and close-up hero moments crisp & intimate (1.45x-1.95x native pixel art)
-  const minTransitZoom = Math.min(maxZoom * 0.45, Math.max(fitZoom * 3.0, 0.48));
+  const minTransitZoom = Math.min(maxZoom * 0.35, Math.max(fitZoom * 2.5, 0.28));
   const absZoom = (z) => clamp(z, minTransitZoom, maxZoom);
 
   const startU = (typeof opts.startU === 'number' && Number.isFinite(opts.startU)) ? clamp(opts.startU, 0.15, 0.85) : 0.515;
@@ -386,9 +386,9 @@ export function buildDirectedStoryboard(opts = {}) {
     ).primaryMode,
     vStart: 0,
     vEnd: openSpan,
-    weightSec: clamp(1.0 + openSpan / 280, 1.0, 1.9),
-    entryPose: { u: startU, v: startV, zoom: Math.max(startZoom, absZoom(0.68)) },
-    heroPose: { u: firstMidU, v: firstMidV, zoom: absZoom(0.62) },
+    weightSec: clamp(1.4 + openSpan / 260, 1.4, 2.2),
+    entryPose: { u: startU, v: startV, zoom: clamp(startZoom, absZoom(0.36), maxZoom) },
+    heroPose: { u: firstMidU, v: firstMidV, zoom: absZoom(0.38) },
   });
 
   let transitCounter = 0;
@@ -407,7 +407,7 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: ch.mode,
       vStart: ch.vStart,
       vEnd: beatVEnd,
-      weightSec: ch.weightSec,
+      weightSec: ch.weightSec * 1.28,
       entryPose: ch.entryPose,
       heroPose: ch.heroPose,
       anchorMin: ch.anchorMin,
@@ -415,13 +415,13 @@ export function buildDirectedStoryboard(opts = {}) {
 
     if (nextCh && !absorbTinyGap && gapToNext >= 12) {
       transitCounter++;
-      // Pull back only moderately (0.56x-0.68x) and pan directly toward the next scene
-      const u1 = ch.heroPose.u + (nextCh.entryPose.u - ch.heroPose.u) * 0.35;
-      const v1 = ch.heroPose.v + (nextCh.entryPose.v - ch.heroPose.v) * 0.35;
-      const u2 = ch.heroPose.u + (nextCh.entryPose.u - ch.heroPose.u) * 0.72;
-      const v2 = ch.heroPose.v + (nextCh.entryPose.v - ch.heroPose.v) * 0.72;
-      const hopDist = Math.hypot(nextCh.entryPose.u - ch.heroPose.u, nextCh.entryPose.v - ch.heroPose.v);
-      const cruiseZoom = absZoom(hopDist > 0.30 ? 0.56 : 0.68);
+      // Pull back calmly to 0.32x-0.40x (comfortable aerial altitude) before panning to next scene
+      const u1 = ch.heroPose.u + (nextCh.heroPose.u - ch.heroPose.u) * 0.22;
+      const v1 = ch.heroPose.v + (nextCh.heroPose.v - ch.heroPose.v) * 0.22;
+      const u2 = ch.heroPose.u + (nextCh.heroPose.u - ch.heroPose.u) * 0.78;
+      const v2 = ch.heroPose.v + (nextCh.heroPose.v - ch.heroPose.v) * 0.78;
+      const hopDist = Math.hypot(nextCh.heroPose.u - ch.heroPose.u, nextCh.heroPose.v - ch.heroPose.v);
+      const cruiseZoom = absZoom(hopDist > 0.28 ? 0.32 : 0.40);
       rawBeats.push({
         id: `hyperlapse_${transitCounter}`,
         label: `Hyperlapse · Panning to ${nextCh.shortName}`,
@@ -430,9 +430,9 @@ export function buildDirectedStoryboard(opts = {}) {
         mode: nextCh.mode,
         vStart: ch.vEnd,
         vEnd: nextCh.vStart,
-        weightSec: clamp(0.85 + gapToNext / 260, 0.85, 1.85),
+        weightSec: clamp(1.35 + gapToNext / 240, 1.35, 2.3),
         entryPose: { u: clamp(u1, 0.14, 0.86), v: clamp(v1, 0.14, 0.86), zoom: cruiseZoom },
-        heroPose: { u: clamp(u2, 0.14, 0.86), v: clamp(v2, 0.14, 0.86), zoom: absZoom(0.76) },
+        heroPose: { u: clamp(u2, 0.14, 0.86), v: clamp(v2, 0.14, 0.86), zoom: cruiseZoom },
       });
     }
   }
@@ -448,9 +448,9 @@ export function buildDirectedStoryboard(opts = {}) {
     mode: rawBeats[0].mode,
     vStart: lastChEnd,
     vEnd: MINUTES_PER_DAY,
-    weightSec: clamp(1.2 + closeSpan / 280, 1.2, 2.0),
-    entryPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(1.20) },
-    heroPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.95) },
+    weightSec: clamp(1.4 + closeSpan / 260, 1.4, 2.2),
+    entryPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(1.15) },
+    heroPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.85) },
   });
 
   // Allocate real-time beat durations summing to durationSec and exact integer sample ranges
@@ -480,22 +480,43 @@ export function buildDirectedStoryboard(opts = {}) {
     });
   }
 
-  // Build camera spline control knots (one at beat start, one at beat hero peak, plus final endpoint)
+  // Build camera control knots with explicit calm HOLD plateaus on every slowmo highlight:
+  // arrive smoothly -> stay steady on the scene -> pull out calmly -> pan -> dive into next scene
   const knots = [];
   for (let i = 0; i < beats.length; i++) {
     const b = beats[i];
-    const midT = b.startSec + (b.endSec - b.startSec) * 0.62;
-    knots.push({ t: b.startSec, u: b.entryPose.u, v: b.entryPose.v, logZ: Math.log(b.entryPose.zoom) });
-    knots.push({ t: midT, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
+    const bDur = Math.max(1e-4, b.endSec - b.startSec);
+    if (b.shape === 'slowmo') {
+      // Dive cleanly into heroPose by 18%, then HOLD rock-steady from 18% to 84%
+      const holdStart = b.startSec + bDur * 0.18;
+      const holdEnd = b.startSec + bDur * 0.84;
+      knots.push({ t: holdStart, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
+      knots.push({ t: holdEnd, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
+    } else if (b.shape === 'opening') {
+      knots.push({ t: b.startSec, u: b.entryPose.u, v: b.entryPose.v, logZ: Math.log(b.entryPose.zoom) });
+      knots.push({ t: b.startSec + bDur * 0.65, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
+    } else if (b.shape === 'closing') {
+      knots.push({ t: b.startSec + bDur * 0.35, u: b.entryPose.u, v: b.entryPose.v, logZ: Math.log(b.entryPose.zoom) });
+      knots.push({ t: b.endSec, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
+    } else {
+      // Hyperlapse pan: pull out smoothly by 26%, glide steadily at cruiseZoom until 78%
+      const panStart = b.startSec + bDur * 0.26;
+      const panEnd = b.startSec + bDur * 0.78;
+      knots.push({ t: panStart, u: b.entryPose.u, v: b.entryPose.v, logZ: Math.log(b.entryPose.zoom) });
+      knots.push({ t: panEnd, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
+    }
   }
   const lastBeat = beats[beats.length - 1];
-  knots.push({
-    t: durationSec,
-    u: lastBeat.heroPose.u,
-    v: lastBeat.heroPose.v,
-    logZ: Math.log(lastBeat.heroPose.zoom),
-  });
+  if (knots.length === 0 || knots[knots.length - 1].t < durationSec) {
+    knots.push({
+      t: durationSec,
+      u: lastBeat.heroPose.u,
+      v: lastBeat.heroPose.v,
+      logZ: Math.log(lastBeat.heroPose.zoom),
+    });
+  }
 
+  // Zero-overshoot quintic smootherstep camera evaluator (eliminates Catmull-Rom whip/dizziness)
   function evalCameraAt(tSec) {
     if (tSec <= knots[0].t) {
       return { u: knots[0].u, v: knots[0].v, zoom: Math.exp(knots[0].logZ) };
@@ -511,15 +532,14 @@ export function buildDirectedStoryboard(opts = {}) {
         break;
       }
     }
-    const k0 = knots[Math.max(0, idx - 1)];
     const k1 = knots[idx];
-    const k2 = knots[Math.min(lastIdx, idx + 1)];
-    const k3 = knots[Math.min(lastIdx, idx + 2)];
+    const k2 = knots[idx + 1];
     const span = Math.max(1e-6, k2.t - k1.t);
-    const localT = clamp((tSec - k1.t) / span, 0, 1);
-    const u = clamp(catmullRom(k0.u, k1.u, k2.u, k3.u, localT), 0.12, 0.88);
-    const v = clamp(catmullRom(k0.v, k1.v, k2.v, k3.v, localT), 0.12, 0.88);
-    const logZ = catmullRom(k0.logZ, k1.logZ, k2.logZ, k3.logZ, localT);
+    const x = clamp((tSec - k1.t) / span, 0, 1);
+    const s = x * x * x * (x * (x * 6 - 15) + 10);
+    const u = clamp(k1.u + (k2.u - k1.u) * s, 0.12, 0.88);
+    const v = clamp(k1.v + (k2.v - k1.v) * s, 0.12, 0.88);
+    const logZ = k1.logZ + (k2.logZ - k1.logZ) * s;
     const zoom = clamp(Math.exp(logZ), fitZoom, maxZoom);
     return { u, v, zoom };
   }
@@ -540,9 +560,9 @@ export function buildDirectedStoryboard(opts = {}) {
       const u = j / n;
       let w = 1.0;
       if (b.shape === 'slowmo') {
-        w = 1.0 - 0.34 * Math.sin(Math.PI * u);
+        w = 1.0 - 0.55 * Math.sin(Math.PI * u);
       } else if (b.shape === 'sweep') {
-        w = 0.68 + 0.64 * Math.sin(Math.PI * u);
+        w = 0.65 + 0.70 * Math.sin(Math.PI * u);
       } else if (b.shape === 'opening') {
         w = 0.45 + 0.55 * smoothstep(0, 0.5, u);
       } else if (b.shape === 'closing') {
