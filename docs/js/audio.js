@@ -218,6 +218,12 @@ function safeSetTarget(param, value, time, tc) {
   }
 }
 
+function safeSetPan(panner, value, time, tc) {
+  if (!panner || !panner.pan) return;
+  const clamped = Number.isFinite(value) ? clamp(value, -0.85, 0.85) : 0;
+  safeSetTarget(panner.pan, clamped, time, tc);
+}
+
 /**
  * Build seamlessly loopable deterministic pink & brown noise buffers.
  */
@@ -1803,7 +1809,7 @@ export function createAudioEngine(options = {}) {
     safeSetTarget(ch.gain && ch.gain.gain, targetGain, now, 0.18);
     safeSetTarget(ch.lpf && ch.lpf.frequency, targetHz, now, 0.20);
     if (ch.panner) {
-      safeSetTarget(ch.panner.pan, clamp(pan, -0.85, 0.85), now, 0.16);
+      safeSetPan(ch.panner, pan, now, 0.16);
     }
   }
 
@@ -2426,14 +2432,14 @@ export function createAudioEngine(options = {}) {
 
     const nightTrafficMul = isNight ? 0.52 : clamp(diurnalTraffic, 0.45, 1.12);
     const mwFinalLvl = Math.min(1.0, Math.sqrt(mwSumLvl)) * nightTrafficMul;
-    const mwPan = bestMwCar.level > 0.001 ? (mwPanSum / Math.max(0.001, Math.sqrt(mwSumLvl))) : ridgePan;
+    const mwPan = bestMwCar.level > 0.001 ? clamp(mwPanSum / Math.max(0.001, Math.sqrt(mwSumLvl)), -0.85, 0.85) : ridgePan;
     const townFinalLvl = Math.min(1.0, Math.sqrt(townSumLvl)) * nightTrafficMul;
-    const townPan = bestTownCar.level > 0.001 ? (townPanSum / Math.max(0.001, Math.sqrt(townSumLvl))) : 0;
+    const townPan = bestTownCar.level > 0.001 ? clamp(townPanSum / Math.max(0.001, Math.sqrt(townSumLvl)), -0.85, 0.85) : 0;
 
     // Wet-road tyre spray combines town & motorway traffic with weather wetness
     const wetRoadActivity = Math.max(townFinalLvl, mwFinalLvl * 0.85, bestBus.level * 0.7);
     const wetTyreLevel = clamp(wetness * wetRoadActivity, 0, 1);
-    const wetTyrePan = townFinalLvl >= mwFinalLvl ? townPan : mwPan;
+    const wetTyrePan = clamp(townFinalLvl >= mwFinalLvl ? townPan : mwPan, -0.85, 0.85);
 
     // ── Telemetry: activeLayers ─────────────────────────────────────────────
     const nextLayers = [];
@@ -2478,7 +2484,7 @@ export function createAudioEngine(options = {}) {
       const tWhooshHz = clamp(440 + dopplerShift * 165 + trainSpeedFactor * 150, 210, 880);
       safeSetTarget(proceduralNodes.trainWhooshGain && proceduralNodes.trainWhooshGain.gain, tWhooshGain, now, 0.14);
       safeSetTarget(proceduralNodes.trainWhooshFilter && proceduralNodes.trainWhooshFilter.frequency, tWhooshHz, now, 0.12);
-      if (proceduralNodes.trainPanner) safeSetTarget(proceduralNodes.trainPanner.pan, trainPan, now, 0.14);
+      safeSetPan(proceduralNodes.trainPanner, trainPan, now, 0.14);
 
       const tClackGain = Math.max(0.0001, trainProximity * trainSpeedFactor * 0.078 * railTrim);
       safeSetTarget(proceduralNodes.trainClackGain && proceduralNodes.trainClackGain.gain, tClackGain, now, 0.14);
@@ -2488,21 +2494,21 @@ export function createAudioEngine(options = {}) {
 
       const tBrakeGain = Math.max(0.0001, (trainBraking ? trainProximity * 0.052 * railTrim : 0.0001));
       safeSetTarget(proceduralNodes.trainBrakeGain && proceduralNodes.trainBrakeGain.gain, tBrakeGain, now, 0.15);
-      if (proceduralNodes.trainBrakePanner) safeSetTarget(proceduralNodes.trainBrakePanner.pan, trainPan, now, 0.15);
+      safeSetPan(proceduralNodes.trainBrakePanner, trainPan, now, 0.15);
 
       // Distant A3 motorway ridge hum
       const ridgeGain = Math.max(0.0001, ridgeProximity * diurnalTraffic * (0.068 + 0.025 * wetness) * trafficTrim);
       const ridgeHz = clamp(180 + diurnalTraffic * 95 + wetness * 110, 160, 380);
       safeSetTarget(proceduralNodes.ridgeHumGain && proceduralNodes.ridgeHumGain.gain, ridgeGain, now, 0.28);
       safeSetTarget(proceduralNodes.ridgeHumFilter && proceduralNodes.ridgeHumFilter.frequency, ridgeHz, now, 0.28);
-      if (proceduralNodes.ridgeHumPanner) safeSetTarget(proceduralNodes.ridgeHumPanner.pan, ridgePan, now, 0.24);
+      safeSetPan(proceduralNodes.ridgeHumPanner, ridgePan, now, 0.24);
 
       // Wet-road car tyre spray
       const wetGain = Math.max(0.0001, wetTyreLevel * 0.092 * trafficTrim);
       const wetHz = clamp(1150 + wetness * 580, 1000, 1850);
       safeSetTarget(proceduralNodes.wetTyresGain && proceduralNodes.wetTyresGain.gain, wetGain, now, 0.22);
       safeSetTarget(proceduralNodes.wetTyresFilter && proceduralNodes.wetTyresFilter.frequency, wetHz, now, 0.22);
-      if (proceduralNodes.wetTyresPanner) safeSetTarget(proceduralNodes.wetTyresPanner.pan, wetTyrePan, now, 0.18);
+      safeSetPan(proceduralNodes.wetTyresPanner, wetTyrePan, now, 0.18);
 
       // Rain patter & soft snow hush
       const isRain = weatherCondition === 'rain';
@@ -2522,27 +2528,27 @@ export function createAudioEngine(options = {}) {
       const foliageHz = season === 'autumn' ? 1120 : (season === 'winter' ? 680 : 920);
       safeSetTarget(proceduralNodes.foliageFilter && proceduralNodes.foliageFilter.frequency, foliageHz, now, 0.28);
       safeSetTarget(proceduralNodes.foliageGain && proceduralNodes.foliageGain.gain, foliageTarget, now, 0.26);
-      if (proceduralNodes.foliagePanner) safeSetTarget(proceduralNodes.foliagePanner.pan, bestWoodland.pan, now, 0.22);
+      safeSetPan(proceduralNodes.foliagePanner, bestWoodland.pan, now, 0.22);
 
       // Lake shore-lapping + boat wake wash
       const lakeTarget = Math.max(0.0001, clamp(lakeProximity * windWaveBoost + boatWakeEnergy * 0.45, 0, 1.2) * 0.088 * lakeTrim);
       const lakeCutHz = clamp(320 + windSpeedKmh * 4.0 + boatWakeEnergy * 210, 260, 620);
       safeSetTarget(proceduralNodes.lakeFilter && proceduralNodes.lakeFilter.frequency, lakeCutHz, now, 0.24);
       safeSetTarget(proceduralNodes.lakeGain && proceduralNodes.lakeGain.gain, lakeTarget, now, 0.22);
-      if (proceduralNodes.lakePanner) safeSetTarget(proceduralNodes.lakePanner.pan, bestWave.pan || 0.25, now, 0.20);
+      safeSetPan(proceduralNodes.lakePanner, bestWave.pan || 0.25, now, 0.20);
 
       // Crowd / Lindt Plaza / Schoolyard Recess bed
       const crowdTarget = Math.max(0.0001, bestCrowd.level * 0.062 * natureTrim);
       safeSetTarget(proceduralNodes.crowdF1 && proceduralNodes.crowdF1.frequency, bestCrowd.f1, now, 0.26);
       safeSetTarget(proceduralNodes.crowdF2 && proceduralNodes.crowdF2.frequency, bestCrowd.f2, now, 0.26);
       safeSetTarget(proceduralNodes.crowdGain && proceduralNodes.crowdGain.gain, crowdTarget, now, 0.24);
-      if (proceduralNodes.crowdPanner) safeSetTarget(proceduralNodes.crowdPanner.pan, clamp(bestCrowd.pan, -0.85, 0.85), now, 0.20);
+      safeSetPan(proceduralNodes.crowdPanner, bestCrowd.pan, now, 0.20);
 
       // Soccer pitch turf bed
       const soccerBedTarget = Math.max(0.0001, bestSoccer.level * 0.038 * natureTrim);
       safeSetTarget(proceduralNodes.soccerGain && proceduralNodes.soccerGain.gain, soccerBedTarget, now, 0.20);
       safeSetTarget(proceduralNodes.soccerFilter && proceduralNodes.soccerFilter.frequency, 480 + bestSoccer.brightness * 380, now, 0.22);
-      if (proceduralNodes.soccerPanner) safeSetTarget(proceduralNodes.soccerPanner.pan, clamp(bestSoccer.pan, -0.85, 0.85), now, 0.16);
+      safeSetPan(proceduralNodes.soccerPanner, bestSoccer.pan, now, 0.16);
 
       // ── Deterministic One-Shot Schedulers (suppressed on jump/pause/fast-forward) ──
       if (!oneShotsSuppressed) {
