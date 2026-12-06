@@ -6,6 +6,7 @@
 import { createShorelinePlugin } from './shoreline.js?v=16.0';
 import { createVesselsPlugin } from './vessels.js?v=16.0';
 import { createWildlifePlugin } from './wildlife.js?v=16.0';
+import { createWildlifeLandPlugin } from './wildlife_land.js?v=16.0';
 import { createSeebadPlugin } from './seebad.js?v=16.0';
 import { createTrafficPlugin } from './traffic.js?v=16.0';
 import { createSportsPlugin } from './sports.js?v=16.0';
@@ -30,6 +31,7 @@ export function registerDefaultPlugins(engine) {
     createShorelinePlugin(),       // 10
     createVesselsPlugin(),         // 20
     createWildlifePlugin(),        // 25
+    createWildlifeLandPlugin(),    // 26
     createSeebadPlugin(),          // 28
     createTrafficPlugin(),         // 30
     createSportsPlugin(),          // 32

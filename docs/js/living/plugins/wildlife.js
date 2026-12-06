@@ -1,24 +1,29 @@
 /**
- * Swiss & Lake Zurich Wildlife & Micro-Nature Plugin (Kilchberg v15.0).
+ * Swiss & Lake Zurich Wildlife & Micro-Nature Plugin (Kilchberg v16.0).
  *
  * Layers:
  *   - 'water'    (isWaterUV-strict):
- *       * Mute Swans (Höckerschwan) + 1–2 trailing fluffy cygnets + foraging head-dip + V-ripples
- *       * Mallard duck pairs (Stockente) with periodic tip-up diving ripples + V-ripples
- *       * Wading Grey Heron (Graureiher) stalking the Morfanlage / Sulzergut reed edge
+ *       * Mute Swans (Höckerschwan) + seasonal cygnets + foraging head-dip + V-ripples
+ *       * Mallard duck pairs (Stockente) + spring trailing golden ducklings + tip-up dabbling
+ *       * Great Crested Grebes (Haubentaucher) with full dive -> submerged -> resurface splash cycle
+ *       * Eurasian Coots (Blässhuhn) with bobbing head & white frontal shield (larger winter rafts)
+ *       * Great Cormorants (Kormoran) perched on Lake Zurich buoys & pilings with wing-drying spread
+ *       * Wading Grey Herons (Graureiher) stalking Morfanlage, Sulzergut & Horn reed shallows
+ *       * Fish Jumps (Egli / Felchen) arcing out of Lake Zurich with splash droplets & ripples
  *   - 'ground_y' (depthMasked: true, extraVertPx: 2.0):
  *       * Stockengut horned Rhätisches Grauvieh cattle with tail flick & grazing head-bob
  *   - 'air':
- *       * Gliding Lake Gulls (Lachmöwe)
- *       * Darting Barn Swallows (Rauchschwalben) skimming meadows & shoreline
- *       * Soaring Red Kites (Rotmilan) with forked rufous tail & ground shadow
+ *       * Gliding Lake Gulls (Lachmöwe) + dynamic boat-following gulls wheeling behind vessel wakes
+ *       * Darting Barn Swallows (Rauchschwalbe) skimming meadows & shoreline (spring–autumn)
+ *       * Screaming Common Swifts (Mauersegler) scythe-winged parties over village roofs (spring–summer)
+ *       * Soaring Red Kites (Rotmilan) & Common Buzzards (Mäusebussard) over Kilchberg ridge
+ *       * Autumn Starling Murmurations (Starenschwarm) billowing over lakeside reeds & vineyards
  *       * Bell-triggered flocking church pigeons (Stadttauben) circling Reformierte Kirche belfry
- *       * Dawn & dusk occasional V-formation bird flocks (suppressed in heavy rain/snow)
- *       * Seasonal drifting autumn leaves (Oct–Nov / autumn), spring blossoms (April / spring),
- *         and warm summer night fireflies near Kilchberg woods & lakeside reeds
+ *       * Dawn & dusk V-formation bird flocks (suppressed in heavy rain/snow)
+ *       * Seasonal drifting autumn leaves, spring blossoms, and warm summer/June night fireflies
  *
- * 100% deterministic (seeded PRNG only, zero non-deterministic RNG), pre-allocated typed pools, viewport-culled.
- * All major wildlife is inspectable via getInspectables().
+ * 100% deterministic (seeded PRNG only, zero Math.random), pre-allocated typed pools, viewport-culled.
+ * Emits spatial audio signals for `sound` worker: birds, waterfowl (with species), swifts, cattle.
  */
 
 import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=16.0';
@@ -35,18 +40,58 @@ const SWAN_LOOPS = [
   { id: 'swan:sulzergut', cu: 0.6960, cv: 0.5370, ru: 0.0040, rv: 0.0034, spd: 0.054, ph: 3.1, cygnets: 1 },
 ];
 
-// Calibrated realistic mallard duck cruising speed (0.55–0.75 m/s)
+// Mallard duck pairs (Stockente) — spring brings trailing golden ducklings
 const DUCK_PAIRS = [
-  { id: 'duck:schooren', cu: 0.5160, cv: 0.6540, ru: 0.0028, rv: 0.0024, spd: 0.072, ph: 0.4 },
-  { id: 'duck:bendlikon', cu: 0.6380, cv: 0.5650, ru: 0.0026, rv: 0.0022, spd: 0.068, ph: 2.2 },
-  { id: 'duck:morfanlage', cu: 0.7700, cv: 0.4700, ru: 0.0030, rv: 0.0025, spd: 0.064, ph: 4.1 },
+  { id: 'duck:schooren', cu: 0.5160, cv: 0.6540, ru: 0.0028, rv: 0.0024, spd: 0.072, ph: 0.4, ducklings: 4 },
+  { id: 'duck:bendlikon', cu: 0.6380, cv: 0.5650, ru: 0.0026, rv: 0.0022, spd: 0.068, ph: 2.2, ducklings: 3 },
+  { id: 'duck:morfanlage', cu: 0.7700, cv: 0.4700, ru: 0.0030, rv: 0.0025, spd: 0.064, ph: 4.1, ducklings: 4 },
+  { id: 'duck:sulzergut', cu: 0.3460, cv: 0.8020, ru: 0.0024, rv: 0.0020, spd: 0.066, ph: 1.1, ducklings: 3 },
+  { id: 'duck:horn', cu: 0.8610, cv: 0.3580, ru: 0.0025, rv: 0.0021, spd: 0.070, ph: 5.0, ducklings: 0 },
 ];
 
-const HERON_SPOT = {
-  id: 'heron:morfanlage',
-  u: 0.6905,
-  v: 0.5210,
-};
+// Great Crested Grebes (Haubentaucher) — iconic Lake Zurich diving waterbirds
+const GREBE_LOOPS = [
+  { id: 'grebe:bendlikon', cu: 0.6180, cv: 0.5920, ru: 0.0045, rv: 0.0035, spd: 0.062, ph: 0.2, divePeriod: 19.0, diveOff: 0.0 },
+  { id: 'grebe:seebad', cu: 0.4560, cv: 0.7280, ru: 0.0042, rv: 0.0032, spd: 0.058, ph: 2.1, divePeriod: 22.0, diveOff: 6.5 },
+  { id: 'grebe:horn', cu: 0.8650, cv: 0.3650, ru: 0.0040, rv: 0.0030, spd: 0.064, ph: 4.3, divePeriod: 20.5, diveOff: 12.0 },
+  { id: 'grebe:sulzergut', cu: 0.3520, cv: 0.8050, ru: 0.0038, rv: 0.0030, spd: 0.060, ph: 1.3, divePeriod: 24.0, diveOff: 3.5 },
+];
+
+// Eurasian Coots (Blässhuhn) — year-round, larger rafts in winter on Lake Zurich
+const COOT_SPOTS = [
+  { id: 'coot:schooren_1', cu: 0.5020, cv: 0.6580, ru: 0.0024, rv: 0.0020, spd: 0.076, ph: 0.5, winterOnly: false },
+  { id: 'coot:morfanlage_1', cu: 0.6820, cv: 0.5150, ru: 0.0026, rv: 0.0022, spd: 0.072, ph: 1.9, winterOnly: false },
+  { id: 'coot:sulzergut_1', cu: 0.3400, cv: 0.7980, ru: 0.0022, rv: 0.0019, spd: 0.078, ph: 3.2, winterOnly: false },
+  { id: 'coot:seebad_1', cu: 0.4320, cv: 0.7350, ru: 0.0025, rv: 0.0021, spd: 0.074, ph: 4.7, winterOnly: false },
+  { id: 'coot:bendlikon_1', cu: 0.6060, cv: 0.5880, ru: 0.0023, rv: 0.0019, spd: 0.080, ph: 2.5, winterOnly: false },
+  // Extra winter coot visitors (Lake Zurich winter raft)
+  { id: 'coot:winter_1', cu: 0.5050, cv: 0.6610, ru: 0.0028, rv: 0.0022, spd: 0.070, ph: 0.9, winterOnly: true },
+  { id: 'coot:winter_2', cu: 0.6860, cv: 0.5180, ru: 0.0025, rv: 0.0021, spd: 0.075, ph: 2.8, winterOnly: true },
+  { id: 'coot:winter_3', cu: 0.4360, cv: 0.7390, ru: 0.0026, rv: 0.0022, spd: 0.068, ph: 5.1, winterOnly: true },
+];
+
+// Great Cormorants (Kormoran) perched on Lake Zurich navigation buoys / wooden pilings
+const CORMORANT_BUOYS = [
+  { id: 'cormorant:bendlikon', u: 0.6080, v: 0.5850, kind: 'buoy', ph: 0.3, label: 'Bendlikon Buoy' },
+  { id: 'cormorant:seebad', u: 0.4350, v: 0.7260, kind: 'piling', ph: 1.9, label: 'Seebad Piling' },
+  { id: 'cormorant:horn', u: 0.8620, v: 0.3550, kind: 'buoy', ph: 3.4, label: 'Horn / Mönchhof Buoy' },
+  { id: 'cormorant:sulzergut', u: 0.3450, v: 0.7950, kind: 'piling', ph: 4.8, label: 'Sulzergut Piling' },
+];
+
+// Wading Grey Herons (Graureiher) stalking Lake Zurich reed edges
+const HERON_SPOTS = [
+  { id: 'heron:morfanlage', u: 0.6905, v: 0.5210, ph: 0.0, loc: 'Morfanlage / Sulzergut' },
+  { id: 'heron:sulzergut', u: 0.3340, v: 0.7950, ph: 2.1, loc: 'Sulzergut Reed Shallows' },
+  { id: 'heron:horn', u: 0.8540, v: 0.3480, ph: 4.3, loc: 'Mönchhof / Horn Shore' },
+];
+
+// Fish Jumps (Egli / Felchen) in Lake Zurich open water
+const FISH_JUMP_ZONES = [
+  { id: 'fish:bendlikon', u: 0.6250, v: 0.6050, period: 13.5, off: 1.2 },
+  { id: 'fish:seebad', u: 0.4650, v: 0.7420, period: 16.0, off: 5.8 },
+  { id: 'fish:morfanlage', u: 0.7150, v: 0.5050, period: 14.5, off: 9.4 },
+  { id: 'fish:sulzergut', u: 0.3560, v: 0.8090, period: 17.5, off: 3.1 },
+];
 
 const COW_OFFSETS = [
   [0.0094, -0.0233],
@@ -69,6 +114,12 @@ const RED_KITES = [
   { id: 'kite:ridge_west', cu: 0.315, cv: 0.305, ru: 0.022, rv: 0.013, spd: 0.14, ph: 3.6 },
 ];
 
+// Common Buzzards (Mäusebussard) soaring on ridge thermals
+const BUZZARDS = [
+  { id: 'buzzard:stockengut', cu: 0.525, cv: 0.205, ru: 0.020, rv: 0.012, spd: 0.125, ph: 1.4 },
+  { id: 'buzzard:nidelbad', cu: 0.210, cv: 0.330, ru: 0.019, rv: 0.011, spd: 0.135, ph: 4.5 },
+];
+
 // Calibrated realistic foraging barn swallow speed (~11 m/s)
 const SWALLOW_LOOPS = [
   { id: 'swallow:meadow_1', cu: 0.528, cv: 0.215, ru: 0.014, rv: 0.009, spd: 0.24, ph: 0.4 },
@@ -76,6 +127,20 @@ const SWALLOW_LOOPS = [
   { id: 'swallow:shore_1', cu: 0.585, cv: 0.562, ru: 0.015, rv: 0.008, spd: 0.24, ph: 1.1 },
   { id: 'swallow:shore_2', cu: 0.452, cv: 0.695, ru: 0.013, rv: 0.009, spd: 0.22, ph: 4.0 },
 ];
+
+// Common Swifts (Mauersegler) — fast crescent-winged summer roof-level screaming parties
+const SWIFT_PARTIES = [
+  { id: 'swift:kirche', cu: 0.295, cv: 0.320, ru: 0.016, rv: 0.010, spd: 0.42, ph: 0.0, count: 4 },
+  { id: 'swift:bahnhof', cu: 0.558, cv: 0.498, ru: 0.018, rv: 0.011, spd: 0.45, ph: 1.7, count: 4 },
+  { id: 'swift:gemeindehaus', cu: 0.560, cv: 0.372, ru: 0.015, rv: 0.009, spd: 0.40, ph: 3.3, count: 3 },
+];
+
+// Autumn Starling Murmuration (Starenschwarm) over lakeside reeds & vineyards
+const MURMURATION_CENTERS = [
+  { id: 'murmuration:morfanlage', cu: 0.675, cv: 0.485, ru: 0.022, rv: 0.013, ph: 0.0 },
+  { id: 'murmuration:schlimberg', cu: 0.445, cv: 0.430, ru: 0.020, rv: 0.012, ph: 2.6 },
+];
+const MURMURATION_BIRDS = 40;
 
 // Authentic Kilchberg park & tree canopy zones for drifting autumn leaves
 const AUTUMN_LEAF_ZONES = [
@@ -105,7 +170,7 @@ const SPRING_BLOSSOM_ZONES = [
 const SPRING_BLOSSOM_COLORS = ['#ffd6e5', '#fff2f7', '#f8b4cc', '#ffffff'];
 const BLOSSOM_COUNT = 63;
 
-// Lakeside reeds & woodland edge zones for warm summer night fireflies (distinct from atmosphere.js groves)
+// Lakeside reeds & woodland edge zones for warm summer/June night fireflies
 const SUMMER_FIREFLY_ZONES = [
   [0.669, 0.500], // Morfanlage reeds
   [0.322, 0.794], // Sulzergut Park/reeds
@@ -116,13 +181,13 @@ const SUMMER_FIREFLY_ZONES = [
   [0.452, 0.662], // Navillepark shore
 ];
 const SUMMER_FIREFLY_COLORS = ['#d8ff72', '#b8f55a', '#eefc8a'];
-const FIREFLY_COUNT = 42;
+const FIREFLY_COUNT = 56;
 
 // Dawn (05:30–08:00) & Dusk (18:00–20:30) occasional V-formation bird flock corridors
-const DAWN_START_SEC = 5.5 * 3600; // 19800
-const DAWN_END_SEC = 8.0 * 3600;   // 28800
-const DUSK_START_SEC = 18.0 * 3600; // 64800
-const DUSK_END_SEC = 20.5 * 3600;   // 73800
+const DAWN_START_SEC = 5.5 * 3600;
+const DAWN_END_SEC = 8.0 * 3600;
+const DUSK_START_SEC = 18.0 * 3600;
+const DUSK_END_SEC = 20.5 * 3600;
 
 const BIRD_FLOCK_SLOTS = [
   { id: 'flock:lake_shore', u0: 0.22, v0: 0.84, u1: 0.88, v1: 0.28, period: 48, activeDur: 34, phaseOff: 0, birds: 7 },
@@ -131,9 +196,9 @@ const BIRD_FLOCK_SLOTS = [
   { id: 'flock:morfanlage_arc', u0: 0.44, v0: 0.72, u1: 0.92, v1: 0.24, period: 52, activeDur: 36, phaseOff: 41, birds: 6 },
 ];
 
-// Pre-allocated deterministic particle pools (zero per-frame heap allocation)
+// Pre-allocated deterministic particle & murmuration pools (zero per-frame heap allocation)
 const SEASONAL_POOLS = (() => {
-  const rng = createRng('kilchberg:wildlife:micro-nature:v15');
+  const rng = createRng('kilchberg:wildlife:micro-nature:v16');
 
   const leafBaseU = new Float32Array(LEAF_COUNT);
   const leafBaseV = new Float32Array(LEAF_COUNT);
@@ -193,6 +258,19 @@ const SEASONAL_POOLS = (() => {
     ffColorIdx[i] = i % SUMMER_FIREFLY_COLORS.length;
   }
 
+  // Pre-allocated starling murmuration per-bird offsets (2 flocks x 40 birds)
+  const totalMurm = MURMURATION_CENTERS.length * MURMURATION_BIRDS;
+  const murmPhase = new Float32Array(totalMurm);
+  const murmSpreadU = new Float32Array(totalMurm);
+  const murmSpreadV = new Float32Array(totalMurm);
+  const murmLag = new Float32Array(totalMurm);
+  for (let i = 0; i < totalMurm; i++) {
+    murmPhase[i] = rng.range(0, Math.PI * 2);
+    murmSpreadU[i] = rng.range(-0.0075, 0.0075);
+    murmSpreadV[i] = rng.range(-0.0048, 0.0048);
+    murmLag[i] = rng.range(0.0, 0.85);
+  }
+
   // Pre-allocated per-bird formation jitter for max 9 birds x 4 slots
   const flockJitterBack = new Float32Array(BIRD_FLOCK_SLOTS.length * 9);
   const flockJitterSide = new Float32Array(BIRD_FLOCK_SLOTS.length * 9);
@@ -205,6 +283,7 @@ const SEASONAL_POOLS = (() => {
     leafBaseU, leafBaseV, leafPhase, leafSpeed, leafDrift, leafSize, leafColorIdx,
     blossomBaseU, blossomBaseV, blossomPhase, blossomSpeed, blossomDrift, blossomSize, blossomColorIdx,
     ffBaseU, ffBaseV, ffOrbitU, ffOrbitV, ffPhase, ffDriftFreq, ffPulseFreq, ffPulsePhase, ffColorIdx,
+    murmPhase, murmSpreadU, murmSpreadV, murmLag,
     flockJitterBack, flockJitterSide,
   };
 })();
@@ -225,6 +304,15 @@ function resolveSeason(weather, clock) {
   if (month === 3 || month === 4 || month === 5) return 'spring';
   if (month === 12 || month === 1 || month === 2) return 'winter';
   return 'summer';
+}
+
+function isHeavyWeather(condition, weather) {
+  if (condition === 'snow') return true;
+  if (condition !== 'rain') return false;
+  if (!weather) return true;
+  if (Number.isFinite(weather.precipIntensity) && weather.precipIntensity >= 0.25) return true;
+  if (Number.isFinite(weather.precipMm) && weather.precipMm >= 0.8) return true;
+  return !Number.isFinite(weather.precipIntensity);
 }
 
 function avoidVesselsUV(u, v, vessels, isWater) {
@@ -268,7 +356,6 @@ function drawWaterfowlWake(ctx, sx, sy, vx, vy, px, isNight, scaleMul = 1.0) {
   const baseAlpha = (isNight ? 0.28 : 0.50) * spdAlpha;
   const rgb = isNight ? '130, 174, 218' : '232, 248, 255';
 
-  // Subtle trailing tail foam pixel
   ctx.fillStyle = `rgba(${rgb}, ${(baseAlpha * 0.85).toFixed(3)})`;
   const tailSz = Math.max(1, Math.round(1.1 * px * scaleMul));
   ctx.fillRect(
@@ -278,7 +365,6 @@ function drawWaterfowlWake(ctx, sx, sy, vx, vy, px, isNight, scaleMul = 1.0) {
     Math.max(1, Math.round(0.75 * px * scaleMul)),
   );
 
-  // Subtle pixel-art V-ripple chevron wake arms trailing behind heading vector
   for (let k = 1; k <= 3; k++) {
     const fade = 1.0 - (k - 1) * 0.28;
     ctx.fillStyle = `rgba(${rgb}, ${(baseAlpha * fade).toFixed(3)})`;
@@ -299,10 +385,19 @@ export function createWildlifePlugin() {
   let counts = {
     swans: 0,
     ducks: 0,
+    ducklings: 0,
+    grebes: 0,
+    coots: 0,
+    cormorants: 0,
+    fishJumps: 0,
     gulls: 0,
+    boatGulls: 0,
     redKites: 0,
+    buzzards: 0,
     herons: 0,
     swallows: 0,
+    swifts: 0,
+    murmuration: 0,
     pigeons: 0,
     cattle: 0,
     birdFlocks: 0,
@@ -313,13 +408,21 @@ export function createWildlifePlugin() {
   const natureTelemetry = {
     swans: 0,
     ducks: 0,
+    ducklings: 0,
+    grebes: 0,
+    coots: 0,
+    cormorants: 0,
+    fishJumps: 0,
+    boatGulls: 0,
+    buzzards: 0,
+    swifts: 0,
+    murmuration: 0,
     birdFlocks: 0,
     autumnLeaves: 0,
     springBlossoms: 0,
     fireflies: 0,
     season: 'summer',
   };
-  // Pre-allocated active flock state buffer (max BIRD_FLOCK_SLOTS.length)
   const activeFlocks = BIRD_FLOCK_SLOTS.map(() => ({
     active: false,
     slotIdx: 0,
@@ -331,6 +434,7 @@ export function createWildlifePlugin() {
     alpha: 0,
     isDawn: false,
   }));
+  let lastBoatGullPos = null;
   let cachedInspectables = [];
 
   return {
@@ -342,27 +446,11 @@ export function createWildlifePlugin() {
     enabledByDefault: true,
 
     init() {
-      counts = {
-        swans: 0,
-        ducks: 0,
-        gulls: 0,
-        redKites: 0,
-        herons: 0,
-        swallows: 0,
-        pigeons: 0,
-        cattle: 0,
-        birdFlocks: 0,
-        autumnLeaves: 0,
-        springBlossoms: 0,
-        summerFireflies: 0,
-      };
-      natureTelemetry.swans = 0;
-      natureTelemetry.ducks = 0;
-      natureTelemetry.birdFlocks = 0;
-      natureTelemetry.autumnLeaves = 0;
-      natureTelemetry.springBlossoms = 0;
-      natureTelemetry.fireflies = 0;
-      natureTelemetry.season = 'summer';
+      for (const k of Object.keys(counts)) counts[k] = 0;
+      for (const k of Object.keys(natureTelemetry)) {
+        natureTelemetry[k] = (k === 'season') ? 'summer' : 0;
+      }
+      lastBoatGullPos = null;
       cachedInspectables = [];
     },
 
@@ -379,31 +467,23 @@ export function createWildlifePlugin() {
       const clock = ctx.clock || null;
       const season = resolveSeason(weather, clock);
       const condition = (weather && weather.condition) ? weather.condition : 'sunny';
+      const heavyWeather = isHeavyWeather(condition, weather);
+      const isDry = condition !== 'rain' && condition !== 'snow';
       const wind = ctx.wind || { dx: 0.72, dy: -0.28 };
       const windSpeedKmh = (weather && Number.isFinite(weather.windSpeedKmh)) ? weather.windSpeedKmh : 8;
+      const isJunePeak = (clock && clock.month === 6) || (season === 'summer');
 
       const drawables = [];
       const inspectables = [];
-      counts = {
-        swans: 0,
-        ducks: 0,
-        gulls: 0,
-        redKites: 0,
-        herons: 0,
-        swallows: 0,
-        pigeons: 0,
-        cattle: 0,
-        birdFlocks: 0,
-        autumnLeaves: 0,
-        springBlossoms: 0,
-        summerFireflies: 0,
-      };
+      for (const k of Object.keys(counts)) counts[k] = 0;
+      lastBoatGullPos = null;
 
       const activeVessels = (ctx.shared && ctx.shared.vesselSim && typeof ctx.shared.vesselSim.getVessels === 'function')
         ? ctx.shared.vesselSim.getVessels()
         : [];
 
-      // 1. WATER: Mute Swans (Höckerschwan) + trailing fluffy cygnets + foraging head-dip
+      // 1. WATER: Mute Swans (Höckerschwan) + seasonal cygnets + foraging head-dip
+      const showCygnets = !isNight && (season === 'spring' || season === 'summer' || season === 'autumn');
       for (let i = 0; i < SWAN_LOOPS.length; i++) {
         const sw = SWAN_LOOPS[i];
         const ang = tSec * sw.spd + sw.ph;
@@ -427,9 +507,9 @@ export function createWildlifePlugin() {
         const vx = -Math.sin(ang) * sw.ru * worldW;
         const vy = Math.cos(ang) * sw.rv * worldH;
 
-        // Periodic deterministic foraging head-dip
-        const dipCycle = (((tSec * 0.12 + i * 0.37) % 1) + 1) % 1;
+        const dipCycle = wrapPos(tSec * 0.12 + i * 0.37, 1);
         const isDipping = !isNight && dipCycle < 0.14;
+        const activeCygnets = showCygnets ? sw.cygnets : 0;
 
         inspectables.push({
           kind: 'wildlife',
@@ -437,12 +517,12 @@ export function createWildlifePlugin() {
           wx,
           wy,
           radiusCss: 10,
-          title: sw.cygnets > 0 ? 'Höckerschwan Family · Lake Zurich' : 'Höckerschwan (Mute Swan)',
-          sub: isDipping ? 'Foraging along Lake Zurich shallows' : (sw.cygnets > 0 ? `Gliding with ${sw.cygnets} fluffy cygnet${sw.cygnets > 1 ? 's' : ''}` : 'Gliding gracefully on Lake Zurich'),
+          title: activeCygnets > 0 ? 'Höckerschwan Family · Lake Zurich' : 'Höckerschwan (Mute Swan)',
+          sub: isDipping ? 'Foraging along Lake Zurich shallows' : (activeCygnets > 0 ? `Gliding with ${activeCygnets} fluffy cygnet${activeCygnets > 1 ? 's' : ''}` : 'Gliding gracefully on Lake Zurich'),
           specs: [
             ['Species', 'Cygnus olor (Höckerschwan)'],
             ['Behavior', isDipping ? 'Foraging Head-Dip' : 'Cruising'],
-            ['Brood', sw.cygnets > 0 ? `${sw.cygnets} Cygnet${sw.cygnets > 1 ? 's' : ''}` : 'Adult'],
+            ['Brood', activeCygnets > 0 ? `${activeCygnets} Cygnet${activeCygnets > 1 ? 's' : ''}` : 'Adult'],
             ['Habitat', 'Lake Zurich'],
           ],
         });
@@ -460,21 +540,14 @@ export function createWildlifePlugin() {
             drawWaterfowlWake(targetCtx, sx, sy, vx, vy, px, isNight, 1.0);
             if (isDipping) {
               drawWaterRipples(targetCtx, sx + dir * 1.8 * px, sy + 0.4 * px, px * 0.55, dipCycle / 0.14, {
-                count: 2,
-                speed: 1.0,
-                minR: 1.0,
-                maxR: 3.8,
-                isNight,
-                isSunset,
-                alpha: 0.52,
+                count: 2, speed: 1.0, minR: 1.0, maxR: 3.8, isNight, isSunset, alpha: 0.52,
               });
             }
 
-            // Swan body, neck & orange bill
+            // Swan body, arched neck & orange bill with black knob
             targetCtx.fillStyle = isNight ? '#b8c8dc' : (isSunset ? '#fff0de' : '#ffffff');
             targetCtx.fillRect(Math.round(sx - 1.6 * px), Math.round(sy - 0.6 * px), Math.max(2, Math.round(3.2 * px)), Math.max(1.5, Math.round(1.6 * px)));
             if (isDipping) {
-              // Neck dipped down into water
               targetCtx.fillRect(Math.round(sx + dir * 1.3 * px), Math.round(sy - 0.5 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(1.3 * px)));
             } else {
               targetCtx.fillRect(Math.round(sx + dir * 1.1 * px), Math.round(sy - 2.2 * px), Math.max(1, Math.round(1.1 * px)), Math.max(2, Math.round(2.0 * px)));
@@ -482,9 +555,9 @@ export function createWildlifePlugin() {
               targetCtx.fillRect(Math.round(sx + dir * 2.0 * px), Math.round(sy - 1.9 * px), Math.max(1, Math.round(0.9 * px)), Math.max(1, Math.round(0.7 * px)));
             }
 
-            // 1–2 trailing fluffy grey-cream cygnets
-            if (sw.cygnets > 0 && !isNight) {
-              for (let c = 1; c <= sw.cygnets; c++) {
+            if (activeCygnets > 0) {
+              const cygScale = season === 'autumn' ? 1.2 : 1.0;
+              for (let c = 1; c <= activeCygnets; c++) {
                 const cAng = ang - c * 0.19;
                 const cu = sw.cu + Math.cos(cAng) * sw.ru;
                 const cv = sw.cv + Math.sin(cAng) * sw.rv;
@@ -492,17 +565,18 @@ export function createWildlifePlugin() {
                 const cx = ctx.toX(cu);
                 const cy = ctx.toY(cv);
                 if (!ctx.inView(cx, cy, 18)) continue;
-                targetCtx.fillStyle = isSunset ? '#dfd4c4' : '#d6d3cd';
-                targetCtx.fillRect(Math.round(cx - 0.9 * px), Math.round(cy - 0.5 * px), Math.max(1, Math.round(1.8 * px)), Math.max(1, Math.round(1.1 * px)));
+                targetCtx.fillStyle = isSunset ? '#dfd4c4' : (season === 'autumn' ? '#cbd5e1' : '#d6d3cd');
+                targetCtx.fillRect(Math.round(cx - 0.9 * px * cygScale), Math.round(cy - 0.5 * px * cygScale), Math.max(1, Math.round(1.8 * px * cygScale)), Math.max(1, Math.round(1.1 * px * cygScale)));
                 targetCtx.fillStyle = '#a8a29e';
-                targetCtx.fillRect(Math.round(cx + dir * 0.5 * px), Math.round(cy - 1.1 * px), Math.max(1, Math.round(0.7 * px)), Math.max(1, Math.round(0.8 * px)));
+                targetCtx.fillRect(Math.round(cx + dir * 0.5 * px * cygScale), Math.round(cy - 1.1 * px * cygScale), Math.max(1, Math.round(0.7 * px)), Math.max(1, Math.round(0.8 * px)));
               }
             }
           },
         });
       }
 
-      // 2. WATER: Mallard Duck Pairs (Stockente) with periodic tip-up diving ripples (Day & Sunset)
+      // 2. WATER: Mallard Duck Pairs (Stockente) + Spring Golden Ducklings + Tip-up Dabbling
+      const showDucklings = !isNight && (season === 'spring' || (season === 'summer' && clock && clock.month === 6));
       if (!isNight) {
         for (let di = 0; di < DUCK_PAIRS.length; di++) {
           const dp = DUCK_PAIRS[di];
@@ -522,13 +596,15 @@ export function createWildlifePlugin() {
               }
             }
             counts.ducks++;
+            const hasBrood = mate === 1 && showDucklings && dp.ducklings > 0;
+            if (hasBrood) counts.ducklings += dp.ducklings;
 
             const wx = du * worldW;
             const wy = dv * worldH;
             const vx = -Math.sin(ang) * dp.ru * worldW;
             const vy = Math.cos(ang) * dp.rv * worldH;
-            const diveCycle = (((tSec * 0.15 + di * 0.31 + mate * 0.52) % 1) + 1) % 1;
-            const isTipUp = diveCycle < 0.15;
+            const diveCycle = wrapPos(tSec * 0.15 + di * 0.31 + mate * 0.52, 1);
+            const isTipUp = !hasBrood && diveCycle < 0.15;
 
             if (mate === 0) {
               inspectables.push({
@@ -537,11 +613,13 @@ export function createWildlifePlugin() {
                 wx,
                 wy,
                 radiusCss: 9,
-                title: 'Stockente Pair (Mallard Ducks)',
-                sub: isTipUp ? 'Dabbling & tipping up in shallow water' : 'Swimming together along Kilchberg shore',
+                title: (showDucklings && dp.ducklings > 0) ? 'Stockente Family (Mallards & Ducklings)' : 'Stockente Pair (Mallard Ducks)',
+                sub: (showDucklings && dp.ducklings > 0)
+                  ? `Hen leading ${dp.ducklings} downy spring ducklings on Lake Zurich`
+                  : (isTipUp ? 'Dabbling & tipping up in shallow water' : 'Swimming together along Kilchberg shore'),
                 specs: [
                   ['Species', 'Anas platyrhynchos (Stockente)'],
-                  ['Group', 'Bonded Pair'],
+                  ['Group', (showDucklings && dp.ducklings > 0) ? `Pair + ${dp.ducklings} Ducklings` : 'Bonded Pair'],
                   ['Behavior', isTipUp ? 'Tip-Up Dabbling' : 'Foraging Swim'],
                   ['Habitat', 'Lake Zurich'],
                 ],
@@ -554,21 +632,14 @@ export function createWildlifePlugin() {
               draw(targetCtx) {
                 const dx = ctx.toX(du);
                 const dy = ctx.toY(dv);
-                if (!ctx.inView(dx, dy, 18)) return;
+                if (!ctx.inView(dx, dy, 22)) return;
                 const dir = vx >= 0 ? 1 : -1;
                 const px = Math.max(0.9, 1.0 * s);
 
                 if (isTipUp) {
                   drawWaterRipples(targetCtx, dx, dy, px * 0.5, diveCycle / 0.15, {
-                    count: 2,
-                    speed: 1.0,
-                    minR: 0.9,
-                    maxR: 3.4,
-                    isNight: false,
-                    isSunset,
-                    alpha: 0.56,
+                    count: 2, speed: 1.0, minR: 0.9, maxR: 3.4, isNight: false, isSunset, alpha: 0.56,
                   });
-                  // Tipped-up tail feathers above surface
                   targetCtx.fillStyle = mate === 0 ? '#e7e5e4' : '#8c6a4a';
                   targetCtx.fillRect(Math.round(dx - 0.8 * px), Math.round(dy - 1.3 * px), Math.max(1, Math.round(1.6 * px)), Math.max(1, Math.round(1.4 * px)));
                   return;
@@ -588,35 +659,318 @@ export function createWildlifePlugin() {
                   targetCtx.fillStyle = shadeHex('#6f5238', 1.0, mode);
                   targetCtx.fillRect(Math.round(dx + dir * 0.8 * px), Math.round(dy - 1.5 * px), Math.max(1, Math.round(0.9 * px)), Math.max(1, Math.round(0.9 * px)));
                 }
+
+                // Trailing spring ducklings in single-file behind hen
+                if (hasBrood) {
+                  for (let k = 1; k <= dp.ducklings; k++) {
+                    const kAng = ang - k * 0.145;
+                    const ku = dp.cu + Math.cos(kAng) * dp.ru;
+                    const kv = dp.cv + Math.sin(kAng) * dp.rv;
+                    if (!isWater(ku, kv)) continue;
+                    const kx = ctx.toX(ku);
+                    const ky = ctx.toY(kv);
+                    if (!ctx.inView(kx, ky, 14)) continue;
+                    const bob = Math.sin(tSec * 5.0 + k * 1.4) * 0.35 * px;
+                    // Tiny pale wake pixel
+                    targetCtx.fillStyle = 'rgba(232, 248, 255, 0.42)';
+                    targetCtx.fillRect(Math.round(kx - dir * 1.0 * px), Math.round(ky + 0.3 * px), Math.max(1, Math.round(0.9 * px)), 1);
+                    // Golden downy body + dark olive crown
+                    targetCtx.fillStyle = isSunset ? '#f5c249' : '#facc15';
+                    targetCtx.fillRect(Math.round(kx - 0.6 * px), Math.round(ky - 0.5 * px + bob), Math.max(1, Math.round(1.25 * px)), Math.max(1, Math.round(0.9 * px)));
+                    targetCtx.fillStyle = '#713f12';
+                    targetCtx.fillRect(Math.round(kx + dir * 0.2 * px), Math.round(ky - 0.9 * px + bob), Math.max(1, Math.round(0.65 * px)), Math.max(1, Math.round(0.55 * px)));
+                  }
+                }
               },
             });
           }
         }
       }
 
-      // 3. WATER: Wading Grey Heron (Graureiher) at Morfanlage / Sulzergut reed edge (Day & Sunset, isWaterUV-strict)
+      // 3. WATER: Great Crested Grebes (Haubentaucher) — diving, underwater transit & resurfacing splash
       if (!isNight) {
-        const stalkU = HERON_SPOT.u + Math.sin(tSec * 0.09) * 0.0014;
-        const stalkV = HERON_SPOT.v + Math.cos(tSec * 0.07) * 0.0009;
-        if (isWater(stalkU, stalkV)) {
-          counts.herons = 1;
+        const isBreedingPlumage = season === 'spring' || season === 'summer';
+        for (let gi = 0; gi < GREBE_LOOPS.length; gi++) {
+          const gr = GREBE_LOOPS[gi];
+          const ang = tSec * gr.spd + gr.ph;
+          const rawGu = gr.cu + Math.cos(ang) * gr.ru;
+          const rawGv = gr.cv + Math.sin(ang) * gr.rv;
+          const adjG = avoidVesselsUV(rawGu, rawGv, activeVessels, isWater);
+          let gu = adjG.u;
+          let gv = adjG.v;
+          if (!isWater(gu, gv)) {
+            if (isWater(gr.cu, gr.cv)) {
+              gu = gr.cu;
+              gv = gr.cv;
+            } else {
+              continue;
+            }
+          }
+
+          const cycleT = wrapPos(tSec + gr.diveOff, gr.divePeriod);
+          const diveFrac = cycleT / gr.divePeriod;
+          // 0.00–0.62 cruising, 0.62–0.68 diving splash, 0.68–0.94 submerged underwater, 0.94–1.00 resurfacing splash
+          const isDiving = diveFrac >= 0.62 && diveFrac < 0.68;
+          const isSubmerged = diveFrac >= 0.68 && diveFrac < 0.94;
+          const isSurfacing = diveFrac >= 0.94;
+
+          counts.grebes++;
+          const wx = gu * worldW;
+          const wy = gv * worldH;
+          const vx = -Math.sin(ang) * gr.ru * worldW;
+          const vy = Math.cos(ang) * gr.rv * worldH;
+
+          inspectables.push({
+            kind: 'wildlife',
+            id: gr.id,
+            wx,
+            wy,
+            radiusCss: 10,
+            title: 'Haubentaucher (Great Crested Grebe)',
+            sub: isSubmerged
+              ? 'Diving underwater for Lake Zurich perch'
+              : (isDiving || isSurfacing ? 'Diving splash on Lake Zurich' : 'Cruising with slender neck & dark crest'),
+            specs: [
+              ['Species', 'Podiceps cristatus (Haubentaucher)'],
+              ['Behavior', isSubmerged ? 'Underwater Dive' : (isDiving ? 'Plunge Dive' : 'Surface Patrol')],
+              ['Plumage', isBreedingPlumage ? 'Breeding Rufous Ruff' : 'Winter Silvery-White'],
+              ['Habitat', 'Lake Zurich Open Water'],
+            ],
+          });
+
+          drawables.push({
+            layer: 'water',
+            sortY: wy,
+            draw(targetCtx) {
+              const gx = ctx.toX(gu);
+              const gy = ctx.toY(gv);
+              if (!ctx.inView(gx, gy, 24)) return;
+              const dir = vx >= 0 ? 1 : -1;
+              const px = Math.max(0.95, 1.08 * s);
+
+              if (isSubmerged) {
+                // Faint underwater shadow bubble trail
+                const subP = (diveFrac - 0.68) / 0.26;
+                targetCtx.fillStyle = 'rgba(200, 238, 255, 0.26)';
+                targetCtx.fillRect(Math.round(gx - dir * 1.5 * px), Math.round(gy), Math.max(1, Math.round(1.1 * px)), 1);
+                if (subP < 0.2) {
+                  drawWaterRipples(targetCtx, gx - dir * 2.5 * px, gy, px * 0.55, subP / 0.2, {
+                    count: 2, speed: 1.0, minR: 1.2, maxR: 4.5, isNight: false, isSunset, alpha: 0.45,
+                  });
+                }
+                return;
+              }
+
+              if (isDiving || isSurfacing) {
+                const splashP = isDiving ? (diveFrac - 0.62) / 0.06 : (diveFrac - 0.94) / 0.06;
+                drawWaterRipples(targetCtx, gx, gy, px * 0.6, splashP, {
+                  count: 3, speed: 1.0, minR: 0.9, maxR: 4.6, isNight: false, isSunset, alpha: 0.68,
+                });
+                // White splash droplets
+                targetCtx.fillStyle = '#e0f2fe';
+                targetCtx.fillRect(Math.round(gx - 1.2 * px), Math.round(gy - 1.8 * px * (1 - splashP)), Math.max(1, Math.round(0.9 * px)), Math.max(1, Math.round(0.9 * px)));
+                targetCtx.fillRect(Math.round(gx + 0.8 * px), Math.round(gy - 1.4 * px * (1 - splashP)), Math.max(1, Math.round(0.8 * px)), Math.max(1, Math.round(0.8 * px)));
+                if (isDiving) return;
+              }
+
+              drawWaterfowlWake(targetCtx, gx, gy, vx, vy, px, false, 0.85);
+              // Low sleek grey-brown back & silvery flanks
+              targetCtx.fillStyle = shadeHex('#57534e', 1.0, mode);
+              targetCtx.fillRect(Math.round(gx - 1.5 * px), Math.round(gy - 0.55 * px), Math.max(2, Math.round(3.0 * px)), Math.max(1, Math.round(1.1 * px)));
+              targetCtx.fillStyle = '#f1f5f9';
+              targetCtx.fillRect(Math.round(gx - 0.8 * px), Math.round(gy + 0.1 * px), Math.max(1, Math.round(2.0 * px)), Math.max(1, Math.round(0.55 * px)));
+              // Long slender white neck
+              targetCtx.fillStyle = '#f8fafc';
+              targetCtx.fillRect(Math.round(gx + dir * 1.0 * px), Math.round(gy - 2.3 * px), Math.max(1, Math.round(0.75 * px)), Math.max(2, Math.round(2.0 * px)));
+              // Breeding rufous cheek ruff + dark ear tufts
+              if (isBreedingPlumage) {
+                targetCtx.fillStyle = '#b45309';
+                targetCtx.fillRect(Math.round(gx + dir * 0.8 * px), Math.round(gy - 2.4 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(0.8 * px)));
+              }
+              targetCtx.fillStyle = '#1c1917';
+              targetCtx.fillRect(Math.round(gx + dir * 0.9 * px), Math.round(gy - 2.9 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.65 * px)));
+              // Dagger bill
+              targetCtx.fillStyle = '#fca5a5';
+              targetCtx.fillRect(Math.round(gx + dir * 1.8 * px), Math.round(gy - 2.3 * px), Math.max(1, Math.round(1.1 * px)), Math.max(1, Math.round(0.45 * px)));
+            },
+          });
+        }
+      }
+
+      // 4. WATER: Eurasian Coots (Blässhuhn) — charcoal body + crisp white frontal shield
+      if (!isNight) {
+        for (let ci = 0; ci < COOT_SPOTS.length; ci++) {
+          const co = COOT_SPOTS[ci];
+          if (co.winterOnly && season !== 'winter') continue;
+          const ang = tSec * co.spd + co.ph;
+          const rawCu = co.cu + Math.cos(ang) * co.ru;
+          const rawCv = co.cv + Math.sin(ang) * co.rv;
+          const adjC = avoidVesselsUV(rawCu, rawCv, activeVessels, isWater);
+          let cu = adjC.u;
+          let cv = adjC.v;
+          if (!isWater(cu, cv)) {
+            if (isWater(co.cu, co.cv)) {
+              cu = co.cu;
+              cv = co.cv;
+            } else {
+              continue;
+            }
+          }
+          counts.coots++;
+          const wx = cu * worldW;
+          const wy = cv * worldH;
+          const vx = -Math.sin(ang) * co.ru * worldW;
+          const vy = Math.cos(ang) * co.rv * worldH;
+
+          inspectables.push({
+            kind: 'wildlife',
+            id: co.id,
+            wx,
+            wy,
+            radiusCss: 9,
+            title: 'Blässhuhn (Eurasian Coot)',
+            sub: season === 'winter' ? 'Wintering coot raft along Lake Zurich shore' : 'Bobbing head while foraging near Kilchberg reeds',
+            specs: [
+              ['Species', 'Fulica atra (Blässhuhn)'],
+              ['Field Mark', 'Crisp White Frontal Shield'],
+              ['Behavior', 'Rhythmic Head-Bobbing Swim'],
+              ['Habitat', 'Lake Zurich Shallows'],
+            ],
+          });
+
+          drawables.push({
+            layer: 'water',
+            sortY: wy,
+            draw(targetCtx) {
+              const cx = ctx.toX(cu);
+              const cy = ctx.toY(cv);
+              if (!ctx.inView(cx, cy, 18)) return;
+              const dir = vx >= 0 ? 1 : -1;
+              const px = Math.max(0.9, 1.0 * s);
+              const headBob = Math.sin(tSec * 6.5 + ci * 1.7) * 0.45 * px;
+
+              drawWaterfowlWake(targetCtx, cx, cy, vx, vy, px, false, 0.72);
+              // Plump charcoal-black body
+              targetCtx.fillStyle = '#1e293b';
+              targetCtx.fillRect(Math.round(cx - 1.15 * px), Math.round(cy - 0.65 * px), Math.max(2, Math.round(2.3 * px)), Math.max(1, Math.round(1.3 * px)));
+              // Head bobbing forward
+              targetCtx.fillStyle = '#0f172a';
+              targetCtx.fillRect(Math.round(cx + dir * 0.75 * px + headBob * dir), Math.round(cy - 1.35 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.95 * px)));
+              // Unmistakable bright white frontal shield & bill
+              targetCtx.fillStyle = '#ffffff';
+              targetCtx.fillRect(Math.round(cx + dir * 1.45 * px + headBob * dir), Math.round(cy - 1.25 * px), Math.max(1, Math.round(0.8 * px)), Math.max(1, Math.round(0.75 * px)));
+            },
+          });
+        }
+      }
+
+      // 5. WATER: Great Cormorants (Kormoran) on Lake Zurich Navigation Buoys & Pilings
+      for (let bi = 0; bi < CORMORANT_BUOYS.length; bi++) {
+        const cb = CORMORANT_BUOYS[bi];
+        if (!isWater(cb.u, cb.v)) continue;
+        const perched = !isNight && !heavyWeather;
+        if (perched) counts.cormorants++;
+        const wx = cb.u * worldW;
+        const wy = cb.v * worldH;
+        const dryCycle = wrapPos(tSec * 0.08 + cb.ph, 1);
+        const wingSpread = perched && isDry && dryCycle < 0.36;
+
+        if (perched) {
+          inspectables.push({
+            kind: 'wildlife',
+            id: cb.id,
+            wx,
+            wy,
+            radiusCss: 10,
+            title: `Kormoran (Great Cormorant) · ${cb.label}`,
+            sub: wingSpread ? 'Spreading wings wide to dry in the Lake Zurich breeze' : 'Perched watchfully on harbour piling',
+            specs: [
+              ['Species', 'Phalacrocorax carbo (Kormoran)'],
+              ['Behavior', wingSpread ? 'Wing-Drying Posture' : 'Perch Resting'],
+              ['Perch', cb.label],
+              ['Habitat', 'Lake Zurich'],
+            ],
+          });
+        }
+
+        drawables.push({
+          layer: 'water',
+          sortY: wy,
+          draw(targetCtx) {
+            const bx = ctx.toX(cb.u);
+            const by = ctx.toY(cb.v);
+            if (!ctx.inView(bx, by, 22)) return;
+            const px = Math.max(0.9, 1.05 * s);
+            const bob = cb.kind === 'buoy' ? Math.sin(tSec * 1.8 + cb.ph) * 0.45 * px : 0;
+
+            // Gentle ripple around buoy/piling
+            drawWaterRipples(targetCtx, bx, by + 0.5 * px, px * 0.45, tSec * 0.45 + cb.ph, {
+              count: 1, speed: 0.4, minR: 1.0, maxR: 3.0, isNight, isSunset, alpha: 0.34,
+            });
+
+            if (cb.kind === 'buoy') {
+              // Swiss Lake Zurich yellow navigation buoy
+              targetCtx.fillStyle = shadeHex('#eab308', 1.0, mode);
+              targetCtx.fillRect(Math.round(bx - 1.1 * px), Math.round(by - 1.4 * px + bob), Math.max(2, Math.round(2.2 * px)), Math.max(2, Math.round(2.1 * px)));
+              targetCtx.fillStyle = '#1e293b';
+              targetCtx.fillRect(Math.round(bx - 1.1 * px), Math.round(by + 0.2 * px + bob), Math.max(2, Math.round(2.2 * px)), Math.max(1, Math.round(0.6 * px)));
+            } else {
+              // Weathered wooden lake piling
+              targetCtx.fillStyle = shadeHex('#6b4f3a', 1.0, mode);
+              targetCtx.fillRect(Math.round(bx - 0.75 * px), Math.round(by - 2.6 * px), Math.max(1, Math.round(1.5 * px)), Math.max(2, Math.round(3.3 * px)));
+              targetCtx.fillStyle = shadeHex('#8c6d54', 1.0, mode);
+              targetCtx.fillRect(Math.round(bx - 0.75 * px), Math.round(by - 2.8 * px), Math.max(1, Math.round(1.5 * px)), Math.max(1, Math.round(0.6 * px)));
+            }
+
+            if (perched) {
+              const topY = by + (cb.kind === 'buoy' ? -1.5 * px + bob : -2.8 * px);
+              // Upright dark bronze-black cormorant body
+              targetCtx.fillStyle = '#18181b';
+              targetCtx.fillRect(Math.round(bx - 0.85 * px), Math.round(topY - 2.5 * px), Math.max(1, Math.round(1.7 * px)), Math.max(2, Math.round(2.6 * px)));
+              // Hooked neck & pale chin
+              targetCtx.fillRect(Math.round(bx - 0.4 * px), Math.round(topY - 3.7 * px), Math.max(1, Math.round(0.85 * px)), Math.max(1, Math.round(1.3 * px)));
+              targetCtx.fillStyle = '#e7e5e4';
+              targetCtx.fillRect(Math.round(bx + 0.15 * px), Math.round(topY - 3.5 * px), Math.max(1, Math.round(0.55 * px)), Math.max(1, Math.round(0.5 * px)));
+              targetCtx.fillStyle = '#d97706';
+              targetCtx.fillRect(Math.round(bx + 0.55 * px), Math.round(topY - 3.5 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.45 * px)));
+
+              // Iconic wide-open wing-drying posture
+              if (wingSpread) {
+                const flutter = Math.sin(tSec * 2.4 + cb.ph) * 0.25 * px;
+                targetCtx.fillStyle = '#27272a';
+                targetCtx.fillRect(Math.round(bx - 3.4 * px), Math.round(topY - 2.3 * px + flutter), Math.max(2, Math.round(2.6 * px)), Math.max(1, Math.round(1.5 * px)));
+                targetCtx.fillRect(Math.round(bx + 0.8 * px), Math.round(topY - 2.3 * px - flutter), Math.max(2, Math.round(2.6 * px)), Math.max(1, Math.round(1.5 * px)));
+              }
+            }
+          },
+        });
+      }
+
+      // 6. WATER: Wading Grey Herons (Graureiher) at Morfanlage, Sulzergut & Horn reed edges
+      if (!isNight) {
+        for (let hi = 0; hi < HERON_SPOTS.length; hi++) {
+          const hs = HERON_SPOTS[hi];
+          const stalkU = hs.u + Math.sin(tSec * 0.09 + hs.ph) * 0.0012;
+          const stalkV = hs.v + Math.cos(tSec * 0.07 + hs.ph) * 0.0008;
+          if (!isWater(stalkU, stalkV)) continue;
+          counts.herons++;
           const wx = stalkU * worldW;
           const wy = stalkV * worldH;
-          const strikeCycle = (((tSec * 0.11 + 0.4) % 1) + 1) % 1;
+          const strikeCycle = wrapPos(tSec * 0.11 + 0.4 + hs.ph * 0.15, 1);
           const striking = strikeCycle < 0.08;
 
           inspectables.push({
             kind: 'wildlife',
-            id: HERON_SPOT.id,
+            id: hs.id,
             wx,
             wy,
             radiusCss: 10,
-            title: 'Graureiher (Grey Heron) · Morfanlage',
+            title: `Graureiher (Grey Heron) · ${hs.loc}`,
             sub: striking ? 'Darting beak toward shallow-water minnows' : 'Patiently stalking along the reed shallows',
             specs: [
               ['Species', 'Ardea cinerea (Graureiher)'],
               ['Behavior', striking ? 'Quick Strike' : 'Still Stalking'],
-              ['Location', 'Morfanlage / Sulzergut'],
+              ['Location', hs.loc],
               ['Habitat', 'Shoreline Shallows'],
             ],
           });
@@ -630,28 +984,19 @@ export function createWildlifePlugin() {
               if (!ctx.inView(hx, hy, 22)) return;
               const px = Math.max(0.9, 1.05 * s);
 
-              drawWaterRipples(targetCtx, hx, hy + 0.5 * px, px * 0.5, tSec, {
-                count: 1,
-                speed: 0.35,
-                minR: 1.0,
-                maxR: 3.0,
-                isNight: false,
-                isSunset,
-                alpha: 0.40,
+              drawWaterRipples(targetCtx, hx, hy + 0.5 * px, px * 0.5, tSec + hs.ph, {
+                count: 1, speed: 0.35, minR: 1.0, maxR: 3.0, isNight: false, isSunset, alpha: 0.40,
               });
 
-              // Stilted legs
               targetCtx.fillStyle = '#475569';
               targetCtx.fillRect(Math.round(hx - 0.4 * px), Math.round(hy - 2.0 * px), Math.max(1, Math.round(0.5 * px)), Math.max(2, Math.round(2.3 * px)));
               targetCtx.fillRect(Math.round(hx + 0.4 * px), Math.round(hy - 2.0 * px), Math.max(1, Math.round(0.5 * px)), Math.max(2, Math.round(2.3 * px)));
-              // Slate-grey body & pale S-neck
               targetCtx.fillStyle = shadeHex('#94a3b8', 1.0, mode);
               targetCtx.fillRect(Math.round(hx - 1.4 * px), Math.round(hy - 3.6 * px), Math.max(2, Math.round(2.8 * px)), Math.max(1.5, Math.round(1.8 * px)));
               const neckFwd = striking ? 1.5 * px : 0.6 * px;
               const neckTop = striking ? -3.4 * px : -5.4 * px;
               targetCtx.fillStyle = shadeHex('#e2e8f0', 1.0, mode);
               targetCtx.fillRect(Math.round(hx + neckFwd), Math.round(hy + neckTop), Math.max(1, Math.round(0.9 * px)), Math.max(2, Math.round(2.4 * px)));
-              // Dark crown plume & yellow bill
               targetCtx.fillStyle = '#1e293b';
               targetCtx.fillRect(Math.round(hx + neckFwd - 0.4 * px), Math.round(hy + neckTop - 0.4 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(0.6 * px)));
               targetCtx.fillStyle = '#eab308';
@@ -661,7 +1006,53 @@ export function createWildlifePlugin() {
         }
       }
 
-      // 4. GROUND_Y: Stockengut Horned Rhätisches Grauvieh Cattle (Day & Sunset, depthMasked)
+      // 7. WATER: Fish Jumps (Egli / Felchen) — spring–autumn, dry/cloudy
+      if (season !== 'winter' && isDry && !isNight) {
+        for (let fi = 0; fi < FISH_JUMP_ZONES.length; fi++) {
+          const fz = FISH_JUMP_ZONES[fi];
+          const cyc = wrapPos(tSec + fz.off, fz.period);
+          // 0.0–0.85s parabolic jump arc, 0.85–2.6s expanding splash ripples
+          if (cyc > 2.6) continue;
+          const jumpSeed = Math.floor((tSec + fz.off) / fz.period);
+          const fu = fz.u + Math.sin(jumpSeed * 12.7 + fi) * 0.004;
+          const fv = fz.v + Math.cos(jumpSeed * 9.3 + fi) * 0.003;
+          if (!isWater(fu, fv)) continue;
+          counts.fishJumps++;
+
+          drawables.push({
+            layer: 'water',
+            sortY: fv * worldH,
+            draw(targetCtx) {
+              const fx = ctx.toX(fu);
+              const fy = ctx.toY(fv);
+              if (!ctx.inView(fx, fy, 20)) return;
+              const px = Math.max(0.9, 1.0 * s);
+
+              if (cyc < 0.85) {
+                const p = cyc / 0.85;
+                const arcX = fx + (p - 0.5) * 4.4 * px;
+                const arcY = fy - Math.sin(p * Math.PI) * 3.8 * px;
+                // Entry splash ripple
+                drawWaterRipples(targetCtx, fx - 2.0 * px, fy, px * 0.5, p, {
+                  count: 2, speed: 1.0, minR: 0.7, maxR: 3.2, isNight: false, isSunset, alpha: 0.52,
+                });
+                // Silver glinting perch/whitefish body
+                targetCtx.fillStyle = isSunset ? '#fde68a' : '#e2e8f0';
+                targetCtx.fillRect(Math.round(arcX - 1.1 * px), Math.round(arcY - 0.4 * px), Math.max(2, Math.round(2.2 * px)), Math.max(1, Math.round(0.9 * px)));
+                targetCtx.fillStyle = '#94a3b8';
+                targetCtx.fillRect(Math.round(arcX - 1.7 * px), Math.round(arcY - 0.5 * px), Math.max(1, Math.round(0.8 * px)), Math.max(1, Math.round(1.0 * px)));
+              } else {
+                const sp = (cyc - 0.85) / 1.75;
+                drawWaterRipples(targetCtx, fx + 2.2 * px, fy, px * 0.6, sp, {
+                  count: 3, speed: 1.0, minR: 0.9, maxR: 5.2, isNight: false, isSunset, alpha: 0.62 * (1 - sp * 0.5),
+                });
+              }
+            },
+          });
+        }
+      }
+
+      // 8. GROUND_Y: Stockengut Horned Rhätisches Grauvieh Cattle (Day & Sunset, depthMasked)
       if (!isNight) {
         const sfVig = vig.stockengut_farm || {};
         const sfBarn = sfVig.barn || [0.51413, 0.20132];
@@ -710,18 +1101,13 @@ export function createWildlifePlugin() {
                 const bw = Math.max(3, Math.round(3.8 * s));
                 const bh = Math.max(2, Math.round(2.0 * s));
 
-                // Ground contact shadow
                 targetCtx.fillStyle = 'rgba(18, 24, 32, 0.24)';
                 targetCtx.fillRect(Math.round(cx - bw * 0.45), Math.round(cy + bh * 0.45), Math.max(2, Math.round(bw * 0.95)), Math.max(1, Math.round(0.8 * s)));
-                // Legs & underbelly
                 targetCtx.fillStyle = shadeHex(COW_COATS[ci][1], 1.0, mode);
                 targetCtx.fillRect(Math.round(cx - bw * 0.4), Math.round(cy + bh * 0.25), Math.max(1, Math.round(bw * 0.8)), Math.max(1, Math.round(bh * 0.55)));
-                // Tail with deterministic flick
                 targetCtx.fillRect(Math.round(cx - bw * 0.62), Math.round(cy - bh * 0.15 + tailFlick), Math.max(1, Math.round(0.7 * s)), Math.max(1, Math.round(1.2 * s)));
-                // Coat body
                 targetCtx.fillStyle = shadeHex(COW_COATS[ci][0], 1.0, mode);
                 targetCtx.fillRect(Math.round(cx - bw * 0.5), Math.round(cy - bh * 0.5), bw, bh);
-                // Head & curved pale horns
                 targetCtx.fillStyle = '#3c3834';
                 targetCtx.fillRect(Math.round(cx + bw * 0.45), Math.round(cy - bh * 0.22 + bob), Math.max(1.5, Math.round(1.25 * s)), Math.max(1.5, Math.round(1.25 * s)));
                 targetCtx.fillStyle = '#e8e2d4';
@@ -732,63 +1118,125 @@ export function createWildlifePlugin() {
         }
       }
 
-      // 5. AIR: Gliding Lake Gulls (Lachmöwe, Day & Sunset)
-      if (!isNight && animData && animData.ambient && animData.ambient.gulls) {
-        const gulls = animData.ambient.gulls;
+      // 9. AIR: Gliding Lake Gulls (Lachmöwe) + Dynamic Boat-Following Gulls
+      if (!isNight && condition !== 'snow') {
         const gullCol = isSunset ? '#ffe6cf' : '#f4f6fa';
         const tipCol = isSunset ? '#b49284' : '#8a94a6';
-        for (let gIdx = 0; gIdx < gulls.length; gIdx++) {
-          const g = gulls[gIdx];
-          const spd = g.spd != null ? g.spd : (g.speed != null ? g.speed : 0.4);
-          const ph = g.ph != null ? g.ph : (g.phase != null ? g.phase : 0);
-          const ang = tSec * spd + ph * Math.PI * 2;
-          const baseU = Array.isArray(g.uv) ? g.uv[0] : (g.cx != null ? g.cx : 0.55);
-          const baseV = Array.isArray(g.uv) ? g.uv[1] : (g.cy != null ? g.cy : 0.62);
-          const rxPx = (g.rx > 1) ? g.rx * wScale : (g.rx || 0.004) * worldW;
-          const ryPx = (g.ry > 1) ? g.ry * wScale : (g.ry || 0.004) * worldH;
-          const gx = baseU * worldW + Math.cos(ang) * rxPx;
-          const gy = baseV * worldH + Math.sin(ang) * ryPx;
-          if (!Number.isFinite(gx) || !Number.isFinite(gy)) continue;
-          counts.gulls++;
 
-          inspectables.push({
-            kind: 'wildlife',
-            id: `gull:${gIdx}`,
-            wx: gx,
-            wy: gy,
-            radiusCss: 10,
-            title: 'Lachmöwe (Black-Headed Gull)',
-            sub: 'Gliding on Lake Zurich lake breeze',
-            specs: [
-              ['Species', 'Chroicocephalus ridibundus'],
-              ['Flight', 'Coastal Thermal Glide'],
-              ['Airspace', 'Lake Zurich Shoreline'],
-              ['Time', isSunset ? 'Alpenglow' : 'Daytime'],
-            ],
-          });
+        if (animData && animData.ambient && animData.ambient.gulls) {
+          const gulls = animData.ambient.gulls;
+          for (let gIdx = 0; gIdx < gulls.length; gIdx++) {
+            const g = gulls[gIdx];
+            const spd = g.spd != null ? g.spd : (g.speed != null ? g.speed : 0.4);
+            const ph = g.ph != null ? g.ph : (g.phase != null ? g.phase : 0);
+            const ang = tSec * spd + ph * Math.PI * 2;
+            const baseU = Array.isArray(g.uv) ? g.uv[0] : (g.cx != null ? g.cx : 0.55);
+            const baseV = Array.isArray(g.uv) ? g.uv[1] : (g.cy != null ? g.cy : 0.62);
+            const rxPx = (g.rx > 1) ? g.rx * wScale : (g.rx || 0.004) * worldW;
+            const ryPx = (g.ry > 1) ? g.ry * wScale : (g.ry || 0.004) * worldH;
+            const gx = baseU * worldW + Math.cos(ang) * rxPx;
+            const gy = baseV * worldH + Math.sin(ang) * ryPx;
+            if (!Number.isFinite(gx) || !Number.isFinite(gy)) continue;
+            counts.gulls++;
 
-          drawables.push({
-            layer: 'air',
-            sortY: gy,
-            draw(targetCtx, drawCam) {
-              const flap = Math.sin(tSec * 7.5 + gIdx * 1.9);
-              const wyOff = (flap > 0.25 ? -1.4 : (flap < -0.25 ? 1.2 : 0)) * wScale;
-              drawPixelRectWorld(targetCtx, drawCam, gx - 3.0 * wScale, gy + wyOff, 1.5, 1.2, tipCol, wScale);
-              drawPixelRectWorld(targetCtx, drawCam, gx - 1.6 * wScale, gy + wyOff * 0.4, 1.8, 1.2, gullCol, wScale);
-              drawPixelRectWorld(targetCtx, drawCam, gx, gy, 1.6, 1.4, gullCol, wScale);
-              drawPixelRectWorld(targetCtx, drawCam, gx + 1.6 * wScale, gy + wyOff * 0.4, 1.8, 1.2, gullCol, wScale);
-              drawPixelRectWorld(targetCtx, drawCam, gx + 3.0 * wScale, gy + wyOff, 1.5, 1.2, tipCol, wScale);
-            },
-          });
+            inspectables.push({
+              kind: 'wildlife',
+              id: `gull:${gIdx}`,
+              wx: gx,
+              wy: gy,
+              radiusCss: 10,
+              title: 'Lachmöwe (Black-Headed Gull)',
+              sub: 'Gliding on Lake Zurich lake breeze',
+              specs: [
+                ['Species', 'Chroicocephalus ridibundus'],
+                ['Flight', 'Coastal Thermal Glide'],
+                ['Airspace', 'Lake Zurich Shoreline'],
+                ['Time', isSunset ? 'Alpenglow' : 'Daytime'],
+              ],
+            });
+
+            drawables.push({
+              layer: 'air',
+              sortY: gy,
+              draw(targetCtx, drawCam) {
+                const flap = Math.sin(tSec * 7.5 + gIdx * 1.9);
+                const wyOff = (flap > 0.25 ? -1.4 : (flap < -0.25 ? 1.2 : 0)) * wScale;
+                drawPixelRectWorld(targetCtx, drawCam, gx - 3.0 * wScale, gy + wyOff, 1.5, 1.2, tipCol, wScale);
+                drawPixelRectWorld(targetCtx, drawCam, gx - 1.6 * wScale, gy + wyOff * 0.4, 1.8, 1.2, gullCol, wScale);
+                drawPixelRectWorld(targetCtx, drawCam, gx, gy, 1.6, 1.4, gullCol, wScale);
+                drawPixelRectWorld(targetCtx, drawCam, gx + 1.6 * wScale, gy + wyOff * 0.4, 1.8, 1.2, gullCol, wScale);
+                drawPixelRectWorld(targetCtx, drawCam, gx + 3.0 * wScale, gy + wyOff, 1.5, 1.2, tipCol, wScale);
+              },
+            });
+          }
+        }
+
+        // Boat-following gulls wheeling behind ZSG steamer & motorboats
+        if (activeVessels.length > 0) {
+          let bgIdx = 0;
+          for (let vi = 0; vi < activeVessels.length && bgIdx < 6; vi++) {
+            const ves = activeVessels[vi];
+            if (!ves || !ves.visible || !Number.isFinite(ves.u) || !Number.isFinite(ves.v)) continue;
+            const followers = (ves.kind === 'zsg_steamer' || ves.id === 'zsg_ms_helvetia') ? 3 : 1;
+            const dirX = Number.isFinite(ves.tx) ? ves.tx : 0.7;
+            const dirY = Number.isFinite(ves.ty) ? ves.ty : -0.7;
+            for (let f = 0; f < followers && bgIdx < 6; f++) {
+              const id = bgIdx++;
+              const orbitAng = tSec * (0.95 + f * 0.22) + id * 2.1;
+              // Trail behind stern and weave laterally across the wake
+              const trailDist = 0.005 + f * 0.0032 + Math.sin(orbitAng * 0.7) * 0.002;
+              const sideDist = Math.sin(orbitAng) * (0.0045 + f * 0.0018);
+              const gu = ves.u - dirX * trailDist - dirY * sideDist;
+              const gv = ves.v - dirY * trailDist + dirX * sideDist - 0.0025;
+              const gx = gu * worldW;
+              const gy = gv * worldH;
+              counts.gulls++;
+              counts.boatGulls++;
+              if (!lastBoatGullPos) lastBoatGullPos = { u: gu, v: gv };
+
+              if (f === 0) {
+                inspectables.push({
+                  kind: 'wildlife',
+                  id: `gull:boat_${vi}`,
+                  wx: gx,
+                  wy: gy,
+                  radiusCss: 11,
+                  title: 'Lachmöwen · Following Lake Vessel',
+                  sub: 'Wheeling in the stern wake for stirred-up fish & crumbs',
+                  specs: [
+                    ['Species', 'Chroicocephalus ridibundus'],
+                    ['Behavior', 'Wake-Following Flock'],
+                    ['Vessel', ves.name || ves.id || 'Lake Zurich Boat'],
+                  ],
+                });
+              }
+
+              drawables.push({
+                layer: 'air',
+                sortY: gy,
+                draw(targetCtx, drawCam) {
+                  const sx = ctx.toX(gu);
+                  const sy = ctx.toY(gv);
+                  if (!ctx.inView(sx, sy, 22)) return;
+                  const flap = Math.sin(tSec * 9.0 + id * 2.3);
+                  const wyOff = (flap > 0.2 ? -1.3 : (flap < -0.2 ? 1.1 : 0)) * wScale;
+                  drawPixelRectWorld(targetCtx, drawCam, gx - 2.8 * wScale, gy + wyOff, 1.4, 1.1, tipCol, wScale);
+                  drawPixelRectWorld(targetCtx, drawCam, gx - 1.5 * wScale, gy + wyOff * 0.4, 1.6, 1.1, gullCol, wScale);
+                  drawPixelRectWorld(targetCtx, drawCam, gx, gy, 1.5, 1.3, gullCol, wScale);
+                  drawPixelRectWorld(targetCtx, drawCam, gx + 1.5 * wScale, gy + wyOff * 0.4, 1.6, 1.1, gullCol, wScale);
+                  drawPixelRectWorld(targetCtx, drawCam, gx + 2.8 * wScale, gy + wyOff, 1.4, 1.1, tipCol, wScale);
+                },
+              });
+            }
+          }
         }
       }
 
-      // 6. AIR: Darting Barn Swallows (Rauchschwalben) skimming meadows & shoreline (Day & Sunset)
-      if (!isNight) {
+      // 10. AIR: Darting Barn Swallows (Rauchschwalbe) — spring–autumn, dry/light-cloud
+      if (!isNight && season !== 'winter' && !heavyWeather) {
         for (let si = 0; si < SWALLOW_LOOPS.length; si++) {
           const sl = SWALLOW_LOOPS[si];
           const tA = tSec * sl.spd + sl.ph;
-          // Figure-eight swoop path
           const su = sl.cu + Math.sin(tA) * sl.ru;
           const sv = sl.cv + Math.sin(tA * 2.0) * sl.rv * 0.6;
           const wx = su * worldW;
@@ -807,7 +1255,7 @@ export function createWildlifePlugin() {
               ['Species', 'Hirundo rustica (Rauchschwalbe)'],
               ['Flight', 'Agile Figure-Eight Skim'],
               ['Diet', 'Aerial Insects'],
-              ['Season', 'Summer Resident'],
+              ['Season', 'Spring–Autumn Resident'],
             ],
           });
 
@@ -847,8 +1295,73 @@ export function createWildlifePlugin() {
         }
       }
 
-      // 7. AIR: Soaring Red Kites (Rotmilan) with forked rufous tail (Day & Sunset)
-      if (!isNight) {
+      // 11. AIR: Common Swifts (Mauersegler) — summer & late spring screaming parties over roofs
+      if (!isNight && (season === 'summer' || season === 'spring') && isDry) {
+        for (let pi = 0; pi < SWIFT_PARTIES.length; pi++) {
+          const sp = SWIFT_PARTIES[pi];
+          counts.swifts += sp.count;
+          const leadT = tSec * sp.spd + sp.ph;
+          const leadU = sp.cu + Math.cos(leadT) * sp.ru;
+          const leadV = sp.cv + Math.sin(leadT * 1.5) * sp.rv;
+
+          inspectables.push({
+            kind: 'wildlife',
+            id: sp.id,
+            wx: leadU * worldW,
+            wy: leadV * worldH,
+            radiusCss: 12,
+            title: 'Mauersegler (Common Swifts)',
+            sub: 'Scythe-winged screaming party wheeling over Kilchberg roofs',
+            specs: [
+              ['Species', 'Apus apus (Mauersegler)'],
+              ['Flock', `${sp.count} Swifts`],
+              ['Flight', 'High-Speed Crescent Glide'],
+              ['Season', 'May–August Summer Visitor'],
+            ],
+          });
+
+          drawables.push({
+            layer: 'air',
+            sortY: leadV * worldH,
+            draw(targetCtx) {
+              const p = Math.max(0.75, s * 0.85);
+              for (let k = 0; k < sp.count; k++) {
+                const tk = tSec * sp.spd + sp.ph - k * 0.24;
+                const ku = sp.cu + Math.cos(tk) * sp.ru + Math.sin(tk * 2.3 + k) * 0.0022;
+                const kv = sp.cv + Math.sin(tk * 1.5) * sp.rv + Math.cos(tk * 1.9 + k) * 0.0016;
+                const sx = ctx.toX(ku);
+                const sy = ctx.toY(kv);
+                if (!ctx.inView(sx, sy, 18)) continue;
+                const dx = -Math.sin(tk) * sp.ru * worldW;
+                const dy = Math.cos(tk * 1.5) * 1.5 * sp.rv * worldH;
+                const ang = Math.atan2(dy, dx);
+                const flick = Math.sin(tSec * 22.0 + k * 2.1 + pi) * 0.7;
+
+                targetCtx.save();
+                targetCtx.translate(sx, sy);
+                targetCtx.rotate(ang);
+                // Sooty-brown crescent scythe wings
+                targetCtx.fillStyle = isSunset ? '#2e2228' : '#272422';
+                targetCtx.beginPath();
+                targetCtx.moveTo(2.3 * p, 0);
+                targetCtx.lineTo(0.2 * p, -(4.0 + flick) * p);
+                targetCtx.lineTo(-1.3 * p, -(3.2 + flick * 0.6) * p);
+                targetCtx.lineTo(-0.8 * p, -0.5 * p);
+                targetCtx.lineTo(-2.5 * p, 0);
+                targetCtx.lineTo(-0.8 * p, 0.5 * p);
+                targetCtx.lineTo(-1.3 * p, (3.2 + flick * 0.6) * p);
+                targetCtx.lineTo(0.2 * p, (4.0 + flick) * p);
+                targetCtx.closePath();
+                targetCtx.fill();
+                targetCtx.restore();
+              }
+            },
+          });
+        }
+      }
+
+      // 12. AIR: Soaring Red Kites (Rotmilan) & Common Buzzards (Mäusebussard) over Kilchberg Ridge
+      if (!isNight && !heavyWeather) {
         for (let ki = 0; ki < RED_KITES.length; ki++) {
           const rk = RED_KITES[ki];
           const ang = tSec * rk.spd + rk.ph;
@@ -887,7 +1400,6 @@ export function createWildlifePlugin() {
               const wingBeat = Math.sin(tSec * 2.2 + ki * 2.5) > 0.82 ? Math.sin(tSec * 12.0 + ki) * 1.2 : 0;
               const p = Math.max(0.85, s);
 
-              // Ground shadow offset below soaring bird
               targetCtx.save();
               targetCtx.translate(sx + 8 * p, sy + 14 * p);
               targetCtx.rotate(flightAng);
@@ -903,7 +1415,6 @@ export function createWildlifePlugin() {
               targetCtx.fill();
               targetCtx.restore();
 
-              // Soaring Red Kite silhouette with rufous wings & forked tail
               targetCtx.save();
               targetCtx.translate(sx, sy);
               targetCtx.rotate(flightAng);
@@ -922,7 +1433,6 @@ export function createWildlifePlugin() {
               targetCtx.closePath();
               targetCtx.fill();
 
-              // Pale primary wing windows & dark wingtips
               targetCtx.fillStyle = '#f5ebd8';
               targetCtx.fillRect(Math.round(-0.8 * p), Math.round(-4.6 * p), Math.max(1, Math.round(1.6 * p)), Math.max(1, Math.round(1.6 * p)));
               targetCtx.fillRect(Math.round(-0.8 * p), Math.round(3.0 * p), Math.max(1, Math.round(1.6 * p)), Math.max(1, Math.round(1.6 * p)));
@@ -933,9 +1443,159 @@ export function createWildlifePlugin() {
             },
           });
         }
+
+        // Common Buzzards (Mäusebussard) — broad rounded wings & fanned tail
+        for (let bi = 0; bi < BUZZARDS.length; bi++) {
+          const bz = BUZZARDS[bi];
+          const ang = tSec * bz.spd + bz.ph;
+          const bu = bz.cu + Math.cos(ang) * bz.ru;
+          const bv = bz.cv + Math.sin(ang) * bz.rv;
+          const wx = bu * worldW;
+          const wy = bv * worldH;
+          counts.buzzards++;
+
+          inspectables.push({
+            kind: 'wildlife',
+            id: bz.id,
+            wx,
+            wy,
+            radiusCss: 12,
+            title: 'Mäusebussard (Common Buzzard)',
+            sub: 'Circling lazily on ridge updrafts above Kilchberg meadows',
+            specs: [
+              ['Species', 'Buteo buteo (Mäusebussard)'],
+              ['Wingspan', '1.25 m · Broad Rounded Wings'],
+              ['Flight', 'Thermal Soaring'],
+              ['Habitat', 'Stockengut & Zimmerberg Ridge'],
+            ],
+          });
+
+          drawables.push({
+            layer: 'air',
+            sortY: wy,
+            draw(targetCtx) {
+              const sx = ctx.toX(bu);
+              const sy = ctx.toY(bv);
+              if (!ctx.inView(sx, sy, 34)) return;
+              const dx = -Math.sin(ang) * bz.ru * worldW;
+              const dy = Math.cos(ang) * bz.rv * worldH;
+              const flightAng = Math.atan2(dy, dx);
+              const p = Math.max(0.8, s * 0.92);
+
+              // Subtle ground shadow
+              targetCtx.save();
+              targetCtx.translate(sx + 7 * p, sy + 12 * p);
+              targetCtx.rotate(flightAng);
+              targetCtx.fillStyle = 'rgba(18, 26, 22, 0.12)';
+              targetCtx.beginPath();
+              targetCtx.moveTo(3.4 * p, 0);
+              targetCtx.lineTo(-0.4 * p, -5.6 * p);
+              targetCtx.lineTo(-2.4 * p, -4.2 * p);
+              targetCtx.lineTo(-4.4 * p, -1.6 * p);
+              targetCtx.lineTo(-4.4 * p, 1.6 * p);
+              targetCtx.lineTo(-2.4 * p, 4.2 * p);
+              targetCtx.lineTo(-0.4 * p, 5.6 * p);
+              targetCtx.closePath();
+              targetCtx.fill();
+              targetCtx.restore();
+
+              targetCtx.save();
+              targetCtx.translate(sx, sy);
+              targetCtx.rotate(flightAng);
+              // Warm mottled brown broad wings + rounded fanned tail
+              targetCtx.fillStyle = isSunset ? '#7c4a2d' : '#5c4033';
+              targetCtx.beginPath();
+              targetCtx.moveTo(3.5 * p, 0);
+              targetCtx.lineTo(0.4 * p, -5.8 * p);
+              targetCtx.lineTo(-2.1 * p, -5.2 * p);
+              targetCtx.lineTo(-2.4 * p, -1.4 * p);
+              targetCtx.lineTo(-4.8 * p, -1.8 * p);
+              targetCtx.lineTo(-5.2 * p, 0);
+              targetCtx.lineTo(-4.8 * p, 1.8 * p);
+              targetCtx.lineTo(-2.4 * p, 1.4 * p);
+              targetCtx.lineTo(-2.1 * p, 5.2 * p);
+              targetCtx.lineTo(0.4 * p, 5.8 * p);
+              targetCtx.closePath();
+              targetCtx.fill();
+              // Pale cream underwing mottling
+              targetCtx.fillStyle = '#d6c3a5';
+              targetCtx.fillRect(Math.round(-1.2 * p), Math.round(-3.6 * p), Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(1.4 * p)));
+              targetCtx.fillRect(Math.round(-1.2 * p), Math.round(2.2 * p), Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(1.4 * p)));
+              targetCtx.restore();
+            },
+          });
+        }
       }
 
-      // 8. AIR: Bell-Triggered Flocking Church Pigeons (Stadttauben) circling Reformierte Kirche belfry
+      // 13. AIR: Autumn Starling Murmurations (Starenschwarm) — 1 batched drawable
+      const showMurmuration = (season === 'autumn') && !isNight && !heavyWeather;
+      if (showMurmuration) {
+        counts.murmuration = MURMURATION_CENTERS.length * MURMURATION_BIRDS;
+        for (let mi = 0; mi < MURMURATION_CENTERS.length; mi++) {
+          const mc = MURMURATION_CENTERS[mi];
+          const ct = tSec * 0.24 + mc.ph;
+          const cu = mc.cu + Math.sin(ct) * mc.ru;
+          const cv = mc.cv + Math.sin(ct * 1.7 + 0.6) * mc.rv;
+          inspectables.push({
+            kind: 'wildlife',
+            id: mc.id,
+            wx: cu * worldW,
+            wy: cv * worldH,
+            radiusCss: 16,
+            title: 'Starenschwarm (Starling Murmuration)',
+            sub: `${MURMURATION_BIRDS} starlings swirling in autumn waves over Kilchberg`,
+            specs: [
+              ['Species', 'Sturnus vulgaris (Star)'],
+              ['Flock Size', `${MURMURATION_BIRDS} Birds`],
+              ['Season', 'Autumn Pre-Roost Murmuration'],
+            ],
+          });
+        }
+
+        drawables.push({
+          layer: 'air',
+          sortY: 0.46 * worldH,
+          draw(targetCtx) {
+            const { murmPhase, murmSpreadU, murmSpreadV, murmLag } = SEASONAL_POOLS;
+            const p = Math.max(0.75, s * 0.85);
+            const colMain = isSunset ? '#2a1f36' : '#1e2430';
+            const colSheen = isSunset ? '#8f5d78' : '#4b5563';
+
+            targetCtx.save();
+            for (let mi = 0; mi < MURMURATION_CENTERS.length; mi++) {
+              const mc = MURMURATION_CENTERS[mi];
+              const baseIdx = mi * MURMURATION_BIRDS;
+              // Quick coarse cull around murmuration center
+              const centerSx = ctx.toX(mc.cu);
+              const centerSy = ctx.toY(mc.cv);
+              if (!ctx.inView(centerSx, centerSy, 280)) continue;
+
+              for (let b = 0; b < MURMURATION_BIRDS; b++) {
+                const idx = baseIdx + b;
+                const bt = (tSec - murmLag[idx] * 1.4) * 0.24 + mc.ph;
+                // Organic breathing wave expansion/compression
+                const breathe = 0.65 + 0.45 * Math.sin(tSec * 0.9 + murmPhase[idx] * 0.5 + mi);
+                const swirl = tSec * 1.6 + murmPhase[idx];
+                const bu = mc.cu + Math.sin(bt) * mc.ru + murmSpreadU[idx] * breathe + Math.cos(swirl) * 0.0022;
+                const bv = mc.cv + Math.sin(bt * 1.7 + 0.6) * mc.rv + murmSpreadV[idx] * breathe + Math.sin(swirl * 1.3) * 0.0016;
+                const sx = ctx.toX(bu);
+                const sy = ctx.toY(bv);
+                if (!ctx.inView(sx, sy, 14)) continue;
+
+                const flap = Math.sin(tSec * 14.0 + b * 1.7 + mi);
+                targetCtx.globalAlpha = 0.84 + 0.14 * Math.sin(swirl);
+                targetCtx.fillStyle = (b % 5 === 0) ? colSheen : colMain;
+                const bw = Math.max(2, Math.round((flap > 0 ? 2.4 : 1.5) * p));
+                const bh = Math.max(1, Math.round((flap > 0 ? 1.1 : 1.7) * p));
+                targetCtx.fillRect(Math.round(sx), Math.round(sy), bw, bh);
+              }
+            }
+            targetCtx.restore();
+          },
+        });
+      }
+
+      // 14. AIR: Bell-Triggered Flocking Church Pigeons (Stadttauben) circling Reformierte Kirche belfry
       if (!isNight && bell && bell.ringing && bell.envelope > 0.05) {
         const spire = (vig.reformierte_kirche && vig.reformierte_kirche.clock) || [0.29038, 0.31779];
         const flockCount = 6;
@@ -988,23 +1648,16 @@ export function createWildlifePlugin() {
         });
       }
 
-      // 9. AIR: Occasional Dawn & Dusk V-Formation Bird Flocks (suppressed in heavy rain/snow)
+      // 15. AIR: Occasional Dawn & Dusk V-Formation Bird Flocks (suppressed in heavy rain/snow)
       const hasClockSec = !!(clock && Number.isFinite(clock.zurichSecOfDay));
       const secOfDay = hasClockSec ? wrapPos(clock.zurichSecOfDay, 86400) : -1;
       const isDawnWindow = hasClockSec && secOfDay >= DAWN_START_SEC && secOfDay <= DAWN_END_SEC;
       const isDuskWindow = hasClockSec
         ? (secOfDay >= DUSK_START_SEC && secOfDay <= DUSK_END_SEC)
         : !!isSunset;
-      const isHeavyRain = condition === 'rain' && (
-        !weather ||
-        !Number.isFinite(weather.precipIntensity) ||
-        weather.precipIntensity >= 0.25 ||
-        (Number.isFinite(weather.precipMm) && weather.precipMm >= 0.8)
-      );
-      const suppressFlocks = condition === 'snow' || isHeavyRain;
 
       let activeFlockCount = 0;
-      if ((isDawnWindow || isDuskWindow) && !suppressFlocks) {
+      if ((isDawnWindow || isDuskWindow) && !heavyWeather) {
         const flockClock = hasClockSec ? (secOfDay * 0.25 + tSec) : tSec;
         for (let fi = 0; fi < BIRD_FLOCK_SLOTS.length; fi++) {
           const slot = BIRD_FLOCK_SLOTS[fi];
@@ -1015,7 +1668,6 @@ export function createWildlifePlugin() {
             continue;
           }
           const frac = cyclePos / slot.activeDur;
-          // Dawn flocks head inland/NE; dusk flocks return toward Lake Zurich
           const uStart = isDawnWindow ? slot.u0 : slot.u1;
           const vStart = isDawnWindow ? slot.v0 : slot.v1;
           const uEnd = isDawnWindow ? slot.u1 : slot.u0;
@@ -1100,12 +1752,10 @@ export function createWildlifePlugin() {
                 const wWing = Math.max(1, Math.round(1.5 * p));
                 const hWing = Math.max(1, Math.round(0.85 * p));
 
-                // Pixel-art V-silhouette flapping wings
                 targetCtx.fillStyle = wingCol;
                 targetCtx.fillRect(Math.round(sx - 2.1 * p), Math.round(sy + wyOff), wWing, hWing);
                 targetCtx.fillRect(Math.round(sx - 0.6 * p), Math.round(sy - 0.2 * p), Math.max(1, Math.round(1.2 * p)), Math.max(1, Math.round(0.9 * p)));
                 targetCtx.fillRect(Math.round(sx + 0.7 * p), Math.round(sy + wyOff), wWing, hWing);
-                // Subtle dawn/dusk backlit rim pixel
                 targetCtx.fillStyle = edgeCol;
                 targetCtx.fillRect(Math.round(sx - 0.3 * p), Math.round(sy - 0.6 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(0.5 * p)));
               }
@@ -1115,9 +1765,8 @@ export function createWildlifePlugin() {
         });
       }
 
-      // 10. AIR: Seasonal Autumn Leaves (Oct–Nov / autumn) — 1 batched drawable
-      const showAutumnLeaves = (season === 'autumn');
-      if (showAutumnLeaves) {
+      // 16. AIR: Seasonal Autumn Leaves (Oct–Nov / autumn) — 1 batched drawable
+      if (season === 'autumn') {
         counts.autumnLeaves = LEAF_COUNT;
         const windLen = Math.hypot(wind.dx || 0, wind.dy || 0) || 1;
         const wDx = (wind.dx != null ? wind.dx : 0.72) / windLen;
@@ -1159,9 +1808,8 @@ export function createWildlifePlugin() {
         });
       }
 
-      // 11. AIR: Seasonal Spring Blossoms (April / spring) — 1 batched drawable
-      const showSpringBlossoms = (season === 'spring');
-      if (showSpringBlossoms) {
+      // 17. AIR: Seasonal Spring Blossoms (April / spring) — 1 batched drawable
+      if (season === 'spring') {
         counts.springBlossoms = BLOSSOM_COUNT;
         const windLen = Math.hypot(wind.dx || 0, wind.dy || 0) || 1;
         const wDx = (wind.dx != null ? wind.dx : 0.72) / windLen;
@@ -1200,25 +1848,26 @@ export function createWildlifePlugin() {
         });
       }
 
-      // 12. AIR: Warm Summer Night Fireflies near Kilchberg woods & lakeside reeds — 1 batched drawable
-      const showSummerFireflies = (season === 'summer') && (mode === 'night' || !!isNight) && condition !== 'rain' && condition !== 'snow';
+      // 18. AIR: Warm June / Summer Night Fireflies (Glühwürmchen) — 1 batched drawable
+      const showSummerFireflies = isJunePeak && (mode === 'night' || !!isNight) && isDry;
       if (showSummerFireflies) {
-        counts.summerFireflies = FIREFLY_COUNT;
+        const activeFireflies = (clock && clock.month === 6) ? FIREFLY_COUNT : Math.round(FIREFLY_COUNT * 0.72);
+        counts.summerFireflies = activeFireflies;
         drawables.push({
           layer: 'air',
           sortY: 0.62 * worldH,
           draw(targetCtx) {
             const { ffBaseU, ffBaseV, ffOrbitU, ffOrbitV, ffPhase, ffDriftFreq, ffPulseFreq, ffPulsePhase, ffColorIdx } = SEASONAL_POOLS;
             const p = Math.max(0.85, s * 0.9);
-            const haloSz = Math.max(2, Math.round(2.8 * p));
-            const coreSz = Math.max(1, Math.round(1.15 * p));
+            const haloSz = Math.max(2, Math.round(3.0 * p));
+            const coreSz = Math.max(1, Math.round(1.2 * p));
             const haloOff = Math.round(haloSz * 0.5);
 
             targetCtx.save();
-            for (let i = 0; i < FIREFLY_COUNT; i++) {
+            for (let i = 0; i < activeFireflies; i++) {
               const rawPulse = Math.sin(tSec * ffPulseFreq[i] + ffPulsePhase[i]);
-              if (rawPulse <= 0.15) continue;
-              const norm = (rawPulse - 0.15) / 0.85;
+              if (rawPulse <= 0.12) continue;
+              const norm = (rawPulse - 0.12) / 0.88;
               const glow = norm * norm;
               if (glow <= 0.04) continue;
 
@@ -1231,9 +1880,9 @@ export function createWildlifePlugin() {
 
               const col = SUMMER_FIREFLY_COLORS[ffColorIdx[i]];
               targetCtx.fillStyle = col;
-              targetCtx.globalAlpha = glow * 0.26;
+              targetCtx.globalAlpha = glow * 0.28;
               targetCtx.fillRect(Math.round(sx) - haloOff, Math.round(sy) - haloOff, haloSz, haloSz);
-              targetCtx.globalAlpha = Math.min(0.95, glow * 0.92);
+              targetCtx.globalAlpha = Math.min(0.95, glow * 0.94);
               targetCtx.fillRect(Math.round(sx), Math.round(sy), coreSz, coreSz);
             }
             targetCtx.restore();
@@ -1244,6 +1893,15 @@ export function createWildlifePlugin() {
       // Populate pre-allocated natureTelemetry on ctx.shared
       natureTelemetry.swans = counts.swans;
       natureTelemetry.ducks = counts.ducks;
+      natureTelemetry.ducklings = counts.ducklings;
+      natureTelemetry.grebes = counts.grebes;
+      natureTelemetry.coots = counts.coots;
+      natureTelemetry.cormorants = counts.cormorants;
+      natureTelemetry.fishJumps = counts.fishJumps;
+      natureTelemetry.boatGulls = counts.boatGulls;
+      natureTelemetry.buzzards = counts.buzzards;
+      natureTelemetry.swifts = counts.swifts;
+      natureTelemetry.murmuration = counts.murmuration;
       natureTelemetry.birdFlocks = counts.birdFlocks;
       natureTelemetry.autumnLeaves = counts.autumnLeaves;
       natureTelemetry.springBlossoms = counts.springBlossoms;
@@ -1262,13 +1920,53 @@ export function createWildlifePlugin() {
     },
 
     getAudioSignals(ctx) {
-      if (ctx.isNight) return [];
-      const weight = ctx.isSunset ? 0.55 : 0.85;
-      return [
-        { channel: 'birds', u: 0.56, v: 0.58, weight, brightnessMul: 0.9, offscreenRange: 0.35, sumMode: 'max' },
-        { channel: 'birds', u: 0.32, v: 0.31, weight: weight * 0.85, brightnessMul: 0.85, offscreenRange: 0.35, sumMode: 'max' },
-        { channel: 'birds', u: 0.65, v: 0.29, weight: weight * 0.85, brightnessMul: 0.85, offscreenRange: 0.35, sumMode: 'max' },
-      ];
+      const weather = ctx.weather || null;
+      const clock = ctx.clock || null;
+      const season = resolveSeason(weather, clock);
+      const condition = (weather && weather.condition) ? weather.condition : 'sunny';
+      const heavy = isHeavyWeather(condition, weather);
+      const sigs = [];
+
+      if (ctx.isNight) {
+        return sigs;
+      }
+
+      const dayWeight = ctx.isSunset ? 0.58 : (heavy ? 0.35 : 0.85);
+
+      // Songbirds / dawn chorus / woodland & park birds
+      const birdSeasonMul = season === 'spring' ? 1.0 : (season === 'summer' ? 0.85 : (season === 'autumn' ? 0.65 : 0.35));
+      sigs.push(
+        { channel: 'birds', u: 0.56, v: 0.58, weight: dayWeight * birdSeasonMul, brightnessMul: 0.9, offscreenRange: 0.35, sumMode: 'max' },
+        { channel: 'birds', u: 0.32, v: 0.31, weight: dayWeight * birdSeasonMul * 0.85, brightnessMul: 0.85, offscreenRange: 0.35, sumMode: 'max' },
+        { channel: 'birds', u: 0.65, v: 0.29, weight: dayWeight * birdSeasonMul * 0.85, brightnessMul: 0.85, offscreenRange: 0.35, sumMode: 'max' },
+      );
+
+      // Waterfowl signals with species metadata (coordinated with sound worker)
+      if (!heavy) {
+        sigs.push(
+          { channel: 'waterfowl', species: 'swan', u: 0.598, v: 0.593, weight: 0.65, offscreenRange: 0.22, sumMode: 'max' },
+          { channel: 'waterfowl', species: 'duck', u: 0.516, v: 0.654, weight: season === 'spring' ? 0.78 : 0.60, offscreenRange: 0.22, sumMode: 'max' },
+          { channel: 'waterfowl', species: 'coot', u: 0.682, v: 0.515, weight: season === 'winter' ? 0.72 : 0.52, offscreenRange: 0.20, sumMode: 'max' },
+          { channel: 'waterfowl', species: 'grebe', u: 0.456, v: 0.728, weight: 0.55, offscreenRange: 0.20, sumMode: 'max' },
+          { channel: 'waterfowl', species: 'gull', u: lastBoatGullPos ? lastBoatGullPos.u : 0.607, v: lastBoatGullPos ? lastBoatGullPos.v : 0.604, weight: 0.72, offscreenRange: 0.28, sumMode: 'max' },
+        );
+      }
+
+      // Summer/late-spring screaming swifts over village roofs
+      if ((season === 'summer' || season === 'spring') && condition !== 'rain' && condition !== 'snow') {
+        const swiftW = ctx.isSunset ? 0.85 : 0.62;
+        sigs.push(
+          { channel: 'swifts', u: 0.295, v: 0.320, weight: swiftW, offscreenRange: 0.26, sumMode: 'max' },
+          { channel: 'swifts', u: 0.558, v: 0.498, weight: swiftW * 0.9, offscreenRange: 0.26, sumMode: 'max' },
+        );
+      }
+
+      // Stockengut farm Rhätisches Grauvieh cowbells
+      sigs.push(
+        { channel: 'cattle', u: 0.525, v: 0.178, weight: ctx.isSunset ? 0.55 : 0.75, offscreenRange: 0.24, sumMode: 'max' },
+      );
+
+      return sigs;
     },
 
     getLivingCounts() {
