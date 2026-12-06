@@ -12,9 +12,9 @@
 
 import { computeSolarElevationDeg, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG } from '../living/clock.js';
 
-export const DEFAULT_TIMELAPSE_DURATION_SEC = 148;
+export const DEFAULT_TIMELAPSE_DURATION_SEC = 338;
 const MINUTES_PER_DAY = 1440;
-const LUT_MAX_SAMPLES = 8880;
+const LUT_MAX_SAMPLES = 9000;
 
 // Verified Kilchberg (ZH) landmarks from docs/data/kilchberg_interactive.json
 export const DIRECTOR_LANDMARKS = Object.freeze({
@@ -236,9 +236,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'sunset',
       anchorMin: sunriseMin,
       halfSpanMin: 11,
-      weightSec: 4.5,
-      entryPose: { u: 0.580, v: 0.576, zoom: absZoom(0.49) },
-      heroPose: { u: 0.580, v: 0.576, zoom: absZoom(0.52) },
+      weightSec: 22.5,
+      entryPose: { u: 0.580, v: 0.576, zoom: absZoom(0.59) },
+      heroPose: { u: 0.580, v: 0.576, zoom: absZoom(0.62) },
     },
     {
       id: 'morning_sbahn',
@@ -248,9 +248,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'day',
       anchorMin: morningRailMin,
       halfSpanMin: 10,
-      weightSec: 4.9,
-      entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.53) },
-      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.56) },
+      weightSec: 24.5,
+      entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.64) },
+      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.67) },
     },
     {
       id: 'lindenstrasse_mx5',
@@ -260,9 +260,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'day',
       anchorMin: mx5Min,
       halfSpanMin: 10,
-      weightSec: 4.7,
-      entryPose: { u: 0.292, v: 0.654, zoom: absZoom(0.56) },
-      heroPose: { u: 0.292, v: 0.654, zoom: absZoom(0.59) },
+      weightSec: 23.5,
+      entryPose: { u: 0.292, v: 0.654, zoom: absZoom(0.67) },
+      heroPose: { u: 0.292, v: 0.654, zoom: absZoom(0.71) },
     },
     {
       id: 'village_bustle',
@@ -272,9 +272,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'day',
       anchorMin: villageMin,
       halfSpanMin: 11,
-      weightSec: 4.6,
-      entryPose: { u: 0.556, v: 0.372, zoom: absZoom(0.52) },
-      heroPose: { u: 0.556, v: 0.372, zoom: absZoom(0.55) },
+      weightSec: 23.0,
+      entryPose: { u: 0.556, v: 0.372, zoom: absZoom(0.62) },
+      heroPose: { u: 0.556, v: 0.372, zoom: absZoom(0.66) },
     },
     {
       id: 'midday_steamer',
@@ -284,9 +284,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'day',
       anchorMin: middaySteamerMin,
       halfSpanMin: 12,
-      weightSec: 5.0,
-      entryPose: { u: 0.578, v: 0.575, zoom: absZoom(0.49) },
-      heroPose: { u: 0.578, v: 0.575, zoom: absZoom(0.52) },
+      weightSec: 25.0,
+      entryPose: { u: 0.578, v: 0.575, zoom: absZoom(0.59) },
+      heroPose: { u: 0.578, v: 0.575, zoom: absZoom(0.62) },
     },
     {
       id: 'hochweid_soccer',
@@ -296,9 +296,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'day',
       anchorMin: soccerMin,
       halfSpanMin: 12,
-      weightSec: 4.9,
-      entryPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.55) },
-      heroPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.57) },
+      weightSec: 24.5,
+      entryPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.66) },
+      heroPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.68) },
     },
     {
       id: 'afternoon_ridge',
@@ -308,9 +308,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'day',
       anchorMin: afternoonRidgeMin,
       halfSpanMin: 12,
-      weightSec: 4.7,
-      entryPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.56) },
-      heroPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.56) },
+      weightSec: 23.5,
+      entryPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.67) },
+      heroPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.67) },
     },
     {
       id: 'golden_hour',
@@ -320,9 +320,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'sunset',
       anchorMin: sunsetMin,
       halfSpanMin: 13,
-      weightSec: 5.0,
-      entryPose: { u: 0.394, v: 0.674, zoom: absZoom(0.48) },
-      heroPose: { u: 0.394, v: 0.674, zoom: absZoom(0.51) },
+      weightSec: 25.0,
+      entryPose: { u: 0.394, v: 0.674, zoom: absZoom(0.58) },
+      heroPose: { u: 0.394, v: 0.674, zoom: absZoom(0.61) },
     },
     {
       id: 'night_harbor',
@@ -332,9 +332,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'night',
       anchorMin: nightHarborMin,
       halfSpanMin: 16,
-      weightSec: 4.6,
-      entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.52) },
-      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.55) },
+      weightSec: 23.0,
+      entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.62) },
+      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.66) },
     },
     {
       id: 'starry_night',
@@ -344,9 +344,9 @@ export function buildDirectedStoryboard(opts = {}) {
       mode: 'night',
       anchorMin: starryNightMin,
       halfSpanMin: 20,
-      weightSec: 4.7,
-      entryPose: { u: 0.562, v: 0.560, zoom: absZoom(0.48) },
-      heroPose: { u: 0.562, v: 0.560, zoom: absZoom(0.50) },
+      weightSec: 23.5,
+      entryPose: { u: 0.562, v: 0.560, zoom: absZoom(0.58) },
+      heroPose: { u: 0.562, v: 0.560, zoom: absZoom(0.60) },
     },
   ];
 
@@ -467,8 +467,8 @@ export function buildDirectedStoryboard(opts = {}) {
     vStart: lastChEnd,
     vEnd: MINUTES_PER_DAY,
     weightSec: clamp(5.6 + closeSpan / 120, 5.6, 7.6),
-    entryPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.50) },
-    heroPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.42) },
+    entryPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.60) },
+    heroPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.50) },
   });
 
   // Allocate real-time beat durations summing to durationSec and exact integer sample ranges
@@ -505,9 +505,9 @@ export function buildDirectedStoryboard(opts = {}) {
     const b = beats[i];
     const bDur = Math.max(1e-4, b.endSec - b.startSec);
     if (b.shape === 'slowmo') {
-      // Dive cleanly into heroPose by 16%, then HOLD rock-steady from 16% to 86%
-      const holdStart = b.startSec + bDur * 0.16;
-      const holdEnd = b.startSec + bDur * 0.86;
+      // Dive cleanly into heroPose by 8%, then HOLD rock-steady from 8% to 92% (~20s stay)
+      const holdStart = b.startSec + bDur * 0.08;
+      const holdEnd = b.startSec + bDur * 0.92;
       knots.push({ t: holdStart, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
       knots.push({ t: holdEnd, u: b.heroPose.u, v: b.heroPose.v, logZ: Math.log(b.heroPose.zoom) });
     } else if (b.shape === 'opening') {
