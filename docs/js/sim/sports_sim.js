@@ -14,8 +14,8 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { hashString, mulberry32 } from './rng.js';
-import { uvToMeters } from './spatial.js';
+import { hashString, mulberry32 } from './rng.js?v=16.0';
+import { uvToMeters } from './spatial.js?v=16.0';
 
 const PERIOD_SEC = 180.0;
 const FIXED_DT = 0.05;

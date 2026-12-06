@@ -21,10 +21,10 @@
  * All major wildlife is inspectable via getInspectables().
  */
 
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js';
-import { createRng } from '../../sim/rng.js';
-import { metersToUv, uvToMeters } from '../../sim/spatial.js';
-import { drawWaterRipples } from '../draw.js';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=16.0';
+import { createRng } from '../../sim/rng.js?v=16.0';
+import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=16.0';
+import { drawWaterRipples } from '../draw.js?v=16.0';
 
 // Calibrated realistic mute swan cruising speed (0.65–0.85 m/s)
 const SWAN_LOOPS = [

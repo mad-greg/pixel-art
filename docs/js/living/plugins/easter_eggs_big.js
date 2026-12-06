@@ -17,10 +17,10 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2 } from '../draw.js';
-import { shadeHex } from '../../render/vehicles.js';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js';
-import { samplePathAt } from '../../sim/schedule.js';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=16.0';
+import { shadeHex } from '../../render/vehicles.js?v=16.0';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=16.0';
+import { samplePathAt } from '../../sim/schedule.js?v=16.0';
 
 const DAY_SEC = 86400;
 

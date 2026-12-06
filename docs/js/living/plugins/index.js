@@ -3,24 +3,24 @@
  * Registers all 18 modular living-world plugins in deterministic priority order.
  */
 
-import { createShorelinePlugin } from './shoreline.js';
-import { createVesselsPlugin } from './vessels.js';
-import { createWildlifePlugin } from './wildlife.js';
-import { createSeebadPlugin } from './seebad.js';
-import { createTrafficPlugin } from './traffic.js';
-import { createSportsPlugin } from './sports.js';
-import { createLindenstrasse26Plugin } from './lindenstrasse_26.js';
-import { createSportsTeamsPlugin } from './sports_teams.js';
-import { createPedestriansPlugin } from './pedestrians.js';
-import { createMunicipalEventsPlugin } from './municipal_events.js';
-import { createTrainsPlugin } from './trains.js';
-import { createLandmarksPlugin } from './landmarks.js';
-import { createEasterEggsBigPlugin } from './easter_eggs_big.js';
-import { createMicroMagicPlugin } from './micro_magic.js';
-import { createNightLightsPlugin } from './night_lights.js';
-import { createStreetLightingPlugin } from './street_lighting.js';
-import { createAtmospherePlugin } from './atmosphere.js';
-import { createWeatherPlugin } from './weather.js';
+import { createShorelinePlugin } from './shoreline.js?v=16.0';
+import { createVesselsPlugin } from './vessels.js?v=16.0';
+import { createWildlifePlugin } from './wildlife.js?v=16.0';
+import { createSeebadPlugin } from './seebad.js?v=16.0';
+import { createTrafficPlugin } from './traffic.js?v=16.0';
+import { createSportsPlugin } from './sports.js?v=16.0';
+import { createLindenstrasse26Plugin } from './lindenstrasse_26.js?v=16.0';
+import { createSportsTeamsPlugin } from './sports_teams.js?v=16.0';
+import { createPedestriansPlugin } from './pedestrians.js?v=16.0';
+import { createMunicipalEventsPlugin } from './municipal_events.js?v=16.0';
+import { createTrainsPlugin } from './trains.js?v=16.0';
+import { createLandmarksPlugin } from './landmarks.js?v=16.0';
+import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=16.0';
+import { createMicroMagicPlugin } from './micro_magic.js?v=16.0';
+import { createNightLightsPlugin } from './night_lights.js?v=16.0';
+import { createStreetLightingPlugin } from './street_lighting.js?v=16.0';
+import { createAtmospherePlugin } from './atmosphere.js?v=16.0';
+import { createWeatherPlugin } from './weather.js?v=16.0';
 
 export function registerDefaultPlugins(engine) {
   if (!engine || typeof engine.register !== 'function') {
