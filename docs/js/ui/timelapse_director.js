@@ -157,7 +157,7 @@ function catmullRom(p0, p1, p2, p3, t) {
  * @param {number} [opts.startV=0.500] - Starting camera V
  * @param {number} [opts.startZoom] - Starting CSS zoom
  * @param {number} [opts.fitZoom=0.05] - Viewport Fit CSS zoom
- * @param {number} [opts.maxZoom=2.0] - Maximum allowed CSS zoom
+ * @param {number} [opts.maxZoom=1.0] - Maximum allowed CSS zoom
  */
 export function buildDirectedStoryboard(opts = {}) {
   const startMinutes = normalizeMin(typeof opts.startMinutes === 'number' ? opts.startMinutes : 480);
@@ -173,8 +173,8 @@ export function buildDirectedStoryboard(opts = {}) {
     ? opts.fitZoom
     : 0.05;
   const maxZoom = (typeof opts.maxZoom === 'number' && Number.isFinite(opts.maxZoom) && opts.maxZoom > fitZoom * 2)
-    ? opts.maxZoom
-    : Math.max(fitZoom * 10, 2.5);
+    ? Math.min(1.0, opts.maxZoom)
+    : 1.0;
   // Direct CSS pixel-art zoom helper: keeps transit pans moderate (never tiny-island overview)
   // and close-up hero moments crisp & contextual
   const minTransitZoom = Math.min(maxZoom * 0.35, Math.max(fitZoom * 2.5, 0.28));

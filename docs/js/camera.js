@@ -45,8 +45,8 @@ export function getFitScale(bounds) {
 export function clampScale(sc, bounds) {
   const safeBounds = sanitizeBounds(bounds);
   const minScale = getFitScale(safeBounds);
-  const rawMax = 8.0 * safeBounds.dpr;
-  const maxScale = Number.isFinite(rawMax) ? Math.max(minScale, rawMax) : Math.max(minScale, 8.0);
+  const rawMax = 1.0 * safeBounds.dpr;
+  const maxScale = Number.isFinite(rawMax) ? Math.max(minScale, rawMax) : Math.max(minScale, 1.0);
   if (typeof sc !== 'number' || Number.isNaN(sc)) return minScale;
   if (sc === Infinity) return maxScale;
   if (sc === -Infinity) return minScale;
