@@ -6,15 +6,15 @@
  * Deterministic (zero Math.random()), waterMask-safe, and depth-masked.
  */
 
-import { hashCoords } from '../sim/rng.js?v=16.3';
+import { hashCoords } from '../sim/rng.js?v=16.4';
 import {
   evalBellState,
   evalTrainState,
   evalWithStationStop,
   getWindVector,
   samplePathAt,
-} from '../sim/schedule.js?v=16.3';
-import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=16.3';
+} from '../sim/schedule.js?v=16.4';
+import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=16.4';
 
 // Deterministic pseudo-random helper for sparkling lake glints & fireflies
 function hash01(n) {

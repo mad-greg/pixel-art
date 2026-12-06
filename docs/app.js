@@ -1,14 +1,14 @@
-import { createAudioEngine } from './js/audio.js?v=16.3';
-import { createCameraController } from './js/camera.js?v=16.3';
-import { createTileManager } from './js/tiles.js?v=16.3';
-import { createDepthManager } from './js/render/depth.js?v=16.3';
-import { evalBellState } from './js/sim/schedule.js?v=16.3';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=16.3';
-import { createWeatherService } from './js/living/weather.js?v=16.3';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=16.3';
-import { createSeasonOverlay } from './js/render/seasons.js?v=16.3';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=16.3';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=16.3';
+import { createAudioEngine } from './js/audio.js?v=16.4';
+import { createCameraController } from './js/camera.js?v=16.4';
+import { createTileManager } from './js/tiles.js?v=16.4';
+import { createDepthManager } from './js/render/depth.js?v=16.4';
+import { evalBellState } from './js/sim/schedule.js?v=16.4';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=16.4';
+import { createWeatherService } from './js/living/weather.js?v=16.4';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=16.4';
+import { createSeasonOverlay } from './js/render/seasons.js?v=16.4';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=16.4';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=16.4';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -152,7 +152,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '16.3';
+  const ASSET_VER = '16.4';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
