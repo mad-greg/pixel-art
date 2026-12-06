@@ -15,10 +15,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   const viewport = document.getElementById('viewport');
   const pinsLayer = document.getElementById('pins-layer');
   const loupeCanvas = document.getElementById('loupe-canvas');
-  const loupeCtx = loupeCanvas.getContext('2d');
+  const loupeCtx = loupeCanvas ? loupeCanvas.getContext('2d') : null;
   const minimapBox = document.getElementById('minimap-box');
   const minimapCanvas = document.getElementById('minimap-canvas');
-  const minimapCtx = minimapCanvas.getContext('2d');
+  const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
   const lodStatusEl = document.getElementById('lod-status');
 
   const urlParams = new URLSearchParams(window.location.search);
@@ -180,6 +180,13 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     });
   const surroundingsBuiltModes = new Set();
 
+  function resolveActiveSeason(wSnap, cSnap) {
+    if (typeof seasonOverlay.resolveSeasonKey === 'function') {
+      return seasonOverlay.resolveSeasonKey(wSnap, cSnap);
+    }
+    return (wSnap && wSnap.season) || (cSnap && cSnap.season) || 'summer';
+  }
+
   function formatMppCm(mpp) {
     return `${(mpp * 100).toFixed(1).replace(/\.0$/, '')} cm/px`;
   }
@@ -251,7 +258,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   let animData = null;
 
   let showAnimations = true;
-  let showPins = true;
+  let showPins = false;
   let showLoupe = false;
   let wheelMode = 'zoom'; // 'zoom' | 'pan'
   let lastMouse = { x: 0, y: 0 };
@@ -608,8 +615,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       const cs = cssScale();
       let txt;
       if (cs >= 0.98) {
-        const rounded = Math.abs(cs - Math.round(cs)) < 0.03 ? Math.round(cs) : cs.toFixed(2);
-        txt = `${rounded}× px`;
+        txt = '1×';
       } else {
         txt = `${Math.round(cs * 100)}%`;
       }
@@ -694,7 +700,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = weatherSnap;
     }
 
-    const activeSeason = (weatherSnap && weatherSnap.season) || (clockSnap && clockSnap.season) || 'summer';
+    const activeSeason = resolveActiveSeason(weatherSnap, clockSnap);
     const activeSnowCover = (weatherSnap && weatherSnap.snowCover > 0.02) ? weatherSnap.snowCover : 0;
     const needsSeasonalTransform = activeSeason !== 'summer' || activeSnowCover > 0.02;
     const tileBudget = (fixedAnimTime === null && needsSeasonalTransform)
@@ -1010,6 +1016,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   let pinFontsHooked = false;
   let lastPinsKey = '';
   function updatePins(worldW, worldH) {
+    if (!pinsLayer) return;
     if (!meta || !showPins) {
       if (pinsLayer.children.length) pinsLayer.innerHTML = '';
       lastPinsKey = '';
@@ -1150,6 +1157,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   // Minimap: cache the scaled overview once per mode/size; dirty-check camera so idle animation frames skip redraw.
   let minimapBase = null;
   function sizeMinimap() {
+    if (!minimapCanvas) return;
     const rect = minimapCanvas.getBoundingClientRect();
     const cssW = rect.width || 220;
     const cssH = rect.height || 106;
@@ -1206,6 +1214,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   }
 
   function drawLoupe(ov, worldW, worldH, tiled, mf) {
+    if (!loupeCanvas || !loupeCtx) return;
     const mag = 6;
     const lw = loupeCanvas.width;
     const lh = loupeCanvas.height;
@@ -1284,7 +1293,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     const { width, height, tiled } = getWorldSize();
     if (!width || !height) return;
     // Zoom closely so individual windows, roof tiles, trees & boats are crisp (target is CSS px per world px)
-    const zoomCss = targetZoom !== null ? targetZoom : (tiled ? 1.5 : 2.2);
+    const zoomCss = targetZoom !== null ? Math.min(1.0, targetZoom) : 0.75;
     selectedBuilding = null;
     selectedEntity = null;
     setActiveLandmark(lm.id);
@@ -1313,12 +1322,17 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   }
 
   function showInspector({ title, sub, specs }) {
-    document.getElementById('insp-title').textContent = title;
-    document.getElementById('insp-sub').textContent = sub;
+    const titleEl = document.getElementById('insp-title');
+    if (!titleEl) return;
+    titleEl.textContent = title;
+    const subEl = document.getElementById('insp-sub');
+    if (subEl) subEl.textContent = sub;
     const dl = document.getElementById('insp-specs');
-    dl.innerHTML = specs
-      .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
-      .join('');
+    if (dl) {
+      dl.innerHTML = specs
+        .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
+        .join('');
+    }
   }
 
   function selectEntity(ent) {
@@ -1333,10 +1347,13 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   }
 
   function selectBuilding(best) {
+    if (!document.getElementById('insp-title')) return;
     selectedBuilding = best;
     selectedEntity = null;
-    document.getElementById('coord-lv95').textContent = `LV95 E ${best.e.toLocaleString('de-CH')} · N ${best.n.toLocaleString('de-CH')}`;
-    document.getElementById('coord-elev').textContent = `Ground ${best.zg} m · Roof ${best.zr} m`;
+    const lv95El = document.getElementById('coord-lv95');
+    if (lv95El) lv95El.textContent = `LV95 E ${best.e.toLocaleString('de-CH')} · N ${best.n.toLocaleString('de-CH')}`;
+    const elevEl = document.getElementById('coord-elev');
+    if (elevEl) elevEl.textContent = `Ground ${best.zg} m · Roof ${best.zr} m`;
     showInspector({
       title: best.addr || `${best.type} (${best.nb})`,
       sub: `Neighbourhood: ${best.nb} · swisstopo LOD2 Class: ${best.type}`,
@@ -1550,24 +1567,26 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     clampOffsets();
     scheduleDraw();
   }
-  minimapBox.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    e.preventDefault();
-    minimapDragging = true;
-    try { minimapBox.setPointerCapture(e.pointerId); } catch (_) {}
-    panFromMinimap(e.clientX, e.clientY);
-  });
-  minimapBox.addEventListener('pointermove', (e) => {
-    if (!minimapDragging) return;
-    e.stopPropagation();
-    e.preventDefault();
-    panFromMinimap(e.clientX, e.clientY);
-  });
-  minimapBox.addEventListener('pointerup', (e) => {
-    minimapDragging = false;
-    try { minimapBox.releasePointerCapture(e.pointerId); } catch (_) {}
-  });
-  minimapBox.addEventListener('pointercancel', () => { minimapDragging = false; });
+  if (minimapBox) {
+    minimapBox.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      minimapDragging = true;
+      try { minimapBox.setPointerCapture(e.pointerId); } catch (_) {}
+      panFromMinimap(e.clientX, e.clientY);
+    });
+    minimapBox.addEventListener('pointermove', (e) => {
+      if (!minimapDragging) return;
+      e.stopPropagation();
+      e.preventDefault();
+      panFromMinimap(e.clientX, e.clientY);
+    });
+    minimapBox.addEventListener('pointerup', (e) => {
+      minimapDragging = false;
+      try { minimapBox.releasePointerCapture(e.pointerId); } catch (_) {}
+    });
+    minimapBox.addEventListener('pointercancel', () => { minimapDragging = false; });
+  }
 
   // Double-click / double-tap: glide a 2x zoom-in centred on the clicked point
   viewport.addEventListener('dblclick', (e) => {
@@ -1588,10 +1607,13 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       panBy(Number(btn.dataset.dx) * dpr, Number(btn.dataset.dy) * dpr);
     });
   });
-  document.getElementById('btn-dpad-fit').addEventListener('click', (e) => {
-    e.stopPropagation();
-    fitToScreen();
-  });
+  const btnDpadFit = document.getElementById('btn-dpad-fit');
+  if (btnDpadFit) {
+    btnDpadFit.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fitToScreen();
+    });
+  }
 
   // Continuous Keyboard Pan (Arrows / WASD), Zoom (+ / - / 0) & Masterpiece Shortcuts
   window.addEventListener('keydown', (e) => {
@@ -1657,6 +1679,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     const stopCountEl = document.getElementById('landmark-count') || document.querySelector('.tour-section .mono-tag');
     if (stopCountEl) stopCountEl.textContent = `${meta.landmarks.length} STOPS`;
     const list = document.getElementById('landmark-list');
+    if (!list) return;
     list.innerHTML = '';
     meta.landmarks.forEach((lm, idx) => {
       const btn = document.createElement('button');
@@ -1737,6 +1760,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
 
   const clockTimeEl = document.getElementById('clock-time');
   const clockTzEl = document.getElementById('clock-tz');
+  const clockDateLabelEl = document.getElementById('clock-date-label');
+  const clockDateInputEl = document.getElementById('clock-date');
   const clockDotEl = document.getElementById('clock-dot');
   const clockSpeedBadgeEl = document.getElementById('clock-speed-badge');
   const clockScrubEl = document.getElementById('clock-scrub');
@@ -1750,6 +1775,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   const weatherMetaEl = document.getElementById('weather-meta');
   const btnTimelapseEl = document.getElementById('btn-timelapse');
   let lastWeatherHudKey = '';
+  let pickedDateYear = new Date().getFullYear();
+  const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   const SEASON_LABELS = {
     spring: 'Spring',
@@ -1916,7 +1943,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     onProgress(0.48, 'Synthesizing surroundings & seasonal lighting…');
     const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
     const wSnap = weatherService.getSnapshot(snap);
-    const activeSeason = (wSnap && wSnap.season) || (snap && snap.season) || 'summer';
+    const activeSeason = resolveActiveSeason(wSnap, snap);
     const activeSnow = (wSnap && wSnap.snowCover > 0.02) ? wSnap.snowCover : 0;
     const needsSeasonShade = activeSeason !== 'summer' || activeSnow > 0.02;
 
@@ -1980,7 +2007,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         v: c.v,
         zoom: camState.scale / dpr,
         fitZoom: fitS / dpr,
-        maxZoom: 2.0,
+        maxZoom: 1.0,
       };
     },
     prepareAssets: prepareTimelapseAssets,
@@ -2081,11 +2108,21 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     const snap = snapOverride || livingRuntime.getClockSnapshot(getAnimTimeSec());
     if (!snap) return;
     const speed = Number.isFinite(snap.speedMultiplier) ? snap.speedMultiplier : 1;
-    const hudKey = `${snap.formattedHHMM}|${snap.tzLabel}|${snap.clockMode}|${speed}|${snap.isWeekend ? 'wknd' : 'wkdy'}`;
+    const hudKey = `${snap.formattedHHMM}|${snap.tzLabel}|${snap.clockMode}|${speed}|${snap.month}|${snap.dayOfMonth}|${snap.isWeekend ? 'wknd' : 'wkdy'}`;
     if (!force && hudKey === lastClockHudKey) return;
     lastClockHudKey = hudKey;
     if (clockTimeEl) clockTimeEl.textContent = snap.formattedHHMM;
     if (clockTzEl) clockTzEl.textContent = snap.tzLabel;
+    if (clockDateLabelEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
+      const mName = MONTH_SHORT[Math.max(0, Math.min(11, snap.month - 1))] || '';
+      clockDateLabelEl.textContent = `${mName} ${snap.dayOfMonth}`;
+    }
+    if (clockDateInputEl && document.activeElement !== clockDateInputEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
+      const yr = snap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear;
+      const mm = String(snap.month).padStart(2, '0');
+      const dd = String(snap.dayOfMonth).padStart(2, '0');
+      clockDateInputEl.value = `${yr}-${mm}-${dd}`;
+    }
     if (clockDotEl) {
       clockDotEl.classList.toggle('live', snap.clockMode === 'live');
       clockDotEl.classList.toggle('manual', snap.clockMode === 'manual');
@@ -2183,14 +2220,48 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     return res;
   }
 
+  function setClockPopoverOpen(open) {
+    if (!clockScrubPanel) return;
+    clockScrubPanel.classList.toggle('hidden', !open);
+    if (clockToggleBtn) clockToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    document.body.classList.toggle('popover-open', open);
+    if (open && weatherOverridePanel && !weatherOverridePanel.classList.contains('hidden')) {
+      weatherOverridePanel.classList.add('hidden');
+      if (weatherToggleBtn) weatherToggleBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
   if (clockToggleBtn && clockScrubPanel) {
-    clockToggleBtn.addEventListener('click', () => {
-      const hidden = clockScrubPanel.classList.toggle('hidden');
-      clockToggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
-      if (!hidden && weatherOverridePanel && !weatherOverridePanel.classList.contains('hidden')) {
-        weatherOverridePanel.classList.add('hidden');
-        if (weatherToggleBtn) weatherToggleBtn.setAttribute('aria-expanded', 'false');
+    clockToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setClockPopoverOpen(clockScrubPanel.classList.contains('hidden'));
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (!clockScrubPanel.classList.contains('hidden') && !e.target.closest('#kilchberg-clock')) {
+        setClockPopoverOpen(false);
       }
+    });
+  }
+  if (clockDateInputEl) {
+    clockDateInputEl.addEventListener('change', () => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clockDateInputEl.value || '');
+      if (!m) return;
+      const targetYear = Number(m[1]);
+      const targetMonth = Number(m[2]);
+      const targetDay = Number(m[3]);
+      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+      const curSnap = kilchbergClock.sample(Date.now(), getAnimTimeSec());
+      const curYear = curSnap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear;
+      const curUtc = Date.UTC(curYear, (curSnap.month || 1) - 1, curSnap.dayOfMonth || 1);
+      const tgtUtc = Date.UTC(targetYear, targetMonth - 1, targetDay);
+      const dayDelta = Math.round((tgtUtc - curUtc) / 86400000);
+      pickedDateYear = targetYear;
+      const curMin = (curSnap.hours * 60) + curSnap.minutes + ((curSnap.seconds || 0) / 60);
+      kilchbergClock.setPresetOverride('auto');
+      kilchbergClock.setDayOfWeekOverride(null);
+      kilchbergClock.setSeasonOverride(null);
+      weatherService.setSeasonOverride('auto');
+      kilchbergClock.setManualMinutes(curMin + dayDelta * 1440);
+      syncClockMutation(true);
     });
   }
   if (weatherToggleBtn && weatherOverridePanel) {
@@ -2198,13 +2269,13 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       const hidden = weatherOverridePanel.classList.toggle('hidden');
       weatherToggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
       if (!hidden && clockScrubPanel && !clockScrubPanel.classList.contains('hidden')) {
-        clockScrubPanel.classList.add('hidden');
-        if (clockToggleBtn) clockToggleBtn.setAttribute('aria-expanded', 'false');
+        setClockPopoverOpen(false);
       }
     });
   }
   if (btnTimelapseEl) {
     btnTimelapseEl.addEventListener('click', () => {
+      setClockPopoverOpen(false);
       timelapseCtrl.toggle();
       syncClockMutation(true);
     });
@@ -2258,7 +2329,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   if (btnClockLiveEl) {
     btnClockLiveEl.addEventListener('click', () => {
       if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+      pickedDateYear = new Date().getFullYear();
       kilchbergClock.returnToPresent();
+      weatherService.setWeatherOverride('live');
+      weatherService.setSeasonOverride('auto');
       document.querySelectorAll('[data-dow-override]').forEach((b) => {
         b.classList.toggle('active', b.dataset.dowOverride === 'auto');
       });
@@ -2288,12 +2362,37 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     });
   });
 
-  document.getElementById('btn-zoom-in').addEventListener('click', () => zoomStep(1.4));
-  document.getElementById('btn-zoom-out').addEventListener('click', () => zoomStep(1 / 1.4));
-  document.getElementById('btn-zoom-1x').addEventListener('click', () => zoomPreset(1.0));
-  document.getElementById('btn-zoom-2x').addEventListener('click', () => zoomPreset(2.0));
-  document.getElementById('btn-zoom-4x').addEventListener('click', () => zoomPreset(4.0));
-  document.getElementById('btn-zoom-fit').addEventListener('click', () => fitToScreen());
+  const btnZoomIn = document.getElementById('btn-zoom-in');
+  const btnZoomOut = document.getElementById('btn-zoom-out');
+  const btnZoom025x = document.getElementById('btn-zoom-025x');
+  const btnZoom05x = document.getElementById('btn-zoom-05x');
+  const btnZoom1x = document.getElementById('btn-zoom-1x');
+  const btnZoomFit = document.getElementById('btn-zoom-fit');
+  if (btnZoomIn) btnZoomIn.addEventListener('click', () => zoomStep(1.4));
+  if (btnZoomOut) btnZoomOut.addEventListener('click', () => zoomStep(1 / 1.4));
+  if (btnZoom025x) btnZoom025x.addEventListener('click', () => zoomPreset(0.25));
+  if (btnZoom05x) btnZoom05x.addEventListener('click', () => zoomPreset(0.5));
+  if (btnZoom1x) btnZoom1x.addEventListener('click', () => zoomPreset(1.0));
+  if (btnZoomFit) btnZoomFit.addEventListener('click', () => fitToScreen());
+
+  // Auto-hide minimal floating chrome while watching the present (paused when popover open or deterministic ?t=)
+  let chromeIdleTimer = null;
+  function wakeChrome() {
+    document.body.classList.remove('chrome-idle');
+    if (chromeIdleTimer) clearTimeout(chromeIdleTimer);
+    if (fixedAnimTime !== null) return;
+    chromeIdleTimer = setTimeout(() => {
+      if (!document.body.classList.contains('popover-open')) {
+        document.body.classList.add('chrome-idle');
+      }
+    }, 5500);
+  }
+  if (fixedAnimTime === null) {
+    ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach((evt) => {
+      window.addEventListener(evt, wakeChrome, { passive: true });
+    });
+    wakeChrome();
+  }
 
   // ---------------------------------------------------------------------------
   // 90s Isometric Pixel-Art Moving Elements Engine (Trains, Cars, Ships, Steam & Flags)
@@ -2402,8 +2501,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         if (ba) { ba.textContent = 'Live: On'; ba.classList.add('active'); }
         startAnimLoop();
       }
-      if (cssScale() < 1.5) {
-        animateCamera(2.0 * dpr, getCenterUV().u, getCenterUV().v, 360, true);
+      if (cssScale() < 0.75) {
+        animateCamera(1.0 * dpr, getCenterUV().u, getCenterUV().v, 360, true);
       }
       showFollowInspector(followTarget);
       updateFollowCamera(getAnimTimeSec(), true, 0.016, true);
@@ -2613,25 +2712,34 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     }
   });
 
-  document.getElementById('btn-wheel-mode').addEventListener('click', (e) => {
-    wheelMode = wheelMode === 'zoom' ? 'pan' : 'zoom';
-    const isPan = wheelMode === 'pan';
-    e.currentTarget.textContent = isPan ? 'Scroll: Pan' : 'Scroll: Zoom';
-    e.currentTarget.classList.toggle('active', isPan);
-  });
+  const btnWheelMode = document.getElementById('btn-wheel-mode');
+  if (btnWheelMode) {
+    btnWheelMode.addEventListener('click', (e) => {
+      wheelMode = wheelMode === 'zoom' ? 'pan' : 'zoom';
+      const isPan = wheelMode === 'pan';
+      e.currentTarget.textContent = isPan ? 'Scroll: Pan' : 'Scroll: Zoom';
+      e.currentTarget.classList.toggle('active', isPan);
+    });
+  }
 
-  document.getElementById('btn-toggle-pins').addEventListener('click', (e) => {
-    showPins = !showPins;
-    e.currentTarget.classList.toggle('active', showPins);
-    scheduleDraw();
-  });
+  const btnTogglePins = document.getElementById('btn-toggle-pins');
+  if (btnTogglePins) {
+    btnTogglePins.addEventListener('click', (e) => {
+      showPins = !showPins;
+      e.currentTarget.classList.toggle('active', showPins);
+      scheduleDraw();
+    });
+  }
 
-  document.getElementById('btn-toggle-loupe').addEventListener('click', (e) => {
-    showLoupe = !showLoupe;
-    e.currentTarget.classList.toggle('active', showLoupe);
-    loupeCanvas.classList.toggle('hidden', !showLoupe);
-    scheduleDraw();
-  });
+  const btnToggleLoupe = document.getElementById('btn-toggle-loupe');
+  if (btnToggleLoupe && loupeCanvas) {
+    btnToggleLoupe.addEventListener('click', (e) => {
+      showLoupe = !showLoupe;
+      e.currentTarget.classList.toggle('active', showLoupe);
+      loupeCanvas.classList.toggle('hidden', !showLoupe);
+      scheduleDraw();
+    });
+  }
 
   window.addEventListener('resize', () => resizeViewport());
   if (window.ResizeObserver) {
@@ -2782,7 +2890,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     } else {
       setActiveLandmark(null);
       selectBuilding(hit.ref);
-      animateCamera(3.0 * dpr, hit.ref.u, hit.ref.v, 640);
+      animateCamera(1.0 * dpr, hit.ref.u, hit.ref.v, 640);
     }
     if (searchInput) searchInput.value = hit.label;
     if (searchList) searchList.classList.add('hidden');
@@ -2904,6 +3012,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     rose.style.transform = `rotate(${(540 - az) % 360}deg)`;
   })();
 
+  const DEFAULT_START_POSE = { u: 0.5196, v: 0.5078, zoom: 0.1 };
+
   function applyInitialView() {
     const qLandmarkId = (urlParams.get('landmark') || '').trim();
     const qLandmark = (qLandmarkId && meta && Array.isArray(meta.landmarks))
@@ -2915,13 +3025,15 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     if (qLandmark) {
       flyToLandmark(qLandmark, (Number.isFinite(qZoom) && qZoom > 0) ? qZoom : null, true);
     } else if (Number.isFinite(qZoom) && qZoom > 0) {
-      const cu = Number.isFinite(qU) ? Math.min(1, Math.max(0, qU)) : 0.5;
-      const cv = Number.isFinite(qV) ? Math.min(1, Math.max(0, qV)) : 0.5;
+      const cu = Number.isFinite(qU) ? Math.min(1, Math.max(0, qU)) : DEFAULT_START_POSE.u;
+      const cv = Number.isFinite(qV) ? Math.min(1, Math.max(0, qV)) : DEFAULT_START_POSE.v;
       camCtrl.setView(cu, cv, clampScale(qZoom * dpr));
       updateZoomReadout();
       draw();
     } else {
-      fitToScreen(false);
+      camCtrl.setView(DEFAULT_START_POSE.u, DEFAULT_START_POSE.v, clampScale(DEFAULT_START_POSE.zoom * dpr));
+      updateZoomReadout();
+      draw();
     }
   }
 
@@ -2958,7 +3070,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     depthMgr.buildWaterMask(dayImg, sharedHalf);
     surroundingsRenderer.initSurfaceMask(dayImg, depthMgr, animData, eagerSeasons ? null : sharedHalf);
     if (sharedHalf) sharedHalf.data = null;
-    const activeSeason = (bootWeatherSnap && bootWeatherSnap.season) || (bootClockSnap && bootClockSnap.season) || 'summer';
+    const activeSeason = resolveActiveSeason(bootWeatherSnap, bootClockSnap);
     const activeSnow = (bootWeatherSnap && bootWeatherSnap.snowCover > 0.02) ? bootWeatherSnap.snowCover : 0;
     if (eagerSeasons || activeSeason !== 'summer' || activeSnow > 0.02) {
       seasonOverlay.initFromDayImage(dayImg, depthMgr, eagerSeasons ? null : sharedHalf);
@@ -3100,7 +3212,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         await yieldWhenStill();
         surroundingsRenderer.initSurfaceMask(dayImg, depthMgr, animData, sharedHalf);
         if (sharedHalf) sharedHalf.data = null;
-        const activeSeason = (bootWeatherSnap && bootWeatherSnap.season) || (bootClockSnap && bootClockSnap.season) || 'summer';
+        const activeSeason = resolveActiveSeason(bootWeatherSnap, bootClockSnap);
         const activeSnow = (bootWeatherSnap && bootWeatherSnap.snowCover > 0.02) ? bootWeatherSnap.snowCover : 0;
         if (activeSeason !== 'summer' || activeSnow > 0.02) {
           await yieldWhenStill();
