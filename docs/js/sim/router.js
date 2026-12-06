@@ -187,12 +187,12 @@ export function evalRouteAtFrac(route, frac) {
 
   const u = p0[0] + (p1[0] - p0[0]) * t;
   const v = p0[1] + (p1[1] - p0[1]) * t;
-  const d0 = p0[3] ?? 32000;
-  const d1 = p1[3] ?? d0;
+  const d0 = (p0[3] && p0[3] !== 32000) ? p0[3] : ((p1[3] && p1[3] !== 32000) ? p1[3] : 31500);
+  const d1 = (p1[3] && p1[3] !== 32000) ? p1[3] : d0;
   const d16 = Math.round(d0 + (d1 - d0) * t);
-  const roadFlag = route.ptRoadSide
-    ? (t < 0.5 ? route.ptRoadSide[i] : route.ptRoadSide[i + 1])
-    : 0;
+  const side0 = route.ptRoadSide ? route.ptRoadSide[i] : 0;
+  const side1 = route.ptRoadSide ? route.ptRoadSide[i + 1] : 0;
+  const roadFlag = side0 + (side1 - side0) * t;
 
   let du = p1[0] - p0[0];
   let dv = p1[1] - p0[1];
@@ -851,9 +851,8 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
       }
       edgeChain.reverse();
       fromChain.reverse();
-      // For motorized vehicles (car / post), trim off-road building/POI center spurs
-      // so cars start & stop cleanly at the roadside curb instead of driving through walls
-      // (e.g. into Lindt Home of Chocolate / Lindt factory).
+      // Trim off-road building centroid spurs so cars start/stop at the curb and
+      // walking/cycling citizens step out onto the roadside/footpath instead of walking through roofs.
       let startEdgeIdx = 0;
       let endEdgeIdx = edgeChain.length;
       if ((safeMode === 'car' || safeMode === 'post') && edgeChain.length >= 2) {
@@ -865,6 +864,15 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
         if (gKind !== 'road' && gKind !== 'feeder' && endEdgeIdx - startEdgeIdx >= 2) {
           endEdgeIdx -= 1;
         }
+      } else if ((safeMode === 'walk' || safeMode === 'bike') && edgeChain.length >= 2) {
+        const sKind = nodes[startId] && nodes[startId].kind;
+        if (sKind === 'building') {
+          startEdgeIdx = 1;
+        }
+        const gKind = nodes[goalId] && nodes[goalId].kind;
+        if (gKind === 'building' && endEdgeIdx - startEdgeIdx >= 2) {
+          endEdgeIdx -= 1;
+        }
       }
       pts = [];
       const sideList = [];
@@ -873,10 +881,10 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
         const ePts = edge.pts;
         const nFrom = nodes[fromChain[i]];
         const nTo = nodes[edge.to];
+        const fromRoadLike = nFrom && (nFrom.kind === 'road' || nFrom.kind === 'feeder' || nFrom.kind === 'junction');
+        const toRoadLike = nTo && (nTo.kind === 'road' || nTo.kind === 'feeder' || nTo.kind === 'junction');
         const isRoadOrFeeder = Boolean(
-          nFrom && nTo &&
-          (nFrom.kind === 'road' || nFrom.kind === 'feeder') &&
-          (nTo.kind === 'road' || nTo.kind === 'feeder')
+          fromRoadLike && toRoadLike && (nFrom.kind !== 'junction' || nTo.kind !== 'junction')
         );
         // Forward directional road lane -> right-hand outer sidewalk (+1)
         // Reverse sidewalk along directional road lane -> left-hand outer sidewalk (-1)

@@ -286,10 +286,10 @@ function applySidewalkOffsetIfRoad(st, pos, h) {
   // pos.roadFlag === -1 (reverse sidewalk) -> left-hand outer sidewalk (same curb, never oncoming lane)
   const rx = dty / tLen;
   const ry = -dtx / tLen;
-  const side = pos.roadFlag < 0 ? -1 : 1;
+  const side = clamp(pos.roadFlag, -1, 1);
   const jitter = (((h & 7) / 7) - 0.5) * 0.45;
-  const offsetM = 2.7 + jitter;
-  const uv = metersToUv(p0.xM + rx * side * offsetM, p0.yM + ry * side * offsetM, _tmpUv);
+  const offsetM = (2.7 + jitter) * side;
+  const uv = metersToUv(p0.xM + rx * offsetM, p0.yM + ry * offsetM, _tmpUv);
   st.u = clamp(uv.u, 0.002, 0.998);
   st.v = clamp(uv.v, 0.002, 0.998);
 }
@@ -962,6 +962,7 @@ export function createCitizenSim(opts = {}) {
           yM: pose.yM,
           headingRad: st.headingRad,
           d16: st.d16,
+          route,
           colorIdx: resolveCarColorIdx(c.mobility && c.mobility.carColor, h),
           isParked,
           speedMps: isParked ? 0 : 9.5,

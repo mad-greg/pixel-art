@@ -144,9 +144,9 @@
       "addr": "Alte Landstrasse 170",
       "neighborhood": "Schwelle",
       "buildingId": 1033,
-      "uv": [0.35929, 0.43439],
+      "uv": [0.3574, 0.4455],
       "lv95": [2683714, 1241442],
-      "d16": 31126,
+      "d16": 31207,
       "kind": "culture",
       "hours": {
         "days": [0, 2, 3, 4, 5, 6],

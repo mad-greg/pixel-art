@@ -2266,7 +2266,17 @@ export function createPedestrianSim(animData) {
           ag.edgeIdx++;
           if (ag.edgeIdx < ag.edgeList.length) {
             const p = sampleEdgeAt(ag.edgeList[ag.edgeIdx], ag.edgeDistM);
-            if (p) { ag.u = p.u; ag.v = p.v; ag.d16 = p.d16; ag.tx = p.tx; ag.ty = p.ty; }
+            if (p) {
+              const curM = uvToMeters(ag.u, ag.v);
+              const nxtM = uvToMeters(p.u, p.v);
+              const gapM = Math.hypot(nxtM.xM - curM.xM, nxtM.yM - curM.yM);
+              if (gapM > 2.5 && gapM < 45.0) {
+                ag.edgeDistM = 0;
+                startConnectorWalk(ag, p.u, p.v, p.d16, null, false, { type: 'walk_edge' }, ag.tripLabel);
+              } else {
+                ag.u = p.u; ag.v = p.v; ag.d16 = p.d16; ag.tx = p.tx; ag.ty = p.ty;
+              }
+            }
           }
         } else if (previewP) {
           ag.u = previewP.u; ag.v = previewP.v; ag.d16 = previewP.d16; ag.tx = previewP.tx; ag.ty = previewP.ty;

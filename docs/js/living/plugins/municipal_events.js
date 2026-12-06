@@ -17,6 +17,7 @@
  */
 
 import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=16.3';
+import { uvToMeters } from '../../sim/spatial.js?v=16.3';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=16.3';
 import { fillPoly, makeScreenIsoBasis, shadeHex } from '../../render/vehicles.js?v=16.3';
 import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=16.3';
@@ -890,6 +891,9 @@ export function createMunicipalEventsPlugin() {
         kind,
         label,
         roadId: road.id,
+        pts: road.pts,
+        roadLenM: Math.max(40, road.length_m || 200),
+        frac: ev.frac,
         wx: pos.wx,
         wy: pos.wy,
         u: pos.wx / worldW,
@@ -943,6 +947,9 @@ export function createMunicipalEventsPlugin() {
             kind: 'garbage_truck',
             label: `Kehrichtabfuhr · ${formatRoadName(feeder.id)}`,
             roadId: feeder.id,
+            pts: feeder.pts,
+            roadLenM: Math.max(40, feeder.length_m || 120),
+            frac: ev.frac,
             wx: pos.wx,
             wy: pos.wy,
             u: pos.wx / worldW,
@@ -1018,6 +1025,90 @@ export function createMunicipalEventsPlugin() {
       const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12294;
 
       activeVehicles = computeVehicles(secOfDay, worldW, worldH, lastActiveEvents);
+
+      // Ensure municipal vehicles (snowplows, garbage trucks, street sweepers, Lindt tourist coaches)
+      // never overlap trafficSim vehicles, and expose them to trafficSim's spatial grid so cars/buses yield.
+      const trafficSim = ctx.shared && ctx.shared.trafficSim;
+      const sGrid = trafficSim && typeof trafficSim.getSpatialGrid === 'function' ? trafficSim.getSpatialGrid() : null;
+      const qBuf = [];
+      const extVehs = [];
+      const vehLenForKind = (k) => (k === 'tourist_bus' ? 12.2 : (k === 'garbage_truck' ? 8.6 : (k === 'snowplow' ? 8.2 : 5.4)));
+      const vehKindForSim = (k) => (k === 'tourist_bus' ? 'bus' : (k === 'street_sweeper' ? 'van' : 'truck'));
+
+      for (let i = 0; i < activeVehicles.length; i++) {
+        const mv = activeVehicles[i];
+        const lenM = vehLenForKind(mv.kind);
+        const simKind = vehKindForSim(mv.kind);
+        const computeMeters = (p) => {
+          const u = p.wx / worldW;
+          const v = p.wy / worldH;
+          const m0 = uvToMeters(u, v);
+          const m1 = uvToMeters(u + p.tx / worldW, v + p.ty / worldH);
+          let txM = m1.xM - m0.xM;
+          let tyM = m1.yM - m0.yM;
+          const mag = Math.hypot(txM, tyM) || 1;
+          txM /= mag;
+          tyM /= mag;
+          return { xM: m0.xM, yM: m0.yM, txM, tyM };
+        };
+        let mp = computeMeters(mv);
+        if (sGrid && mv.pts && mv.pts.length >= 2) {
+          const checkHit = (xM, yM, txM, tyM) => {
+            sGrid.queryRadius(xM, yM, 0.5 * lenM + 12.0, 'veh', qBuf);
+            for (let q = 0; q < qBuf.length; q++) {
+              const other = qBuf[q].data;
+              if (!other || other.id === `municipal:${mv.id}` || other.isMotorway) continue;
+              const dx = other.xM - xM;
+              const dy = other.yM - yM;
+              const fwd = Math.abs(dx * txM + dy * tyM);
+              const lat = Math.abs(-dx * tyM + dy * txM);
+              const halfL = 0.5 * (lenM + (other.lengthM || 4.8)) + 1.2;
+              if (fwd < halfL && lat < 2.15) return true;
+            }
+            return false;
+          };
+          if (checkHit(mp.xM, mp.yM, mp.txM, mp.tyM)) {
+            const stepFrac = 5.5 / Math.max(40, mv.roadLenM || 200);
+            for (let tries = 1; tries <= 8; tries++) {
+              const candFrac = Math.max(0.01, Math.min(0.99, (mv.frac || 0.5) - tries * stepFrac));
+              const candPos = samplePathAt(mv.pts, candFrac, worldW, worldH, 3);
+              if (!candPos) continue;
+              const cmp = computeMeters(candPos);
+              if (!checkHit(cmp.xM, cmp.yM, cmp.txM, cmp.tyM)) {
+                mv.frac = candFrac;
+                mv.wx = candPos.wx;
+                mv.wy = candPos.wy;
+                mv.u = candPos.wx / worldW;
+                mv.v = candPos.wy / worldH;
+                mv.tx = candPos.tx;
+                mv.ty = candPos.ty;
+                mv.d16 = candPos.d16 || 0;
+                mv.dwelling = true;
+                mp = cmp;
+                break;
+              }
+            }
+          }
+        }
+        extVehs.push({
+          id: `municipal:${mv.id}`,
+          kind: simKind,
+          roadId: mv.roadId,
+          roadKind: mv.roadId && mv.roadId.startsWith('seestrasse') ? 'seestrasse' : 'village',
+          priority: 2,
+          isMotorway: false,
+          isFeeder: false,
+          lengthM: lenM,
+          v: mv.dwelling ? 0 : 7.0,
+          xM: mp.xM,
+          yM: mp.yM,
+          txM: mp.txM,
+          tyM: mp.tyM,
+        });
+      }
+      if (ctx.shared) {
+        ctx.shared.municipalExternalVehicles = extVehs;
+      }
 
       let snowplows = 0;
       let garbageTrucks = 0;

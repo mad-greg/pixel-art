@@ -403,6 +403,13 @@ export function createTrafficPlugin() {
         }
       }
       ctx.shared.trafficSim = trafficSim;
+      // Read-only debug hook for automated overlap / QA harnesses (tests/traffic_overlap_check.py).
+      if (typeof globalThis !== 'undefined') {
+        globalThis.__trafficDebug = {
+          get sim() { return trafficSim; },
+          get shared() { return ctx.shared; },
+        };
+      }
       counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
       cachedInspectables = [];
     },
@@ -417,6 +424,18 @@ export function createTrafficPlugin() {
         if (typeof ctx.shared.pedSim.getActivePedestrianPositions === 'function') {
           trafficSim.setExternalPedestrians(ctx.shared.pedSim.getActivePedestrianPositions());
         }
+      }
+      if (typeof trafficSim.setExternalVehicles === 'function') {
+        const extVehs = [];
+        if (ctx.shared && Array.isArray(ctx.shared.municipalExternalVehicles)) {
+          for (let i = 0; i < ctx.shared.municipalExternalVehicles.length; i++) {
+            extVehs.push(ctx.shared.municipalExternalVehicles[i]);
+          }
+        }
+        if (ctx.shared && ctx.shared.lindenMx5Vehicle) {
+          extVehs.push(ctx.shared.lindenMx5Vehicle);
+        }
+        trafficSim.setExternalVehicles(extVehs);
       }
       const isLiveMode = !!(ctx.clock && ctx.clock.clockMode !== 'deterministic');
       ctx.shared.lastSimSnapshot = trafficSim.updateToTime(
