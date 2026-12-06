@@ -91,6 +91,28 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   if (explicitSeason) {
     kilchbergClock.setSeasonOverride(explicitSeason);
   }
+  if (fixedAnimTime === null) {
+    const rawDayParam = (urlParams.get('day') || '').trim().toLowerCase();
+    if (rawDayParam) {
+      const dayMap = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
+      const dow = rawDayParam in dayMap ? dayMap[rawDayParam] : parseInt(rawDayParam, 10);
+      if (Number.isInteger(dow) && dow >= 0 && dow <= 6) {
+        kilchbergClock.setDayOfWeekOverride(dow);
+      }
+    }
+    const rawTimeParam = (urlParams.get('time') || '').trim();
+    if (rawTimeParam) {
+      const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(rawTimeParam);
+      if (m) {
+        const hh = Number(m[1]);
+        const mm = Number(m[2]);
+        const ss = m[3] ? Number(m[3]) : 0;
+        if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+          kilchbergClock.setManualMinutes(hh * 60 + mm + ss / 60);
+        }
+      }
+    }
+  }
   if (fixedAnimTime !== null && livingEngine._ctx) {
     livingEngine._ctx.clock = kilchbergClock.sample(Date.now(), fixedAnimTime);
   }
