@@ -15,7 +15,7 @@ import {
   DEFAULT_TIMELAPSE_DURATION_SEC,
   buildDirectedStoryboard,
   sampleStoryboard,
-} from './timelapse_director.js';
+} from './timelapse_director.js?v=15.1';
 
 const MINUTES_PER_DAY = 1440;
 const MAX_DT_SEC = 0.25;
@@ -201,7 +201,7 @@ export function createTimelapseController(options = {}) {
 
   function applySample(sample, dtSec) {
     if (!sample) return;
-    currentTimeScale = Number(sample.clockRate.toFixed(2));
+    currentTimeScale = Number(sample.clockRate.toFixed(4));
     motionRate = Number(sample.motionRate.toFixed(2));
     virtualMinutesElapsed = Number(sample.simOffsetMin.toFixed(3));
     currentMinutes = normalizeMinutes(startMinutes + sample.simOffsetMin);

@@ -1,4 +1,4 @@
-import { createAudioEngine } from './js/audio.js';
+import { createAudioEngine } from './js/audio.js?v=15.2';
 import { createCameraController } from './js/camera.js';
 import { createTileManager } from './js/tiles.js';
 import { createDepthManager } from './js/render/depth.js';
@@ -7,8 +7,8 @@ import { createKilchbergLivingRuntime } from './js/living/index.js';
 import { createWeatherService } from './js/living/weather.js';
 import { createSurroundingsRenderer } from './js/render/surroundings.js';
 import { createSeasonOverlay } from './js/render/seasons.js';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=15.1';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=15.1';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -152,7 +152,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '15.0';
+  const ASSET_VER = '15.2';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -1871,7 +1871,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js';
           const rateX = Math.max(1, Math.round((tlState.currentTimeScale || 1) * 60));
           const isSlowMo = tlState.currentBeat && tlState.currentBeat.kind === 'slowmo';
           const rateLabel = rateX >= 1000 ? `${(rateX / 1000).toFixed(1)}k×` : `${rateX}×`;
-          tlSpeedBadgeEl.textContent = isSlowMo ? `Slow-Mo ${Math.round(tlState.motionRate || 2)}×` : rateLabel;
+          const liveRate = Math.max(1, Math.round(tlState.motionRate || 1));
+          tlSpeedBadgeEl.textContent = isSlowMo ? `Live ${liveRate}×` : rateLabel;
         }
       }
     }

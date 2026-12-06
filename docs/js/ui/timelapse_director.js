@@ -30,6 +30,7 @@ export const DIRECTOR_LANDMARKS = Object.freeze({
   gemeindehaus: { u: 0.5602, v: 0.3663, name: 'Gemeindehaus & Alte Landstrasse' },
   sanatorium: { u: 0.6609, v: 0.2929, name: 'Sanatorium Ridge' },
   morfanlage: { u: 0.6627, v: 0.4955, name: 'Morfanlage Promenade' },
+  paradies_shore: { u: 0.7269, v: 0.4452, name: 'Morfanlage & Seestrasse Shore' },
   waterfront_night: { u: 0.448, v: 0.615, name: 'Lake Zurich Waterfront' },
 });
 
@@ -191,45 +192,51 @@ export function buildDirectedStoryboard(opts = {}) {
   const dayHi = sunsetMin - 28;
 
   // Season-safe live-event anchors strictly inside daylight across both winter & summer solstices:
-  // Each chapter snaps to an actual scheduled event (SBB train stop, village traffic/buses,
-  // ZSG steamer docking, live soccer match, tennis rallies, twilight lamps, night train)
+  // Each chapter snaps to an actual scheduled event (SBB train stop, FC Kilchberg morning match,
+  // ZSG steamer docking, TC Kilchberg tennis rallies, evening village rush, twilight lamps, night life)
   const morningRailMin = clamp(
     snapToScheduleMinute(sunriseMin + Math.max(36, daySpan * 0.12), SBB_STOP_MINUTES),
     dayLo,
     dayHi - 160,
   );
-  const villageMin = clamp(
-    snapToScheduleMinute(sunriseMin + daySpan * 0.30, [0, 15, 30, 45]),
+  const soccerMin = clamp(
+    Math.round(sunriseMin + daySpan * 0.30),
     morningRailMin + 28,
     dayHi - 120,
   );
   const middaySteamerMin = clamp(
     snapToScheduleMinute(sunriseMin + daySpan * 0.48, ZSG_DOCK_MINUTES),
-    villageMin + 28,
+    soccerMin + 28,
     dayHi - 80,
   );
-  const soccerMin = clamp(Math.round(sunriseMin + daySpan * 0.66), middaySteamerMin + 28, dayHi - 40);
-  const afternoonRidgeMin = clamp(
-    snapToScheduleMinute(sunriseMin + daySpan * 0.84, [0]),
-    soccerMin + 26,
+  const tennisMin = clamp(
+    snapToScheduleMinute(sunriseMin + daySpan * 0.66, [0, 30]),
+    middaySteamerMin + 28,
+    dayHi - 40,
+  );
+  const villageMin = clamp(
+    snapToScheduleMinute(sunriseMin + daySpan * 0.84, [0, 15, 30, 45]),
+    tennisMin + 26,
     dayHi,
   );
   const nightHarborMin = normalizeMin(snapToScheduleMinute(sunsetMin + 85, SBB_STOP_MINUTES));
-  const starryNightMin = normalizeMin(snapToScheduleMinute(sunsetMin + 185, SBB_STOP_MINUTES));
+  const starryNightMin = normalizeMin(snapToScheduleMinute(sunsetMin + 185, [0, 30]));
 
-  // 9 live-event Kilchberg chapters (~8.5-9.5s real-time stay at each location)
+  // 9 distinct, non-repeating Kilchberg chapters (~8.5-9.5s live 1x stay at each location).
+  // Every consecutive hop (including wrap-around from starry_night -> alpenglow_dawn) spans
+  // >= 0.25 UV (~3.5-6.5 screen widths) across Kilchberg so the camera never zooms into two
+  // nearby spots back-to-back.
   const rawChapters = [
     {
       id: 'alpenglow_dawn',
-      label: 'First Light · Swans & Early Pier at Bendlikon',
-      shortName: 'Bendlikon Dawn',
+      label: 'First Light · Sanatorium Ridge & Park Estate',
+      shortName: 'Sanatorium Dawn',
       kind: 'slowmo',
       mode: 'sunset',
       anchorMin: sunriseMin,
-      halfSpanMin: 0.40,
       weightSec: 8.5,
-      entryPose: { u: 0.580, v: 0.576, zoom: absZoom(0.59) },
-      heroPose: { u: 0.580, v: 0.576, zoom: absZoom(0.62) },
+      entryPose: { u: DIRECTOR_LANDMARKS.sanatorium.u, v: DIRECTOR_LANDMARKS.sanatorium.v, zoom: absZoom(0.59) },
+      heroPose: { u: DIRECTOR_LANDMARKS.sanatorium.u, v: DIRECTOR_LANDMARKS.sanatorium.v, zoom: absZoom(0.63) },
     },
     {
       id: 'morning_sbahn',
@@ -237,35 +244,10 @@ export function buildDirectedStoryboard(opts = {}) {
       shortName: 'S-Bahn Arrival',
       kind: 'slowmo',
       mode: 'day',
-      anchorMin: morningRailMin,
-      halfSpanMin: 0.45,
+      anchorMin: normalizeMin(morningRailMin - 0.14),
       weightSec: 9.5,
       entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.64) },
       heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.67) },
-    },
-    {
-      id: 'village_bustle',
-      label: 'Buses, Cyclists & Zebra Crossings · Alte Landstrasse',
-      shortName: 'Village Traffic',
-      kind: 'slowmo',
-      mode: 'day',
-      anchorMin: villageMin,
-      halfSpanMin: 0.40,
-      weightSec: 9.0,
-      entryPose: { u: 0.556, v: 0.372, zoom: absZoom(0.62) },
-      heroPose: { u: 0.556, v: 0.372, zoom: absZoom(0.66) },
-    },
-    {
-      id: 'midday_steamer',
-      label: 'ZSG Steamer Docking · Bendlikon Pier & Seestrasse',
-      shortName: 'Steamer Docking',
-      kind: 'slowmo',
-      mode: 'day',
-      anchorMin: middaySteamerMin,
-      halfSpanMin: 0.65,
-      weightSec: 9.5,
-      entryPose: { u: 0.578, v: 0.575, zoom: absZoom(0.59) },
-      heroPose: { u: 0.578, v: 0.575, zoom: absZoom(0.62) },
     },
     {
       id: 'hochweid_soccer',
@@ -274,10 +256,20 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'day',
       anchorMin: soccerMin,
-      halfSpanMin: 0.40,
       weightSec: 9.5,
       entryPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.66) },
       heroPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.68) },
+    },
+    {
+      id: 'midday_steamer',
+      label: 'ZSG Steamer Docking · Bendlikon Bay & Pier',
+      shortName: 'Bendlikon Pier',
+      kind: 'slowmo',
+      mode: 'day',
+      anchorMin: normalizeMin(middaySteamerMin - 0.08),
+      weightSec: 9.5,
+      entryPose: { u: DIRECTOR_LANDMARKS.bendlikon_pier.u, v: DIRECTOR_LANDMARKS.bendlikon_pier.v, zoom: absZoom(0.59) },
+      heroPose: { u: DIRECTOR_LANDMARKS.bendlikon_pier.u, v: DIRECTOR_LANDMARKS.bendlikon_pier.v, zoom: absZoom(0.62) },
     },
     {
       id: 'afternoon_ridge',
@@ -285,92 +277,68 @@ export function buildDirectedStoryboard(opts = {}) {
       shortName: 'Tennis Rallies',
       kind: 'slowmo',
       mode: 'day',
-      anchorMin: afternoonRidgeMin,
-      halfSpanMin: 0.40,
+      anchorMin: tennisMin,
       weightSec: 9.0,
       entryPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.67) },
       heroPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.67) },
     },
     {
+      id: 'village_bustle',
+      label: 'Buses, Cyclists & Zebra Crossings · Alte Landstrasse',
+      shortName: 'Alte Landstrasse',
+      kind: 'slowmo',
+      mode: 'day',
+      anchorMin: villageMin,
+      weightSec: 9.0,
+      entryPose: { u: DIRECTOR_LANDMARKS.gemeindehaus.u, v: DIRECTOR_LANDMARKS.gemeindehaus.v, zoom: absZoom(0.62) },
+      heroPose: { u: DIRECTOR_LANDMARKS.gemeindehaus.u, v: DIRECTOR_LANDMARKS.gemeindehaus.v, zoom: absZoom(0.66) },
+    },
+    {
       id: 'golden_hour',
       label: 'Streetlamps Ignite · Golden Hour at Lindt & Seebad',
-      shortName: 'Lamps Ignite',
+      shortName: 'Lindt & Seebad',
       kind: 'slowmo',
       mode: 'sunset',
       anchorMin: sunsetMin,
-      halfSpanMin: 0.50,
       weightSec: 9.5,
       entryPose: { u: 0.394, v: 0.674, zoom: absZoom(0.58) },
       heroPose: { u: 0.394, v: 0.674, zoom: absZoom(0.61) },
     },
     {
       id: 'night_harbor',
-      label: 'Evening S-Bahn & Warm Windows · Bahnhof Kilchberg',
-      shortName: 'Evening Rail',
+      label: 'Evening Headlights & Shore · Morfanlage & Seestrasse',
+      shortName: 'Morfanlage Shore',
       kind: 'slowmo',
       mode: 'night',
       anchorMin: nightHarborMin,
-      halfSpanMin: 0.45,
       weightSec: 8.5,
-      entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.62) },
-      heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.66) },
+      entryPose: { u: DIRECTOR_LANDMARKS.paradies_shore.u, v: DIRECTOR_LANDMARKS.paradies_shore.v, zoom: absZoom(0.60) },
+      heroPose: { u: DIRECTOR_LANDMARKS.paradies_shore.u, v: DIRECTOR_LANDMARKS.paradies_shore.v, zoom: absZoom(0.63) },
     },
     {
       id: 'starry_night',
-      label: 'Harbor Beacon & Night Headlights · Bendlikon Bay',
-      shortName: 'Night Harbor',
+      label: 'Lanterns & Lit Spire · Reformierte Kirche at Night',
+      shortName: 'Kirche at Night',
       kind: 'slowmo',
       mode: 'night',
       anchorMin: starryNightMin,
-      halfSpanMin: 0.45,
       weightSec: 9.0,
-      entryPose: { u: 0.562, v: 0.560, zoom: absZoom(0.58) },
-      heroPose: { u: 0.562, v: 0.560, zoom: absZoom(0.60) },
+      entryPose: { u: DIRECTOR_LANDMARKS.kirche.u, v: DIRECTOR_LANDMARKS.kirche.v, zoom: absZoom(0.61) },
+      heroPose: { u: DIRECTOR_LANDMARKS.kirche.u, v: DIRECTOR_LANDMARKS.kirche.v, zoom: absZoom(0.65) },
     },
   ];
 
   // Order chapters strictly by forward offset from startMinutes in [0, 1440)
-  const EDGE_PAD_MIN = 2;
-  const MIN_CHAPTER_SPAN = 0.6;
+  const EDGE_PAD_MIN = 0.5;
   const ordered = rawChapters.map((ch) => {
     const forwardMin = normalizeMin(ch.anchorMin - startMinutes);
     return { ...ch, forwardMin };
   }).sort((a, b) => a.forwardMin - b.forwardMin);
 
-  // Assign each ordered chapter an explicit virtual-minute window [vStart, vEnd]
-  // tightly centered on its solar/timetable forwardMin inside [EDGE_PAD_MIN, 1440 - EDGE_PAD_MIN]
-  for (let i = 0; i < ordered.length; i++) {
-    const ch = ordered[i];
-    let vStart = ch.forwardMin - ch.halfSpanMin;
-    let vEnd = ch.forwardMin + ch.halfSpanMin;
-    const span = Math.max(MIN_CHAPTER_SPAN, 2 * ch.halfSpanMin);
-    if (vStart < EDGE_PAD_MIN) {
-      vStart = EDGE_PAD_MIN;
-      vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, vStart + span);
-    } else if (vEnd > MINUTES_PER_DAY - EDGE_PAD_MIN) {
-      vEnd = MINUTES_PER_DAY - EDGE_PAD_MIN;
-      vStart = Math.max(EDGE_PAD_MIN, vEnd - span);
-    }
-    ch.vStart = vStart;
-    ch.vEnd = vEnd;
-  }
-
-  // Enforce strict non-overlap between consecutive chapter windows
-  for (let i = 0; i < ordered.length - 1; i++) {
-    if (ordered[i].vEnd > ordered[i + 1].vStart) {
-      const mid = 0.5 * (ordered[i].vEnd + ordered[i + 1].vStart);
-      ordered[i].vEnd = Math.max(ordered[i].vStart + 0.4, mid);
-      ordered[i + 1].vStart = ordered[i].vEnd;
-      if (ordered[i + 1].vEnd < ordered[i + 1].vStart + 0.4) {
-        ordered[i + 1].vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, ordered[i + 1].vStart + 0.4);
-      }
-    }
-  }
-
   // Build exact contiguous timeline beats spanning [0, 1440]:
-  // opening + 10 zoomed-in chapters + brisk medium-zoom hyperlapse glides directly between places + closing
+  // opening + 9 live 1x zoomed-in chapters + brisk aerial hyperlapse glides between places + closing
   const rawBeats = [];
-  const openSpan = Math.max(EDGE_PAD_MIN, ordered[0].vStart);
+  const openGapApprox = Math.max(EDGE_PAD_MIN, ordered[0].forwardMin);
   const firstMidU = clamp(0.5 * (startU + ordered[0].entryPose.u), 0.16, 0.84);
   const firstMidV = clamp(0.5 * (startV + ordered[0].entryPose.v), 0.16, 0.84);
   rawBeats.push({
@@ -382,8 +350,8 @@ export function buildDirectedStoryboard(opts = {}) {
       computeSolarElevationDeg(dayOfYear, ((startMinutes / 60) - tzOffsetH + 24) % 24)
     ).primaryMode,
     vStart: 0,
-    vEnd: openSpan,
-    weightSec: clamp(3.0 + openSpan / 260, 3.0, 3.8),
+    vEnd: openGapApprox,
+    weightSec: clamp(3.0 + openGapApprox / 260, 3.0, 3.8),
     entryPose: { u: startU, v: startV, zoom: clamp(startZoom, absZoom(0.24), maxZoom) },
     heroPose: { u: firstMidU, v: firstMidV, zoom: absZoom(0.26) },
   });
@@ -392,9 +360,7 @@ export function buildDirectedStoryboard(opts = {}) {
   for (let i = 0; i < ordered.length; i++) {
     const ch = ordered[i];
     const nextCh = i < ordered.length - 1 ? ordered[i + 1] : null;
-    const gapToNext = nextCh ? (nextCh.vStart - ch.vEnd) : 0;
-    const absorbTinyGap = nextCh && gapToNext > 0 && gapToNext < 12;
-    const beatVEnd = absorbTinyGap ? nextCh.vStart : ch.vEnd;
+    const gapToNext = nextCh ? Math.max(0, nextCh.forwardMin - ch.forwardMin) : 0;
 
     rawBeats.push({
       id: ch.id,
@@ -402,15 +368,16 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: ch.kind,
       shape: 'slowmo',
       mode: ch.mode,
-      vStart: ch.vStart,
-      vEnd: beatVEnd,
+      forwardMin: ch.forwardMin,
+      vStart: ch.forwardMin,
+      vEnd: ch.forwardMin,
       weightSec: ch.weightSec,
       entryPose: ch.entryPose,
       heroPose: ch.heroPose,
       anchorMin: ch.anchorMin,
     });
 
-    if (nextCh && !absorbTinyGap && gapToNext >= 12) {
+    if (nextCh) {
       transitCounter++;
       // Pull back calmly to 0.24x-0.28x (gentle aerial altitude) before panning smoothly to next scene
       const u1 = ch.heroPose.u + (nextCh.heroPose.u - ch.heroPose.u) * 0.22;
@@ -425,8 +392,8 @@ export function buildDirectedStoryboard(opts = {}) {
         kind: 'sweep',
         shape: 'sweep',
         mode: nextCh.mode,
-        vStart: ch.vEnd,
-        vEnd: nextCh.vStart,
+        vStart: ch.forwardMin,
+        vEnd: nextCh.forwardMin,
         weightSec: clamp(4.0 + hopDist * 3.0 + gapToNext / 260, 4.0, 5.5),
         entryPose: { u: clamp(u1, 0.14, 0.86), v: clamp(v1, 0.14, 0.86), zoom: cruiseZoom },
         heroPose: { u: clamp(u2, 0.14, 0.86), v: clamp(v2, 0.14, 0.86), zoom: cruiseZoom },
@@ -435,17 +402,16 @@ export function buildDirectedStoryboard(opts = {}) {
   }
 
   const lastCh = ordered[ordered.length - 1];
-  const lastChEnd = lastCh.vEnd;
-  const closeSpan = Math.max(EDGE_PAD_MIN, MINUTES_PER_DAY - lastChEnd);
+  const closeGapApprox = Math.max(EDGE_PAD_MIN, MINUTES_PER_DAY - lastCh.forwardMin);
   rawBeats.push({
     id: 'closing',
     label: 'New Day · Kilchberg Continues',
-    kind: 'slowmo',
+    kind: 'sweep',
     shape: 'closing',
     mode: rawBeats[0].mode,
-    vStart: lastChEnd,
+    vStart: lastCh.forwardMin,
     vEnd: MINUTES_PER_DAY,
-    weightSec: clamp(2.8 + closeSpan / 260, 2.8, 3.6),
+    weightSec: clamp(2.8 + closeGapApprox / 260, 2.8, 3.6),
     entryPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.60) },
     heroPose: { u: lastCh.heroPose.u, v: lastCh.heroPose.v, zoom: absZoom(0.50) },
   });
@@ -475,6 +441,54 @@ export function buildDirectedStoryboard(opts = {}) {
       startSec: iStart * dt,
       endSec: iEnd * dt,
     });
+  }
+
+  // Assign every zoomed-in slowmo beat an EXACT 1.0x real-time virtual-minute span
+  // (bDur / 60 virtual minutes over bDur real seconds), then link adjacent sweeps contiguously.
+  const slowmoIndices = [];
+  for (let i = 0; i < beats.length; i++) {
+    if (beats[i].shape === 'slowmo') {
+      const b = beats[i];
+      const bDur = Math.max(dt, b.endSec - b.startSec);
+      const exact1xMin = bDur / 60;
+      let vStart = b.forwardMin - exact1xMin * 0.5;
+      let vEnd = b.forwardMin + exact1xMin * 0.5;
+      if (vStart < EDGE_PAD_MIN) {
+        vStart = EDGE_PAD_MIN;
+        vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, vStart + exact1xMin);
+      } else if (vEnd > MINUTES_PER_DAY - EDGE_PAD_MIN) {
+        vEnd = MINUTES_PER_DAY - EDGE_PAD_MIN;
+        vStart = Math.max(EDGE_PAD_MIN, vEnd - exact1xMin);
+      }
+      b.vStart = vStart;
+      b.vEnd = vEnd;
+      slowmoIndices.push(i);
+    }
+  }
+  for (let k = 0; k < slowmoIndices.length - 1; k++) {
+    const cur = beats[slowmoIndices[k]];
+    const nxt = beats[slowmoIndices[k + 1]];
+    if (cur.vEnd >= nxt.vStart - 0.05) {
+      const mid = 0.5 * (cur.vEnd + nxt.vStart);
+      cur.vEnd = Math.max(cur.vStart + 0.02, mid - 0.02);
+      nxt.vStart = Math.max(cur.vEnd + 0.02, mid + 0.02);
+      if (nxt.vEnd <= nxt.vStart + 0.02) {
+        nxt.vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, nxt.vStart + 0.02);
+      }
+    }
+  }
+  for (let i = 0; i < beats.length; i++) {
+    const b = beats[i];
+    if (b.shape === 'opening') {
+      b.vStart = 0;
+      b.vEnd = i + 1 < beats.length ? beats[i + 1].vStart : MINUTES_PER_DAY;
+    } else if (b.shape === 'sweep') {
+      b.vStart = i > 0 ? beats[i - 1].vEnd : 0;
+      b.vEnd = i + 1 < beats.length ? beats[i + 1].vStart : MINUTES_PER_DAY;
+    } else if (b.shape === 'closing') {
+      b.vStart = i > 0 ? beats[i - 1].vEnd : 0;
+      b.vEnd = MINUTES_PER_DAY;
+    }
   }
 
   // Build camera control knots with explicit calm HOLD plateaus on every slowmo highlight:
@@ -557,15 +571,18 @@ export function buildDirectedStoryboard(opts = {}) {
       const u = j / n;
       let w = 1.0;
       if (b.shape === 'slowmo') {
-        w = 1.0 - 0.55 * Math.sin(Math.PI * u);
+        // Exact constant 1.0x real-time during every zoomed-in chapter
+        w = 1.0;
       } else if (b.shape === 'sweep') {
-        w = 0.65 + 0.70 * Math.sin(Math.PI * u);
+        // Smooth bell curve: eases out of 1x into hyperlapse pan, eases back into 1x on arrival
+        const s = Math.sin(Math.PI * u);
+        w = 0.06 + 0.94 * s * s;
       } else if (b.shape === 'opening') {
-        w = 0.45 + 0.55 * smoothstep(0, 0.5, u);
+        w = 0.08 + 0.92 * (1 - smoothstep(0.45, 1.0, u));
       } else if (b.shape === 'closing') {
-        w = 0.35 + 0.65 * (1 - smoothstep(0.35, 1.0, u));
+        w = 0.08 + 0.92 * Math.sin(Math.PI * u);
       }
-      weights[j] = Math.max(0.15, w);
+      weights[j] = Math.max(0.05, w);
     }
 
     const segCum = new Float64Array(n + 1);
@@ -601,22 +618,31 @@ export function buildDirectedStoryboard(opts = {}) {
   for (let i = 0; i <= sampleCount; i++) {
     const tSec = i * dt;
     const simOffsetMin = simOffsets[i];
-    // Centered finite-difference clock rate (virtual minutes per real second), guaranteed strictly > 0
-    const clockRate = i === 0
-      ? (simOffsets[1] - simOffsets[0]) / dt
-      : (i === sampleCount
-        ? (simOffsets[sampleCount] - simOffsets[sampleCount - 1]) / dt
-        : (simOffsets[i + 1] - simOffsets[i - 1]) / (2 * dt));
-    // Match real clock speed 1:1 during slow-mo (1.0x..4.0x) so S-Bahn trains, ZSG steamers,
-    // cars, buses, cyclists, and pedestrians all slow down & speed up together; smoothly compress
-    // hyperlapse pan speeds up to 12x so stepped physics stay fluid.
+    const bIdx = beatIndexAtSample[i];
+    const beat = beats[bIdx];
+    // Finite-difference clock rate (virtual minutes per real second), guaranteed strictly > 0.
+    // On slowmo beat entry/exit boundaries use one-sided difference inside the slowmo beat so
+    // every frame of a zoomed-in chapter is locked cleanly at 1.0x with zero 1-frame bleed.
+    let clockRate;
+    if (i === 0) {
+      clockRate = (simOffsets[1] - simOffsets[0]) / dt;
+    } else if (i === sampleCount) {
+      clockRate = (simOffsets[sampleCount] - simOffsets[sampleCount - 1]) / dt;
+    } else if (beat.shape === 'slowmo' && i === beat.iStart) {
+      clockRate = (simOffsets[i + 1] - simOffsets[i]) / dt;
+    } else if (beat.shape === 'slowmo' && i === beat.iEnd) {
+      clockRate = (simOffsets[i] - simOffsets[i - 1]) / dt;
+    } else {
+      clockRate = (simOffsets[i + 1] - simOffsets[i - 1]) / (2 * dt);
+    }
+    // Match real clock speed 1:1 during zoomed-in 1x chapters (1.0x) and slow ramps (1.0x..4.0x)
+    // so S-Bahn trains, ZSG steamers, cars, buses, cyclists, and pedestrians all stay synchronized;
+    // smoothly compress hyperlapse pan speeds up to 12x so stepped physics stay fluid.
     const clockSpeedX = Math.max(0.5, clockRate * 60);
     const motionRate = clockSpeedX <= 4.0
       ? clamp(clockSpeedX, 1.0, 4.0)
       : clamp(4.0 + 1.15 * Math.log2(clockSpeedX / 4.0), 4.0, 12.0);
     const cam = evalCameraAt(tSec);
-    const bIdx = beatIndexAtSample[i];
-    const beat = beats[bIdx];
 
     const absMin = startMinutes + simOffsetMin;
     const dayRoll = Math.floor(absMin / MINUTES_PER_DAY);
@@ -669,7 +695,7 @@ export function buildDirectedStoryboard(opts = {}) {
       endSec: Number(b.endSec.toFixed(3)),
       startMin: Number(s0.simOffsetMin.toFixed(2)),
       endMin: Number(s1.simOffsetMin.toFixed(2)),
-      timeScale: Number(avgTimeScale.toFixed(2)),
+      timeScale: Number(avgTimeScale.toFixed(3)),
       targetU: Number(b.heroPose.u.toFixed(4)),
       targetV: Number(b.heroPose.v.toFixed(4)),
       targetZoom: Number(b.heroPose.zoom.toFixed(4)),
@@ -699,7 +725,7 @@ export function buildDirectedStoryboard(opts = {}) {
     scriptSummary: {
       totalDurationSec: Number(durationSec.toFixed(3)),
       totalVirtualMinutes: MINUTES_PER_DAY,
-      minTimeScale: Number(minTimeScale.toFixed(2)),
+      minTimeScale: Number(minTimeScale.toFixed(3)),
       maxTimeScale: Number(maxTimeScale.toFixed(2)),
       minZoom: Number(minZoomVal.toFixed(4)),
       maxZoom: Number(maxZoomVal.toFixed(4)),

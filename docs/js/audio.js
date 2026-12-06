@@ -631,80 +631,6 @@ export function createAudioEngine(options = {}) {
   }
 
   /**
-   * Layer 6b synthesis: Referee pea-whistle (dual detuned carriers + 34 Hz trill AM).
-   */
-  function triggerSoccerWhistle(level, pan, isGoal = false) {
-    if (!audioCtx || !audioCompressor || audioCtx.state !== 'running' || !soundEnabled) return;
-    if (typeof audioCtx.createOscillator !== 'function') return;
-    const lvl = clamp(level, 0, 1);
-    if (lvl < 0.02) return;
-    try {
-      const now = audioCtx.currentTime || 0;
-      const dur = isGoal ? 0.42 : 0.22;
-      const natureTrim = mixLevels.nature != null ? mixLevels.nature : 1;
-      const panner = typeof audioCtx.createStereoPanner === 'function' ? audioCtx.createStereoPanner() : null;
-      if (panner && panner.pan) panner.pan.value = clamp(pan, -0.85, 0.85);
-      const bpf = audioCtx.createBiquadFilter();
-      bpf.type = 'bandpass';
-      bpf.frequency.value = 2850;
-      bpf.Q.value = 2.6;
-      const envGain = audioCtx.createGain();
-      const peak = clamp(lvl * (isGoal ? 0.12 : 0.085) * natureTrim, 0.0001, 0.16);
-      envGain.gain.setValueAtTime(0.0001, now);
-      envGain.gain.linearRampToValueAtTime(peak, now + 0.018);
-      envGain.gain.setValueAtTime(peak * 0.92, now + dur - 0.04);
-      envGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-      if (panner) {
-        bpf.connect(panner);
-        panner.connect(envGain);
-      } else {
-        bpf.connect(envGain);
-      }
-      envGain.connect(audioCompressor);
-
-      const trillGain = audioCtx.createGain();
-      trillGain.gain.value = 0.78;
-      trillGain.connect(bpf);
-
-      const trillLfo = audioCtx.createOscillator();
-      const trillDepth = audioCtx.createGain();
-      trillLfo.type = 'sine';
-      trillLfo.frequency.value = 33 + soccerRng() * 5;
-      trillDepth.gain.value = 0.22;
-      trillLfo.connect(trillDepth);
-      trillDepth.connect(trillGain.gain);
-
-      const f0 = 2780 + soccerRng() * 140;
-      const osc1 = audioCtx.createOscillator();
-      const osc2 = audioCtx.createOscillator();
-      osc1.type = 'sine';
-      osc2.type = 'triangle';
-      osc1.frequency.setValueAtTime(f0, now);
-      osc2.frequency.setValueAtTime(f0 + 58, now);
-      const o2Gain = audioCtx.createGain();
-      o2Gain.gain.value = 0.32;
-      osc1.connect(trillGain);
-      osc2.connect(o2Gain);
-      o2Gain.connect(trillGain);
-
-      trillLfo.start(now);
-      osc1.start(now);
-      osc2.start(now);
-      trillLfo.stop(now + dur + 0.02);
-      osc1.stop(now + dur + 0.02);
-      osc2.stop(now + dur + 0.02);
-      soccerEventsTriggered.whistles += 1;
-      setTimeout(() => {
-        try { if (panner) panner.disconnect(); } catch (_e) {}
-        try { bpf.disconnect(); envGain.disconnect(); } catch (_e) {}
-      }, Math.round((dur + 0.15) * 1000));
-    } catch (_err) {
-      // Ignore synthesis error
-    }
-  }
-
-  /**
    * Layer 6c synthesis: Warm crowd & teammate goal cheer swell (dual formant pink noise).
    */
   function triggerSoccerCheer(level, pan) {
@@ -1278,7 +1204,7 @@ export function createAudioEngine(options = {}) {
       }
     }
 
-    // ── Procedural Layer 6: Soccer Pitch Spatial Events (kicks, whistles, goal cheers) ──
+    // ── Procedural Layer 6: Soccer Pitch Spatial Events (kicks & goal cheers) ──
     let bestSoccer = { level: 0, brightness: 0.1, pan: 0 };
     const activeSoccerPids = new Set();
     for (let i = 0; i < livingSignals.length; i++) {
@@ -1296,18 +1222,14 @@ export function createAudioEngine(options = {}) {
       const prev = soccerPitchState.get(pid);
       const curKicks = sig.kickCount || 0;
       const curGoals = sig.goalCount || 0;
-      const curWhistles = sig.whistleCount || 0;
       if (prev && lvl > 0.03 && audioCtx && soundEnabled && audioCtx.state === 'running') {
         if (curGoals > prev.goals) {
-          triggerSoccerWhistle(lvl, sp.pan, true);
           triggerSoccerCheer(lvl, sp.pan);
-        } else if (curWhistles > prev.whistles) {
-          triggerSoccerWhistle(lvl, sp.pan, false);
         } else if (curKicks > prev.kicks) {
           triggerSoccerKick(lvl, sp.pan, sig.lastKickPower || 0.65);
         }
       }
-      soccerPitchState.set(pid, { kicks: curKicks, goals: curGoals, whistles: curWhistles });
+      soccerPitchState.set(pid, { kicks: curKicks, goals: curGoals });
     }
     for (const pid of Array.from(soccerPitchState.keys())) {
       if (!activeSoccerPids.has(pid)) soccerPitchState.delete(pid);
