@@ -226,7 +226,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'sunset',
       anchorMin: sunriseMin,
-      halfSpanMin: 11,
+      halfSpanMin: 0.40,
       weightSec: 8.5,
       entryPose: { u: 0.580, v: 0.576, zoom: absZoom(0.59) },
       heroPose: { u: 0.580, v: 0.576, zoom: absZoom(0.62) },
@@ -238,7 +238,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'day',
       anchorMin: morningRailMin,
-      halfSpanMin: 10,
+      halfSpanMin: 0.45,
       weightSec: 9.5,
       entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.64) },
       heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.67) },
@@ -250,7 +250,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'day',
       anchorMin: villageMin,
-      halfSpanMin: 11,
+      halfSpanMin: 0.40,
       weightSec: 9.0,
       entryPose: { u: 0.556, v: 0.372, zoom: absZoom(0.62) },
       heroPose: { u: 0.556, v: 0.372, zoom: absZoom(0.66) },
@@ -262,7 +262,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'day',
       anchorMin: middaySteamerMin,
-      halfSpanMin: 12,
+      halfSpanMin: 0.65,
       weightSec: 9.5,
       entryPose: { u: 0.578, v: 0.575, zoom: absZoom(0.59) },
       heroPose: { u: 0.578, v: 0.575, zoom: absZoom(0.62) },
@@ -274,7 +274,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'day',
       anchorMin: soccerMin,
-      halfSpanMin: 12,
+      halfSpanMin: 0.40,
       weightSec: 9.5,
       entryPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.66) },
       heroPose: { u: DIRECTOR_LANDMARKS.hochweid.u, v: DIRECTOR_LANDMARKS.hochweid.v, zoom: absZoom(0.68) },
@@ -286,7 +286,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'day',
       anchorMin: afternoonRidgeMin,
-      halfSpanMin: 12,
+      halfSpanMin: 0.40,
       weightSec: 9.0,
       entryPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.67) },
       heroPose: { u: DIRECTOR_LANDMARKS.tennis.u, v: DIRECTOR_LANDMARKS.tennis.v, zoom: absZoom(0.67) },
@@ -298,7 +298,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'sunset',
       anchorMin: sunsetMin,
-      halfSpanMin: 13,
+      halfSpanMin: 0.50,
       weightSec: 9.5,
       entryPose: { u: 0.394, v: 0.674, zoom: absZoom(0.58) },
       heroPose: { u: 0.394, v: 0.674, zoom: absZoom(0.61) },
@@ -310,7 +310,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'night',
       anchorMin: nightHarborMin,
-      halfSpanMin: 16,
+      halfSpanMin: 0.45,
       weightSec: 8.5,
       entryPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.62) },
       heroPose: { u: DIRECTOR_LANDMARKS.bahnhof.u, v: DIRECTOR_LANDMARKS.bahnhof.v, zoom: absZoom(0.66) },
@@ -322,7 +322,7 @@ export function buildDirectedStoryboard(opts = {}) {
       kind: 'slowmo',
       mode: 'night',
       anchorMin: starryNightMin,
-      halfSpanMin: 20,
+      halfSpanMin: 0.45,
       weightSec: 9.0,
       entryPose: { u: 0.562, v: 0.560, zoom: absZoom(0.58) },
       heroPose: { u: 0.562, v: 0.560, zoom: absZoom(0.60) },
@@ -330,8 +330,8 @@ export function buildDirectedStoryboard(opts = {}) {
   ];
 
   // Order chapters strictly by forward offset from startMinutes in [0, 1440)
-  const EDGE_PAD_MIN = 5;
-  const MIN_CHAPTER_SPAN = 16;
+  const EDGE_PAD_MIN = 2;
+  const MIN_CHAPTER_SPAN = 0.6;
   const ordered = rawChapters.map((ch) => {
     const forwardMin = normalizeMin(ch.anchorMin - startMinutes);
     return { ...ch, forwardMin };
@@ -359,10 +359,10 @@ export function buildDirectedStoryboard(opts = {}) {
   for (let i = 0; i < ordered.length - 1; i++) {
     if (ordered[i].vEnd > ordered[i + 1].vStart) {
       const mid = 0.5 * (ordered[i].vEnd + ordered[i + 1].vStart);
-      ordered[i].vEnd = Math.max(ordered[i].vStart + 6, mid);
+      ordered[i].vEnd = Math.max(ordered[i].vStart + 0.4, mid);
       ordered[i + 1].vStart = ordered[i].vEnd;
-      if (ordered[i + 1].vEnd < ordered[i + 1].vStart + 6) {
-        ordered[i + 1].vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, ordered[i + 1].vStart + 6);
+      if (ordered[i + 1].vEnd < ordered[i + 1].vStart + 0.4) {
+        ordered[i + 1].vEnd = Math.min(MINUTES_PER_DAY - EDGE_PAD_MIN, ordered[i + 1].vStart + 0.4);
       }
     }
   }
@@ -607,9 +607,13 @@ export function buildDirectedStoryboard(opts = {}) {
       : (i === sampleCount
         ? (simOffsets[sampleCount] - simOffsets[sampleCount - 1]) / dt
         : (simOffsets[i + 1] - simOffsets[i - 1]) / (2 * dt));
-    // Decoupled visual entity motion rate: brisk hyperlapse on fast sweeps, graceful on slow-mo
-    const speedRatio = Math.max(0.5, clockRate / 6);
-    const motionRate = clamp(1.8 + 2.35 * Math.log2(speedRatio), 1.8, 12.0);
+    // Match real clock speed 1:1 during slow-mo (1.0x..4.0x) so S-Bahn trains, ZSG steamers,
+    // cars, buses, cyclists, and pedestrians all slow down & speed up together; smoothly compress
+    // hyperlapse pan speeds up to 12x so stepped physics stay fluid.
+    const clockSpeedX = Math.max(0.5, clockRate * 60);
+    const motionRate = clockSpeedX <= 4.0
+      ? clamp(clockSpeedX, 1.0, 4.0)
+      : clamp(4.0 + 1.15 * Math.log2(clockSpeedX / 4.0), 4.0, 12.0);
     const cam = evalCameraAt(tSec);
     const bIdx = beatIndexAtSample[i];
     const beat = beats[bIdx];
