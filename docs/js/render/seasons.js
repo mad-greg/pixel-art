@@ -1536,7 +1536,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') {
       return false;
     }
-    const url = opts.workerUrl || new URL('./season_worker.js?v=16.2', import.meta.url);
+    const url = opts.workerUrl || new URL('./season_worker.js?v=16.3', import.meta.url);
     const n = Math.max(1, Math.min(4, opts.workers || 2));
     try {
       for (let i = 0; i < n; i++) {

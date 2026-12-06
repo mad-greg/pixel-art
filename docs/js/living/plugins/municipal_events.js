@@ -16,10 +16,10 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=16.2';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=16.2';
-import { fillPoly, makeScreenIsoBasis, shadeHex } from '../../render/vehicles.js?v=16.2';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=16.2';
+import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=16.3';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=16.3';
+import { fillPoly, makeScreenIsoBasis, shadeHex } from '../../render/vehicles.js?v=16.3';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=16.3';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
