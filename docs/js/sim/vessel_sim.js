@@ -1123,6 +1123,11 @@ export function createVesselSim(animData, specs = null) {
     const isRewinding = !!(isLiveMode && clockSnapshot.isRewinding);
     const isPaused = !!(isLiveMode && (clockSnapshot.isPaused || clockSnapshot.speedMultiplier === 0));
 
+    const isTimelapse = !!(isLiveMode && clockSnapshot.isTimelapse);
+    const tlMotionRate = (isTimelapse && typeof clockSnapshot.timelapseMotionRate === 'number' && Number.isFinite(clockSnapshot.timelapseMotionRate))
+      ? Math.max(1, Math.min(16, clockSnapshot.timelapseMotionRate))
+      : 1;
+
     const profileChanged = profileKey !== lastProfileKey;
     const liveModeChanged = isLiveMode !== lastLiveMode;
     const jumpChanged = isLiveMode && jumpNonce !== lastJumpNonce;
@@ -1143,8 +1148,19 @@ export function createVesselSim(animData, specs = null) {
     const delta = (lastTNorm !== null && normMode === lastMode) ? (tNorm - lastTNorm) : -1;
 
     if (isLiveMode) {
+      const isSmoothTimelapse = (
+        isTimelapse
+        && lastTNorm !== null
+        && !profileChanged
+        && !liveModeChanged
+        && !jumpChanged
+        && !isPaused
+        && !isRewinding
+      );
+
       const isContinuousRewind = (
-        lastTNorm !== null
+        !isSmoothTimelapse
+        && lastTNorm !== null
         && normMode === lastMode
         && !profileChanged
         && !liveModeChanged
@@ -1155,7 +1171,8 @@ export function createVesselSim(animData, specs = null) {
       );
 
       const needsResync = (
-        !isContinuousRewind
+        !isSmoothTimelapse
+        && !isContinuousRewind
         && (
           lastTNorm === null
           || normMode !== lastMode
@@ -1167,7 +1184,20 @@ export function createVesselSim(animData, specs = null) {
         )
       );
 
-      if (needsResync) {
+      if (isSmoothTimelapse) {
+        // Smooth timelapse forward stepping: advance leisure craft at bounded visual motionRate
+        // without triggering 70-step warmup resets, while keeping ZSG steamers synced to zurichSec.
+        const rawDt = delta > 0 ? delta : (0.016 * tlMotionRate);
+        const stepTotal = Math.min(0.45, Math.max(0.016, rawDt));
+        const maxSubsteps = 6;
+        const nSteps = Math.max(1, Math.min(maxSubsteps, Math.ceil(stepTotal / 0.08)));
+        const subDt = stepTotal / nSteps;
+        const startT = lastTNorm != null ? lastTNorm : tNorm;
+        for (let k = 1; k <= nSteps; k++) {
+          const curT = normalizeTimeSec(startT + subDt * k);
+          stepSim(subDt, curT, normMode, depthMgr, profile, true, zurichSec);
+        }
+      } else if (needsResync) {
         // Full analytical re-sync to zurichSecOfDay with COLREGs settle window (cold-start / jump / midnight wrap)
         const warmSec = 14.0;
         const settleSec = 10.0;

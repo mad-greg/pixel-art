@@ -799,11 +799,37 @@ export function createCameraController(opts = {}) {
     return changed;
   }
 
+  function setDirectorPose(u, v, scale, vx = 0, vy = 0, bounds = null) {
+    const b = resolveBounds(bounds);
+    fly = null;
+    zoomActive = false;
+    glideActive = false;
+    glideElapsed = 0;
+    glideStartMs = 0;
+    glideLastStepMs = 0;
+    dragging = false;
+    heldKeys.clear();
+    keyVx = 0;
+    keyVy = 0;
+
+    const clamped = clampUvToKilchberg(u, v);
+    const s = clampScaleInternal(scale, b);
+    state.scale = s;
+    state.targetScale = s;
+    state.offsetX = b.vpW * 0.5 - clamped.u * b.worldW * s;
+    state.offsetY = b.vpH * 0.5 - clamped.v * b.worldH * s;
+    state.vx = Number.isFinite(vx) ? vx : 0;
+    state.vy = Number.isFinite(vy) ? vy : 0;
+    clampOffsetsInternal(b);
+    updateMovingFlag();
+  }
+
   return {
     state,
     isMoving,
     isAnimating,
     setView,
+    setDirectorPose,
     panBy,
     beginDrag,
     moveDrag,

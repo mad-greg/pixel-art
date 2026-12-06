@@ -3979,11 +3979,16 @@ export function createTrafficSim(animData) {
     const isRewinding = hasClock && (clockSnap.isRewinding === true || (typeof clockSnap.speedMultiplier === 'number' && clockSnap.speedMultiplier < 0));
     const speedMag = hasClock && typeof clockSnap.speedMultiplier === 'number' ? Math.abs(clockSnap.speedMultiplier) : 1;
 
+    const isTimelapse = hasClock && clockSnap.isTimelapse === true;
+    const tlMotionRate = (isTimelapse && typeof clockSnap.timelapseMotionRate === 'number' && Number.isFinite(clockSnap.timelapseMotionRate))
+      ? Math.max(1, Math.min(16, clockSnap.timelapseMotionRate))
+      : 1;
+
     let clockDiscontinuity = false;
     let curClockWeekSec = null;
     if (hasClock) {
       curClockWeekSec = resolveTransitClockParams(clockSnap, safeT, normMode).weekSec;
-      if (lastClockWeekSec !== null) {
+      if (lastClockWeekSec !== null && !isTimelapse) {
         let dWeekSec = curClockWeekSec - lastClockWeekSec;
         if (dWeekSec > SEC_PER_WEEK * 0.5) dWeekSec -= SEC_PER_WEEK;
         if (dWeekSec < -SEC_PER_WEEK * 0.5) dWeekSec += SEC_PER_WEEK;
@@ -3996,6 +4001,10 @@ export function createTrafficSim(animData) {
       if (typeof clockSnap.jumpNonce === 'number') {
         lastClockJumpNonce = clockSnap.jumpNonce;
       }
+    }
+
+    if (isTimelapse && initialized && normMode !== currentMode) {
+      currentMode = normMode;
     }
 
     const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= simTime - 1e-6);
@@ -4042,15 +4051,16 @@ export function createTrafficSim(animData) {
       syncSeestrasseRegionalTraffic(clockSnap, true);
     } else if (canLiveCatchup) {
       let guard = 0;
-      while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 2) {
+      const maxSubsteps = isTimelapse ? Math.min(6, Math.max(2, Math.ceil(tlMotionRate * 0.55))) : 2;
+      while (simTime + FIXED_DT <= safeT + 1e-9 && guard < maxSubsteps) {
         step(FIXED_DT, externalCrosswalkOcc);
         guard++;
       }
-      if (safeT - simTime > 0.10) {
+      if (safeT - simTime > (isTimelapse ? 0.35 : 0.10)) {
         simTime = safeT;
       }
       if (hasClock) {
-        const forceSync = jumpChanged || clockDiscontinuity || speedMag > 4;
+        const forceSync = isTimelapse ? jumpChanged : (jumpChanged || clockDiscontinuity || speedMag > 4);
         syncScheduledBuses(clockSnap, forceSync);
         syncSeestrasseRegionalTraffic(clockSnap, forceSync);
       }

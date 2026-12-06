@@ -1796,6 +1796,9 @@ export function createSurroundingsRenderer(opts = {}) {
       farLru.set(farKey, hit);
       cache[m] = hit;
       activeWeatherKeyByMode[m] = wNorm.key;
+      if (buildOpts && buildOpts.prewarmFitCollar) {
+        ensureFitCollar(m, wNorm);
+      }
       return hit.canvas;
     }
 
@@ -1880,7 +1883,11 @@ export function createSurroundingsRenderer(opts = {}) {
     farLru.set(farKey, entry);
     cache[m] = entry;
     activeWeatherKeyByMode[m] = wNorm.key;
-    // fitCollarCanvas is built lazily in draw() ONLY when scale < FIT_LOD_MAX_SCALE (0.28)
+    // fitCollarCanvas is built lazily in draw() ONLY when scale < FIT_LOD_MAX_SCALE (0.28),
+    // unless explicitly pre-warmed (e.g. during timelapse precompute)
+    if (buildOpts && buildOpts.prewarmFitCollar) {
+      ensureFitCollar(m, wNorm);
+    }
     lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
     return outCanvas;
   }

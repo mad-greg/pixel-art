@@ -8,6 +8,7 @@ import { createWeatherService } from './js/living/weather.js';
 import { createSurroundingsRenderer } from './js/render/surroundings.js';
 import { createSeasonOverlay } from './js/render/seasons.js';
 import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -25,6 +26,121 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
   const fixedAnimTime = Number.isFinite(rawFixedT)
     ? Math.max(0, Math.min(1e9, rawFixedT))
     : null;
+
+  // Initial World Loading Progress Bar (#boot-loader) — 6 real weighted boot milestones
+  const bootLoader = (() => {
+    const startMs = performance.now();
+    const overlayEl = document.getElementById('boot-loader');
+    const barEl = document.getElementById('boot-progress-bar');
+    const fillEl = document.getElementById('boot-progress-fill');
+    const pctEl = document.getElementById('boot-progress-pct');
+    const labelEl = document.getElementById('boot-progress-label');
+    const WEIGHTS = { core: 10, overview: 25, depth: 20, masks: 15, living: 15, tiles: 15 };
+    const milestones = { core: false, overview: false, depth: false, masks: false, living: false, tiles: false };
+    let percent = 0;
+    let stage = 'core';
+    let label = 'Loading GIS map & landmarks…';
+    let done = false;
+    let visible = fixedAnimTime === null;
+    let dismissScheduled = false;
+
+    const syncDom = () => {
+      if (barEl) barEl.setAttribute('aria-valuenow', String(percent));
+      if (fillEl) fillEl.style.width = `${percent}%`;
+      if (pctEl) pctEl.textContent = `${percent}%`;
+      if (labelEl) labelEl.textContent = label;
+      const ledMap = {
+        core: milestones.core,
+        overview: milestones.overview,
+        depth: milestones.depth,
+        living: milestones.masks && milestones.living,
+        tiles: milestones.tiles,
+      };
+      for (const [k, isOn] of Object.entries(ledMap)) {
+        if (!isOn) continue;
+        const led = overlayEl ? overlayEl.querySelector(`[data-boot-led="${k}"]`) : null;
+        if (led) led.classList.add('on');
+      }
+    };
+
+    const dismiss = () => {
+      if (dismissScheduled) return;
+      dismissScheduled = true;
+      done = true;
+      stage = 'ready';
+      percent = 100;
+      label = 'Kilchberg Ready';
+      visible = false;
+      syncDom();
+      if (!overlayEl) return;
+      overlayEl.classList.add('is-done');
+      overlayEl.setAttribute('aria-hidden', 'true');
+      setTimeout(() => {
+        overlayEl.classList.add('hidden');
+      }, 260);
+    };
+
+    if (fixedAnimTime !== null) {
+      // Deterministic ?t= boot: never show boot loader, 0-diff PNG parity guaranteed
+      Object.keys(milestones).forEach((k) => { milestones[k] = true; });
+      percent = 100;
+      stage = 'ready';
+      label = 'Kilchberg Ready';
+      done = true;
+      visible = false;
+      if (overlayEl) {
+        overlayEl.classList.add('hidden', 'is-done');
+        overlayEl.setAttribute('aria-hidden', 'true');
+      }
+    } else {
+      syncDom();
+      // 12s overall fail-safe ceiling so slow/offline fetches can never trap the user
+      setTimeout(() => {
+        if (!done) {
+          Object.keys(milestones).forEach((k) => { milestones[k] = true; });
+          dismiss();
+        }
+      }, 12000);
+    }
+
+    return {
+      setStageLabel(nextStage, nextLabel) {
+        if (done) return;
+        if (nextStage) stage = nextStage;
+        if (nextLabel) label = nextLabel;
+        syncDom();
+      },
+      completeMilestone(key, nextLabel = null) {
+        if (done || !(key in milestones)) return;
+        if (!milestones[key]) {
+          milestones[key] = true;
+          let sum = 0;
+          for (const [mk, w] of Object.entries(WEIGHTS)) {
+            if (milestones[mk]) sum += w;
+          }
+          if (sum > percent) percent = Math.min(100, sum);
+        }
+        stage = key;
+        if (nextLabel) label = nextLabel;
+        syncDom();
+        if (percent >= 100) {
+          dismiss();
+        }
+      },
+      getState() {
+        return {
+          done,
+          visible,
+          percent,
+          progress: Number((percent / 100).toFixed(3)),
+          stage,
+          label,
+          milestones: { ...milestones },
+          elapsedMs: Math.round(performance.now() - startMs),
+        };
+      },
+    };
+  })();
   const rawModeParam = urlParams.get('mode');
   const explicitMode = urlParams.has('mode')
     ? (['day', 'sunset', 'night'].includes(rawModeParam) ? rawModeParam : 'day')
@@ -610,11 +726,19 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       nowMs,
     };
 
+    const isTwilightBlend = !!(
+      timelapseCtrl.isRunning()
+      && activeTimelapseTwilight.blendAlpha > 0.01
+      && activeTimelapseTwilight.secondaryMode
+      && activeTimelapseTwilight.secondaryMode !== currentMode
+      && overviewImages[activeTimelapseTwilight.secondaryMode]
+    );
+
     // Skip redundant full-viewport backdrop & overview overdraw when opaque tiles cover 100% of the viewport
     const isTileReadyFn = needsSeasonalTransform
       ? (key) => seasonOverlay.isTileCached(key, activeSeason, activeSnowCover, currentMode)
       : null;
-    const vpCovered = tileMgr.isViewportCovered(tileView, currentMode, isTileReadyFn);
+    const vpCovered = !isTwilightBlend && tileMgr.isViewportCovered(tileView, currentMode, isTileReadyFn);
 
     if (!vpCovered) {
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
@@ -650,6 +774,40 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       isTileReady: (seasonAsync && tileBudget) ? isTileReadyFn : null,
     });
 
+    // 2t. Continuous dual-mode twilight crossfade pass during directed 24h timelapse
+    if (isTwilightBlend) {
+      const secMode = activeTimelapseTwilight.secondaryMode;
+      const secOv = overviewImages[secMode];
+      const secAlpha = Math.max(0, Math.min(1, activeTimelapseTwilight.blendAlpha));
+      const secTileView = { ...tileView, overview: secOv };
+      const secIsTileReadyFn = needsSeasonalTransform
+        ? (key) => seasonOverlay.isTileCached(key, activeSeason, activeSnowCover, secMode)
+        : null;
+      const secCovered = tileMgr.isViewportCovered(secTileView, secMode, secIsTileReadyFn);
+      const prevAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = prevAlpha * secAlpha;
+      if (secCovered) {
+        const secTileTransform = needsSeasonalTransform
+          ? (bmp, key, u0, v0, u1, v1, prio) => seasonOverlay.getSeasonalTile(
+              bmp, key, activeSeason, activeSnowCover, secMode, u0, v0, u1, v1, depthMgr,
+              { budget: tileBudget, async: !!seasonAsync, priority: Number.isFinite(prio) ? prio : 0 }
+            )
+          : null;
+        tileMgr.drawTiles(ctx, secTileView, {
+          mode: secMode,
+          tileTransform: secTileTransform,
+          preserveVisibleKeys: true,
+          cacheOnly: true,
+        });
+      } else if (secOv) {
+        const secOvSrc = needsSeasonalTransform
+          ? seasonOverlay.getSeasonalTile(secOv, `ov:${secMode}`, activeSeason, activeSnowCover, secMode, 0, 0, 1, 1, depthMgr)
+          : (overviewMips[secMode] || secOv);
+        ctx.drawImage(secOvSrc, destX, destY, destW, destH);
+      }
+      ctx.globalAlpha = prevAlpha;
+    }
+
     // 2a. Off-thread pre-shading of decoded tiles around/ahead of the viewport (pan never reveals unshaded tiles)
     if (seasonAsync && tileBudget && isTileReadyFn && (nowMs - lastSeasonPrewarmMs) >= (moving ? 60 : 180)) {
       lastSeasonPrewarmMs = nowMs;
@@ -670,6 +828,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     if (
       fixedAnimTime === null &&
       !moving &&
+      !timelapseCtrl.isRunning() &&
       livingInitialized &&
       !tileRes.crossfading &&
       (!tileRes.needTiles || tileRes.tilesLoaded >= tileRes.tilesVisible) &&
@@ -680,7 +839,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       tileMgr._idleWarmScheduled = true;
       const runIdleWarm = (deadline) => {
         tileMgr._idleWarmScheduled = false;
-        if (moving || fixedAnimTime !== null) return;
+        if (moving || fixedAnimTime !== null || timelapseCtrl.isRunning()) return;
         tileMgr._lastIdleWarmMs = performance.now();
         // Advance time-sliced surroundings collar synthesis (visible + 1-chunk ring) within the idle slice
         if (typeof surroundingsRenderer.idleBuild === 'function') {
@@ -739,8 +898,17 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     }
     surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, weatherSnap, {
       syncBuild: fixedAnimTime !== null,
-      deferBuild: fixedAnimTime === null && moving,
+      deferBuild: fixedAnimTime === null && (moving || timelapseCtrl.isRunning()),
     });
+    if (isTwilightBlend && surroundingsBuiltModes.has(activeTimelapseTwilight.secondaryMode)) {
+      const prevAlpha = ctx.globalAlpha;
+      ctx.globalAlpha = prevAlpha * Math.max(0, Math.min(1, activeTimelapseTwilight.blendAlpha));
+      surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, activeTimelapseTwilight.secondaryMode, weatherSnap, {
+        syncBuild: false,
+        deferBuild: true,
+      });
+      ctx.globalAlpha = prevAlpha;
+    }
     const pendingSurroundings = fixedAnimTime === null && surroundingsRenderer.getPendingCollarChunks() > 0;
 
     const segT3 = performance.now();
@@ -776,6 +944,13 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     updatePins(width, height);
     drawMinimap(ov, width, height);
     if (showLoupe) drawLoupe(ov, width, height, tiled, mf);
+
+    if (livingInitialized && fixedAnimTime === null) {
+      const tilesSettled = !tileRes.needTiles || (tileRes.tilesLoaded >= tileRes.tilesVisible && tileMgr.getStats().inflight === 0);
+      if (tilesSettled) {
+        bootLoader.completeMilestone('tiles', 'Kilchberg Ready');
+      }
+    }
 
     const nowStamp = performance.now();
     lastSeg[0] = segT0 - drawT0; lastSeg[1] = segT1 - segT0; lastSeg[2] = segT2 - segT1; lastSeg[3] = segT3 - segT2; lastSeg[4] = segT4 - segT3; lastSeg[5] = nowStamp - segT4;
@@ -1220,6 +1395,10 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
 
   viewport.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.viewport-ui') || e.target.closest('.exit-cinema-btn')) return;
+    if (timelapseCtrl.isRunning()) {
+      timelapseCtrl.stop({ returnToPresent: false });
+      syncClockMutation(true);
+    }
     pointerDownFollow = followTarget;
     if (followTarget) setFollowMode(null);
     camCtrl.cancelMotion();
@@ -1449,7 +1628,12 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     else if (e.key === '[') { e.preventDefault(); cycleLandmark(-1); }
     else if (e.key === ']') { e.preventDefault(); cycleLandmark(1); }
     else if (e.key === 'Escape') {
-      if (cinemaMode) setCinemaMode(false);
+      if (timelapseCtrl.getPhase && timelapseCtrl.getPhase() === 'computing') {
+        timelapseCtrl.cancelPrep();
+      } else if (timelapseCtrl.isRunning()) {
+        timelapseCtrl.stop({ returnToPresent: false });
+        syncClockMutation(true);
+      } else if (cinemaMode) setCinemaMode(false);
       else if (followTarget) setFollowMode(null);
     }
   });
@@ -1602,23 +1786,253 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     });
   }
 
-  function updateTimelapseHud(tlState) {
-    if (!btnTimelapseEl || !tlState) return;
-    const running = !!tlState.running;
-    btnTimelapseEl.classList.toggle('active', running);
-    btnTimelapseEl.setAttribute('aria-pressed', running ? 'true' : 'false');
-    btnTimelapseEl.textContent = running ? 'Stop' : '24h';
+  const tlPrepOverlayEl = document.getElementById('timelapse-prep-overlay');
+  const tlPrepBarEl = document.getElementById('timelapse-progress-bar');
+  const tlPrepFillEl = document.getElementById('timelapse-progress-fill');
+  const tlPrepPctEl = document.getElementById('timelapse-prep-pct');
+  const tlPrepLabelEl = document.getElementById('timelapse-prep-label');
+  const tlCancelBtnEl = document.getElementById('timelapse-cancel-btn');
+
+  const tlHudEl = document.getElementById('timelapse-hud');
+  const tlChapterEl = document.getElementById('timelapse-chapter');
+  const tlClockReadoutEl = document.getElementById('timelapse-clock-readout');
+  const tlDayBadgeEl = document.getElementById('timelapse-day-badge');
+  const tlSpeedBadgeEl = document.getElementById('timelapse-speed-badge');
+  const tlTimelineEl = document.getElementById('timelapse-timeline');
+  const tlTimelineFillEl = document.getElementById('timelapse-timeline-fill');
+  const tlTimelineTicksEl = document.getElementById('timelapse-timeline-ticks');
+  const tlPlayBtnEl = document.getElementById('timelapse-play-btn');
+  const tlSkipBtnEl = document.getElementById('timelapse-skip-btn');
+  const tlStopBtnEl = document.getElementById('timelapse-stop-btn');
+
+  let activeTimelapseTwilight = { primaryMode: 'day', secondaryMode: 'day', blendAlpha: 0 };
+  let lastDirectorSampleU = null;
+  let lastDirectorSampleV = null;
+  let lastRenderedTicksScript = null;
+
+  function renderTimelapseTicks(script) {
+    if (!tlTimelineTicksEl || !script || !Array.isArray(script.beats) || script === lastRenderedTicksScript) return;
+    lastRenderedTicksScript = script;
+    tlTimelineTicksEl.innerHTML = '';
+    const dur = Math.max(0.001, script.totalDurationSec || 32);
+    for (let i = 1; i < script.beats.length; i++) {
+      const pct = Math.max(0, Math.min(100, (script.beats[i].startSec / dur) * 100));
+      const tick = document.createElement('span');
+      tick.className = 'timelapse-tick';
+      tick.style.left = `${pct.toFixed(1)}%`;
+      tlTimelineTicksEl.appendChild(tick);
+    }
+  }
+
+  function updateTimelapseHud(tlState, clockSnapOverride = null) {
+    if (!tlState) return;
+    const isComputing = tlState.phase === 'computing';
+    const isPlayingOrPaused = tlState.running && (tlState.phase === 'playing' || tlState.phase === 'paused');
+
+    if (btnTimelapseEl) {
+      const active = isComputing || isPlayingOrPaused;
+      btnTimelapseEl.classList.toggle('active', active);
+      btnTimelapseEl.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btnTimelapseEl.textContent = isComputing ? 'Prep…' : (isPlayingOrPaused ? 'Stop' : '24h');
+    }
+
+    if (tlPrepOverlayEl) {
+      tlPrepOverlayEl.classList.toggle('hidden', !isComputing);
+      if (isComputing) {
+        const pct = Math.max(0, Math.min(100, Math.round(tlState.prepProgress ?? (tlState.computeProgress * 100))));
+        if (tlPrepBarEl) tlPrepBarEl.setAttribute('aria-valuenow', String(pct));
+        if (tlPrepFillEl) tlPrepFillEl.style.width = `${pct}%`;
+        if (tlPrepPctEl) tlPrepPctEl.textContent = `${pct}%`;
+        if (tlPrepLabelEl && tlState.prepStage) tlPrepLabelEl.textContent = tlState.prepStage;
+      }
+    }
+
+    if (tlHudEl) {
+      tlHudEl.classList.toggle('hidden', !isPlayingOrPaused);
+      if (isPlayingOrPaused) {
+        if (tlState.script) renderTimelapseTicks(tlState.script);
+        if (tlChapterEl && tlState.currentBeat && tlState.currentBeat.label) {
+          tlChapterEl.textContent = tlState.currentBeat.label;
+        }
+        const pct = Math.max(0, Math.min(100, Math.round((tlState.progress || 0) * 100)));
+        if (tlTimelineFillEl) tlTimelineFillEl.style.width = `${(tlState.progress * 100).toFixed(2)}%`;
+        if (tlTimelineEl) tlTimelineEl.setAttribute('aria-valuenow', String(pct));
+        if (tlPlayBtnEl) tlPlayBtnEl.textContent = tlState.paused ? '▶' : '❚❚';
+
+        const cSnap = clockSnapOverride || livingRuntime.getClockSnapshot(getAnimTimeSec());
+        if (tlClockReadoutEl && cSnap && cSnap.formattedHHMM) {
+          tlClockReadoutEl.textContent = `${cSnap.formattedHHMM} ${cSnap.tzLabel || ''}`.trim();
+        }
+        if (tlDayBadgeEl) {
+          const crossedMidnight = (tlState.startMinutes + (tlState.virtualMinutesElapsed || 0)) >= 1440;
+          tlDayBadgeEl.classList.toggle('hidden', !crossedMidnight);
+        }
+        if (tlSpeedBadgeEl) {
+          const rateX = Math.max(1, Math.round((tlState.currentTimeScale || 1) * 60));
+          const isSlowMo = tlState.currentBeat && tlState.currentBeat.kind === 'slowmo';
+          const rateLabel = rateX >= 1000 ? `${(rateX / 1000).toFixed(1)}k×` : `${rateX}×`;
+          tlSpeedBadgeEl.textContent = isSlowMo ? `Slow-Mo ${Math.round(tlState.motionRate || 2)}×` : rateLabel;
+        }
+      }
+    }
+  }
+
+  function applyTimelapsePrimaryMode(nextMode) {
+    if (!['day', 'sunset', 'night'].includes(nextMode) || nextMode === currentMode) return;
+    if (!overviewImages[nextMode]) return;
+    currentMode = nextMode;
+    tileMgr.setMode(currentMode);
+    document.body.dataset.mode = currentMode;
+    document.querySelectorAll('.seg-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mode === currentMode);
+    });
+  }
+
+  async function prepareTimelapseAssets(storyboard, onProgress, signal) {
+    const yieldFrame = () => new Promise((resolve) => setTimeout(resolve, 16));
+    const isAborted = () => !!(signal && signal.aborted);
+
+    // Stage 1 (0-15%): Storyboard compiled
+    onProgress(0.15, 'Directing 24h storyboard & camera beats…');
+    await yieldFrame();
+    if (isAborted()) return { aborted: true };
+
+    // Stage 2 (15-45%): Preload & decode all 3 lighting overviews + manifests
+    onProgress(0.18, 'Pre-warming Midday, Alpenglow & Night views…');
+    const modes = ['day', 'sunset', 'night'];
+    let loadedCount = 0;
+    await Promise.all(modes.map(async (m) => {
+      if (isAborted()) return;
+      await Promise.all([loadModeOverview(m), loadTileManifest(m)]);
+      loadedCount++;
+      if (!isAborted()) {
+        onProgress(0.15 + 0.30 * (loadedCount / modes.length), `Pre-warming Midday, Alpenglow & Night views (${loadedCount}/3)…`);
+      }
+    }));
+    if (isAborted()) return { aborted: true };
+
+    // Stage 3 (45-70%): Pre-build 3-mode surroundings + active seasonal/snow overview shading
+    onProgress(0.48, 'Synthesizing surroundings & seasonal lighting…');
+    const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
+    const wSnap = weatherService.getSnapshot(snap);
+    const activeSeason = (wSnap && wSnap.season) || (snap && snap.season) || 'summer';
+    const activeSnow = (wSnap && wSnap.snowCover > 0.02) ? wSnap.snowCover : 0;
+    const needsSeasonShade = activeSeason !== 'summer' || activeSnow > 0.02;
+
+    for (let i = 0; i < modes.length; i++) {
+      if (isAborted()) return { aborted: true };
+      const m = modes[i];
+      const ov = overviewImages[m];
+      if (ov && !overviewMips[m]) {
+        buildOverviewMip(m, ov);
+      }
+      if (ov && surroundingsRenderer.isMaskReady()) {
+        surroundingsRenderer.buildForMode(m, ov, { weatherSnap: wSnap, prewarmFitCollar: true });
+        surroundingsBuiltModes.add(m);
+      }
+      if (ov && needsSeasonShade) {
+        seasonOverlay.getSeasonalTile(ov, `ov:${m}`, activeSeason, activeSnow, m, 0, 0, 1, 1, depthMgr);
+      }
+      onProgress(0.45 + 0.25 * ((i + 1) / modes.length), `Synthesizing surroundings & lighting (${i + 1}/3)…`);
+      await yieldFrame();
+    }
+    if (isAborted()) return { aborted: true };
+
+    // Stage 4 (70-95%): Bounded camera-path close-up tiles (<= 24 decoded, strict <= 128 cap)
+    onProgress(0.72, 'Caching landmark close-up tiles…');
+    const rect = getViewportRect();
+    const specs = computeStoryboardPrewarmTiles(
+      storyboard,
+      tileManifests,
+      Math.max(320, rect.width || 1280),
+      Math.max(240, rect.height || 720),
+      dpr,
+      24,
+    );
+    if (specs.length > 0) {
+      await tileMgr.prewarmTiles(specs, (done, total) => {
+        if (isAborted()) return;
+        const frac = 0.72 + 0.23 * (done / Math.max(1, total));
+        onProgress(frac, `Caching landmark close-up tiles (${done}/${total})…`);
+      }, signal);
+    }
+    if (isAborted()) return { aborted: true };
+
+    // Stage 5 (95-100%): Clean initial sync at t0
+    onProgress(0.98, 'Synchronizing living world at start time…');
+    await yieldFrame();
+    if (isAborted()) return { aborted: true };
+    return { aborted: false };
   }
 
   const timelapseCtrl = createTimelapseController({
     clock: kilchbergClock,
-    durationSec: 30,
-    loop: true,
-    returnToPresentOnStop: true,
+    durationSec: 32,
+    loop: false,
+    returnToPresentOnStop: false,
     getClockSnapshot: () => livingRuntime.getClockSnapshot(getAnimTimeSec()),
     getAnimTimeSec: () => getAnimTimeSec(),
+    getCameraPose: () => {
+      const c = getCenterUV();
+      const fitS = camCtrl.getFitScale();
+      return {
+        u: c.u,
+        v: c.v,
+        zoom: camState.scale / dpr,
+        fitZoom: fitS / dpr,
+        maxZoom: 2.0,
+      };
+    },
+    prepareAssets: prepareTimelapseAssets,
+    onCameraPose: (sample, dtSec) => {
+      if (!sample) return;
+      const { width: worldW, height: worldH } = getWorldSize();
+      const physScale = sample.zoom * dpr;
+      let vx = 0;
+      let vy = 0;
+      if (lastDirectorSampleU !== null && dtSec > 1e-4) {
+        vx = -((sample.u - lastDirectorSampleU) * worldW * physScale) / dtSec;
+        vy = -((sample.v - lastDirectorSampleV) * worldH * physScale) / dtSec;
+      }
+      lastDirectorSampleU = sample.u;
+      lastDirectorSampleV = sample.v;
+      camCtrl.setDirectorPose(sample.u, sample.v, physScale, vx, vy, {
+        vpW: canvas.width || 1,
+        vpH: canvas.height || 1,
+        worldW,
+        worldH,
+        dpr,
+      });
+      updateZoomReadout();
+    },
+    onTwilightState: (twilight) => {
+      if (!twilight) return;
+      activeTimelapseTwilight = {
+        primaryMode: twilight.primaryMode || currentMode,
+        secondaryMode: twilight.secondaryMode || currentMode,
+        blendAlpha: Number.isFinite(twilight.blendAlpha) ? twilight.blendAlpha : 0,
+      };
+      applyTimelapsePrimaryMode(activeTimelapseTwilight.primaryMode);
+    },
+    onComplete: () => {
+      activeTimelapseTwilight = { primaryMode: currentMode, secondaryMode: currentMode, blendAlpha: 0 };
+      lastDirectorSampleU = null;
+      lastDirectorSampleV = null;
+      camCtrl.cancelMotion();
+      const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
+      if (snap && snap.effectivePreset) {
+        applyTimelapsePrimaryMode(snap.effectivePreset);
+      }
+      updateClockHud(true, snap);
+      scheduleDraw();
+    },
     onStateChange: (tlState) => {
       updateTimelapseHud(tlState);
+      if (tlState && tlState.phase === 'idle') {
+        activeTimelapseTwilight = { primaryMode: currentMode, secondaryMode: currentMode, blendAlpha: 0 };
+        lastDirectorSampleU = null;
+        lastDirectorSampleV = null;
+      }
       if (tlState && tlState.running && fixedAnimTime === null) {
         if (!showAnimations) {
           showAnimations = true;
@@ -1629,6 +2043,39 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       }
     },
   });
+
+  if (tlCancelBtnEl) {
+    tlCancelBtnEl.addEventListener('click', () => {
+      timelapseCtrl.cancelPrep();
+    });
+  }
+  if (tlPlayBtnEl) {
+    tlPlayBtnEl.addEventListener('click', () => {
+      if (timelapseCtrl.isPaused()) timelapseCtrl.resume();
+      else timelapseCtrl.pause();
+    });
+  }
+  if (tlSkipBtnEl) {
+    tlSkipBtnEl.addEventListener('click', () => {
+      timelapseCtrl.skipChapter();
+      scheduleDraw();
+    });
+  }
+  if (tlStopBtnEl) {
+    tlStopBtnEl.addEventListener('click', () => {
+      timelapseCtrl.stop({ returnToPresent: false });
+      syncClockMutation(true);
+    });
+  }
+  if (tlTimelineEl) {
+    tlTimelineEl.addEventListener('pointerdown', (e) => {
+      const r = tlTimelineEl.getBoundingClientRect();
+      if (r.width <= 0) return;
+      const p = Math.max(0, Math.min(0.995, (e.clientX - r.left) / r.width));
+      timelapseCtrl.seek(p);
+      scheduleDraw();
+    });
+  }
 
   function updateClockHud(force = false, snapOverride = null) {
     const snap = snapOverride || livingRuntime.getClockSnapshot(getAnimTimeSec());
@@ -1875,9 +2322,15 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     getWorldSize: () => getWorldSize(),
     getAnimData: () => animData,
     getTrafficSim: () => (livingEngine._ctx && livingEngine._ctx.shared ? livingEngine._ctx.shared.trafficSim : null),
-    getLivingAudioSignals: (worldW, worldH, tSec, mode) => (
-      livingInitialized ? livingEngine.getAudioSignals(worldW, worldH, tSec, mode) : []
-    ),
+    getLivingAudioSignals: (worldW, worldH, tSec, mode) => {
+      if (!livingInitialized) return [];
+      const signals = livingEngine.getAudioSignals(worldW, worldH, tSec, mode);
+      if (!timelapseCtrl.isRunning() || timelapseCtrl.isPaused()) return signals;
+      const tlState = timelapseCtrl.getState();
+      if (!tlState || tlState.currentTimeScale <= 30) return signals;
+      // Gently duck loud transient signals (bells/trains/boats) during high-speed sweeps
+      return signals.map((s) => (s && typeof s.gain === 'number' ? { ...s, gain: s.gain * 0.28 } : s));
+    },
     getAnimTimeSec: () => getAnimTimeSec(),
     getClockSnapshot: () => livingRuntime.getClockSnapshot(getAnimTimeSec()),
     getWeatherSnapshot: () => weatherService.getSnapshot(livingRuntime.getClockSnapshot(getAnimTimeSec())),
@@ -2054,9 +2507,15 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
     let frameClockSnap = null;
     let frameWeatherSnap = null;
     if (animData && livingInitialized) {
+      let tlState = null;
       if (fixedAnimTime === null && showAnimations) {
-        liveAnimSec += wallDt;
-        timelapseCtrl.tick(wallDt);
+        if (timelapseCtrl.isRunning() && !timelapseCtrl.isPaused()) {
+          tlState = timelapseCtrl.tick(wallDt);
+          const mRate = (tlState && Number.isFinite(tlState.motionRate) && tlState.motionRate > 0) ? tlState.motionRate : 1;
+          liveAnimSec += Math.min(0.25, wallDt) * mRate;
+        } else {
+          liveAnimSec += wallDt;
+        }
       }
       animSec = getAnimTimeSec();
       frameClockSnap = livingRuntime.getClockSnapshot(animSec);
@@ -2069,10 +2528,19 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       livingEngine.update(animSec, dt, currentMode, frameClockSnap, frameWeatherSnap);
       updateClockHud(false, frameClockSnap);
       updateWeatherHud(false, frameWeatherSnap);
-      if (fixedAnimTime === null && frameClockSnap && frameClockSnap.effectivePreset && frameClockSnap.effectivePreset !== currentMode) {
+      if (tlState) {
+        updateTimelapseHud(tlState, frameClockSnap);
+      }
+      if (
+        fixedAnimTime === null
+        && !timelapseCtrl.isRunning()
+        && frameClockSnap
+        && frameClockSnap.effectivePreset
+        && frameClockSnap.effectivePreset !== currentMode
+      ) {
         switchLightingMode(frameClockSnap.effectivePreset);
       }
-      if (followTarget) {
+      if (followTarget && !timelapseCtrl.isRunning()) {
         updateFollowCamera(animSec, false, dt, false);
       }
     }
@@ -2572,6 +3040,17 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
       }, 600);
     });
   } else {
+    // Wire 6 real weighted boot milestones to the actual boot promises
+    Promise.all([stage1ManifestP, stage1MetaP]).finally(() => {
+      bootLoader.completeMilestone('core', 'Decoding Kilchberg aerial overview…');
+    });
+    Promise.all([stage1OverviewP, stage2DayOvP]).finally(() => {
+      bootLoader.completeMilestone('overview', 'Loading 16-bit 3D elevation & depth…');
+    });
+    Promise.resolve(stage2DepthP).finally(() => {
+      bootLoader.completeMilestone('depth', 'Building Lake Zurich & surroundings…');
+    });
+
     // Live interactive staged progressive boot: paint Frame 1 as soon as Stage 1 resolves
     const stage1Done = Promise.all([stage1OverviewP, stage1ManifestP, stage1MetaP]).then(([_, __, loadedMeta]) => {
       meta = loadedMeta;
@@ -2645,16 +3124,22 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
         surroundingsRenderer.buildForMode(currentMode, overviewImages[currentMode], { weatherSnap: bootWeatherSnap });
         surroundingsBuiltModes.add(currentMode);
       }
+      bootLoader.completeMilestone('masks', 'Waking SBB trains, ships & village…');
       if (animData) {
         livingEngine.init(animData, meta, depthMgr);
         livingInitialized = true;
         livingEngine.update(0, 0.016, currentMode, bootClockSnap, bootWeatherSnap);
       }
+      bootLoader.completeMilestone('living', 'Streaming crisp pixel-art tiles…');
       const qFollow = (urlParams.get('follow') || '').toLowerCase();
       if (qFollow === 'train' || qFollow === 'boat' || qFollow === 'bus') {
         setFollowMode(qFollow);
       }
       scheduleDraw();
+      // Safety ceiling (2.5s) after living init so zoomed-in slow networks never trap the boot loader
+      setTimeout(() => {
+        bootLoader.completeMilestone('tiles', 'Kilchberg Ready');
+      }, 2500);
       if (showAnimations && animData) {
         startAnimLoop();
       }
@@ -2740,6 +3225,7 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
         depthStats: depthMgr.getDepthStats(),
         livingCounts: livingEngine.getLivingCounts(),
         simStats,
+        loading: bootLoader.getState(),
         clock: {
           ...clockSnap,
           setMode(mode) {
@@ -2814,6 +3300,25 @@ import { createTimelapseController, downloadPixelPostcard } from './js/ui/timela
           stop(opts) {
             const res = timelapseCtrl.stop(opts);
             syncClockMutation(true);
+            return res;
+          },
+          cancelPrep() {
+            return timelapseCtrl.cancelPrep();
+          },
+          pause() {
+            return timelapseCtrl.pause();
+          },
+          resume() {
+            return timelapseCtrl.resume();
+          },
+          seek(p) {
+            const res = timelapseCtrl.seek(p);
+            scheduleDraw();
+            return res;
+          },
+          skipChapter() {
+            const res = timelapseCtrl.skipChapter();
+            scheduleDraw();
             return res;
           },
           toggle(opts) {

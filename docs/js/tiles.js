@@ -284,6 +284,8 @@ export function createTileManager(opts = {}) {
 
   function drawTiles(ctx, view, drawOpts = {}) {
     const mode = drawOpts.mode || activeMode;
+    const preserveVisibleKeys = !!drawOpts.preserveVisibleKeys;
+    const cacheOnly = !!drawOpts.cacheOnly;
     const tileTransform = typeof drawOpts.tileTransform === 'function' ? drawOpts.tileTransform : null;
     const isTileReady = (tileTransform && typeof drawOpts.isTileReady === 'function') ? drawOpts.isTileReady : null;
     const mf = manifests[mode];
@@ -305,7 +307,9 @@ export function createTileManager(opts = {}) {
       nowMs = performance.now(),
     } = view;
 
-    visibleKeys.clear();
+    if (!preserveVisibleKeys) {
+      visibleKeys.clear();
+    }
 
     const ovWidth = overview ? overview.width : 0;
     const z1 = (mf && mf.z1 && mf.z1.width && mf.z1.height && mf.z1.cols && mf.z1.rows) ? mf.z1 : null;
@@ -352,7 +356,15 @@ export function createTileManager(opts = {}) {
         for (let c = c0; c <= c1; c++) {
           tilesVisible++;
           const dist = Math.hypot(c - midC, r - midR);
-          const entry = requestTile(mode, 'z1', c, r, z1Path, dist);
+          const zKey = `${mode}:z1:${c}_${r}`;
+          let entry = cache.get(zKey);
+          if (entry) {
+            visibleKeys.add(zKey);
+            cache.delete(zKey);
+            cache.set(zKey, entry);
+          } else if (!cacheOnly) {
+            entry = requestTile(mode, 'z1', c, r, z1Path, dist);
+          }
           if (entry) {
             tilesLoaded++;
             const tx0 = offsetX + c * z1ts * scaleX * scale;
@@ -408,7 +420,7 @@ export function createTileManager(opts = {}) {
             visibleKeys.add(key);
             cache.delete(key);
             cache.set(key, entry);
-          } else if (!renderQuick) {
+          } else if (!renderQuick && !cacheOnly) {
             entry = requestTile(mode, 'l2', c, r, '', dist);
           }
           if (entry) {
@@ -496,45 +508,47 @@ export function createTileManager(opts = {}) {
       }
 
       // Post-viewport 2-tile surrounding ring prefetch AFTER visible viewport tiles are loaded (throttled so 60fps drawMs never spikes)
-      if (!anyMissing && !renderQuick && fixedAnimTime === null && nowMs >= 600 && inflight.size < 2) {
-        const ringC0 = Math.max(0, c0 - 2);
-        const ringC1 = Math.min(mf.cols - 1, c1 + 2);
-        const ringR0 = Math.max(0, r0 - 2);
-        const ringR1 = Math.min(mf.rows - 1, r1 + 2);
-        let ringEnqueued = 0;
-        for (let r = ringR0; r <= ringR1 && ringEnqueued < 2; r++) {
-          for (let c = ringC0; c <= ringC1 && ringEnqueued < 2; c++) {
-            if (c >= c0 && c <= c1 && r >= r0 && r <= r1) continue;
-            const rKey = `${mode}:l2:${c}_${r}`;
-            if (cache.has(rKey) || inflight.has(rKey) || errorKeys.has(rKey)) {
-              visibleKeys.add(rKey);
-              continue;
-            }
-            const dist = Math.hypot(c - midC, r - midR);
-            requestTile(mode, 'l2', c, r, '', 200 + dist);
-            ringEnqueued++;
-          }
-        }
-      } else if (fixedAnimTime !== null && !renderQuick && speedPxPerSec > 40 && speedPxPerSec <= QUICK_SPEED_PX_SEC) {
-        // Bounded velocity-directed prefetch (deterministic mode)
-        const stepC = vx < -30 ? 1 : (vx > 30 ? -1 : 0);
-        const stepR = vy < -30 ? 1 : (vy > 30 ? -1 : 0);
-        let prefetched = 0;
-        if (stepC !== 0) {
-          const pc = stepC > 0 ? c1 + 1 : c0 - 1;
-          if (pc >= 0 && pc < mf.cols) {
-            for (let r = r0; r <= r1 && prefetched < 4; r++) {
-              requestTile(mode, 'l2', pc, r, '', 1000 + Math.abs(r - midR));
-              prefetched++;
+      if (!cacheOnly) {
+        if (!anyMissing && !renderQuick && fixedAnimTime === null && nowMs >= 600 && inflight.size < 2) {
+          const ringC0 = Math.max(0, c0 - 2);
+          const ringC1 = Math.min(mf.cols - 1, c1 + 2);
+          const ringR0 = Math.max(0, r0 - 2);
+          const ringR1 = Math.min(mf.rows - 1, r1 + 2);
+          let ringEnqueued = 0;
+          for (let r = ringR0; r <= ringR1 && ringEnqueued < 2; r++) {
+            for (let c = ringC0; c <= ringC1 && ringEnqueued < 2; c++) {
+              if (c >= c0 && c <= c1 && r >= r0 && r <= r1) continue;
+              const rKey = `${mode}:l2:${c}_${r}`;
+              if (cache.has(rKey) || inflight.has(rKey) || errorKeys.has(rKey)) {
+                visibleKeys.add(rKey);
+                continue;
+              }
+              const dist = Math.hypot(c - midC, r - midR);
+              requestTile(mode, 'l2', c, r, '', 200 + dist);
+              ringEnqueued++;
             }
           }
-        }
-        if (stepR !== 0 && prefetched < 4) {
-          const pr = stepR > 0 ? r1 + 1 : r0 - 1;
-          if (pr >= 0 && pr < mf.rows) {
-            for (let c = c0; c <= c1 && prefetched < 4; c++) {
-              requestTile(mode, 'l2', c, pr, '', 1000 + Math.abs(c - midC));
-              prefetched++;
+        } else if (fixedAnimTime !== null && !renderQuick && speedPxPerSec > 40 && speedPxPerSec <= QUICK_SPEED_PX_SEC) {
+          // Bounded velocity-directed prefetch (deterministic mode)
+          const stepC = vx < -30 ? 1 : (vx > 30 ? -1 : 0);
+          const stepR = vy < -30 ? 1 : (vy > 30 ? -1 : 0);
+          let prefetched = 0;
+          if (stepC !== 0) {
+            const pc = stepC > 0 ? c1 + 1 : c0 - 1;
+            if (pc >= 0 && pc < mf.cols) {
+              for (let r = r0; r <= r1 && prefetched < 4; r++) {
+                requestTile(mode, 'l2', pc, r, '', 1000 + Math.abs(r - midR));
+                prefetched++;
+              }
+            }
+          }
+          if (stepR !== 0 && prefetched < 4) {
+            const pr = stepR > 0 ? r1 + 1 : r0 - 1;
+            if (pr >= 0 && pr < mf.rows) {
+              for (let c = c0; c <= c1 && prefetched < 4; c++) {
+                requestTile(mode, 'l2', c, pr, '', 1000 + Math.abs(c - midC));
+                prefetched++;
+              }
             }
           }
         }
@@ -543,7 +557,7 @@ export function createTileManager(opts = {}) {
       // Interactive velocity-directed lookahead: decode the next 2 tile columns/rows the pan is heading
       // into (incl. diagonal corners). Blob-cached tiles decode off-thread in a few ms, so this also runs
       // during fast flicks for tiles whose compressed bytes are already in RAM.
-      if (fixedAnimTime === null && moving && speedPxPerSec > 40) {
+      if (!cacheOnly && fixedAnimTime === null && moving && speedPxPerSec > 40) {
         const stepC = vx < -30 ? 1 : (vx > 30 ? -1 : 0);
         const stepR = vy < -30 ? 1 : (vy > 30 ? -1 : 0);
         let ahead = 0;
@@ -574,7 +588,7 @@ export function createTileManager(opts = {}) {
     }
 
     // Also prefetch surrounding z1 ring AFTER visible z1 viewport tiles are loaded
-    if (needTiles && useZ1 && tilesLoaded >= tilesVisible && !renderQuick && fixedAnimTime === null && z1 && nowMs >= 600 && inflight.size < 2) {
+    if (!cacheOnly && needTiles && useZ1 && tilesLoaded >= tilesVisible && !renderQuick && fixedAnimTime === null && z1 && nowMs >= 600 && inflight.size < 2) {
       const z1ts = z1.tileSize || 1024;
       const z1Path = z1.path || 'z1';
       const scaleX = worldW / z1.width;
@@ -601,7 +615,7 @@ export function createTileManager(opts = {}) {
     }
 
     // Target-zoom LOD prefetch on frame 1 when zooming in (strictly bounded to target viewport; NEVER at Fit!)
-    if (!renderQuick && targetNeedTiles && effTargetScale > scale * 1.08) {
+    if (!cacheOnly && !renderQuick && targetNeedTiles && effTargetScale > scale * 1.08) {
       // Compute the target viewport around the current viewport centre at effTargetScale
       const cwx = (canvasW * 0.5 - offsetX) / Math.max(1e-6, scale);
       const cwy = (canvasH * 0.5 - offsetY) / Math.max(1e-6, scale);
@@ -641,35 +655,37 @@ export function createTileManager(opts = {}) {
       }
     }
 
-    // Prune stale queued tiles no longer in the viewport or prefetch set (keep low-priority idle warm items when stationary)
-    const viewportAllCached = !needTiles || (tilesLoaded >= tilesVisible);
-    for (const [key, item] of queue.entries()) {
-      if (!visibleKeys.has(key)) {
-        if (moving || !viewportAllCached || item.priority < 2000) {
-          queue.delete(key);
-        }
-      }
-    }
-
-    // Abort stale off-viewport in-flight requests if urgent viewport tiles are waiting
-    let hasUrgentWaiting = false;
-    for (const item of queue.values()) {
-      if (item.priority < 1000) {
-        hasUrgentWaiting = true;
-        break;
-      }
-    }
-    if (hasUrgentWaiting) {
-      for (const [key, item] of inflight.entries()) {
+    if (!cacheOnly) {
+      // Prune stale queued tiles no longer in the viewport or prefetch set (keep low-priority idle warm items when stationary)
+      const viewportAllCached = !needTiles || (tilesLoaded >= tilesVisible);
+      for (const [key, item] of queue.entries()) {
         if (!visibleKeys.has(key)) {
-          try { item.controller.abort(); } catch (_) {}
-          inflight.delete(key);
+          if (moving || !viewportAllCached || item.priority < 2000) {
+            queue.delete(key);
+          }
         }
       }
-    }
 
-    drainQueue();
-    evictLRU();
+      // Abort stale off-viewport in-flight requests if urgent viewport tiles are waiting
+      let hasUrgentWaiting = false;
+      for (const item of queue.values()) {
+        if (item.priority < 1000) {
+          hasUrgentWaiting = true;
+          break;
+        }
+      }
+      if (hasUrgentWaiting) {
+        for (const [key, item] of inflight.entries()) {
+          if (!visibleKeys.has(key)) {
+            try { item.controller.abort(); } catch (_) {}
+            inflight.delete(key);
+          }
+        }
+      }
+
+      drainQueue();
+      evictLRU();
+    }
 
     return {
       needTiles,
@@ -978,6 +994,130 @@ export function createTileManager(opts = {}) {
     return true;
   }
 
+  /**
+   * Pre-warm a bounded list of camera-path tiles for smooth timelapse playback.
+   * Each spec: { mode, level: 'z1'|'l2', col, row, subPath?, decode?: boolean }.
+   * Strictly respects MAX_CACHED_TILES (128) via LRU eviction; decoded tiles are capped at 48.
+   */
+  async function prewarmTiles(tileSpecs, onProgress = null, signal = null) {
+    const specs = Array.isArray(tileSpecs) ? tileSpecs : [];
+    const total = specs.length;
+    if (total === 0) {
+      if (typeof onProgress === 'function') onProgress(1, 1);
+      return { decoded: 0, blobs: 0, skipped: 0, aborted: false };
+    }
+
+    const MAX_PREWARM_DECODE = Math.min(48, Math.max(8, MAX_CACHED_TILES - 24));
+    let decodeReserved = 0;
+    let decodedThisRun = 0;
+    let blobsThisRun = 0;
+    let skipped = 0;
+    let completed = 0;
+    let cursor = 0;
+    const concurrency = Math.max(2, Math.min(MAX_INFLIGHT, 6));
+
+    const runOne = async (spec) => {
+      if (signal && signal.aborted) return;
+      const mode = spec.mode || activeMode;
+      const level = spec.level === 'l2' ? 'l2' : 'z1';
+      const col = spec.col;
+      const row = spec.row;
+      const key = `${mode}:${level}:${col}_${row}`;
+      const mf = manifests[mode];
+      const subPath = spec.subPath != null
+        ? spec.subPath
+        : (level === 'z1' ? ((mf && mf.z1 && mf.z1.path) || 'z1') : '');
+      const relPath = subPath ? `${mode}/${subPath}/${col}_${row}.webp` : `${mode}/${col}_${row}.webp`;
+      const url = `assets/tiles/${relPath}?v=${assetVer}`;
+
+      if (errorKeys.has(key)) {
+        skipped++;
+        return;
+      }
+
+      const wantDecode = spec.decode !== false && decodeReserved < MAX_PREWARM_DECODE;
+      if (wantDecode) {
+        decodeReserved++;
+      }
+
+      if (wantDecode && cache.has(key)) {
+        const existing = cache.get(key);
+        cache.delete(key);
+        cache.set(key, existing);
+        decodedThisRun++;
+        return;
+      }
+      if (!wantDecode && (cache.has(key) || blobCache.has(key))) {
+        blobsThisRun++;
+        return;
+      }
+
+      try {
+        if (wantDecode) {
+          const bmp = await fetchAndDecode(url, signal, key);
+          if (signal && signal.aborted) {
+            decodeReserved = Math.max(0, decodeReserved - 1);
+            if (bmp && typeof bmp.close === 'function') {
+              try { bmp.close(); } catch (_) {}
+            }
+            return;
+          }
+          const existing = cache.get(key);
+          if (existing) {
+            closeEntry(existing);
+            cache.delete(key);
+          }
+          cache.set(key, {
+            bmp,
+            width: bmp.width || bmp.naturalWidth || 1024,
+            height: bmp.height || bmp.naturalHeight || 1024,
+            readyAtMs: performance.now() - CROSSFADE_MS - 10,
+          });
+          decodedCount++;
+          decodedThisRun++;
+          evictLRU();
+        } else {
+          const resp = await fetch(url, { signal });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const blob = await resp.blob();
+          if (signal && signal.aborted) return;
+          storeBlob(key, blob);
+          blobsThisRun++;
+        }
+      } catch (err) {
+        if (wantDecode) {
+          decodeReserved = Math.max(0, decodeReserved - 1);
+        }
+        if (!signal?.aborted && (!err || err.name !== 'AbortError')) {
+          errorKeys.add(key);
+        }
+        skipped++;
+      }
+    };
+
+    const workers = [];
+    for (let w = 0; w < concurrency; w++) {
+      workers.push((async () => {
+        while (cursor < total) {
+          if (signal && signal.aborted) break;
+          const idx = cursor++;
+          await runOne(specs[idx]);
+          completed++;
+          if (typeof onProgress === 'function' && !(signal && signal.aborted)) {
+            onProgress(completed, total);
+          }
+        }
+      })());
+    }
+    await Promise.all(workers);
+    return {
+      decoded: decodedThisRun,
+      blobs: blobsThisRun,
+      skipped,
+      aborted: !!(signal && signal.aborted),
+    };
+  }
+
   function getStats() {
     return {
       cacheSize: cache.size,
@@ -993,6 +1133,7 @@ export function createTileManager(opts = {}) {
     drawTiles,
     warmIdleTiles,
     prewarmSeasonalRing,
+    prewarmTiles,
     isViewportCovered,
     getTileImage,
     getStats,

@@ -10,6 +10,122 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
   <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" /></noscript>
+  <script>
+    (function () {
+      var t = new URLSearchParams(location.search).get('t');
+      if (t !== null && Number.isFinite(parseFloat(t))) {
+        document.documentElement.classList.add('deterministic-boot');
+      }
+    })();
+  </script>
+  <style>
+    .deterministic-boot #boot-loader { display: none !important; }
+    #boot-loader {
+      position: absolute;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(19, 25, 36, 0.88);
+      opacity: 1;
+      pointer-events: none;
+      transition: opacity 240ms ease-out;
+    }
+    #boot-loader.is-done {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #boot-loader.hidden {
+      display: none !important;
+    }
+    .boot-card {
+      width: min(384px, calc(100% - 32px));
+      background: #1a2230;
+      border: 2px solid #8c7d62;
+      box-shadow: 0 0 0 2px #131924, 0 14px 36px rgba(0, 0, 0, 0.68);
+      border-radius: 2px;
+      padding: 14px 16px 13px;
+      font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+      color: #f2ede2;
+    }
+    .boot-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .boot-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: #e2b45b;
+    }
+    .boot-swiss {
+      position: relative;
+      width: 14px;
+      height: 14px;
+      background: #d62828;
+      border: 1px solid #131924;
+      flex: 0 0 14px;
+    }
+    .boot-swiss::before,
+    .boot-swiss::after {
+      content: '';
+      position: absolute;
+      background: #ffffff;
+    }
+    .boot-swiss::before { left: 5px; top: 2px; width: 4px; height: 10px; }
+    .boot-swiss::after { left: 2px; top: 5px; width: 10px; height: 4px; }
+    .boot-pct {
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #f2ede2;
+    }
+    .pixel-progress-track {
+      height: 14px;
+      background: #0f1520;
+      border: 1px solid #2e3b52;
+      padding: 2px;
+      box-sizing: border-box;
+    }
+    .pixel-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: repeating-linear-gradient(90deg, #e2b45b 0 6px, #c49238 6px 8px);
+      transition: width 120ms linear;
+    }
+    .boot-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 10.5px;
+      color: #aebacc;
+    }
+    .boot-leds {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .boot-led {
+      width: 6px;
+      height: 6px;
+      background: #2e3b52;
+      border: 1px solid #0f1520;
+    }
+    .boot-led.on {
+      background: #48b8c0;
+      box-shadow: 0 0 4px rgba(72, 184, 192, 0.7);
+    }
+  </style>
   <link rel="stylesheet" href="styles.css?v=15.0" />
   <link rel="modulepreload" href="app.js?v=15.0" />
   <link rel="modulepreload" href="js/tiles.js" />
@@ -83,6 +199,68 @@
   <main class="workspace">
     <section class="viewport" id="viewport" tabindex="0" aria-label="Interactive 3D isometric pixel-art map of Kilchberg ZH">
       <canvas id="diorama-canvas"></canvas>
+      <div id="boot-loader" role="status" aria-live="polite" aria-label="Loading Kilchberg world">
+        <div class="boot-card">
+          <div class="boot-head">
+            <div class="boot-title-wrap">
+              <span class="boot-swiss" aria-hidden="true"></span>
+              <span>KILCHBERG ZH · 0.11 m/px</span>
+            </div>
+            <span id="boot-progress-pct" class="boot-pct">0%</span>
+          </div>
+          <div id="boot-progress-bar" class="pixel-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="World loading progress">
+            <div id="boot-progress-fill" class="pixel-progress-fill"></div>
+          </div>
+          <div class="boot-foot">
+            <span id="boot-progress-label">Loading GIS map &amp; landmarks…</span>
+            <div class="boot-leds" aria-hidden="true">
+              <span class="boot-led" data-boot-led="core"></span>
+              <span class="boot-led" data-boot-led="overview"></span>
+              <span class="boot-led" data-boot-led="depth"></span>
+              <span class="boot-led" data-boot-led="living"></span>
+              <span class="boot-led" data-boot-led="tiles"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="timelapse-prep-overlay" class="timelapse-prep-overlay viewport-ui hidden" role="status" aria-live="polite" aria-label="Preparing 24-hour timelapse">
+        <div class="timelapse-prep-card">
+          <div class="timelapse-prep-head">
+            <span class="timelapse-prep-title">DIRECTING 24H TIMELAPSE</span>
+            <span id="timelapse-prep-pct" class="timelapse-prep-pct">0%</span>
+          </div>
+          <div id="timelapse-progress-bar" class="pixel-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Timelapse computation progress">
+            <div id="timelapse-progress-fill" class="pixel-progress-fill timelapse-prep-fill"></div>
+          </div>
+          <div class="timelapse-prep-foot">
+            <span id="timelapse-prep-label" class="timelapse-prep-label">Directing 24h storyboard &amp; camera beats…</span>
+            <button id="timelapse-cancel-btn" class="timelapse-cancel-btn" type="button">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="timelapse-hud" class="timelapse-hud viewport-ui hidden" role="region" aria-label="Directed 24-hour timelapse playback">
+        <div class="timelapse-hud-top">
+          <span id="timelapse-chapter" class="timelapse-chapter">Kilchberg 24h Timelapse</span>
+          <div class="timelapse-meta">
+            <span id="timelapse-clock-readout" class="timelapse-clock-readout">--:--</span>
+            <span id="timelapse-day-badge" class="timelapse-day-badge hidden">+1d</span>
+            <span id="timelapse-speed-badge" class="timelapse-speed-badge">60×</span>
+          </div>
+        </div>
+        <div class="timelapse-hud-bottom">
+          <div id="timelapse-timeline" class="timelapse-timeline" role="slider" aria-label="24-hour timelapse timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <div id="timelapse-timeline-fill" class="timelapse-timeline-fill"></div>
+            <div id="timelapse-timeline-ticks" class="timelapse-timeline-ticks"></div>
+          </div>
+          <div class="timelapse-controls">
+            <button id="timelapse-play-btn" class="timelapse-ctrl-btn" type="button" title="Pause / Resume">❚❚</button>
+            <button id="timelapse-skip-btn" class="timelapse-ctrl-btn" type="button" title="Skip to next chapter">Next ›</button>
+            <button id="timelapse-stop-btn" class="timelapse-ctrl-btn stop-btn" type="button" title="Exit timelapse">Exit</button>
+          </div>
+        </div>
+      </div>
       <div id="pins-layer" class="pins-layer"></div>
       <canvas id="loupe-canvas" class="loupe-canvas hidden" width="228" height="228"></canvas>
       <button id="btn-exit-cinema" class="exit-cinema-btn" title="Exit Cinema Mode (H / Esc)">Exit Cinema</button>

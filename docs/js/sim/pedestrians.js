@@ -2287,6 +2287,10 @@ export function createPedestrianSim(animData) {
       lastVehiclePositions = transitSnapshot.vehiclePositions;
     }
 
+    if (liveMode && initialized && normMode !== currentMode && safeT >= simTime - 1e-6) {
+      currentMode = normMode;
+    }
+
     const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= simTime - 1e-6);
     const needReset = !initialized
       || normMode !== currentMode
@@ -2304,11 +2308,13 @@ export function createPedestrianSim(animData) {
       resolveAllVehicleOverlaps();
     } else if (canLiveCatchup) {
       let guard = 0;
-      while (simTime + PED_FIXED_DT <= safeT + 1e-9 && guard < 2) {
+      const dtAhead = safeT - simTime;
+      const maxSubsteps = dtAhead > 0.06 ? 6 : 2;
+      while (simTime + PED_FIXED_DT <= safeT + 1e-9 && guard < maxSubsteps) {
         step(PED_FIXED_DT, transitSnapshot);
         guard++;
       }
-      if (safeT - simTime > 0.10) {
+      if (safeT - simTime > (dtAhead > 0.06 ? 0.35 : 0.10)) {
         simTime = safeT;
       }
     } else {

@@ -11,9 +11,15 @@
  *    citizen count — zero backend, zero external fetches, zero non-deterministic PRNG.
  */
 
+import {
+  DEFAULT_TIMELAPSE_DURATION_SEC,
+  buildDirectedStoryboard,
+  sampleStoryboard,
+} from './timelapse_director.js';
+
 const MINUTES_PER_DAY = 1440;
 const MAX_DT_SEC = 0.25;
-const DEFAULT_DURATION_SEC = 30;
+const DEFAULT_DURATION_SEC = DEFAULT_TIMELAPSE_DURATION_SEC;
 const DEFAULT_TITLE = 'KILCHBERG ZH';
 const POSTCARD_FONT_FAMILY = "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace";
 
@@ -63,16 +69,16 @@ function formatIntWithCommas(n) {
   return String(safe).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-function readClockMinutes(clock, getNowMs, getClockSnapshot, getAnimTimeSec) {
+function readClockSnapshot(clock, getNowMs, getClockSnapshot, getAnimTimeSec) {
   let snap = null;
   try {
     if (typeof getClockSnapshot === 'function') {
       snap = getClockSnapshot();
     }
-    if (!snap && typeof clock.getSnapshot === 'function') {
+    if (!snap && clock && typeof clock.getSnapshot === 'function') {
       snap = clock.getSnapshot();
     }
-    if (!snap && typeof clock.sample === 'function') {
+    if (!snap && clock && typeof clock.sample === 'function') {
       const nowMs = typeof getNowMs === 'function' ? getNowMs() : Date.now();
       const rawAnimT = typeof getAnimTimeSec === 'function' ? getAnimTimeSec() : 0;
       const tSec = (typeof rawAnimT === 'number' && Number.isFinite(rawAnimT)) ? rawAnimT : 0;
@@ -81,32 +87,32 @@ function readClockMinutes(clock, getNowMs, getClockSnapshot, getAnimTimeSec) {
   } catch (_) {
     snap = null;
   }
+  return (snap && typeof snap === 'object') ? snap : null;
+}
 
-  if (snap && typeof snap === 'object') {
-    if (typeof snap.zurichSecOfDay === 'number' && Number.isFinite(snap.zurichSecOfDay)) {
-      return normalizeMinutes(snap.zurichSecOfDay / 60);
-    }
-    if (typeof snap.hours === 'number' && Number.isFinite(snap.hours)) {
-      const mins = (typeof snap.minutes === 'number' && Number.isFinite(snap.minutes)) ? snap.minutes : 0;
-      const secs = (typeof snap.seconds === 'number' && Number.isFinite(snap.seconds)) ? snap.seconds : 0;
-      return normalizeMinutes(snap.hours * 60 + mins + secs / 60);
-    }
+function extractMinutesFromSnap(snap) {
+  if (!snap) return 0;
+  if (typeof snap.zurichSecOfDay === 'number' && Number.isFinite(snap.zurichSecOfDay)) {
+    return normalizeMinutes(snap.zurichSecOfDay / 60);
+  }
+  if (typeof snap.hours === 'number' && Number.isFinite(snap.hours)) {
+    const mins = (typeof snap.minutes === 'number' && Number.isFinite(snap.minutes)) ? snap.minutes : 0;
+    const secs = (typeof snap.seconds === 'number' && Number.isFinite(snap.seconds)) ? snap.seconds : 0;
+    return normalizeMinutes(snap.hours * 60 + mins + secs / 60);
   }
   return 0;
 }
 
+function computeDayOfYearFromSnap(snap) {
+  if (!snap) return 172;
+  const m = (typeof snap.month === 'number' && Number.isFinite(snap.month)) ? clamp(Math.trunc(snap.month), 1, 12) : 6;
+  const d = (typeof snap.dayOfMonth === 'number' && Number.isFinite(snap.dayOfMonth)) ? clamp(Math.trunc(snap.dayOfMonth), 1, 31) : 21;
+  const cum = [0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  return (cum[m] || 0) + d;
+}
+
 /**
- * Create a deterministic 24-hour time-lapse controller driving KilchbergClock.
- *
- * @param {object} [options]
- * @param {object|null} [options.clock] - KilchbergClock instance
- * @param {number} [options.durationSec=30] - Real-time duration for one 24h sweep
- * @param {boolean} [options.loop=true] - Loop continuously after 24h
- * @param {boolean} [options.returnToPresentOnStop=true] - Restore live clock on stop
- * @param {(state: object) => void} [options.onStateChange] - Transition listener
- * @param {() => number} [options.getNowMs] - Optional wall-clock provider
- * @param {() => object|null} [options.getClockSnapshot] - Optional non-mutating snapshot provider
- * @param {() => number} [options.getAnimTimeSec] - Optional animation time provider (seconds)
+ * Create a deterministic, directed 24-hour time-lapse controller driving KilchbergClock.
  */
 export function createTimelapseController(options = {}) {
   const safeOpts = (options && typeof options === 'object') ? options : {};
@@ -120,28 +126,45 @@ export function createTimelapseController(options = {}) {
     && rawDuration > 0
   ) ? rawDuration : DEFAULT_DURATION_SEC;
 
-  let loop = typeof safeOpts.loop === 'boolean' ? safeOpts.loop : true;
+  let loop = typeof safeOpts.loop === 'boolean' ? safeOpts.loop : false;
   const returnToPresentOnStop = typeof safeOpts.returnToPresentOnStop === 'boolean'
     ? safeOpts.returnToPresentOnStop
-    : true;
+    : false;
   const onStateChange = typeof safeOpts.onStateChange === 'function' ? safeOpts.onStateChange : null;
+  const onCameraPose = typeof safeOpts.onCameraPose === 'function' ? safeOpts.onCameraPose : null;
+  const onTwilightState = typeof safeOpts.onTwilightState === 'function' ? safeOpts.onTwilightState : null;
+  const onComplete = typeof safeOpts.onComplete === 'function' ? safeOpts.onComplete : null;
+  const prepareAssets = typeof safeOpts.prepareAssets === 'function' ? safeOpts.prepareAssets : null;
+  const getCameraPose = typeof safeOpts.getCameraPose === 'function' ? safeOpts.getCameraPose : null;
   const getNowMs = typeof safeOpts.getNowMs === 'function' ? safeOpts.getNowMs : () => Date.now();
   const getClockSnapshot = typeof safeOpts.getClockSnapshot === 'function' ? safeOpts.getClockSnapshot : null;
   const getAnimTimeSec = typeof safeOpts.getAnimTimeSec === 'function' ? safeOpts.getAnimTimeSec : null;
 
+  let phase = 'idle'; // 'idle' | 'computing' | 'playing' | 'paused'
   let running = false;
   let paused = false;
   let destroyed = false;
   let elapsedSec = 0;
   let startMinutes = 0;
   let currentMinutes = 0;
-  let prevMinutes = 0;
+  let virtualMinutesElapsed = 0;
+  let lastSimOffsetMin = 0;
+  let computeProgress = 0;
+  let prepStage = '';
+  let currentTimeScale = 0;
+  let motionRate = 1;
+  let currentBeat = null;
+  let twilight = { primaryMode: 'day', secondaryMode: 'day', blendAlpha: 0 };
+  let storyboard = null;
+  let prepAbortCtrl = null;
+  let prepGen = 0;
 
   function getState() {
     const progress = (running && durationSec > 0)
       ? clamp(elapsedSec / durationSec, 0, 1)
       : 0;
     return {
+      // Legacy contract fields (100% preserved)
       running,
       paused: running && paused,
       progress,
@@ -150,6 +173,17 @@ export function createTimelapseController(options = {}) {
       loop,
       startMinutes,
       currentMinutes,
+      // Additive v18 directed timelapse contract fields
+      phase,
+      computeProgress,
+      prepProgress: Math.round(computeProgress * 100),
+      prepStage,
+      virtualMinutesElapsed,
+      currentTimeScale,
+      motionRate,
+      currentBeat: currentBeat ? { ...currentBeat } : null,
+      script: storyboard ? storyboard.scriptSummary : null,
+      twilight: { ...twilight },
     };
   }
 
@@ -165,23 +199,47 @@ export function createTimelapseController(options = {}) {
     return state;
   }
 
-  function start(startOpts = {}) {
-    if (destroyed || running || !clock) {
-      return getState();
+  function applySample(sample, dtSec) {
+    if (!sample) return;
+    currentTimeScale = Number(sample.clockRate.toFixed(2));
+    motionRate = Number(sample.motionRate.toFixed(2));
+    virtualMinutesElapsed = Number(sample.simOffsetMin.toFixed(3));
+    currentMinutes = normalizeMinutes(startMinutes + sample.simOffsetMin);
+    currentBeat = {
+      index: sample.beatIndex,
+      id: sample.beatId,
+      label: sample.beatLabel,
+      mode: sample.primaryMode,
+      kind: sample.beatKind,
+    };
+    twilight = {
+      primaryMode: sample.primaryMode,
+      secondaryMode: sample.secondaryMode,
+      blendAlpha: sample.blendAlpha,
+    };
+    if (onCameraPose) {
+      try {
+        onCameraPose(sample, dtSec);
+      } catch (_) {}
     }
-    const optsObj = (startOpts && typeof startOpts === 'object') ? startOpts : {};
-    const hasExplicitStart = typeof optsObj.startMinutes === 'number' && Number.isFinite(optsObj.startMinutes);
-    startMinutes = hasExplicitStart
-      ? normalizeMinutes(optsObj.startMinutes)
-      : readClockMinutes(clock, getNowMs, getClockSnapshot, getAnimTimeSec);
-    currentMinutes = startMinutes;
-    prevMinutes = startMinutes;
-    elapsedSec = 0;
+    if (onTwilightState) {
+      try {
+        onTwilightState(twilight, sample);
+      } catch (_) {}
+    }
+  }
+
+  function beginPlayback() {
+    if (destroyed || !clock || !storyboard) return getState();
+    phase = 'playing';
     running = true;
     paused = false;
+    elapsedSec = 0;
+    lastSimOffsetMin = 0;
+    virtualMinutesElapsed = 0;
+    currentMinutes = startMinutes;
 
-    // Set manual minutes first so manualAnchorTSec/lastSampleTSec reset before
-    // setSpeedMultiplier(1) invokes commitManualElapsed().
+    const firstSample = sampleStoryboard(storyboard, 0);
     if (typeof clock.setManualMinutes === 'function') {
       clock.setManualMinutes(startMinutes);
     }
@@ -191,17 +249,150 @@ export function createTimelapseController(options = {}) {
     if (typeof clock.setPresetOverride === 'function') {
       clock.setPresetOverride('auto');
     }
+    if (typeof clock.setTimelapseMeta === 'function') {
+      clock.setTimelapseMeta(true, firstSample ? firstSample.motionRate : 2);
+    }
 
+    applySample(firstSample, 0);
     return emitStateChange();
   }
 
-  function stop(stopOpts = {}) {
-    if (destroyed || !running) {
+  function cancelPrep() {
+    if (phase !== 'computing') {
       return getState();
     }
+    prepGen++;
+    if (prepAbortCtrl) {
+      try { prepAbortCtrl.abort(); } catch (_) {}
+      prepAbortCtrl = null;
+    }
+    phase = 'idle';
+    running = false;
+    paused = false;
+    computeProgress = 0;
+    prepStage = '';
+    currentTimeScale = 0;
+    motionRate = 1;
+    currentBeat = null;
+    twilight = { primaryMode: 'day', secondaryMode: 'day', blendAlpha: 0 };
+    if (clock && typeof clock.setTimelapseMeta === 'function') {
+      clock.setTimelapseMeta(false, 1);
+    }
+    return emitStateChange();
+  }
+
+  function start(startOpts = {}) {
+    if (destroyed || running || phase === 'computing' || !clock) {
+      return getState();
+    }
+    const optsObj = (startOpts && typeof startOpts === 'object') ? startOpts : {};
+    if (typeof optsObj.durationSec === 'number' && Number.isFinite(optsObj.durationSec) && optsObj.durationSec >= 1.5) {
+      durationSec = optsObj.durationSec;
+    }
+    if (typeof optsObj.loop === 'boolean') {
+      loop = optsObj.loop;
+    }
+
+    const snap = readClockSnapshot(clock, getNowMs, getClockSnapshot, getAnimTimeSec);
+    const hasExplicitStart = typeof optsObj.startMinutes === 'number' && Number.isFinite(optsObj.startMinutes);
+    startMinutes = hasExplicitStart
+      ? normalizeMinutes(optsObj.startMinutes)
+      : extractMinutesFromSnap(snap);
+    currentMinutes = startMinutes;
+
+    const camPose = getCameraPose ? getCameraPose() : null;
+    const dayOfYear = computeDayOfYearFromSnap(snap);
+    const tzOffsetH = (snap && snap.tzLabel === 'CET') ? 1 : 2;
+
+    storyboard = buildDirectedStoryboard({
+      startMinutes,
+      dayOfYear,
+      tzOffsetH,
+      durationSec,
+      startU: camPose?.u,
+      startV: camPose?.v,
+      startZoom: camPose?.zoom,
+      fitZoom: camPose?.fitZoom,
+      maxZoom: camPose?.maxZoom,
+    });
+
+    if (prepareAssets && !optsObj.skipPrep) {
+      const myGen = ++prepGen;
+      prepAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      phase = 'computing';
+      running = false;
+      paused = false;
+      computeProgress = 0.05;
+      prepStage = 'Directing 24h storyboard & camera beats…';
+      emitStateChange();
+
+      const onPrepProgress = (frac, stageLabel) => {
+        if (destroyed || myGen !== prepGen || phase !== 'computing') return;
+        const clamped = clamp(Number.isFinite(frac) ? frac : computeProgress, computeProgress, 1);
+        computeProgress = clamped;
+        if (typeof stageLabel === 'string' && stageLabel.length > 0) {
+          prepStage = stageLabel;
+        }
+        emitStateChange();
+      };
+
+      Promise.resolve()
+        .then(() => prepareAssets(storyboard, onPrepProgress, prepAbortCtrl ? prepAbortCtrl.signal : null))
+        .then((res) => {
+          if (destroyed || myGen !== prepGen || phase !== 'computing') return;
+          if (res && res.aborted) {
+            cancelPrep();
+            return;
+          }
+          computeProgress = 1;
+          prepStage = 'Ready — Rolling camera!';
+          emitStateChange();
+          prepAbortCtrl = null;
+          beginPlayback();
+        })
+        .catch(() => {
+          if (destroyed || myGen !== prepGen || phase !== 'computing') return;
+          // Graceful fallback: if non-abort error occurred during prep, still launch playback cleanly
+          if (prepAbortCtrl && prepAbortCtrl.signal && prepAbortCtrl.signal.aborted) {
+            cancelPrep();
+            return;
+          }
+          computeProgress = 1;
+          prepStage = 'Ready — Rolling camera!';
+          prepAbortCtrl = null;
+          beginPlayback();
+        });
+
+      return getState();
+    }
+
+    computeProgress = 1;
+    prepStage = 'Ready';
+    return beginPlayback();
+  }
+
+  function stop(stopOpts = {}) {
+    if (destroyed) {
+      return getState();
+    }
+    if (phase === 'computing') {
+      return cancelPrep();
+    }
+    if (!running && phase === 'idle') {
+      return getState();
+    }
+    phase = 'idle';
     running = false;
     paused = false;
     elapsedSec = 0;
+    currentTimeScale = 0;
+    motionRate = 1;
+    currentBeat = null;
+    twilight = { primaryMode: 'day', secondaryMode: 'day', blendAlpha: 0 };
+
+    if (clock && typeof clock.setTimelapseMeta === 'function') {
+      clock.setTimelapseMeta(false, 1);
+    }
 
     const optsObj = (stopOpts && typeof stopOpts === 'object') ? stopOpts : {};
     const shouldReturn = typeof optsObj.returnToPresent === 'boolean'
@@ -210,6 +401,13 @@ export function createTimelapseController(options = {}) {
 
     if (shouldReturn && clock && typeof clock.returnToPresent === 'function') {
       clock.returnToPresent();
+    } else if (clock) {
+      if (typeof clock.setSpeedMultiplier === 'function') {
+        clock.setSpeedMultiplier(1);
+      }
+      if (typeof clock.setPresetOverride === 'function') {
+        clock.setPresetOverride('auto');
+      }
     }
 
     return emitStateChange();
@@ -220,8 +418,12 @@ export function createTimelapseController(options = {}) {
       return getState();
     }
     paused = true;
+    phase = 'paused';
     if (clock && typeof clock.setSpeedMultiplier === 'function') {
       clock.setSpeedMultiplier(0);
+    }
+    if (clock && typeof clock.setTimelapseMeta === 'function') {
+      clock.setTimelapseMeta(true, 0);
     }
     return emitStateChange();
   }
@@ -231,15 +433,60 @@ export function createTimelapseController(options = {}) {
       return getState();
     }
     paused = false;
+    phase = 'playing';
     if (clock && typeof clock.setSpeedMultiplier === 'function') {
       clock.setSpeedMultiplier(1);
     }
+    if (clock && typeof clock.setTimelapseMeta === 'function') {
+      clock.setTimelapseMeta(true, motionRate || 2);
+    }
     return emitStateChange();
+  }
+
+  function toStoryboardSec(elSec) {
+    if (!storyboard) return 0;
+    const scale = storyboard.durationSec / Math.max(1e-6, durationSec);
+    return elSec * scale;
+  }
+
+  function seek(progress01) {
+    if (destroyed || !running || !storyboard || !clock) {
+      return getState();
+    }
+    const p = clamp(Number.isFinite(progress01) ? progress01 : 0, 0, 0.999);
+    elapsedSec = p * durationSec;
+    const sample = sampleStoryboard(storyboard, toStoryboardSec(elapsedSec));
+    if (!sample) return getState();
+    const deltaMin = sample.simOffsetMin - lastSimOffsetMin;
+    lastSimOffsetMin = sample.simOffsetMin;
+    if (typeof clock.advanceTimelapseMinutes === 'function') {
+      clock.advanceTimelapseMinutes(deltaMin, { active: true, motionRate: paused ? 0 : sample.motionRate });
+    } else if (typeof clock.setManualMinutes === 'function') {
+      clock.setManualMinutes(normalizeMinutes(startMinutes + sample.simOffsetMin));
+    }
+    applySample(sample, 0);
+    return emitStateChange();
+  }
+
+  function skipChapter() {
+    if (destroyed || !running || !storyboard || !storyboard.beats.length) {
+      return getState();
+    }
+    const curIdx = currentBeat ? currentBeat.index : 0;
+    const nextIdx = curIdx + 1;
+    if (nextIdx >= storyboard.beats.length) {
+      return seek(0.96);
+    }
+    const nextStartSec = storyboard.beats[nextIdx].startSec;
+    return seek(clamp(nextStartSec / Math.max(0.001, storyboard.durationSec), 0, 0.995));
   }
 
   function toggle(startOpts) {
     if (destroyed) {
       return getState();
+    }
+    if (phase === 'computing') {
+      return cancelPrep();
     }
     return running ? stop() : start(startOpts);
   }
@@ -250,6 +497,10 @@ export function createTimelapseController(options = {}) {
 
   function isPaused() {
     return running && paused;
+  }
+
+  function getPhase() {
+    return phase;
   }
 
   function setLoop(nextLoop) {
@@ -292,57 +543,81 @@ export function createTimelapseController(options = {}) {
   }
 
   function tick(dtSec) {
-    if (destroyed || !running || paused || !clock) {
+    if (destroyed || !running || paused || !clock || !storyboard) {
       return getState();
     }
     if (typeof dtSec !== 'number' || !Number.isFinite(dtSec) || dtSec <= 0) {
       return getState();
     }
     const dt = Math.min(MAX_DT_SEC, dtSec);
-    const prevElapsed = elapsedSec;
-
     elapsedSec += dt;
 
-    if (loop) {
-      if (elapsedSec >= durationSec) {
-        elapsedSec = elapsedSec % durationSec;
-        if (!Number.isFinite(elapsedSec) || elapsedSec < 0) {
-          elapsedSec = 0;
-        }
-      }
-      const progress = clamp(elapsedSec / durationSec, 0, 1);
-      const nextMinutes = normalizeMinutes(startMinutes + progress * MINUTES_PER_DAY);
-      const advanceMinutes = (dt / durationSec) * MINUTES_PER_DAY;
-      const extraFullDays = Math.floor(advanceMinutes / MINUTES_PER_DAY);
-      const crossedDays = extraFullDays + (nextMinutes < prevMinutes ? 1 : 0);
-      currentMinutes = nextMinutes;
-      prevMinutes = nextMinutes;
-      if (typeof clock.setManualMinutes === 'function') {
-        clock.setManualMinutes(nextMinutes + crossedDays * MINUTES_PER_DAY);
-      }
-      return getState();
-    }
-
-    // Non-looping mode: complete exact 24h wrap and stop cleanly
     if (elapsedSec >= durationSec - 1e-9) {
-      const nextMinutes = startMinutes;
-      const crossedDays = (nextMinutes < prevMinutes || (prevElapsed === 0 && nextMinutes === prevMinutes)) ? 1 : 0;
-      currentMinutes = nextMinutes;
-      prevMinutes = nextMinutes;
-      if (typeof clock.setManualMinutes === 'function') {
-        clock.setManualMinutes(nextMinutes + crossedDays * MINUTES_PER_DAY);
+      if (loop) {
+        const rem = MINUTES_PER_DAY - lastSimOffsetMin;
+        elapsedSec = elapsedSec % durationSec;
+        if (!Number.isFinite(elapsedSec) || elapsedSec < 0) elapsedSec = 0;
+        const wrappedSample = sampleStoryboard(storyboard, toStoryboardSec(elapsedSec));
+        const totalDelta = rem + (wrappedSample ? wrappedSample.simOffsetMin : 0);
+        lastSimOffsetMin = wrappedSample ? wrappedSample.simOffsetMin : 0;
+        if (typeof clock.advanceTimelapseMinutes === 'function') {
+          clock.advanceTimelapseMinutes(totalDelta, {
+            active: true,
+            motionRate: wrappedSample ? wrappedSample.motionRate : 2,
+          });
+        }
+        applySample(wrappedSample, dt);
+        return getState();
       }
-      return stop();
+
+      // Natural completion at exact +24h (1440.0 min): leave world continuing at 1x!
+      const rem = MINUTES_PER_DAY - lastSimOffsetMin;
+      const finalSample = sampleStoryboard(storyboard, storyboard.durationSec);
+      lastSimOffsetMin = MINUTES_PER_DAY;
+      virtualMinutesElapsed = MINUTES_PER_DAY;
+      if (typeof clock.advanceTimelapseMinutes === 'function') {
+        clock.advanceTimelapseMinutes(rem, { active: false, motionRate: 1 });
+      } else if (typeof clock.setManualMinutes === 'function') {
+        clock.setManualMinutes(startMinutes + MINUTES_PER_DAY);
+      }
+      applySample(finalSample, dt);
+
+      phase = 'idle';
+      running = false;
+      paused = false;
+      elapsedSec = 0;
+      currentTimeScale = 0;
+      motionRate = 1;
+      currentBeat = null;
+      if (typeof clock.setTimelapseMeta === 'function') {
+        clock.setTimelapseMeta(false, 1);
+      }
+      if (typeof clock.setSpeedMultiplier === 'function') {
+        clock.setSpeedMultiplier(1);
+      }
+      if (typeof clock.setPresetOverride === 'function') {
+        clock.setPresetOverride('auto');
+      }
+
+      const finalState = emitStateChange();
+      if (onComplete) {
+        try {
+          onComplete(finalState);
+        } catch (_) {}
+      }
+      return finalState;
     }
 
-    const progress = clamp(elapsedSec / durationSec, 0, 1);
-    const nextMinutes = normalizeMinutes(startMinutes + progress * MINUTES_PER_DAY);
-    const crossedDays = nextMinutes < prevMinutes ? 1 : 0;
-    currentMinutes = nextMinutes;
-    prevMinutes = nextMinutes;
-    if (typeof clock.setManualMinutes === 'function') {
-      clock.setManualMinutes(nextMinutes + crossedDays * MINUTES_PER_DAY);
+    const sample = sampleStoryboard(storyboard, toStoryboardSec(elapsedSec));
+    if (!sample) return getState();
+    const deltaMin = sample.simOffsetMin - lastSimOffsetMin;
+    lastSimOffsetMin = sample.simOffsetMin;
+    if (typeof clock.advanceTimelapseMinutes === 'function') {
+      clock.advanceTimelapseMinutes(deltaMin, { active: true, motionRate: sample.motionRate });
+    } else if (typeof clock.setManualMinutes === 'function') {
+      clock.setManualMinutes(normalizeMinutes(startMinutes + sample.simOffsetMin));
     }
+    applySample(sample, dt);
     return getState();
   }
 
@@ -351,7 +626,9 @@ export function createTimelapseController(options = {}) {
       return getState();
     }
     let state;
-    if (running) {
+    if (phase === 'computing') {
+      state = cancelPrep();
+    } else if (running) {
       const optsObj = (destroyOpts && typeof destroyOpts === 'object')
         ? destroyOpts
         : { returnToPresent: false };
@@ -368,11 +645,15 @@ export function createTimelapseController(options = {}) {
   return {
     start,
     stop,
+    cancelPrep,
     pause,
     resume,
+    seek,
+    skipChapter,
     toggle,
     isRunning,
     isPaused,
+    getPhase,
     setLoop,
     setDuration,
     tick,

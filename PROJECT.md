@@ -155,3 +155,74 @@ Every Survey feature from `explorer_survey_1`, `explorer_survey_2`, and `explore
 - **M_PERF_0**: `tests/perf_benchmark.mjs` (new; baseline JSON + PNGs written strictly outside git to `/tmp/kilchberg_perf_baseline`)
 - **M_PERF_1**: `docs/index.html`, `docs/app.js`, `docs/js/tiles.js`, `docs/js/render/{depth,seasons,surroundings}.js`, `docs/js/living/{clock,weather,context,engine,draw,index}.js`, `docs/js/living/plugins/{weather,traffic,street_lighting,vessels,pedestrians,atmosphere}.js`
 
+---
+
+# Project Extension: v18 Directed 24h Timelapse & World Loading Progress Bars
+
+## Brainstorm & Architecture Synthesis
+Based on 3 parallel codebase surveys (`explorer_survey_v18_1`, `explorer_survey_v18_2`, `explorer_survey_v18_3`):
+
+### Root Causes Diagnosed
+1. **Old 24h timelapse dragged** because (a) `liveAnimSec` stayed at 1× while the clock jumped 2,880×, (b) `clock.setManualMinutes()` fired `jumpNonce++` every rAF frame causing `VesselSim` 70-step resets and `TrafficSim` `forceSync` 60×/sec, (c) flat linear 30s sweep with zero camera choreography or slow-downs, (d) blocking `switchLightingMode()` dimmed the canvas, cancelled camera motion, and popped uncached tiles/surroundings at dawn/dusk, and (e) `loop: true, returnToPresentOnStop: true` snapped back instead of continuing after 24h.
+2. **Initial world load had zero visual progress feedback** across ~9–11 MB of overview WebP, 16-bit depth PNG, masks, surroundings, living world, and viewport tiles.
+
+### Chosen Architecture (Hybrid Precomputed Director + Bounded Path Pre-Warm + Dual-Mode Twilight Render)
+1. **Initial World Loading Progress Bar (`#boot-loader`)**:
+   - Embedded directly in `docs/index.html` with critical inline `<head>` CSS (zero blank flash).
+   - Synchronous `<head>` script adds `html.deterministic-boot` whenever `?t=` is present (`display: none !important`), guaranteeing **0-diff `/?t=10` PNG parity**.
+   - Driven by 6 real weighted boot milestones (`core` 10%, `overview` 25%, `depth` 20%, `masks` 15%, `living` 15%, `tiles` 15%, with 12s fail-safe ceiling), monotonically advancing 0% → 100%, fading out smoothly after the first complete living frame.
+2. **Directed 24h Timelapse (`timelapse_director.js` + `timelapse_postcard.js`)**:
+   - **Precompute Phase (`#timelapse-prep-overlay`, 0% → 100% real progress bar + Cancel)**:
+     1. `0–15%`: Deterministically compile a ~32s (configurable via `durationSec`), 1,920-sample storyboard spanning **exact `1440.0` virtual minutes (`t0` → `t0 + 24h`)**, anchored to Kilchberg's real solar elevation curve (`computeSolarElevationDeg`) and SBB/ZSG timetables (`:04/:12/...` S-Bahn, `:15/:45` ZSG lake steamer). Includes opening pull-out, 6 dynamically ordered chapters with dramatic speed-ups (`140×–360×`) and scenic slow-downs (`6×–14×`) + smooth Catmull-Rom `(u, v, logZoom)` camera zooms/pans across iconic landmarks (Bendlikon Bay, Bahnhof Kilchberg, Lindt/Schooren/Pier, Kirche/Gemeindehaus/Sanatorium Ridge, Morfanlage/Village Core Golden Hour, Starry Night Panorama), and closing deceleration to `t0 + 24h`.
+     2. `15–45%`: Preload & decode all 3 lighting overviews (`day`, `sunset`, `night`) and tile manifests.
+     3. `45–70%`: Pre-build `surroundingsRenderer.buildForMode()` for all 3 modes + seasonal/snow overview shading if non-summer/snow active.
+     4. `70–95%`: Pre-warm bounded camera-path close-up tiles via `tileMgr.prewarmTiles()` (`<= 48` decoded tiles + optional blob cache, strictly respecting `MAX_CACHED_TILES = 128`).
+     5. `95–100%`: Clean initial simulation sync at `t0` → fade out compute bar → launch buttery smooth 60fps playback!
+   - **Smooth 60fps Playback & Dual-Mode Twilight Render**:
+     - `clock.advanceTimelapseMinutes(deltaMin, meta)` advances `manualMinutes` + day rollover **without** incrementing `jumpNonce++`.
+     - `vessel_sim.js`, `traffic.js`, `pedestrians.js` scale entity motion smoothly (`motionRate` `1.8×–14×` via bounded substeps) without 60Hz full resets.
+     - `app.js` renders continuous dual-mode twilight crossfades (`primaryMode` + `secondaryMode` + `blendAlpha`) without calling blocking `switchLightingMode()` or dimming `.mode-switching`.
+     - `camera.js` `setDirectorPose(u, v, scale, vx, vy)` drives silky clamped camera motion.
+     - YouTube-videoclip HUD (`#timelapse-hud`, non-overlapping with `#hud-coords` and `.nav-overlay`) shows chapter title, live Zurich clock + Day `+1`, speed badge (`240×` / `Slow-Mo 8×`), timeline progress bar with chapter/solar ticks, Play/Pause, Skip Chapter, and Exit/Stop.
+   - **Seamless Continuation After 24h**:
+     - Default `loop: false, returnToPresentOnStop: false`. On natural completion at `t0 + 24h`, clock continues forward at `1×` (`speedMultiplier = 1`, `presetOverride = 'auto'`), camera smoothly releases back to interactive control, and `#timelapse-hud` hides.
+
+## Feature Inventory (v18)
+Every Survey feature from `explorer_survey_v18_1`, `explorer_survey_v18_2`, and `explorer_survey_v18_3` is assigned a milestone (0 unassigned).
+
+| # | Feature | Description | Milestone | Source |
+|---|---------|-------------|-----------|--------|
+| F17 | Initial World Loading Progress Bar | `#boot-loader` + `#boot-progress-bar` in `docs/index.html`/`docs/styles.css`/`docs/app.js` driven by 6 real weighted boot milestones (0→100%), crisp 90s SVGA Swiss styling, zero-flash inline `<head>` CSS, `.deterministic-boot` suppression for `/?t=10` 0-diff parity, `window.__dioramaDebug.loading` telemetry | M_V18_1 | survey_1, survey_2, survey_3 |
+| F18 | Deterministic 24h Director Storyboard & Precompute Engine | New `docs/js/ui/timelapse_director.js` + `tileMgr.prewarmTiles()` (`<= 48` decoded tiles, strict `<= 128` cache cap) + `#timelapse-prep-overlay` real 0–100% progress bar + Cancel/Escape abort | M_V18_1 | survey_1, survey_2 |
+| F19 | Smooth 60fps Timelapse Playback & Dual-Mode Twilight Engine | `clock.advanceTimelapseMinutes()` (no `jumpNonce++` spam), smooth scaled entity motion in `vessel_sim.js`/`traffic.js`/`pedestrians.js`, `camera.setDirectorPose()`, dual-mode twilight crossfade in `app.js`/`tiles.js`, audio ducking on high-speed sweeps | M_V18_1 | survey_1 |
+| F20 | YouTube-Videoclip HUD & Seamless Post-24h Continuation | `#timelapse-hud` (chapter title, clock + Day `+1`, speed badge, timeline scrubber, pause/skip/exit; never overlaps `#hud-coords`/`.nav-overlay`; never uses `#modal-overlay`/`#plate-modal`), seamless `+24h` 1× continuation on natural finish, backwards-compatible `timelapse.start({ startMinutes, durationSec, skipPrep })` for `perf_benchmark.mjs` | M_V18_1 | survey_1, survey_2, survey_3 |
+| F21 | v18 E2E Suite, Visual Verification & Live Deployment | New `tests/tier2_v18_timelapse_loading.mjs` (`T2.V18.01`–`T2.V18.08`) registered in `tests/run_e2e.py`, 5-beat visual screenshot verification, full 18-suite E2E pass + `verify_quality.py` + `perf_benchmark.mjs`, push to `origin/main` & confirm live `https://mad-greg.github.io/pixel-art/` | M_V18_1 | survey_3 |
+
+## Milestones (v18)
+
+| # | Name | Scope | Dependencies | Status |
+|---|------|-------|-------------|--------|
+| M_V18_1 | Directed 24h Timelapse, Initial Loading Progress Bar, E2E Suite & Deployment | F17, F18, F19, F20, F21 | none | DONE (5/5 unanimous Iter 2 Gate PASS; deploying to origin/main) |
+
+## Interface Contracts (v18)
+1. **Initial Loading Progress Bar**:
+   - DOM: `#boot-loader` (NEVER `#modal-overlay` or `#plate-modal`) with `#boot-progress-bar` (`role="progressbar"`, `aria-valuemin="0"`, `aria-valuemax="100"`, `aria-valuenow`), `#boot-progress-label`.
+   - `window.__dioramaDebug.loading`: `{ done, visible, percent (0..100), progress (0..1), stage, label, milestones, elapsedMs }`.
+   - Under `/?t=`: `html.deterministic-boot` hides `#boot-loader` before first paint; `/?t=10` PNG parity `maxAbsDiff === 0`.
+2. **Directed 24h Timelapse**:
+   - Preserve `#btn-timelapse`, `#btn-postcard`, all postcard exports, and existing `window.__dioramaDebug.timelapse` keys (`running`, `paused`, `progress`, `elapsedSec`, `durationSec`, `loop`, `startMinutes`, `currentMinutes`, `start(opts)`, `stop(opts)`, `toggle(opts)`).
+   - DOM: `#timelapse-prep-overlay` + `#timelapse-progress-bar` (`role="progressbar"`, `aria-valuenow`) + `#timelapse-cancel-btn`; `#timelapse-hud` (playback bar, chapter title, speed badge, controls) — never overlapping `#hud-coords` or `.nav-overlay`.
+   - Additive `window.__dioramaDebug.timelapse` keys: `phase: 'idle'|'computing'|'playing'|'paused'`, `computeProgress: 0..1`, `prepProgress: 0..100`, `prepStage: string`, `virtualMinutesElapsed: 0..1440`, `currentTimeScale: number`, `motionRate: number`, `currentBeat: { id, label, mode, kind } | null`, `script: { totalDurationSec, totalVirtualMinutes, beats: [...] } | null`, `cancelPrep()`.
+   - Natural completion at +24h leaves clock at `t0 + 24h` (+1 day) advancing at `1×` (`speedMultiplier === 1`), `phase === 'idle'`, camera unlocked.
+
+## Code Layout (v18)
+- **M_V18_1**:
+  - `docs/js/ui/timelapse_director.js` (new)
+  - `docs/js/ui/timelapse_postcard.js`
+  - `docs/js/living/clock.js`
+  - `docs/js/sim/vessel_sim.js`, `docs/js/sim/traffic.js`, `docs/js/sim/pedestrians.js`
+  - `docs/js/tiles.js`, `docs/js/camera.js`
+  - `docs/index.html`, `docs/styles.css`, `docs/app.js`
+  - `tests/tier2_v18_timelapse_loading.mjs` (new), `tests/run_e2e.py`
+
+
