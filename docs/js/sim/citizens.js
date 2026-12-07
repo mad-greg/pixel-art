@@ -289,9 +289,15 @@ function applySidewalkOffsetIfRoad(st, pos, h) {
   const side = clamp(pos.roadFlag, -1, 1);
   const jitter = (((h & 7) / 7) - 0.5) * 0.45;
   const offsetM = (2.7 + jitter) * side;
+  const origV = st.v;
   const uv = metersToUv(p0.xM + rx * offsetM, p0.yM + ry * offsetM, _tmpUv);
   st.u = clamp(uv.u, 0.002, 0.998);
   st.v = clamp(uv.v, 0.002, 0.998);
+  // Keep d16 synchronized with the shifted sidewalk screen-Y (up-screen = further from camera = larger d16)
+  if (st.d16 && st.d16 > 100 && st.d16 < 65000) {
+    const dv = st.v - origV;
+    st.d16 = clamp(Math.round(st.d16 - dv * 12373 * 5.89), 1, 65534);
+  }
 }
 
 function findOverlappingVehicle(

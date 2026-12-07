@@ -640,6 +640,9 @@ export function createTrafficSim(animData) {
   const masterW = (animData && animData.canvas_width) ? animData.canvas_width : 28024;
   const masterH = (animData && animData.canvas_height) ? animData.canvas_height : 12373;
   const mppMaster = (animData && typeof animData.mpp === 'number') ? animData.mpp : 0.11;
+  const depthMin = (animData && typeof animData.depth_min === 'number') ? animData.depth_min : 0;
+  const depthMax = (animData && typeof animData.depth_max === 'number') ? animData.depth_max : 2120;
+  const depthSlopeGround = mppMaster * Math.sqrt(3) * (65535.0 / Math.max(1.0, depthMax - depthMin));
   const resFactor = 0.25 / mppMaster;
   const roads = (animData && Array.isArray(animData.roads)) ? animData.roads : [];
   const trains = (animData && Array.isArray(animData.trains)) ? animData.trains : [];
@@ -4893,7 +4896,12 @@ export function createTrafficSim(animData) {
                 tx = base.tx * cy - base.ty * sy;
                 ty = base.tx * sy + base.ty * cy;
               }
-              pos = { ...base, wx: _laneVisUv.u * worldW, wy: _laneVisUv.v * worldH, tx, ty };
+              const newWx = _laneVisUv.u * worldW;
+              const newWy = _laneVisUv.v * worldH;
+              const adjD16 = base.d16
+                ? clamp(Math.round(base.d16 - (newWy - base.wy) * (masterH / Math.max(1, worldH)) * depthSlopeGround), 1, 65534)
+                : base.d16;
+              pos = { ...base, wx: newWx, wy: newWy, d16: adjD16, tx, ty };
             }
             const vehicleClass = v.vehicleClass || (v.kind === 'truck' ? 'truck' : (v.kind === 'van' ? 'van' : 'car'));
             const corridor = v.corridor || (lane.isMotorway ? 'a3_motorway' : (rd.kind === 'seestrasse' ? 'seestrasse' : rd.kind));
