@@ -42,14 +42,19 @@ self.onmessage = (ev) => {
     return;
   }
   if (msg.type !== 'job') return;
-  const { id, version, bmp, w, h } = msg;
+  const { id, version, bmp, rgba, w, h } = msg;
   try {
     if (!env || env.version !== version) throw new Error('stale env');
     const g = ensureCanvas(w, h);
-    g.clearRect(0, 0, w, h);
-    g.drawImage(bmp, 0, 0, w, h);
-    if (bmp && typeof bmp.close === 'function') bmp.close();
-    const imgData = g.getImageData(0, 0, w, h);
+    let imgData;
+    if (rgba) {
+      imgData = new ImageData(new Uint8ClampedArray(rgba), w, h);
+    } else {
+      g.clearRect(0, 0, w, h);
+      g.drawImage(bmp, 0, 0, w, h);
+      if (bmp && typeof bmp.close === 'function') bmp.close();
+      imgData = g.getImageData(0, 0, w, h);
+    }
     shadeSeasonalPixels(
       imgData.data, w, h, msg.season, msg.cov, msg.mode,
       msg.u0, msg.v0, msg.u1, msg.v1, env.m, env.surf, env.surfW, env.surfH,

@@ -1460,12 +1460,17 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     return phenologyOverride;
   }
 
-  // Separate bounded LRU caches for tiles (128 slots matching tileMgr), overview (16 slots), and pre-downscaled overview base (4 slots)
+  // Separate bounded LRU caches for tiles (128 slots matching tileMgr), overview (16 slots),
+  // fast coarse overview previews (4 slots while worker shades full 3496x1536), and pre-downscaled overview base (4 slots)
   const TILE_CACHE_MAX = 128;
   const tileCache = new Map();
   const tileCanvasPool = [];
   const OVERVIEW_CACHE_MAX = 16;
   const overviewCache = new Map();
+  const OVERVIEW_PREVIEW_MAX = 4;
+  const OVERVIEW_PREVIEW_W = 874;
+  const OVERVIEW_PREVIEW_H = 384;
+  const overviewPreviewCache = new Map();
   const OV_BASE_CACHE_MAX = 4;
   const ovBaseCache = new Map();
 
@@ -1522,6 +1527,26 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     tileCache.set(cacheKey, img);
   }
 
+  function insertOverviewResult(cacheKey, img) {
+    const prev = overviewCache.get(cacheKey);
+    if (prev) {
+      overviewCache.delete(cacheKey);
+      if (prev !== img && typeof ImageBitmap !== 'undefined' && prev instanceof ImageBitmap) {
+        try { prev.close(); } catch (_) { /* ignore */ }
+      }
+    } else if (overviewCache.size >= OVERVIEW_CACHE_MAX) {
+      const oldest = overviewCache.keys().next().value;
+      if (oldest !== undefined) {
+        const evicted = overviewCache.get(oldest);
+        overviewCache.delete(oldest);
+        if (evicted && typeof ImageBitmap !== 'undefined' && evicted instanceof ImageBitmap) {
+          try { evicted.close(); } catch (_) { /* ignore */ }
+        }
+      }
+    }
+    overviewCache.set(cacheKey, img);
+  }
+
   function resolveMasksCached(masks) {
     if (!masks) return resolveMaskAccessors(null);
     if (_cachedMaskRef === masks && _cachedMaskResult) {
@@ -1556,9 +1581,65 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     envDepth: null,
     onReady: null,
     done: 0,
+    overviewAsyncDone: 0,
+    droppedOffView: 0,
     failed: 0,
     lastResultMs: 0,
+    activeStateKey: '',
+    viewBounds: { u0: 0, v0: 0, u1: 1, v1: 1, stampMs: 0, active: false },
   };
+
+  function updateViewBounds(u0, v0, u1, v1, nowMs) {
+    const vb = asyncState.viewBounds;
+    if (!vb.active || (nowMs - vb.stampMs) > 32) {
+      vb.u0 = u0; vb.v0 = v0; vb.u1 = u1; vb.v1 = v1;
+      vb.active = true;
+    } else {
+      if (u0 < vb.u0) vb.u0 = u0;
+      if (v0 < vb.v0) vb.v0 = v0;
+      if (u1 > vb.u1) vb.u1 = u1;
+      if (v1 > vb.v1) vb.v1 = v1;
+    }
+    vb.stampMs = nowMs;
+  }
+
+  function isJobWanted(job, nowMs) {
+    if (nowMs - job.stampMs > job.ttlMs) return false;
+    if (asyncState.activeStateKey && job.stateKey && job.stateKey !== asyncState.activeStateKey) {
+      return false;
+    }
+    if (job.isOverview) return true;
+    const vb = asyncState.viewBounds;
+    if (vb.active && (nowMs - vb.stampMs) < 250) {
+      const margin = job.priority <= 0 ? 0.02 : 0.10;
+      if (job.u1 < vb.u0 - margin || job.u0 > vb.u1 + margin
+        || job.v1 < vb.v0 - margin || job.v0 > vb.v1 + margin) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function pruneQueue(u0, v0, u1, v1) {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (Number.isFinite(u0) && Number.isFinite(v0) && Number.isFinite(u1) && Number.isFinite(v1)) {
+      asyncState.viewBounds.u0 = u0;
+      asyncState.viewBounds.v0 = v0;
+      asyncState.viewBounds.u1 = u1;
+      asyncState.viewBounds.v1 = v1;
+      asyncState.viewBounds.stampMs = nowMs;
+      asyncState.viewBounds.active = true;
+    }
+    let dropped = 0;
+    for (const [k, job] of asyncState.queue) {
+      if (!isJobWanted(job, nowMs)) {
+        asyncState.queue.delete(k);
+        asyncState.droppedOffView++;
+        dropped++;
+      }
+    }
+    return dropped;
+  }
 
   function enableAsync(opts = {}) {
     if (asyncState.enabled) return true;
@@ -1631,8 +1712,14 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     asyncState.running.delete(msg.id);
     slot.busy = Math.max(0, slot.busy - 1);
     if (msg.type === 'done' && msg.bmp) {
-      if (job && msg.version === asyncState.envVersion) {
-        insertTileResult(job.cacheKey, msg.bmp);
+      const staleState = !!(job && asyncState.activeStateKey && job.stateKey && job.stateKey !== asyncState.activeStateKey);
+      if (job && msg.version === asyncState.envVersion && !staleState) {
+        if (job.isOverview) {
+          insertOverviewResult(job.cacheKey, msg.bmp);
+          asyncState.overviewAsyncDone++;
+        } else {
+          insertTileResult(job.cacheKey, msg.bmp);
+        }
         asyncState.done++;
         asyncState.lastResultMs = typeof performance !== 'undefined' ? performance.now() : 0;
         if (asyncState.onReady) asyncState.onReady(job.cacheKey);
@@ -1652,11 +1739,12 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     if (!m) return;
     for (const slot of asyncState.workers) {
       while (slot.busy < asyncState.maxPerWorker && asyncState.queue.size > 0) {
-        // Pick the most urgent, still-wanted job (stale off-viewport requests expire)
+        // Pick the most urgent, still-wanted job (immediately drop stale / off-viewport requests)
         let best = null;
         for (const [k, job] of asyncState.queue) {
-          if (nowMs - job.stampMs > job.ttlMs) {
+          if (!isJobWanted(job, nowMs)) {
             asyncState.queue.delete(k);
+            asyncState.droppedOffView++;
             continue;
           }
           if (!best || job.priority < best.priority || (job.priority === best.priority && job.stampMs > best.stampMs)) {
@@ -1665,9 +1753,34 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
         }
         if (!best) return;
         asyncState.queue.delete(best.cacheKey);
+        const ovBase = best.isOverview && best.ovKey ? ovBaseCache.get(best.ovKey) : null;
+        if (ovBase && ovBase.w === best.w && ovBase.h === best.h) {
+          sendEnv(slot, m);
+          const id = asyncState.nextId++;
+          best.id = id;
+          asyncState.running.set(id, best);
+          slot.busy++;
+          const version = asyncState.envVersion;
+          const copyBuf = new Uint8ClampedArray(ovBase.data);
+          slot.w.postMessage({
+            type: 'job', id, version, rgba: copyBuf.buffer, w: best.w, h: best.h,
+            season: best.season, cov: best.cov, mode: best.mode,
+            u0: best.u0, v0: best.v0, u1: best.u1, v1: best.v1,
+          }, [copyBuf.buffer]);
+          best.src = null;
+          continue;
+        }
         let copyPromise;
         try {
-          copyPromise = createImageBitmap(best.src);
+          if (best.isOverview && ((best.src.naturalWidth || best.src.width) !== best.w || (best.src.naturalHeight || best.src.height) !== best.h)) {
+            copyPromise = createImageBitmap(best.src, {
+              resizeWidth: best.w,
+              resizeHeight: best.h,
+              resizeQuality: 'medium',
+            });
+          } else {
+            copyPromise = createImageBitmap(best.src);
+          }
         } catch (_) {
           continue; // source bitmap was closed/evicted; the tile will be re-requested if still visible
         }
@@ -1693,7 +1806,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     }
   }
 
-  function enqueueAsync(cacheKey, srcImg, w, h, normSeason, cov, mode, u0, v0, u1, v1, m, priority, ttlMs) {
+  function enqueueAsync(cacheKey, srcImg, w, h, normSeason, cov, mode, u0, v0, u1, v1, m, priority, ttlMs, isOverview = false, stateKey = '', ovKey = '') {
     const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
     ensureEnv(m);
     const existing = asyncState.queue.get(cacheKey);
@@ -1709,15 +1822,28 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     }
     asyncState.queue.set(cacheKey, {
       cacheKey, src: srcImg, w, h, season: normSeason, cov, mode, u0, v0, u1, v1,
-      priority, stampMs: nowMs, ttlMs,
+      priority, stampMs: nowMs, ttlMs, isOverview, stateKey, ovKey,
     });
-    // Bound queue growth (keep the most urgent ~96 requests)
-    if (asyncState.queue.size > 96) {
-      let worst = null;
-      for (const job of asyncState.queue.values()) {
-        if (!worst || job.priority > worst.priority) worst = job;
+    // Prune off-viewport / stale jobs and bound queue growth to 24 active requests
+    if (asyncState.queue.size > 24) {
+      for (const [k, job] of asyncState.queue) {
+        if (!isJobWanted(job, nowMs)) {
+          asyncState.queue.delete(k);
+          asyncState.droppedOffView++;
+        }
       }
-      if (worst) asyncState.queue.delete(worst.cacheKey);
+      while (asyncState.queue.size > 24) {
+        let worst = null;
+        for (const job of asyncState.queue.values()) {
+          if (job.isOverview) continue;
+          if (!worst || job.priority > worst.priority || (job.priority === worst.priority && job.stampMs < worst.stampMs)) {
+            worst = job;
+          }
+        }
+        if (!worst) break;
+        asyncState.queue.delete(worst.cacheKey);
+        asyncState.droppedOffView++;
+      }
     }
     pumpAsync();
   }
@@ -1787,7 +1913,13 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     surfaceClass = null;
     for (const v of tileCache.values()) releaseTileCanvas(v);
     tileCache.clear();
+    for (const v of overviewCache.values()) {
+      if (v && typeof ImageBitmap !== 'undefined' && v instanceof ImageBitmap) {
+        try { v.close(); } catch (_) { /* ignore */ }
+      }
+    }
     overviewCache.clear();
+    overviewPreviewCache.clear();
     _pendingDayImg = null;
     _pendingMasks = null;
     _pendingSharedHalfDay = null;
@@ -2058,11 +2190,29 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     lastSeason = normSeason;
     lastSnowBucket = snowBucket;
     lastMode = mode;
+    const stateKey = `${normSeason}|${snowBucket}|${mode}`;
+    if (asyncState.activeStateKey !== stateKey) {
+      asyncState.activeStateKey = stateKey;
+      // Immediately drop queued jobs belonging to the previous season/weather/mode
+      if (asyncState.queue.size > 0) {
+        for (const [k, job] of asyncState.queue) {
+          if (job.stateKey && job.stateKey !== stateKey) {
+            asyncState.queue.delete(k);
+            asyncState.droppedOffView++;
+          }
+        }
+      }
+    }
 
     const isOverview = (typeof key === 'string' && key.startsWith('ov:')) || (srcW * srcH > 4000000);
     const cache = isOverview ? overviewCache : tileCache;
     const cacheMax = isOverview ? OVERVIEW_CACHE_MAX : TILE_CACHE_MAX;
-    const cacheKey = `${key}|${normSeason}|${snowBucket}|${mode}`;
+    const cacheKey = `${key}|${stateKey}`;
+
+    if (!isOverview && !(opts && opts.prefetchOnly) && asyncState.enabled) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+      updateViewBounds(u0, v0, u1, v1, nowMs);
+    }
 
     const cached = cache.get(cacheKey);
     if (cached) {
@@ -2071,16 +2221,66 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       return cached;
     }
 
-    // Off-main-thread path (interactive only): enqueue for the worker pool and defer this frame
+    // Off-main-thread full-res overview shading (interactive mode only; `?t=` stays synchronous):
+    // Enqueues full 3496x1536 overview on `season_worker.js` at top priority and returns a
+    // fast coarse 874x384 seasonal preview (<3ms once) so boot/season-switch never blocks main thread.
+    if (isOverview && asyncState.enabled && surfaceClass && !(opts && opts.sync)) {
+      const am = resolveMasksCached(masks);
+      const transferable = (!am.hasWaterMask || !!am.waterMask) && (!am.hasOccMask || !!am.occMask);
+      if (transferable) {
+        if (am.hasDirectMasks) hasDirectMasks = true;
+        let fullW = srcW;
+        let fullH = srcH;
+        if (srcW > OVERVIEW_MAX_W || srcH > OVERVIEW_MAX_H) {
+          const ovScale = Math.min(OVERVIEW_MAX_W / srcW, OVERVIEW_MAX_H / srcH);
+          fullW = Math.max(1, Math.round(srcW * ovScale));
+          fullH = Math.max(1, Math.round(srcH * ovScale));
+        }
+        enqueueAsync(
+          cacheKey, srcImg, fullW, fullH, normSeason, cov, mode, u0, v0, u1, v1, am,
+          -100, 10000, true, stateKey, typeof key === 'string' ? key : '',
+        );
+        const prevHit = overviewPreviewCache.get(cacheKey);
+        if (prevHit) return prevHit;
+
+        // Build fast 874x384 coarse seasonal preview (~0.33M px, <3ms) while worker shades full-res
+        const pw = Math.min(srcW, OVERVIEW_PREVIEW_W);
+        const ph = Math.min(srcH, OVERVIEW_PREVIEW_H);
+        const pc = makeCanvas(pw, ph);
+        pc.width = pw;
+        pc.height = ph;
+        const pctx = pc.getContext('2d', { willReadFrequently: true });
+        if (pctx) {
+          pctx.imageSmoothingEnabled = true;
+          if ('imageSmoothingQuality' in pctx) pctx.imageSmoothingQuality = 'medium';
+          pctx.drawImage(srcImg, 0, 0, pw, ph);
+          const pData = pctx.getImageData(0, 0, pw, ph);
+          shadeSeasonalPixels(pData.data, pw, ph, normSeason, cov, mode, u0, v0, u1, v1, am, surfaceClass, width, height);
+          pctx.putImageData(pData, 0, 0);
+          if (overviewPreviewCache.size >= OVERVIEW_PREVIEW_MAX) {
+            const oldestP = overviewPreviewCache.keys().next().value;
+            if (oldestP !== undefined) overviewPreviewCache.delete(oldestP);
+          }
+          overviewPreviewCache.set(cacheKey, pc);
+          return pc;
+        }
+        return srcImg;
+      }
+    }
+
+    // Off-main-thread tile path (interactive only): enqueue for the worker pool and defer this frame
     if (!isOverview && opts && opts.async && asyncState.enabled && surfaceClass) {
       const am = resolveMasksCached(masks);
       const transferable = (!am.hasWaterMask || !!am.waterMask) && (!am.hasOccMask || !!am.occMask);
       if (transferable) {
         if (am.hasDirectMasks) hasDirectMasks = true;
+        const isPrefetch = !!(opts && opts.prefetchOnly);
+        const defaultTtl = isPrefetch ? 1000 : 450;
+        const reqTtl = Number.isFinite(opts.ttlMs) ? Math.min(opts.ttlMs, isPrefetch ? 1200 : 600) : defaultTtl;
         enqueueAsync(
           cacheKey, srcImg, srcW, srcH, normSeason, cov, mode, u0, v0, u1, v1, am,
           Number.isFinite(opts.priority) ? opts.priority : 0,
-          Number.isFinite(opts.ttlMs) ? opts.ttlMs : 1500,
+          reqTtl, false, stateKey,
         );
         if (opts.budget) opts.budget.deferred = true;
         return false;
@@ -2207,6 +2407,8 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
         queued: asyncState.queue.size,
         running: asyncState.running.size,
         done: asyncState.done,
+        overviewAsyncDone: asyncState.overviewAsyncDone,
+        droppedOffView: asyncState.droppedOffView,
         failed: asyncState.failed,
         envVersion: asyncState.envVersion,
       },
@@ -2234,5 +2436,6 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     enableAsync,
     disableAsync,
     isAsyncEnabled,
+    pruneQueue,
   };
 }
