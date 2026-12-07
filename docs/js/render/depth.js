@@ -137,7 +137,7 @@ export function createDepthManager() {
         const absUrl = new URL(relUrl, document.baseURI || (typeof location !== 'undefined' ? location.href : '')).href;
         const workerUrl = new URL('./depth_worker.js?v=17.1', import.meta.url);
         worker = new Worker(workerUrl);
-        timerId = setTimeout(fallback, 6000);
+        timerId = setTimeout(fallback, 15000);
         worker.onmessage = (ev) => {
           if (settled) return;
           const msg = ev.data;
@@ -312,11 +312,13 @@ export function createDepthManager() {
     const bh = y1 - y0;
     if (bw <= 0 || bh <= 0) return;
 
-    // Fast-path bypass of expensive getImageData/putImageData readbacks during camera motion,
-    // sub-4x4px sprites, or low CSS zoom (<0.22x where dpr=2 would otherwise inflate scale).
+    // Fast-path bypass of expensive getImageData/putImageData readbacks ONLY for sub-4x4px
+    // sprites or low CSS zoom (<0.22x where dpr=2 would otherwise inflate scale).
+    // Never bypass during cam.moving at >=0.22x so cars/bikes/peds stay cleanly occluded
+    // behind foreground trees & buildings during pan/zoom/inertia.
     const dpr = (cam.dpr && cam.dpr > 0) ? cam.dpr : 1;
     const cssScale = scale / dpr;
-    if (cam.moving || bw * bh < 16 || cssScale < 0.22) {
+    if (bw * bh < 16 || cssScale < 0.22) {
       depthFrameStats.direct++;
       drawFn(ctx);
       return;
