@@ -12,8 +12,8 @@
  *   - Graceful optional citizen occupancy correlation via ctx.shared.citizens
  */
 
-import { hashCoords } from '../../sim/rng.js?v=16.7';
-import { blitGlow } from '../draw.js?v=16.7';
+import { hashCoords } from '../../sim/rng.js?v=16.8';
+import { blitGlow } from '../draw.js?v=16.8';
 
 const SECONDS_PER_DAY = 86400;
 const FADE_SEC = 1.8;

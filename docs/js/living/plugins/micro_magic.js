@@ -26,9 +26,9 @@
  *        sparkle motes on the air layer.
  */
 
-import { hashString } from '../../sim/rng.js?v=16.7';
-import { shadeHex } from '../../render/vehicles.js?v=16.7';
-import { drawWaterRipples } from '../draw.js?v=16.7';
+import { hashString } from '../../sim/rng.js?v=16.8';
+import { shadeHex } from '../../render/vehicles.js?v=16.8';
+import { drawWaterRipples } from '../draw.js?v=16.8';
 
 // ── Time Windows (seconds of Europe/Zurich day) ────────────────────────────────
 const SEEBAD_START_SEC = 13 * 3600;                  // 13:00 (46800)
