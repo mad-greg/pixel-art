@@ -57,7 +57,7 @@ export function createLandmarksPlugin() {
     id: 'landmarks',
     name: 'Kilchberg 16 Photo-Accurate Landmark Vignettes',
     category: 'landmarks',
-    layers: ['landmark', 'air'],
+    layers: ['pre_rail', 'landmark', 'air'],
     priority: 40,
     enabledByDefault: true,
 
@@ -404,48 +404,102 @@ export function createLandmarksPlugin() {
         }
       }
 
-      // Straightened SBB twin-track overpass deck smoothing the [0.408, 0.586] rail bridge Z-step
-      if (ctx.boxInView(0.402, 0.579, 0.416, 0.592)) {
+      // ── 3b. SBB TWIN-TRACK RAILWAY UNDERPASS BRIDGE ([0.408, 0.586]) ──
+      // Rendered on 'pre_rail' (strictly ABOVE ground_y underpass traffic/peds, BELOW rail SBB trains).
+      // Flat, flush concrete-girder deck aligned to exact sbb_s8_south & sbb_ic_north track centerlines.
+      if (ctx.boxInView(0.401, 0.578, 0.416, 0.594)) {
+        const snowCov = (ctx.weather && Number.isFinite(ctx.weather.snowCover)) ? ctx.weather.snowCover : 0;
+        const isSnowy = snowCov >= 0.45 || (ctx.weather && ctx.weather.condition === 'snow');
         drawables.push({
-          layer: 'ground_y',
-          sortY: -5e5,
+          layer: 'pre_rail',
+          sortY: 0.586 * worldH,
+          depthMasked: false,
           draw(targetCtx) {
-            const x0 = ctx.toX(0.4050);
-            const y0 = ctx.toY(0.5880);
-            const x1 = ctx.toX(0.4114);
-            const y1 = ctx.toY(0.5837);
+            // Exact twin-track midpoint centerline matching sbb_s8_south & sbb_ic_north
+            const x0 = ctx.toX(0.4046);
+            const y0 = ctx.toY(0.5876);
+            const x1 = ctx.toX(0.4122);
+            const y1 = ctx.toY(0.5829);
             const dx = x1 - x0;
             const dy = y1 - y0;
             const len = Math.hypot(dx, dy);
             if (len < 2) return;
-            const nx = -dy / len;
-            const ny = dx / len;
-            targetCtx.save();
-            // Dark gravel ballast bed matching SBB track shoulders
-            targetCtx.strokeStyle = isNight ? '#282e38' : (isSunset ? '#54505a' : '#5b616a');
-            targetCtx.lineWidth = Math.max(6, 15.5 * s);
-            targetCtx.lineCap = 'butt';
-            targetCtx.beginPath();
-            targetCtx.moveTo(x0, y0);
-            targetCtx.lineTo(x1, y1);
-            targetCtx.stroke();
+            // Unit tangent (SW->NE) and downward-SE normal (nx > 0, ny > 0)
+            const tx = dx / len;
+            const ty = dy / len;
+            const nx = -ty;
+            const ny = tx;
 
-            // 2 twin-track light-ballast strips matching the adjacent SBB trackbeds
-            const bedOffsets = [-3.6 * s, 3.6 * s];
-            targetCtx.strokeStyle = isNight ? '#5c6b80' : (isSunset ? '#b4c4d0' : '#c6dce8');
-            targetCtx.lineWidth = Math.max(2, 4.4 * s);
+            const quad = (t0, t1, n0, n1, fill) => {
+              const ax = x0 + dx * t0;
+              const ay = y0 + dy * t0;
+              const bx = x0 + dx * t1;
+              const by = y0 + dy * t1;
+              targetCtx.fillStyle = fill;
+              targetCtx.beginPath();
+              targetCtx.moveTo(ax + nx * n0, ay + ny * n0);
+              targetCtx.lineTo(bx + nx * n0, by + ny * n0);
+              targetCtx.lineTo(bx + nx * n1, by + ny * n1);
+              targetCtx.lineTo(ax + nx * n1, ay + ny * n1);
+              targetCtx.closePath();
+              targetCtx.fill();
+            };
+
+            targetCtx.save();
+
+            // 1. Underpass portal shadow band beneath the SE bridge fascia (road emerges here)
+            quad(0.18, 0.78, 9.2 * s, 11.8 * s, isNight ? 'rgba(6, 10, 18, 0.72)' : 'rgba(20, 26, 36, 0.44)');
+
+            // 2. Flat NW concrete parapet wall (replaces lumpy LiDAR stones on NW side of bridge)
+            const parapetSide = isNight ? '#333d4e' : (isSunset ? '#605a64' : '#6c7682');
+            const parapetTop = isSnowy
+              ? (isNight ? '#8c9eb4' : '#e2eaf0')
+              : (isNight ? '#495568' : (isSunset ? '#8e868e' : '#9ca6b0'));
+            quad(0.04, 0.96, -10.2 * s, -7.2 * s, parapetSide);
+            quad(0.04, 0.96, -10.2 * s, -8.6 * s, parapetTop);
+
+            // 3. Flush ballast deck bed (-7.3*s .. +7.3*s)
+            const ballastCol = isSnowy
+              ? (isNight ? '#58667a' : '#b8c4d0')
+              : (isNight ? '#28303c' : (isSunset ? '#4c4650' : '#5e6872'));
+            quad(0.0, 1.0, -7.3 * s, 7.3 * s, ballastCol);
+
+            // 4. Twin SBB light-ballast trackbeds at exact +/-4.35*s centerline spacing
+            const bedCol = isSnowy
+              ? (isNight ? '#7c8ea6' : '#e6eef4')
+              : (isNight ? '#5a6a80' : (isSunset ? '#a29aa0' : '#dceaf2'));
+            const bedOffsets = [-4.35 * s, 4.35 * s];
+            const bedHalf = 2.40 * s;
             for (let bi = 0; bi < bedOffsets.length; bi++) {
               const off = bedOffsets[bi];
+              quad(0.0, 1.0, off - bedHalf, off + bedHalf, bedCol);
+            }
+
+            // 5. Crisp pixel-art sleepers (cross-ties) across both trackbeds
+            if (s >= 0.65) {
+              const sleeperStep = Math.max(2.6, 2.3 * s);
+              const nSleepers = Math.floor(len / sleeperStep);
+              targetCtx.strokeStyle = isNight ? 'rgba(26, 34, 46, 0.45)' : 'rgba(54, 60, 70, 0.32)';
+              targetCtx.lineWidth = Math.max(1, 0.75 * s);
               targetCtx.beginPath();
-              targetCtx.moveTo(x0 + nx * off, y0 + ny * off);
-              targetCtx.lineTo(x1 + nx * off, y1 + ny * off);
+              for (let si = 1; si < nSleepers; si++) {
+                const dist = si * sleeperStep;
+                const cx = x0 + tx * dist;
+                const cy = y0 + ty * dist;
+                for (let bi = 0; bi < bedOffsets.length; bi++) {
+                  const off = bedOffsets[bi];
+                  targetCtx.moveTo(cx + nx * (off - 2.0 * s), cy + ny * (off - 2.0 * s));
+                  targetCtx.lineTo(cx + nx * (off + 2.0 * s), cy + ny * (off + 2.0 * s));
+                }
+              }
               targetCtx.stroke();
             }
 
-            // 4 crisp steel rails on the 2 tracks
-            const railOffsets = [-5.0 * s, -2.2 * s, 2.2 * s, 5.0 * s];
-            targetCtx.strokeStyle = isNight ? '#2c3544' : '#3d4754';
-            targetCtx.lineWidth = Math.max(1, 1.15 * s);
+            // 6. Four crisp steel rails flush with adjacent SBB tracks
+            const railOffsets = [-5.55 * s, -3.15 * s, 3.15 * s, 5.55 * s];
+            targetCtx.strokeStyle = isNight ? '#232c3b' : (isSunset ? '#3c3842' : '#3a4554');
+            targetCtx.lineWidth = Math.max(1, 1.05 * s);
+            targetCtx.lineCap = 'butt';
             for (let ri = 0; ri < railOffsets.length; ri++) {
               const off = railOffsets[ri];
               targetCtx.beginPath();
@@ -453,6 +507,17 @@ export function createLandmarksPlugin() {
               targetCtx.lineTo(x1 + nx * off, y1 + ny * off);
               targetCtx.stroke();
             }
+
+            // 7. Flat SE concrete bridge fascia / girder + coping highlight & shadow lip
+            const copingCol = isSnowy
+              ? (isNight ? '#8c9eb4' : '#e4ecf2')
+              : (isNight ? '#4f5d72' : (isSunset ? '#9a9298' : '#b8c2cc'));
+            const fasciaCol = isNight ? '#354052' : (isSunset ? '#746d76' : '#8b95a0');
+            const lipCol = isNight ? '#1b2230' : (isSunset ? '#423c46' : '#4a5562');
+            quad(0.02, 0.98, 7.1 * s, 8.0 * s, copingCol);
+            quad(0.02, 0.98, 8.0 * s, 9.7 * s, fasciaCol);
+            quad(0.02, 0.98, 9.7 * s, 10.3 * s, lipCol);
+
             targetCtx.restore();
           },
         });
