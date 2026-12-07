@@ -12,7 +12,7 @@
  *   { type: 'job', id, version, bmp, w, h, season, cov, mode, u0, v0, u1, v1 }
  *        -> replies { type: 'done', id, version, bmp } (ImageBitmap transferred) or { type: 'fail', id }
  */
-import { shadeSeasonalPixels, resolveMaskAccessors } from './seasons.js?v=16.4';
+import { shadeSeasonalPixels, resolveMaskAccessors } from './seasons.js?v=16.5';
 
 let env = null;
 let canvas = null;

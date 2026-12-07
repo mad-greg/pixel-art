@@ -311,16 +311,20 @@ export function createTileManager(opts = {}) {
       visibleKeys.clear();
     }
 
-    const ovWidth = overview ? overview.width : 0;
+    const ovWidth = overview ? (overview.naturalWidth || overview.width || 0) : 0;
+    const ovThreshold = (typeof view.ovThreshold === 'number' && view.ovThreshold > 0)
+      ? view.ovThreshold
+      : ovWidth * 0.98;
     const z1 = (mf && mf.z1 && mf.z1.width && mf.z1.height && mf.z1.cols && mf.z1.rows) ? mf.z1 : null;
     const tiled = !!(mf && mf.width && mf.height && mf.cols && mf.rows);
+    const cssZoom = scale / (view.dpr || 1);
 
-    const needTiles = tiled && (!overview || (worldW * scale) > ovWidth * 0.98);
+    const needTiles = tiled && (!overview || (worldW * scale) > ovThreshold);
     const useZ1 = !!(needTiles && z1 && (worldW * scale) <= z1.width * 1.05);
 
     // Target-zoom LOD prefetch on frame 1 when zooming in
     const effTargetScale = targetScale || scale;
-    const targetNeedTiles = tiled && (!overview || (worldW * effTargetScale) > ovWidth * 0.98);
+    const targetNeedTiles = tiled && (!overview || (worldW * effTargetScale) > ovThreshold);
     const targetUseZ1 = !!(targetNeedTiles && z1 && (worldW * effTargetScale) <= z1.width * 1.05);
     // Only while the camera is actually moving (a stale residual velocity must never block L2 loading)
     const renderQuick = moving && speedPxPerSec > QUICK_SPEED_PX_SEC;
@@ -349,7 +353,7 @@ export function createTileManager(opts = {}) {
       const midC = (c0 + c1) * 0.5;
       const midR = (r0 + r1) * 0.5;
 
-      ctx.imageSmoothingEnabled = moving || (scale * scaleX) < 0.95;
+      ctx.imageSmoothingEnabled = moving || cssZoom < 0.75 || (scale * scaleX) < 0.95;
       ctx.imageSmoothingQuality = moving ? 'low' : 'high';
 
       for (let r = r0; r <= r1; r++) {
@@ -476,7 +480,7 @@ export function createTileManager(opts = {}) {
         }
       }
 
-      ctx.imageSmoothingEnabled = moving || scale < 0.95;
+      ctx.imageSmoothingEnabled = moving || cssZoom < 0.75 || scale < 0.95;
       ctx.imageSmoothingQuality = moving ? 'low' : 'high';
       for (let i = 0; i < l2List.length; i++) {
         const { c, r, entry } = l2List[i];
@@ -950,7 +954,10 @@ export function createTileManager(opts = {}) {
       return false;
     }
     const ovWidth = overview ? (overview.naturalWidth || overview.width || 0) : 0;
-    const needTiles = (!overview || (worldW * scale) > ovWidth * 0.98);
+    const ovThreshold = (typeof view.ovThreshold === 'number' && view.ovThreshold > 0)
+      ? view.ovThreshold
+      : ovWidth * 0.98;
+    const needTiles = (!overview || (worldW * scale) > ovThreshold);
     if (!needTiles) return false;
 
     const z1 = (mf.z1 && mf.z1.width && mf.z1.height && mf.z1.cols && mf.z1.rows) ? mf.z1 : null;

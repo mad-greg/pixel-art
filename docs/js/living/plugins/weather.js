@@ -387,16 +387,16 @@ function getCloudWispSprite(mode, variant) {
       if (y < yTop || y > yBot) continue;
       const yRel = (y - yTop) / span;
       const vert = Math.sin(Math.PI * yRel);
-      const d = Math.max(0, Math.min(1, Math.pow(edgeX, 0.75) * vert * 0.82));
-      const level = Math.floor(d * 16);
-      if (level <= BAYER_4X4[((y & 3) << 2) | (x & 3)]) continue;
+      const d = Math.max(0, Math.min(1, Math.pow(edgeX, 0.75) * vert * 0.78));
+      const alphaByte = Math.round(d * 210);
+      if (alphaByte < 8) continue;
 
       const col = yRel < 0.45 ? pal.hi : pal.mid;
       const idx = (y * W + x) * 4;
       data[idx] = col[0];
       data[idx + 1] = col[1];
       data[idx + 2] = col[2];
-      data[idx + 3] = 255;
+      data[idx + 3] = alphaByte;
     }
   }
 
@@ -573,8 +573,8 @@ export function createWeatherPlugin() {
             targetCtx.save();
             targetCtx.imageSmoothingEnabled = false;
 
-            // 1. Crisp 2-step top-edge alpine frost Bayer band (zero radial gradients; town center stays 100% sharp)
-            const cellPx = Math.max(1, Math.round(dpr * (cssZoom >= 2.2 ? 2 : 1)));
+            // 1. Crisp 1-device-px top-edge alpine frost Bayer band (zero radial gradients; town center stays 100% sharp)
+            const cellPx = 1;
             const frostR = isNight ? 98 : (isSunset ? 210 : 192);
             const frostG = isNight ? 132 : (isSunset ? 188 : 218);
             const frostB = isNight ? 180 : (isSunset ? 220 : 246);
@@ -712,7 +712,7 @@ export function createWeatherPlugin() {
             targetCtx.save();
             targetCtx.imageSmoothingEnabled = false;
 
-            const cellPx = Math.max(1, Math.round(dpr * (cssZoom >= 2.2 ? 2 : 1)));
+            const cellPx = 1;
 
             // 1. Zoom-attenuated visibility veil + 4 stepped Bayer Hochnebel bands
             const veilAlpha = (isNight ? 0.15 : (isSunset ? 0.16 : 0.15)) * veilZoomAtten;
@@ -796,10 +796,10 @@ export function createWeatherPlugin() {
             targetCtx.save();
             targetCtx.imageSmoothingEnabled = false;
 
-            const cellPx = Math.max(1, Math.round(dpr * (cssZoom >= 2.2 ? 2 : 1)));
-            const pxScale = Math.max(1, Math.round(dpr * (cssZoom >= 2.2 ? 3 : 2)));
+            const pxScale = Math.max(1, Math.round(dpr));
 
-            // 1. Subtle full-frame cool overcast grade + 4 stepped top-down Bayer sky bands (zero smooth gradient)
+            // 1. Clean subtle full-frame cool overcast grade + gentle top-sky overcast bands
+            // (zero gradients, zero coarse Bayer dot-matrix over the town)
             targetCtx.fillStyle = isNight
               ? 'rgba(14, 22, 40, 0.10)'
               : (isSunset ? 'rgba(92, 82, 118, 0.09)' : 'rgba(128, 148, 174, 0.08)');
@@ -808,17 +808,20 @@ export function createWeatherPlugin() {
             const cR = isNight ? 18 : (isSunset ? 106 : 144);
             const cG = isNight ? 28 : (isSunset ? 94 : 166);
             const cB = isNight ? 50 : (isSunset ? 130 : 194);
-            const cA = isNight ? 0.38 : (isSunset ? 0.36 : 0.34);
-
-            const bH = Math.round(height * 0.14);
-            fillBayerBand(targetCtx, 0, 0, width, bH, cR, cG, cB, cA, Math.min(15, Math.round(6 * coverScale)), cellPx);
-            fillBayerBand(targetCtx, 0, bH, width, bH, cR, cG, cB, cA, Math.min(15, Math.round(4 * coverScale)), cellPx);
-            fillBayerBand(targetCtx, 0, bH * 2, width, bH, cR, cG, cB, cA, Math.min(15, Math.round(2 * coverScale)), cellPx);
-            fillBayerBand(targetCtx, 0, bH * 3, width, bH, cR, cG, cB, cA, 1, cellPx);
+            const bH = Math.round(height * 0.10);
+            const a1 = Math.min(0.11, 0.065 * coverScale);
+            const a2 = Math.min(0.07, 0.038 * coverScale);
+            const a3 = Math.min(0.04, 0.018 * coverScale);
+            targetCtx.fillStyle = `rgba(${cR}, ${cG}, ${cB}, ${a1.toFixed(3)})`;
+            targetCtx.fillRect(0, 0, width, bH);
+            targetCtx.fillStyle = `rgba(${cR}, ${cG}, ${cB}, ${a2.toFixed(3)})`;
+            targetCtx.fillRect(0, bH, width, bH);
+            targetCtx.fillStyle = `rgba(${cR}, ${cG}, ${cB}, ${a3.toFixed(3)})`;
+            targetCtx.fillRect(0, bH * 2, width, bH);
 
             // 2. Crisp pixel-art high-altitude cloud wisps along upper edge
             const driftRate = 0.008 + Math.min(0.015, windSpeedKmh * 0.0005);
-            const wispAlpha = isNight ? 0.20 : (isSunset ? 0.26 : 0.30);
+            const wispAlpha = isNight ? 0.16 : (isSunset ? 0.20 : 0.22);
             for (let i = 0; i < 6; i++) {
               const sprite = getCloudWispSprite(mode, i % 2);
               if (!sprite) continue;
