@@ -31,7 +31,7 @@ import {
   evalShipState,
   evalTrainState,
   samplePathAt,
-} from './sim/schedule.js?v=17.3';
+} from './sim/schedule.js?v=17.4';
 
 export const SOUND_TRACKS = {
   lake_waves:   { file: 'lake_waves.mp3',   baseGain: 0.082, maxHz: 3000 },

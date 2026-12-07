@@ -13,10 +13,10 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawShipEntity, shadeHex } from '../../render/vehicles.js?v=17.3';
-import { samplePathAt } from '../../sim/schedule.js?v=17.3';
-import { createVesselSim, MOORED_BOATS } from '../../sim/vessel_sim.js?v=17.3';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=17.3';
+import { drawShipEntity, shadeHex } from '../../render/vehicles.js?v=17.4';
+import { samplePathAt } from '../../sim/schedule.js?v=17.4';
+import { createVesselSim, MOORED_BOATS } from '../../sim/vessel_sim.js?v=17.4';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=17.4';
 
 function drawFerryPixelWake(targetCtx, drawCam, pos, speedMps, speedRatio, wScale, mode, tSec) {
   const safeSpeedMps = Number.isFinite(speedMps) ? speedMps : 0;
@@ -251,7 +251,17 @@ export function createVesselsPlugin() {
       const windStrength = (wind && Number.isFinite(wind.strength)) ? wind.strength : 0;
       const windWx = (wind && Number.isFinite(wind.wx)) ? wind.wx : 0;
       const windWavePhase = (wind && Number.isFinite(wind.wavePhase)) ? wind.wavePhase : 0;
-      const isWater = (u, v) => (!depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v));
+      const isWater = (u, v) => {
+        if (!depthMgr || !depthMgr.isWaterUV) return true;
+        if (depthMgr.isWaterUV(u, v)) return true;
+        // 4-neighbor tolerance so a 1px buoy/foam speck never blinks out a moving boat
+        const epsU = 0.00055;
+        const epsV = 0.0012;
+        return depthMgr.isWaterUV(u + epsU, v)
+          || depthMgr.isWaterUV(u - epsU, v)
+          || depthMgr.isWaterUV(u, v + epsV)
+          || depthMgr.isWaterUV(u, v - epsV);
+      };
 
       const drawables = [];
       const inspectables = [];

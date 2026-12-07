@@ -10,7 +10,7 @@
  * parameters, and bounded camera-path tile pre-warming specs (<= 48 decoded tiles).
  */
 
-import { computeSolarElevationDeg, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG } from '../living/clock.js?v=17.3';
+import { computeSolarElevationDeg, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG } from '../living/clock.js?v=17.4';
 
 export const DEFAULT_TIMELAPSE_DURATION_SEC = 124;
 const MINUTES_PER_DAY = 1440;

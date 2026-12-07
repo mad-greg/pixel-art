@@ -10,9 +10,9 @@
  *   - 'landmark': Dual-track SBB Typ L/N railway signals reacting to train proximity
  */
 
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=17.3';
-import { draw3DTrainUnit } from '../../render/vehicles.js?v=17.3';
-import { blitGlow, drawSwissClockDial } from '../draw.js?v=17.3';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=17.4';
+import { draw3DTrainUnit } from '../../render/vehicles.js?v=17.4';
+import { blitGlow, drawSwissClockDial } from '../draw.js?v=17.4';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -155,7 +155,40 @@ export function createTrainsPlugin() {
   function rebuildTracks(animData) {
     trackById = new Map();
     trackRankByTrackId = new Map();
-    trackList = (animData && Array.isArray(animData.trains)) ? animData.trains : [];
+    const rawTracks = (animData && Array.isArray(animData.trains)) ? animData.trains : [];
+
+    // Swiss SBB Linksverkehr (left-hand running):
+    // In kilchberg_animations.json, raw 'sbb_s8_south' lies on Gleis 2 (NW) going NE->SW
+    // and raw 'sbb_ic_north' lies on Gleis 1 (SE) going SW->NE (right-hand running).
+    // Swap and reverse their polylines so southbound (NE->SW) runs on Gleis 1 (SE, left track)
+    // and northbound (SW->NE) runs on Gleis 2 (NW, left track).
+    const rawSouth = rawTracks.find((tr) => tr && tr.id === 'sbb_s8_south');
+    const rawNorth = rawTracks.find((tr) => tr && tr.id === 'sbb_ic_north');
+    if (rawSouth && rawNorth && Array.isArray(rawSouth.pts) && Array.isArray(rawNorth.pts)) {
+      const northStopFrac = typeof rawSouth.stop_frac === 'number' ? clamp(1 - rawSouth.stop_frac, 0.05, 0.95) : 0.4525;
+      const southStopFrac = typeof rawNorth.stop_frac === 'number' ? clamp(1 - rawNorth.stop_frac, 0.05, 0.95) : 0.5480;
+      trackList = rawTracks.map((tr) => {
+        if (tr.id === 'sbb_s8_south') {
+          return {
+            ...tr,
+            pts: rawNorth.pts.slice().reverse(),
+            length_m: rawNorth.length_m || tr.length_m,
+            stop_frac: southStopFrac,
+          };
+        }
+        if (tr.id === 'sbb_ic_north') {
+          return {
+            ...tr,
+            pts: rawSouth.pts.slice().reverse(),
+            length_m: rawSouth.length_m || tr.length_m,
+            stop_frac: northStopFrac,
+          };
+        }
+        return tr;
+      });
+    } else {
+      trackList = rawTracks;
+    }
 
     const ranked = trackList.map((tr) => ({
       id: tr.id,
@@ -185,11 +218,11 @@ export function createTrainsPlugin() {
     if (spec.id && trackById.has(spec.id)) {
       return trackById.get(spec.id);
     }
-    if (spec.trackId === 'gleis_1_se' && trackById.has('sbb_ic_north')) {
-      return trackById.get('sbb_ic_north');
-    }
-    if (spec.trackId === 'gleis_2_nw' && trackById.has('sbb_s8_south')) {
+    if (spec.trackId === 'gleis_1_se' && trackById.has('sbb_s8_south')) {
       return trackById.get('sbb_s8_south');
+    }
+    if (spec.trackId === 'gleis_2_nw' && trackById.has('sbb_ic_north')) {
+      return trackById.get('sbb_ic_north');
     }
     if (typeof spec.trackRank === 'number' && trackList.length > 0) {
       const idx = clamp(Math.round(spec.trackRank), 0, trackList.length - 1);
@@ -561,12 +594,14 @@ export function createTrainsPlugin() {
         };
       }
 
-      // 3. Landmark: Dual-Track Bahnhof Kilchberg SBB Typ L/N Railway Signals
+      // 3. Landmark: Dual-Track Bahnhof Kilchberg SBB Typ L/N Railway Signals (Linksverkehr)
+      // nbAnchor (NE platform end) protects Gleis 2 NW northbound (rank 0);
+      // sbAnchor (SW platform end) protects Gleis 1 SE southbound (rank 1).
       const nbAnchor = bh.signal || [0.56849, 0.49218];
       const sbAnchor = [platSw[0] - 0.0045, platSw[1] + 0.0012];
       const trackSignals = [
-        { rank: 1, u: nbAnchor[0], v: nbAnchor[1] },
-        { rank: 0, u: sbAnchor[0], v: sbAnchor[1] },
+        { rank: 0, u: nbAnchor[0], v: nbAnchor[1] },
+        { rank: 1, u: sbAnchor[0], v: sbAnchor[1] },
       ];
       drawables.push({
         layer: 'landmark',

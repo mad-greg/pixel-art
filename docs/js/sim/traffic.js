@@ -12,8 +12,8 @@
  *   - 100% deterministic seeded PRNG (zero Math.random()), backwards-compatible with T2.SM.03 standalone calls
  */
 
-import { createRng } from './rng.js?v=17.3';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=17.3';
+import { createRng } from './rng.js?v=17.4';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=17.4';
 import {
   evalBellState,
   evalBusScheduleState,
@@ -23,7 +23,7 @@ import {
   getDiurnalProfile,
   getWindVector,
   samplePathAt,
-} from './schedule.js?v=17.3';
+} from './schedule.js?v=17.4';
 
 export const FIXED_DT = 0.05; // 20 Hz fixed simulation step
 const MAX_SIM_TIME = 1e9;
@@ -1306,12 +1306,12 @@ export function createTrafficSim(animData) {
             }
           }
           if (collided) {
+            // Hold smoothly in place (never blink invisible via cc.active = false)
             cc.yielding = true;
             cc.braking = true;
             cc.v = 0;
             const cst = citizenCarState.get(cc.id);
             if (cst) cst.v = 0;
-            cc.active = false;
             anyPushed = true;
           }
         }
@@ -1345,7 +1345,7 @@ export function createTrafficSim(animData) {
             if (has2DCollision(cb, true, false)) {
               cb.xM = origX;
               cb.yM = origY;
-              cb.active = false;
+              cb.yielding = true;
             } else {
               const nudgedUv = metersToUv(cb.xM, cb.yM);
               cb.u = nudgedUv.u;
@@ -3553,7 +3553,11 @@ export function createTrafficSim(animData) {
             }
           }
           if (!cleared) {
-            pv.active = false;
+            // Hold cleanly at current position with v=0 instead of blinking invisible
+            curV = 0;
+            pv.v = 0;
+            pv.yielding = true;
+            pv.braking = true;
           }
         }
       } else if (!isPaused && dtStep > 1e-4) {
@@ -3589,9 +3593,6 @@ export function createTrafficSim(animData) {
             pv.v = 0;
             pv.yielding = true;
             pv.braking = true;
-            if (has2DCollision(pv, true, false)) {
-              pv.active = false;
-            }
           } else {
             curDistM = candDist;
             mapped = cm;
@@ -3829,6 +3830,8 @@ export function createTrafficSim(animData) {
                 }
               }
               if (!cleared) {
+                // Initial spawn / seek only: wait off-road in driveway until exit slot clears
+                // (never appears & disappears mid-road)
                 car.active = false;
               }
             }
@@ -3861,7 +3864,7 @@ export function createTrafficSim(animData) {
             car.headingRad = candPose.headingRad; car.d16 = candPose.d16;
             car.frac = candFrac;
             if (has2DCollision(car, true, false)) {
-              // Hold smoothly at previous clear position instead of teleporting or popping invisible
+              // Hold smoothly at previous clear position (never 1-frame blink invisible mid-road)
               car.u = origPose.u; car.vCoord = origPose.vCoord;
               car.xM = origPose.xM; car.yM = origPose.yM;
               car.txM = origPose.txM; car.tyM = origPose.tyM;
@@ -3871,15 +3874,14 @@ export function createTrafficSim(animData) {
               car.v = 0;
               car.yielding = true;
               car.braking = true;
-              // If an oncoming/crossing vehicle encroached onto our held spot, keep state & pause briefly
-              if (has2DCollision(car, true, false) || stuckT > 6.5) {
-                // If persistently blocked > 6.5s, gracefully park/complete trip off-road so it never deadlocks traffic
+              // Only if persistently deadlocked > 10s, permanently retire trip (never reappears)
+              if (stuckT > 10.0) {
                 car.active = false;
                 activeCarIds.add(id);
                 citizenCarState.set(id, {
-                  curFrac: stuckT > 6.5 ? 0.996 : curFrac,
+                  curFrac: 0.996,
                   v: 0,
-                  stuckT: stuckT > 6.5 ? 0 : stuckT + dtClamp,
+                  stuckT: 0,
                   lastWeekSec: weekSec,
                   lastSimT: lastTargetT,
                   routeLenM,

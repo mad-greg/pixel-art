@@ -5,7 +5,7 @@
  * bus ground contact shadow & tinted ZVV glazing.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=17.3';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=17.4';
 
 const spriteCache = {};
 

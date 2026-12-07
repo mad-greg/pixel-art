@@ -19,8 +19,8 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=17.3';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=17.3';
+import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=17.4';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=17.4';
 
 const PERIOD_SEC = 1800.0;
 const DAY_SEC = 86400.0;
@@ -717,11 +717,16 @@ export function createVesselSim(animData, specs = null) {
     if (Math.abs(v.latOffsetM) < 0.05) return;
     const du = v.latOffsetU;
     const dv = v.latOffsetV;
+    // Sync d16 depth when shifting laterally in v so Lake Zurich water surface never culls the vessel
+    const d16Delta = dv * 12373.0 * 5.89;
     const centerIdx = Math.floor(clamp(v.frac, 0, 1) * (n - 1));
     for (let k = -24; k <= 8; k++) {
       const idx = v.closed ? (((centerIdx + k) % n) + n) % n : clamp(centerIdx + k, 0, n - 1);
       v.renderPts[idx][0] = orig[idx][0] + du;
       v.renderPts[idx][1] = orig[idx][1] + dv;
+      if (orig[idx].length > 3 && typeof orig[idx][3] === 'number') {
+        v.renderPts[idx][3] = clamp(Math.round(orig[idx][3] - d16Delta), 0, 65535);
+      }
     }
   }
 

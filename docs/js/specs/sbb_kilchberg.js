@@ -1,9 +1,10 @@
 /**
  * Default SBB Rail Service Specifications for Kilchberg (ZH) — Linksufrige Zürichseebahn.
  *
- * Track geometry aligns with `docs/data/kilchberg_animations.json` `trains[]`:
- *   - Gleis 2 (NW / landward / back track, trackRank: 0): `animTrackId: 'sbb_s8_south'` (NE -> SW)
- *   - Gleis 1 (SE / lakeward / front track, trackRank: 1): `animTrackId: 'sbb_ic_north'` (SW -> NE)
+ * Track geometry aligns with `docs/data/kilchberg_animations.json` `trains[]` under
+ * authentic Swiss SBB left-hand running (Linksverkehr):
+ *   - Gleis 1 (SE / lakeward / front track, trackRank: 1): `animTrackId: 'sbb_s8_south'` (NE -> SW, southbound)
+ *   - Gleis 2 (NW / landward / back track, trackRank: 0): `animTrackId: 'sbb_ic_north'` (SW -> NE, northbound)
  *
  * Each service includes both real-style Europe/Zurich clock-minute timetables
  * (`timetable`) and deterministic periodic parameters (`periodicFallback`) for `?t=` mode.
@@ -18,8 +19,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     direction: 'southbound',
     origin: 'Winterthur · Zürich HB',
     destination: 'Pfäffikon SZ',
-    trackId: 'gleis_2_nw',
-    trackRank: 0,
+    trackId: 'gleis_1_se',
+    trackRank: 1,
     animTrackId: 'sbb_s8_south',
     rollingStock: 'dpz',
     carriages: 4,
@@ -27,8 +28,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       Object.freeze({
         stationId: 'bahnhof_kilchberg',
         poiId: 'poi_bahnhof',
-        name: 'Bahnhof Kilchberg · Gleis 2',
-        frac: 0.5475,
+        name: 'Bahnhof Kilchberg · Gleis 1',
+        frac: 0.5480,
         dwellSec: 4.5,
       }),
     ]),
@@ -54,8 +55,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     direction: 'northbound',
     origin: 'Pfäffikon SZ',
     destination: 'Zürich HB · Winterthur',
-    trackId: 'gleis_1_se',
-    trackRank: 1,
+    trackId: 'gleis_2_nw',
+    trackRank: 0,
     animTrackId: 'sbb_ic_north',
     rollingStock: 'dpz',
     carriages: 4,
@@ -63,8 +64,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       Object.freeze({
         stationId: 'bahnhof_kilchberg',
         poiId: 'poi_bahnhof',
-        name: 'Bahnhof Kilchberg · Gleis 1',
-        frac: 0.4520,
+        name: 'Bahnhof Kilchberg · Gleis 2',
+        frac: 0.4525,
         dwellSec: 4.0,
       }),
     ]),
@@ -90,8 +91,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     direction: 'southbound',
     origin: 'Thayngen · Zürich HB',
     destination: 'Zug',
-    trackId: 'gleis_2_nw',
-    trackRank: 0,
+    trackId: 'gleis_1_se',
+    trackRank: 1,
     animTrackId: 'sbb_s8_south',
     rollingStock: 'kiss',
     carriages: 4,
@@ -99,8 +100,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       Object.freeze({
         stationId: 'bahnhof_kilchberg',
         poiId: 'poi_bahnhof',
-        name: 'Bahnhof Kilchberg · Gleis 2',
-        frac: 0.5475,
+        name: 'Bahnhof Kilchberg · Gleis 1',
+        frac: 0.5480,
         dwellSec: 4.5,
       }),
     ]),
@@ -126,8 +127,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     direction: 'northbound',
     origin: 'Zug',
     destination: 'Zürich HB · Flughafen',
-    trackId: 'gleis_1_se',
-    trackRank: 1,
+    trackId: 'gleis_2_nw',
+    trackRank: 0,
     animTrackId: 'sbb_ic_north',
     rollingStock: 'kiss',
     carriages: 4,
@@ -135,8 +136,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       Object.freeze({
         stationId: 'bahnhof_kilchberg',
         poiId: 'poi_bahnhof',
-        name: 'Bahnhof Kilchberg · Gleis 1',
-        frac: 0.4520,
+        name: 'Bahnhof Kilchberg · Gleis 2',
+        frac: 0.4525,
         dwellSec: 4.0,
       }),
     ]),
@@ -162,8 +163,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     direction: 'northbound',
     origin: 'Chur',
     destination: 'Zürich HB',
-    trackId: 'gleis_1_se',
-    trackRank: 1,
+    trackId: 'gleis_2_nw',
+    trackRank: 0,
     animTrackId: 'sbb_ic_north',
     rollingStock: 'ic',
     carriages: 4,
@@ -190,8 +191,8 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     direction: 'southbound',
     origin: 'Zürich HB',
     destination: 'Chur',
-    trackId: 'gleis_2_nw',
-    trackRank: 0,
+    trackId: 'gleis_1_se',
+    trackRank: 1,
     animTrackId: 'sbb_s8_south',
     rollingStock: 'ic',
     carriages: 4,
