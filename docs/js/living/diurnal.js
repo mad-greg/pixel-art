@@ -4,7 +4,7 @@
  * and ecological activity multipliers for day, sunset (alpenglow), and night.
  */
 
-import { getDiurnalProfile } from '../sim/schedule.js?v=16.9';
+import { getDiurnalProfile } from '../sim/schedule.js?v=16.10';
 
 const DIURNAL_CACHE = {
   day: Object.freeze({

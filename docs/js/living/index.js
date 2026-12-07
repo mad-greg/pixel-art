@@ -1,11 +1,11 @@
 // Kilchberg v14 Living Layer Runtime Facade & Barrel Exports
 // Wires LivingEngine + default plugins + KilchbergClock + SpecRegistry + SpatialGrid2D.
 
-import { createLivingEngine, LAYER_ORDER } from './engine.js?v=16.9';
-import { registerDefaultPlugins } from './plugins/index.js?v=16.9';
-import { createKilchbergClock } from './clock.js?v=16.9';
-import { createSpecRegistry, createDefaultKilchbergRegistry } from '../specs/registry.js?v=16.9';
-import { createSpatialGrid } from '../sim/spatial.js?v=16.9';
+import { createLivingEngine, LAYER_ORDER } from './engine.js?v=16.10';
+import { registerDefaultPlugins } from './plugins/index.js?v=16.10';
+import { createKilchbergClock } from './clock.js?v=16.10';
+import { createSpecRegistry, createDefaultKilchbergRegistry } from '../specs/registry.js?v=16.10';
+import { createSpatialGrid } from '../sim/spatial.js?v=16.10';
 
 export {
   createLivingEngine,
