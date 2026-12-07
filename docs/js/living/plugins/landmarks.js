@@ -407,7 +407,7 @@ export function createLandmarksPlugin() {
       // ── 3b. SBB TWIN-TRACK RAILWAY UNDERPASS BRIDGE ([0.408, 0.586]) ──
       // Rendered on 'pre_rail' (strictly ABOVE ground_y underpass traffic/peds, BELOW rail SBB trains).
       // Flat, flush concrete-girder deck aligned to exact sbb_s8_south & sbb_ic_north track centerlines.
-      if (ctx.boxInView(0.401, 0.578, 0.416, 0.594)) {
+      if (ctx.boxInView(0.399, 0.578, 0.416, 0.594)) {
         const snowCov = (ctx.weather && Number.isFinite(ctx.weather.snowCover)) ? ctx.weather.snowCover : 0;
         const isSnowy = snowCov >= 0.45 || (ctx.weather && ctx.weather.condition === 'snow');
         drawables.push({
@@ -416,8 +416,9 @@ export function createLandmarksPlugin() {
           depthMasked: false,
           draw(targetCtx) {
             // Exact twin-track midpoint centerline matching sbb_s8_south & sbb_ic_north
-            const x0 = ctx.toX(0.4046);
-            const y0 = ctx.toY(0.5876);
+            // Extended slightly SW to (0.4024, 0.58896) so vehicles exiting the NW curve stay cleanly behind the tracks
+            const x0 = ctx.toX(0.4024);
+            const y0 = ctx.toY(0.58896);
             const x1 = ctx.toX(0.4122);
             const y1 = ctx.toY(0.5829);
             const dx = x1 - x0;
@@ -448,15 +449,15 @@ export function createLandmarksPlugin() {
             targetCtx.save();
 
             // 1. Underpass portal shadow band beneath the SE bridge fascia (road emerges here)
-            quad(0.18, 0.78, 9.2 * s, 11.8 * s, isNight ? 'rgba(6, 10, 18, 0.72)' : 'rgba(20, 26, 36, 0.44)');
+            quad(0.36, 0.82, 9.2 * s, 11.8 * s, isNight ? 'rgba(6, 10, 18, 0.72)' : 'rgba(20, 26, 36, 0.44)');
 
             // 2. Flat NW concrete parapet wall (replaces lumpy LiDAR stones on NW side of bridge)
             const parapetSide = isNight ? '#333d4e' : (isSunset ? '#605a64' : '#6c7682');
             const parapetTop = isSnowy
               ? (isNight ? '#8c9eb4' : '#e2eaf0')
               : (isNight ? '#495568' : (isSunset ? '#8e868e' : '#9ca6b0'));
-            quad(0.04, 0.96, -10.2 * s, -7.2 * s, parapetSide);
-            quad(0.04, 0.96, -10.2 * s, -8.6 * s, parapetTop);
+            quad(0.24, 0.96, -10.2 * s, -7.2 * s, parapetSide);
+            quad(0.24, 0.96, -10.2 * s, -8.6 * s, parapetTop);
 
             // 3. Flush ballast deck bed (-7.3*s .. +7.3*s)
             const ballastCol = isSnowy
@@ -514,9 +515,9 @@ export function createLandmarksPlugin() {
               : (isNight ? '#4f5d72' : (isSunset ? '#9a9298' : '#b8c2cc'));
             const fasciaCol = isNight ? '#354052' : (isSunset ? '#746d76' : '#8b95a0');
             const lipCol = isNight ? '#1b2230' : (isSunset ? '#423c46' : '#4a5562');
-            quad(0.02, 0.98, 7.1 * s, 8.0 * s, copingCol);
-            quad(0.02, 0.98, 8.0 * s, 9.7 * s, fasciaCol);
-            quad(0.02, 0.98, 9.7 * s, 10.3 * s, lipCol);
+            quad(0.22, 0.98, 7.1 * s, 8.0 * s, copingCol);
+            quad(0.22, 0.98, 8.0 * s, 9.7 * s, fasciaCol);
+            quad(0.22, 0.98, 9.7 * s, 10.3 * s, lipCol);
 
             targetCtx.restore();
           },
