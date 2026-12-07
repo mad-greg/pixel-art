@@ -617,7 +617,7 @@ export function createTileManager(opts = {}) {
         }
       }
       // MiniWorld-style central-half l+1 (l2) prefetch when stationary at z1 for instant zoom-in
-      if (!moving && zRingEnq === 0 && inflight.size < 2 && cache.size < maxCached - 8) {
+      if (!moving && zRingEnq === 0 && inflight.size < 2 && cache.size < MAX_CACHED_TILES - 8) {
         const ts = mf.tileSize;
         const l2c0 = Math.max(0, Math.floor(((canvasW * 0.25 - offsetX) / scale) / ts));
         const l2c1 = Math.min(mf.cols - 1, Math.floor(((canvasW * 0.75 - offsetX) / scale) / ts));
