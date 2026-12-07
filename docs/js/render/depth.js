@@ -135,7 +135,7 @@ export function createDepthManager() {
 
       try {
         const absUrl = new URL(relUrl, document.baseURI || (typeof location !== 'undefined' ? location.href : '')).href;
-        const workerUrl = new URL('./depth_worker.js?v=17.2', import.meta.url);
+        const workerUrl = new URL('./depth_worker.js?v=17.3', import.meta.url);
         worker = new Worker(workerUrl);
         timerId = setTimeout(fallback, 15000);
         worker.onmessage = (ev) => {

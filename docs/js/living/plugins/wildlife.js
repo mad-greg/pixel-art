@@ -26,10 +26,10 @@
  * Emits spatial audio signals for `sound` worker: birds, waterfowl (with species), swifts, cattle.
  */
 
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=17.2';
-import { createRng } from '../../sim/rng.js?v=17.2';
-import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=17.2';
-import { drawWaterRipples } from '../draw.js?v=17.2';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=17.3';
+import { createRng } from '../../sim/rng.js?v=17.3';
+import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=17.3';
+import { drawWaterRipples } from '../draw.js?v=17.3';
 
 // Calibrated realistic mute swan cruising speed (0.65–0.85 m/s)
 const SWAN_LOOPS = [
