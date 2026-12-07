@@ -36,9 +36,10 @@ const SEASON_DEFAULT_DOY = {
 const WORLD_W = 27971;
 const WORLD_H = 12294;
 
-// Bounded overview canvas dimensions for fast Fit-zoom transforms (~0.46M px)
-const OVERVIEW_MAX_W = 1024;
-const OVERVIEW_MAX_H = 450;
+// High-resolution overview canvas dimensions (matches 3496x1536 surfaceClass / sharedHalfDay
+// so Fit, 0.1x, and HiDPI mobile low-zoom stay crisp with zero 5x upscaling blur)
+const OVERVIEW_MAX_W = 3496;
+const OVERVIEW_MAX_H = 1536;
 
 // Surface classes stored in the day-reference surfaceClass Uint8Array
 const SURF_OTHER      = 0; // vertical facades, cast shadows, crosswalks, vehicles, walls
@@ -677,6 +678,9 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
   const pxStepY = Math.max(1, Math.round((dv * WORLD_H) / h));
   const invStepX = 1 / pxStepX;
   const invStepY = 1 / pxStepY;
+  // Crisp 2x2 Bayer dithering at native L2/Z1 tile scale; smooth anti-aliased blending at overview scale
+  // so low-zoom views (Fit / 0.1x / mobile dpr=2) never show coarse halftone dots.
+  const fineDither = pxStepX <= 2;
 
   // Mode-calibrated luminance normalization & color tint multipliers
   const isDay = mode === 'day';
@@ -828,8 +832,9 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           const glintThresh = (isShallow ? 0.72 : 0.84) - iceShimmer * 0.05;
           if (shimmerField > glintThresh) {
             const glintRamp = (shimmerField - glintThresh) * 10.0;
-            if (glintRamp > bayer) {
-              const gMix = (isShallow ? 0.22 : 0.12) * iceShimmer * waterModeAtten;
+            const glintAlpha = fineDither ? (glintRamp > bayer ? 1 : 0) : clamp01(glintRamp);
+            if (glintAlpha > 0) {
+              const gMix = (isShallow ? 0.22 : 0.12) * iceShimmer * waterModeAtten * glintAlpha;
               outWR = outWR + (206 * modeMulR - outWR) * gMix;
               outWG = outWG + (226 * modeMulG - outWG) * gMix;
               outWB = outWB + (242 * modeMulB - outWB) * gMix;
@@ -993,7 +998,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           }
           if (vineHarvest > 0.04) {
             // September veraison & harvest: warm chartreuse rows + burgundy Pinot Noir grape accents
-            const hasGrape = isVineRow && nFine > 0.68 && ((nFine - 0.68) * 3.8 > bayer);
+            const hasGrape = isVineRow && nFine > 0.68 && (fineDither ? ((nFine - 0.68) * 3.8 > bayer) : nFine > 0.78);
             const tr = (hasGrape ? 124 : (isVineRow ? 176 : 164)) * lumaRef * modeMulR;
             const tg = (hasGrape ? 44 : (isVineRow ? 182 : 168)) * lumaRef * modeMulG;
             const tb = (hasGrape ? 92 : (isVineRow ? 54 : 68)) * lumaRef * modeMulB;
@@ -1006,7 +1011,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           if (vineGold > 0.04) {
             // Peak October Lake Zurich vineyard blaze: glowing gold & copper-amber rows
             const goldShift = nMeso * 0.7 + nFine * 0.3;
-            const isCopper = goldShift > 0.62 && ((goldShift - 0.62) * 3.2 > bayer);
+            const isCopper = goldShift > 0.62 && (fineDither ? ((goldShift - 0.62) * 3.2 > bayer) : goldShift > 0.72);
             const tr = (isVineRow ? (isCopper ? 204 : 234) : 178) * lumaRef * modeMulR;
             const tg = (isVineRow ? (isCopper ? 110 : 186) : 146) * lumaRef * modeMulG;
             const tb = (isVineRow ? (isCopper ? 22 : 24) : 58) * lumaRef * modeMulB;
@@ -1046,7 +1051,8 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             const mShiftY = ((wyWorld + mowCycle * 97) & 511) << 9;
             const parcelField = NOISE_MACRO[mShiftY | mShiftX] * 0.74 + nMeso * 0.26;
             const parcelEdge = (parcelField - 0.44) * 7.5;
-            if (parcelEdge > bayer) {
+            const parcelAlpha = fineDither ? (parcelEdge > bayer ? 1 : 0) : clamp01(parcelEdge);
+            if (parcelAlpha > 0) {
               // Crisp 1.8m-wide isometric hay-mowing swaths & subtle golden windrows
               const diag = wxWorld + wyWorld * 2;
               const isLightSwath = ((diag >> 4) & 1) === 0;
@@ -1054,7 +1060,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               const tr = (isHayWindrow ? 218 : (isLightSwath ? 186 : 148)) * lumaRef * modeMulR;
               const tg = (isHayWindrow ? 188 : (isLightSwath ? 198 : 172)) * lumaRef * modeMulG;
               const tb = (isHayWindrow ? 88 : (isLightSwath ? 82 : 68)) * lumaRef * modeMulB;
-              const mix = mowAmt * (isHayWindrow ? 0.56 : 0.42) * seasonModeAtten;
+              const mix = mowAmt * (isHayWindrow ? 0.56 : 0.42) * seasonModeAtten * parcelAlpha;
               outR += (tr - outR) * mix;
               outG += (tg - outG) * mix;
               outB += (tb - outB) * mix;
@@ -1076,8 +1082,10 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           // 5. Fallen autumn leaf litter specks on grass/lawns during leaf-fall
           if (leafFall > 0.15 && cls === SURF_GRASS) {
             const litterField = nCrown * 0.55 + nFine * 0.45;
-            if (litterField > 0.64 && ((litterField - 0.64) * 5.2 > bayer)) {
-              const lMix = leafFall * 0.52 * seasonModeAtten;
+            const litterRamp = (litterField - 0.64) * 5.2;
+            const litterAlpha = fineDither ? (litterRamp > bayer ? 1 : 0) : clamp01(litterRamp * 0.7);
+            if (litterField > 0.64 && litterAlpha > 0) {
+              const lMix = leafFall * 0.52 * seasonModeAtten * litterAlpha;
               const isRust = nMeso > 0.5;
               const lr = (isRust ? 186 : 216) * lumaRef * modeMulR;
               const lg = (isRust ? 96 : 152) * lumaRef * modeMulG;
@@ -1159,7 +1167,8 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               const thresh = 0.68 - waveStrength * 0.09;
               if (waveStrength > 0.08 && blossomField > thresh) {
                 const rimRamp = (blossomField - thresh) * 14.0;
-                if (rimRamp > bayer) {
+                const rimAlpha = fineDither ? (rimRamp > bayer ? 1 : 0) : clamp01(rimRamp);
+                if (rimAlpha > 0) {
                   const petalVal = lumaRef + (nFine - 0.5) * 0.26;
                   let pr; let pg; let pb;
                   if (bType === 1) {
@@ -1179,7 +1188,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
                     else { pr = 244; pg = 143; pb = 182; }
                   }
                   const bScale = Math.min(1.06, 0.78 + lumaRef * 0.24);
-                  const bMix = waveStrength * (isNight ? 0.58 : (isSunset ? 0.80 : 0.92));
+                  const bMix = waveStrength * rimAlpha * (isNight ? 0.58 : (isSunset ? 0.80 : 0.92));
                   outR += (pr * bScale * modeMulR - outR) * bMix;
                   outG += (pg * bScale * modeMulG - outG) * bMix;
                   outB += (pb * bScale * modeMulB - outB) * bMix;
@@ -1210,10 +1219,20 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               const idx0 = Math.floor(hPos);
               const idx1 = idx0 < 3 ? idx0 + 1 : 3;
               const frac = hPos - idx0;
-              const pal = frac > bayer ? AUTUMN_CANOPY_PALETTE[idx1] : AUTUMN_CANOPY_PALETTE[idx0];
-              const tr = pal[0] * lumaRef * modeMulR;
-              const tg = pal[1] * lumaRef * modeMulG;
-              const tb = pal[2] * lumaRef * modeMulB;
+              let pr0; let pg0; let pb0;
+              if (fineDither) {
+                const pal = frac > bayer ? AUTUMN_CANOPY_PALETTE[idx1] : AUTUMN_CANOPY_PALETTE[idx0];
+                pr0 = pal[0]; pg0 = pal[1]; pb0 = pal[2];
+              } else {
+                const p0 = AUTUMN_CANOPY_PALETTE[idx0];
+                const p1 = AUTUMN_CANOPY_PALETTE[idx1];
+                pr0 = p0[0] + (p1[0] - p0[0]) * frac;
+                pg0 = p0[1] + (p1[1] - p0[1]) * frac;
+                pb0 = p0[2] + (p1[2] - p0[2]) * frac;
+              }
+              const tr = pr0 * lumaRef * modeMulR;
+              const tg = pg0 * lumaRef * modeMulG;
+              const tb = pb0 * lumaRef * modeMulB;
               const pMix = autumnPeak * (cls === SURF_BLOSSOM ? 0.92 : 0.78) * seasonModeAtten;
               outR += (tr - outR) * pMix;
               outG += (tg - outG) * pMix;
@@ -1230,7 +1249,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             if (speciesBare > 0.04) {
               // Subtle twig-lattice contrast via fine noise + Bayer dither so bare crowns read as branches
               const twigPattern = nMeso * 0.65 + nFine * 0.35;
-              const isDarkBranch = twigPattern < 0.42 && ((0.42 - twigPattern) * 3.0 > bayer);
+              const isDarkBranch = twigPattern < 0.42 && (fineDither ? ((0.42 - twigPattern) * 3.0 > bayer) : twigPattern < 0.30);
               const twigShade = (lumaRef < 0.55 ? 0.84 : 1.0) * (isDarkBranch ? 0.80 : 1.04);
               // Hold a hint of dry russet-umber on late-autumn oaks
               const russetHint = (isOak && leafFall > 0.2) ? leafFall * 22 : 0;
@@ -1259,11 +1278,15 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           outG = outG * (damp + wetness * 0.02);
           outB = outB * (damp + wetness * 0.08);
           // Crisp Bayer-dithered wet-asphalt sheen on lighter road pixels
-          if (lumaRef > 0.58 && nFine > 0.54 && ((nFine - 0.54) * 2.8 > bayer)) {
-            const glintMix = wetness * (isNight ? 0.20 : 0.26);
-            outR += (166 * modeMulR - outR) * glintMix;
-            outG += (188 * modeMulG - outG) * glintMix;
-            outB += (216 * modeMulB - outB) * glintMix;
+          if (lumaRef > 0.58 && nFine > 0.54) {
+            const glintRamp = (nFine - 0.54) * 2.8;
+            const glintAlpha = fineDither ? (glintRamp > bayer ? 1 : 0) : clamp01(glintRamp * 0.65);
+            if (glintAlpha > 0) {
+              const glintMix = wetness * glintAlpha * (isNight ? 0.20 : 0.26);
+              outR += (166 * modeMulR - outR) * glintMix;
+              outG += (188 * modeMulG - outG) * glintMix;
+              outB += (216 * modeMulB - outB) * glintMix;
+            }
           }
           modified = true;
         } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
@@ -1307,23 +1330,26 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             modified = true;
           }
         } else if (cov <= 0.45) {
-          // Light frost rime & early/melting snow patches
+          // Light frost rime & early/melting snow patches — smooth organic transitions
+          // (no binary 50% checkerboard polka dots across meadows/roofs!)
           const frostAmt = Math.min(1, localCov / 0.45);
           if (cls === SURF_GRASS || cls === SURF_MEADOW || cls === SURF_VINEYARD) {
-            const patchEdge = (localCov - 0.08) * 3.8;
-            if (patchEdge > bayer * 0.85) {
+            const patchMask = smoothstep(0.06, 0.28, localCov);
+            if (patchMask > 0.02) {
+              const ditherEdge = fineDither ? (0.88 + (patchMask > bayer ? 0.12 : -0.06)) : 1.0;
               sr = (190 + tL * 48) * modeMulR;
               sg = (202 + tL * 40) * modeMulG;
               sb = (216 + tL * 28) * modeMulB;
-              sMix = (0.10 + frostAmt * 0.36) * (0.62 + tL * 0.42);
+              sMix = (0.10 + frostAmt * 0.36) * (0.62 + tL * 0.42) * patchMask * ditherEdge;
             }
           } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-            const patchEdge = (localCov - 0.10) * 3.4;
-            if (patchEdge > bayer * 0.9) {
+            const patchMask = smoothstep(0.08, 0.30, localCov);
+            if (patchMask > 0.02) {
+              const ditherEdge = fineDither ? (0.90 + (patchMask > bayer ? 0.10 : -0.05)) : 1.0;
               sr = (212 + tL * 32) * modeMulR;
               sg = (214 + tL * 30) * modeMulG;
               sb = (220 + tL * 26) * modeMulB;
-              sMix = (0.08 + frostAmt * 0.28) * (0.58 + tL * 0.48);
+              sMix = (0.08 + frostAmt * 0.28) * (0.58 + tL * 0.48) * patchMask * ditherEdge;
             }
           } else if (cls === SURF_ROAD) {
             sr = (156 + tL * 38) * modeMulR;
@@ -1343,31 +1369,34 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
         } else {
           // Deep alpine winter snow with organic melting pockets where localCov dips
           const snowRamp = (localCov - 0.16) * 2.8;
-          const patchPasses = localCov > 0.52 || snowRamp > bayer;
-          if (patchPasses) {
+          const patchAlpha = localCov > 0.52
+            ? 1.0
+            : (fineDither ? (snowRamp > bayer ? 1.0 : 0.0) : clamp01(snowRamp));
+          if (patchAlpha > 0.02) {
             if (cls === SURF_GRASS || cls === SURF_MEADOW || cls === SURF_VINEYARD) {
               sr = (192 + tL * 46) * modeMulR;
               sg = (204 + tL * 38) * modeMulG;
               sb = (218 + tL * 26) * modeMulB;
-              sMix = Math.min(0.82, localCov * 1.06) * (0.70 + tL * 0.36);
+              sMix = Math.min(0.82, localCov * 1.06) * (0.70 + tL * 0.36) * patchAlpha;
             } else if (cls === SURF_ROAD) {
               // Plowed & salted Swiss winter street: dark wet asphalt with light edge slush
               sr = (158 + tL * 42) * modeMulR;
               sg = (166 + tL * 42) * modeMulG;
               sb = (178 + tL * 40) * modeMulB;
-              sMix = Math.min(0.32, localCov * 0.38) * (0.52 + tL * 0.56);
+              sMix = Math.min(0.32, localCov * 0.38) * (0.52 + tL * 0.56) * patchAlpha;
             } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
               sr = (216 + tL * 28) * modeMulR;
               sg = (214 + tL * 28) * modeMulG;
               sb = (208 + tL * 30) * modeMulB;
-              sMix = Math.min(0.72, localCov * 0.88) * (0.55 + tL * 0.50);
+              sMix = Math.min(0.72, localCov * 0.88) * (0.55 + tL * 0.50) * patchAlpha;
             } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
               const crownCap = (lumaRef - 0.56) / 0.25;
-              if (crownCap > bayer) {
+              const crownAlpha = fineDither ? (crownCap > bayer ? 1.0 : 0.0) : clamp01(crownCap);
+              if (crownAlpha > 0.02) {
                 sr = (194 + tL * 46) * modeMulR;
                 sg = (206 + tL * 38) * modeMulG;
                 sb = (218 + tL * 28) * modeMulB;
-                sMix = Math.min(0.58, localCov * 0.74);
+                sMix = Math.min(0.58, localCov * 0.74) * patchAlpha * crownAlpha;
               }
             }
           }
@@ -1715,7 +1744,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
         bitmap = await createImageBitmap(srcImg, {
           resizeWidth: w,
           resizeHeight: h,
-          resizeQuality: 'low',
+          resizeQuality: 'high',
         });
         drawSrc = bitmap;
       }
@@ -1725,7 +1754,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
       const gctx = c.getContext('2d', { willReadFrequently: true });
       if (gctx) {
         gctx.imageSmoothingEnabled = true;
-        if ('imageSmoothingQuality' in gctx) gctx.imageSmoothingQuality = 'low';
+        if ('imageSmoothingQuality' in gctx) gctx.imageSmoothingQuality = 'high';
         gctx.drawImage(drawSrc, 0, 0, w, h);
         const imgData = gctx.getImageData(0, 0, w, h);
         if (ovBaseCache.size >= OV_BASE_CACHE_MAX) {
@@ -1957,16 +1986,20 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
         ovW = Math.max(1, Math.round(srcW * ovScale));
         ovH = Math.max(1, Math.round(srcH * ovScale));
       }
-      const ovC = makeCanvas(ovW, ovH);
-      ovC.width = ovW;
-      ovC.height = ovH;
-      const ovCtx = ovC.getContext('2d', { willReadFrequently: true });
-      if (ovCtx) {
-        ovCtx.imageSmoothingEnabled = true;
-        if ('imageSmoothingQuality' in ovCtx) ovCtx.imageSmoothingQuality = 'low';
-        ovCtx.drawImage(sampleCanvas, 0, 0, ovW, ovH);
-        const ovData = ovCtx.getImageData(0, 0, ovW, ovH);
-        ovBaseCache.set('ov:day', { w: ovW, h: ovH, data: new Uint8ClampedArray(ovData.data) });
+      if (ovW === w && ovH === h && rgba && rgba.length >= w * h * 4) {
+        ovBaseCache.set('ov:day', { w: ovW, h: ovH, data: new Uint8ClampedArray(rgba) });
+      } else {
+        const ovC = makeCanvas(ovW, ovH);
+        ovC.width = ovW;
+        ovC.height = ovH;
+        const ovCtx = ovC.getContext('2d', { willReadFrequently: true });
+        if (ovCtx) {
+          ovCtx.imageSmoothingEnabled = true;
+          if ('imageSmoothingQuality' in ovCtx) ovCtx.imageSmoothingQuality = 'high';
+          ovCtx.drawImage(sampleCanvas, 0, 0, ovW, ovH);
+          const ovData = ovCtx.getImageData(0, 0, ovW, ovH);
+          ovBaseCache.set('ov:day', { w: ovW, h: ovH, data: new Uint8ClampedArray(ovData.data) });
+        }
       }
     }
     return true;
@@ -2091,7 +2124,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     } else {
       if (w !== srcW || h !== srcH) {
         gctx.imageSmoothingEnabled = true;
-        if ('imageSmoothingQuality' in gctx) gctx.imageSmoothingQuality = 'low';
+        if ('imageSmoothingQuality' in gctx) gctx.imageSmoothingQuality = 'high';
       }
       gctx.drawImage(srcImg, 0, 0, w, h);
       imgData = gctx.getImageData(0, 0, w, h);
