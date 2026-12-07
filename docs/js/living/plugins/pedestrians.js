@@ -161,13 +161,22 @@ export function createPedestriansPlugin() {
     },
 
     getDrawables(cam, ctx) {
-      if ((!pedSim && !citizenSim) || ctx.s < 0.35) {
+      const camDpr = (cam && typeof cam.dpr === 'number' && cam.dpr > 0)
+        ? cam.dpr
+        : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+      const cssZoom = (cam && typeof cam.scale === 'number' && cam.scale > 0)
+        ? (cam.scale / camDpr)
+        : (ctx.s / Math.max(0.1, ctx.wScale || 1));
+      if ((!pedSim && !citizenSim) || cssZoom < 0.25) {
         counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: 0 };
         cachedInspectables = [];
         return [];
       }
 
       const { worldW, worldH, wScale, tSec, mode, depthMgr } = ctx;
+      const isMoving = !!(cam && cam.moving);
+      const buildInspectables = !isMoving && cssZoom >= 0.35;
+      const useDepthMask = !isMoving || ctx.fixedAnimTime !== null;
       const pedItems = pedSim ? pedSim.getDrawablePedestrians(worldW, worldH, wScale, cam, depthMgr) : [];
       const citizenItems = citizenSim
         ? citizenSim.getDrawableCitizens(worldW, worldH, wScale, cam, depthMgr, ctx.weather || null)
@@ -187,38 +196,40 @@ export function createPedestriansPlugin() {
           counts.roadPeds++;
         }
 
-        const isInhab = !!pItem.inhabitantName;
-        inspectables.push({
-          kind: 'pedestrian',
-          id: pItem.id,
-          inhabitantId: pItem.inhabitantId || null,
-          wx: pItem.pos.wx,
-          wy: pItem.pos.wy,
-          radiusCss: 8,
-          title: isInhab ? pItem.inhabitantName : (pItem.tripLabel || 'Villager · Kilchberg'),
-          sub: isInhab
-            ? `${pItem.inhabitantRole || 'Kilchberg Resident'} · ${pItem.activityLabel || pItem.state.replace(/_/g, ' ')}`
-            : `Purposeful Footpath Trip · ${pItem.state.replace(/_/g, ' ')}`,
-          specs: isInhab
-            ? [
-                ['Resident', pItem.inhabitantName],
-                ['Home', pItem.homeLabel || pItem.originName || 'Kilchberg'],
-                ['Activity', pItem.activityLabel || 'Walking'],
-                ['Destination', pItem.destName || 'Kilchberg'],
-              ]
-            : [
-                ['Origin', pItem.originName || 'Kilchberg'],
-                ['Destination', pItem.destName || 'Kilchberg'],
-                ['Role', pItem.role.replace(/_/g, ' ')],
-                ['Status', pItem.state.replace(/_/g, ' ')],
-              ],
-        });
+        if (buildInspectables) {
+          const isInhab = !!pItem.inhabitantName;
+          inspectables.push({
+            kind: 'pedestrian',
+            id: pItem.id,
+            inhabitantId: pItem.inhabitantId || null,
+            wx: pItem.pos.wx,
+            wy: pItem.pos.wy,
+            radiusCss: 8,
+            title: isInhab ? pItem.inhabitantName : (pItem.tripLabel || 'Villager · Kilchberg'),
+            sub: isInhab
+              ? `${pItem.inhabitantRole || 'Kilchberg Resident'} · ${pItem.activityLabel || pItem.state.replace(/_/g, ' ')}`
+              : `Purposeful Footpath Trip · ${pItem.state.replace(/_/g, ' ')}`,
+            specs: isInhab
+              ? [
+                  ['Resident', pItem.inhabitantName],
+                  ['Home', pItem.homeLabel || pItem.originName || 'Kilchberg'],
+                  ['Activity', pItem.activityLabel || 'Walking'],
+                  ['Destination', pItem.destName || 'Kilchberg'],
+                ]
+              : [
+                  ['Origin', pItem.originName || 'Kilchberg'],
+                  ['Destination', pItem.destName || 'Kilchberg'],
+                  ['Role', pItem.role.replace(/_/g, ' ')],
+                  ['Status', pItem.state.replace(/_/g, ' ')],
+                ],
+          });
+        }
 
         const bounds = pItem.bounds || { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
         drawables.push({
           layer: 'ground_y',
           sortY: pItem.pos.wy,
-          depthMasked: !isInRailUnderpass(pItem.pos.wx, pItem.pos.wy, worldW, worldH),
+          depthMasked: useDepthMask && !isInRailUnderpass(pItem.pos.wx, pItem.pos.wy, worldW, worldH),
           wx: pItem.pos.wx,
           wy: pItem.pos.wy,
           bounds,
@@ -234,33 +245,35 @@ export function createPedestriansPlugin() {
         const cItem = citizenItems[i];
         counts.roadPeds++;
 
-        inspectables.push({
-          kind: 'citizen',
-          id: cItem.id,
-          citizenId: cItem.citizenId,
-          inhabitantId: cItem.inhabitantId,
-          label: cItem.inhabitantName,
-          role: cItem.inhabitantRole,
-          activity: cItem.activity,
-          wx: cItem.pos.wx,
-          wy: cItem.pos.wy,
-          radiusCss: 8,
-          title: cItem.inhabitantName,
-          sub: `${cItem.inhabitantRole} · ${cItem.activityLabel}`,
-          specs: [
-            ['Citizen', cItem.inhabitantName],
-            ['Role', cItem.inhabitantRole],
-            ['Home', cItem.homeLabel || cItem.originName || 'Kilchberg'],
-            ['Activity', cItem.activityLabel || 'Walking'],
-            ['Destination', cItem.destName || 'Kilchberg'],
-          ],
-        });
+        if (buildInspectables) {
+          inspectables.push({
+            kind: 'citizen',
+            id: cItem.id,
+            citizenId: cItem.citizenId,
+            inhabitantId: cItem.inhabitantId,
+            label: cItem.inhabitantName,
+            role: cItem.inhabitantRole,
+            activity: cItem.activity,
+            wx: cItem.pos.wx,
+            wy: cItem.pos.wy,
+            radiusCss: 8,
+            title: cItem.inhabitantName,
+            sub: `${cItem.inhabitantRole} · ${cItem.activityLabel}`,
+            specs: [
+              ['Citizen', cItem.inhabitantName],
+              ['Role', cItem.inhabitantRole],
+              ['Home', cItem.homeLabel || cItem.originName || 'Kilchberg'],
+              ['Activity', cItem.activityLabel || 'Walking'],
+              ['Destination', cItem.destName || 'Kilchberg'],
+            ],
+          });
+        }
 
         const bounds = cItem.bounds || { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
         drawables.push({
           layer: 'ground_y',
           sortY: cItem.pos.wy,
-          depthMasked: !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
+          depthMasked: useDepthMask && !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
           wx: cItem.pos.wx,
           wy: cItem.pos.wy,
           bounds,

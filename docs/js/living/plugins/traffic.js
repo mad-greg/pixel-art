@@ -465,6 +465,23 @@ export function createTrafficPlugin() {
 
       const { worldW, worldH, wScale, tSec, mode, isNight, isSunset, s, depthMgr } = ctx;
       const hasDepth = !!(depthMgr && depthMgr.hasDepthMap && depthMgr.hasDepthMap());
+      const camDpr = (cam && typeof cam.dpr === 'number' && cam.dpr > 0)
+        ? cam.dpr
+        : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+      const cssZoom = (cam && typeof cam.scale === 'number' && cam.scale > 0)
+        ? (cam.scale / camDpr)
+        : (s / Math.max(0.1, wScale || 1));
+      const useLodMarkers = cssZoom < 0.25;
+      const isMoving = !!(cam && cam.moving);
+      const buildInspectables = !isMoving && cssZoom >= 0.35;
+      const useDepthMask = !isMoving || ctx.fixedAnimTime !== null;
+      const canCull = !!(cam && typeof cam.scale === 'number' && cam.width > 0 && cam.height > 0);
+      const isOffscreen = (wx, wy, padPx) => {
+        if (!canCull) return false;
+        const sx = wx * cam.scale + cam.offsetX;
+        const sy = wy * cam.scale + cam.offsetY;
+        return sx < -padPx || sx > cam.width + padPx || sy < -padPx || sy > cam.height + padPx;
+      };
       const drawables = [];
       const inspectables = [];
       counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
@@ -483,25 +500,28 @@ export function createTrafficPlugin() {
         const bItem = veh.buses[i];
         if (!hasDepth && bItem.pos.occ) continue;
         counts.buses++;
-        const routeNum = bItem.routeNum || '161';
-        const roadLabel = formatRoadName(bItem.roadId || bItem.id);
-        inspectables.push({
-          kind: 'bus',
-          id: bItem.id,
-          wx: bItem.pos.wx,
-          wy: bItem.pos.wy,
-          radiusCss: 14,
-          title: bItem.tripLabel || `ZVV Bus ${routeNum} · ${roadLabel}`,
-          sub: bItem.isDwelling ? 'Dwelling at bus stop (boarding & alighting)' : `In service along ${roadLabel}`,
-          specs: [
-            ['Line', `ZVV ${routeNum}`],
-            ['Status', bItem.isDwelling ? 'Stop Dwell' : (bItem.signals && bItem.signals.braking ? 'Braking' : 'Cruising')],
-            ['Vehicle', bItem.type === 'bus_artic' ? 'Articulated 19 m' : 'Standard 12 m'],
-            ['Speed', `${Math.round((bItem.speedRatio || 0) * 42)} km/h`],
-          ],
-        });
+        if (isOffscreen(bItem.pos.wx, bItem.pos.wy, 120 * camDpr)) continue;
+        if (buildInspectables) {
+          const routeNum = bItem.routeNum || '161';
+          const roadLabel = formatRoadName(bItem.roadId || bItem.id);
+          inspectables.push({
+            kind: 'bus',
+            id: bItem.id,
+            wx: bItem.pos.wx,
+            wy: bItem.pos.wy,
+            radiusCss: 14,
+            title: bItem.tripLabel || `ZVV Bus ${routeNum} · ${roadLabel}`,
+            sub: bItem.isDwelling ? 'Dwelling at bus stop (boarding & alighting)' : `In service along ${roadLabel}`,
+            specs: [
+              ['Line', `ZVV ${routeNum}`],
+              ['Status', bItem.isDwelling ? 'Stop Dwell' : (bItem.signals && bItem.signals.braking ? 'Braking' : 'Cruising')],
+              ['Vehicle', bItem.type === 'bus_artic' ? 'Articulated 19 m' : 'Standard 12 m'],
+              ['Speed', `${Math.round((bItem.speedRatio || 0) * 42)} km/h`],
+            ],
+          });
+        }
 
-        if (s < 0.35) {
+        if (useLodMarkers) {
           // Lightweight Fit-zoom LOD marker (avoids ~90 offscreen depthMasked readbacks at s < 0.35)
           const isArtic = bItem.type === 'bus_artic';
           const busSortY = (bItem.type === 'bus_artic' && bItem.pFront && bItem.pRear)
@@ -558,7 +578,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: busSortY,
-            depthMasked: !busInUnderpass,
+            depthMasked: useDepthMask && !busInUnderpass,
             wx: bItem.pos.wx,
             wy: bItem.pos.wy,
             bounds,
@@ -611,44 +631,46 @@ export function createTrafficPlugin() {
         const isMotorway = cItem.corridor === 'a3_motorway' || !!(cItem.id && cItem.id.includes('motorway'));
         const isTruck = cItem.vehicleClass === 'truck' || cItem.type === 'truck';
         const isVan = cItem.vehicleClass === 'van' || cItem.type === 'van' || !!sig.isDeliveryStop;
-        const isSeestrasseTransit = !!(cItem.isRegionalTransit && cItem.corridor === 'seestrasse');
-        const roadLabel = formatRoadName(cItem.roadId || (isMotorway ? 'a3_motorway' : 'seestrasse'));
-        const speedKmh = typeof sig.speedKmh === 'number' ? Math.round(sig.speedKmh) : Math.round((sig.speedRatio || 0) * 50);
+        if (buildInspectables) {
+          const isSeestrasseTransit = !!(cItem.isRegionalTransit && cItem.corridor === 'seestrasse');
+          const roadLabel = formatRoadName(cItem.roadId || (isMotorway ? 'a3_motorway' : 'seestrasse'));
+          const speedKmh = typeof sig.speedKmh === 'number' ? Math.round(sig.speedKmh) : Math.round((sig.speedRatio || 0) * 50);
 
-        let defaultTitle;
-        let vehicleTypeLabel;
-        if (isMotorway) {
-          defaultTitle = isTruck ? 'A3 Motorway Truck' : (isVan ? 'A3 Motorway Van' : 'A3 Motorway Car');
-          vehicleTypeLabel = isTruck ? 'Heavy Truck (LKW)' : (isVan ? 'Delivery Van' : 'Highway Passenger Car');
-        } else if (isSeestrasseTransit) {
-          defaultTitle = isVan ? 'Seestrasse Transit Van' : 'Seestrasse Transit Car';
-          vehicleTypeLabel = isVan ? 'Regional Delivery Van' : 'Regional Transit Car';
-        } else {
-          defaultTitle = `Local Traffic · ${roadLabel}`;
-          vehicleTypeLabel = isVan ? 'Delivery Van' : 'Passenger Vehicle';
+          let defaultTitle;
+          let vehicleTypeLabel;
+          if (isMotorway) {
+            defaultTitle = isTruck ? 'A3 Motorway Truck' : (isVan ? 'A3 Motorway Van' : 'A3 Motorway Car');
+            vehicleTypeLabel = isTruck ? 'Heavy Truck (LKW)' : (isVan ? 'Delivery Van' : 'Highway Passenger Car');
+          } else if (isSeestrasseTransit) {
+            defaultTitle = isVan ? 'Seestrasse Transit Van' : 'Seestrasse Transit Car';
+            vehicleTypeLabel = isVan ? 'Regional Delivery Van' : 'Regional Transit Car';
+          } else {
+            defaultTitle = `Local Traffic · ${roadLabel}`;
+            vehicleTypeLabel = isVan ? 'Delivery Van' : 'Passenger Vehicle';
+          }
+
+          inspectables.push({
+            kind: 'car',
+            id: cItem.id,
+            wx: cItem.pos.wx,
+            wy: cItem.pos.wy,
+            radiusCss: isTruck ? 13 : 10,
+            title: cItem.tripLabel || defaultTitle,
+            sub: sig.isDeliveryStop
+              ? 'Curbside delivery pause (hazard flashers)'
+              : (sig.overtaking
+                ? 'Overtaking cyclist (safe clearance + indicator)'
+                : (sig.braking ? 'Braking / yielding to traffic or zebra crossing' : `En route along ${isMotorway ? 'A3 Motorway' : roadLabel}`)),
+            specs: [
+              ['Type', vehicleTypeLabel],
+              ['Status', sig.isDeliveryStop ? 'Delivery Stop' : (sig.overtaking ? 'Overtaking Cyclist' : (sig.braking ? 'Yielding / Braking' : 'Cruising'))],
+              ['Speed', `${speedKmh} km/h`],
+              ['Corridor', isMotorway ? 'A3 Motorway' : roadLabel],
+            ],
+          });
         }
 
-        inspectables.push({
-          kind: 'car',
-          id: cItem.id,
-          wx: cItem.pos.wx,
-          wy: cItem.pos.wy,
-          radiusCss: isTruck ? 13 : 10,
-          title: cItem.tripLabel || defaultTitle,
-          sub: sig.isDeliveryStop
-            ? 'Curbside delivery pause (hazard flashers)'
-            : (sig.overtaking
-              ? 'Overtaking cyclist (safe clearance + indicator)'
-              : (sig.braking ? 'Braking / yielding to traffic or zebra crossing' : `En route along ${isMotorway ? 'A3 Motorway' : roadLabel}`)),
-          specs: [
-            ['Type', vehicleTypeLabel],
-            ['Status', sig.isDeliveryStop ? 'Delivery Stop' : (sig.overtaking ? 'Overtaking Cyclist' : (sig.braking ? 'Yielding / Braking' : 'Cruising'))],
-            ['Speed', `${speedKmh} km/h`],
-            ['Corridor', isMotorway ? 'A3 Motorway' : roadLabel],
-          ],
-        });
-
-        if (s < 0.35) {
+        if (useLodMarkers) {
           // Lightweight Fit-zoom LOD marker (skips offscreen depthMasked readbacks at s < 0.35)
           const col = isTruck
             ? TRUCK_LIVERIES[Math.abs(cItem.colorIdx || 0) % TRUCK_LIVERIES.length].box
@@ -695,7 +717,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cItem.pos.wy,
-            depthMasked: !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
+            depthMasked: useDepthMask && !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
             wx: cItem.pos.wx,
             wy: cItem.pos.wy,
             bounds,
@@ -729,26 +751,29 @@ export function createTrafficPlugin() {
       }
 
       // 3. Grade-aware Cyclists & Fallback Crosswalk Walkers (extraVertPx = 2.0)
-      if (s >= 0.35) {
+      if (!useLodMarkers) {
         for (let i = 0; i < veh.cyclists.length; i++) {
           const cycItem = veh.cyclists[i];
           if (!hasDepth && cycItem.pos.occ) continue;
           counts.cyclists++;
-          inspectables.push({
-            kind: 'cyclist',
-            id: cycItem.id,
-            wx: cycItem.pos.wx,
-            wy: cycItem.pos.wy,
-            radiusCss: 9,
-            title: 'Cyclist · Kilchberg Corridor',
-            sub: 'Grade-aware pace rider on Kilchberg road network',
-            specs: [
-              ['Mode', 'Bicycle'],
-              ['Status', 'Active Ride'],
-              ['Route', 'Seestrasse / Dorfstrasse'],
-              ['Priority', 'Yields at stops & crossings'],
-            ],
-          });
+          if (isOffscreen(cycItem.pos.wx, cycItem.pos.wy, 48 * camDpr)) continue;
+          if (buildInspectables) {
+            inspectables.push({
+              kind: 'cyclist',
+              id: cycItem.id,
+              wx: cycItem.pos.wx,
+              wy: cycItem.pos.wy,
+              radiusCss: 9,
+              title: 'Cyclist · Kilchberg Corridor',
+              sub: 'Grade-aware pace rider on Kilchberg road network',
+              specs: [
+                ['Mode', 'Bicycle'],
+                ['Status', 'Active Ride'],
+                ['Route', 'Seestrasse / Dorfstrasse'],
+                ['Priority', 'Yields at stops & crossings'],
+              ],
+            });
+          }
 
           const bounds = {
             ex: (isNight ? 14 : 7) * wScale,
@@ -759,7 +784,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cycItem.pos.wy,
-            depthMasked: !isInRailUnderpass(cycItem.pos.wx, cycItem.pos.wy, worldW, worldH),
+            depthMasked: useDepthMask && !isInRailUnderpass(cycItem.pos.wx, cycItem.pos.wy, worldW, worldH),
             wx: cycItem.pos.wx,
             wy: cycItem.pos.wy,
             bounds,
@@ -780,7 +805,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cwW.pos.wy,
-            depthMasked: !isInRailUnderpass(cwW.pos.wx, cwW.pos.wy, worldW, worldH),
+            depthMasked: useDepthMask && !isInRailUnderpass(cwW.pos.wx, cwW.pos.wy, worldW, worldH),
             wx: cwW.pos.wx,
             wy: cwW.pos.wy,
             bounds: { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
@@ -813,25 +838,28 @@ export function createTrafficPlugin() {
         if (!hasDepth && pv.pos.occ) continue;
         counts.postal++;
         counts.cars++;
-        inspectables.push({
-          kind: 'postal',
-          id: pv.id,
-          wx: pv.pos.wx,
-          wy: pv.pos.wy,
-          radiusCss: 12,
-          title: pv.tripLabel || `Die Post Paketwagen · ${pv.sector}`,
-          sub: pv.isDwelling
-            ? `Parcel delivery stop at ${pv.currentStop}`
-            : `En route to ${pv.nextStop} (${pv.sector})`,
-          specs: [
-            ['Operator', 'Die Post · Filiale 8802'],
-            ['Vehicle', 'Parcel Van (Paketwagen)'],
-            ['Sector', pv.sector || 'Kilchberg'],
-            ['Status', pv.isDwelling ? 'Parcel Delivery Dwell' : 'On Delivery Round'],
-          ],
-        });
+        if (isOffscreen(pv.pos.wx, pv.pos.wy, 72 * camDpr)) continue;
+        if (buildInspectables) {
+          inspectables.push({
+            kind: 'postal',
+            id: pv.id,
+            wx: pv.pos.wx,
+            wy: pv.pos.wy,
+            radiusCss: 12,
+            title: pv.tripLabel || `Die Post Paketwagen · ${pv.sector}`,
+            sub: pv.isDwelling
+              ? `Parcel delivery stop at ${pv.currentStop}`
+              : `En route to ${pv.nextStop} (${pv.sector})`,
+            specs: [
+              ['Operator', 'Die Post · Filiale 8802'],
+              ['Vehicle', 'Parcel Van (Paketwagen)'],
+              ['Sector', pv.sector || 'Kilchberg'],
+              ['Status', pv.isDwelling ? 'Parcel Delivery Dwell' : 'On Delivery Round'],
+            ],
+          });
+        }
 
-        if (s < 0.35) {
+        if (useLodMarkers) {
           drawables.push({
             layer: 'ground_y',
             sortY: pv.pos.wy,
@@ -854,7 +882,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: pv.pos.wy,
-            depthMasked: !isInRailUnderpass(pv.pos.wx, pv.pos.wy, worldW, worldH),
+            depthMasked: useDepthMask && !isInRailUnderpass(pv.pos.wx, pv.pos.wy, worldW, worldH),
             wx: pv.pos.wx,
             wy: pv.pos.wy,
             bounds: {
@@ -876,25 +904,28 @@ export function createTrafficPlugin() {
         const ps = postalScooters[i];
         if (!hasDepth && ps.pos.occ) continue;
         counts.postal++;
-        inspectables.push({
-          kind: 'postal',
-          id: ps.id,
-          wx: ps.pos.wx,
-          wy: ps.pos.wy,
-          radiusCss: 11,
-          title: ps.tripLabel || `Die Post E-Scooter · ${ps.sector}`,
-          sub: ps.isDwelling
-            ? `Mailbox delivery stop at ${ps.currentStop}`
-            : `Next mailbox cluster: ${ps.nextStop}`,
-          specs: [
-            ['Operator', 'Die Post · Filiale 8802'],
-            ['Vehicle', 'KYBURZ DXP E-Scooter'],
-            ['Sector', ps.sector || 'Kilchberg'],
-            ['Status', ps.isDwelling ? 'Mailbox Dwell' : 'Letter Delivery Round'],
-          ],
-        });
+        if (isOffscreen(ps.pos.wx, ps.pos.wy, 48 * camDpr)) continue;
+        if (buildInspectables) {
+          inspectables.push({
+            kind: 'postal',
+            id: ps.id,
+            wx: ps.pos.wx,
+            wy: ps.pos.wy,
+            radiusCss: 11,
+            title: ps.tripLabel || `Die Post E-Scooter · ${ps.sector}`,
+            sub: ps.isDwelling
+              ? `Mailbox delivery stop at ${ps.currentStop}`
+              : `Next mailbox cluster: ${ps.nextStop}`,
+            specs: [
+              ['Operator', 'Die Post · Filiale 8802'],
+              ['Vehicle', 'KYBURZ DXP E-Scooter'],
+              ['Sector', ps.sector || 'Kilchberg'],
+              ['Status', ps.isDwelling ? 'Mailbox Dwell' : 'Letter Delivery Round'],
+            ],
+          });
+        }
 
-        if (s < 0.35) {
+        if (useLodMarkers) {
           drawables.push({
             layer: 'ground_y',
             sortY: ps.pos.wy,
@@ -912,7 +943,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: ps.pos.wy,
-            depthMasked: !isInRailUnderpass(ps.pos.wx, ps.pos.wy, worldW, worldH),
+            depthMasked: useDepthMask && !isInRailUnderpass(ps.pos.wx, ps.pos.wy, worldW, worldH),
             wx: ps.pos.wx,
             wy: ps.pos.wy,
             bounds: { ex: 8 * wScale, eyUp: 11 * wScale, eyDn: 5 * wScale },
@@ -931,23 +962,26 @@ export function createTrafficPlugin() {
         const cc = citizenCars[i];
         if (!hasDepth && cc.pos.occ) continue;
         counts.cars++;
-        inspectables.push({
-          kind: 'citizen',
-          id: cc.citizenId || cc.id,
-          citizenId: cc.citizenId || null,
-          wx: cc.pos.wx,
-          wy: cc.pos.wy,
-          radiusCss: 11,
-          title: cc.tripLabel || `${cc.name || 'Kilchberg Resident'} (Car)`,
-          sub: cc.signals && cc.signals.isDwelling ? 'Parked at destination' : 'Driving in Kilchberg',
-          specs: [
-            ['Driver', cc.name || 'Kilchberg Resident'],
-            ['Mode', 'Private Car'],
-            ['Status', cc.signals && cc.signals.isDwelling ? 'Parked' : 'En Route'],
-          ],
-        });
+        if (isOffscreen(cc.pos.wx, cc.pos.wy, 72 * camDpr)) continue;
+        if (buildInspectables) {
+          inspectables.push({
+            kind: 'citizen',
+            id: cc.citizenId || cc.id,
+            citizenId: cc.citizenId || null,
+            wx: cc.pos.wx,
+            wy: cc.pos.wy,
+            radiusCss: 11,
+            title: cc.tripLabel || `${cc.name || 'Kilchberg Resident'} (Car)`,
+            sub: cc.signals && cc.signals.isDwelling ? 'Parked at destination' : 'Driving in Kilchberg',
+            specs: [
+              ['Driver', cc.name || 'Kilchberg Resident'],
+              ['Mode', 'Private Car'],
+              ['Status', cc.signals && cc.signals.isDwelling ? 'Parked' : 'En Route'],
+            ],
+          });
+        }
 
-        if (s < 0.35) {
+        if (useLodMarkers) {
           const col = LOD_CAR_COLS[Math.abs(cc.colorIdx || 0) % LOD_CAR_COLS.length];
           drawables.push({
             layer: 'ground_y',
@@ -971,7 +1005,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cc.pos.wy,
-            depthMasked: !isInRailUnderpass(cc.pos.wx, cc.pos.wy, worldW, worldH),
+            depthMasked: useDepthMask && !isInRailUnderpass(cc.pos.wx, cc.pos.wy, worldW, worldH),
             wx: cc.pos.wx,
             wy: cc.pos.wy,
             bounds: {
@@ -988,31 +1022,34 @@ export function createTrafficPlugin() {
         }
       }
 
-      if (s >= 0.35) {
+      if (!useLodMarkers) {
         const citizenBikes = veh.citizenBikes || [];
         for (let i = 0; i < citizenBikes.length; i++) {
           const cb = citizenBikes[i];
           if (!hasDepth && cb.pos.occ) continue;
           counts.cyclists++;
-          inspectables.push({
-            kind: 'citizen',
-            id: cb.citizenId || cb.id,
-            citizenId: cb.citizenId || null,
-            wx: cb.pos.wx,
-            wy: cb.pos.wy,
-            radiusCss: 10,
-            title: cb.tripLabel || `${cb.name || 'Kilchberg Resident'} (Bicycle)`,
-            sub: 'Cycling in Kilchberg',
-            specs: [
-              ['Rider', cb.name || 'Kilchberg Resident'],
-              ['Mode', 'Bicycle'],
-              ['Status', 'Active Ride'],
-            ],
-          });
+          if (isOffscreen(cb.pos.wx, cb.pos.wy, 48 * camDpr)) continue;
+          if (buildInspectables) {
+            inspectables.push({
+              kind: 'citizen',
+              id: cb.citizenId || cb.id,
+              citizenId: cb.citizenId || null,
+              wx: cb.pos.wx,
+              wy: cb.pos.wy,
+              radiusCss: 10,
+              title: cb.tripLabel || `${cb.name || 'Kilchberg Resident'} (Bicycle)`,
+              sub: 'Cycling in Kilchberg',
+              specs: [
+                ['Rider', cb.name || 'Kilchberg Resident'],
+                ['Mode', 'Bicycle'],
+                ['Status', 'Active Ride'],
+              ],
+            });
+          }
           drawables.push({
             layer: 'ground_y',
             sortY: cb.pos.wy,
-            depthMasked: !isInRailUnderpass(cb.pos.wx, cb.pos.wy, worldW, worldH),
+            depthMasked: useDepthMask && !isInRailUnderpass(cb.pos.wx, cb.pos.wy, worldW, worldH),
             wx: cb.pos.wx,
             wy: cb.pos.wy,
             bounds: { ex: (isNight ? 14 : 7) * wScale, eyUp: 11 * wScale, eyDn: (isNight ? 9 : 4) * wScale },
