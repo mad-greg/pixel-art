@@ -640,10 +640,12 @@ export function createSurroundingsRenderer(_opts = {}) {
 
   const FIT_LRU_MAX = 12;
   const fitLru = new Map();
+  const paletteCache = new Map();
   const chunkCache = new Map();
   const emptyChunkKeys = new Set();
   const chunkCanvasPool = [];
   let chunkCacheKey = '';
+  let idleCtx = null;
 
   let lastSkipped = false;
   let lastDrawMs = 0;
@@ -651,6 +653,17 @@ export function createSurroundingsRenderer(_opts = {}) {
   let activeLod = 'skipped';
   let lastVisibleChunks = 0;
   let lastBuiltChunks = 0;
+  let lastPendingChunks = 0;
+
+  function getCachedPalette(m, wNorm, stateKey) {
+    let pal = paletteCache.get(stateKey);
+    if (!pal) {
+      pal = buildCartoPalette(m, wNorm);
+      if (paletteCache.size >= 16) paletteCache.clear();
+      paletteCache.set(stateKey, pal);
+    }
+    return pal;
+  }
 
   function acquireChunkCanvas() {
     if (chunkCanvasPool.length > 0) return chunkCanvasPool.pop();
@@ -665,12 +678,15 @@ export function createSurroundingsRenderer(_opts = {}) {
 
   function clearCaches() {
     fitLru.clear();
+    paletteCache.clear();
     for (const v of chunkCache.values()) {
       if (v && v.canvas) releaseChunkCanvas(v.canvas);
     }
     chunkCache.clear();
     emptyChunkKeys.clear();
     chunkCacheKey = '';
+    idleCtx = null;
+    lastPendingChunks = 0;
   }
 
   function sampleSdfM(u, v) {
@@ -1278,14 +1294,15 @@ export function createSurroundingsRenderer(_opts = {}) {
     return { empty: false, canvas };
   }
 
-  function drawLabels(ctx2d, ox, oy, ww, wh, sc, vw, vh, pal) {
-    if (sc > 0.36) return;
-    const pxSize = sc < 0.08 ? 2 : (sc < 0.18 ? 2 : 3);
+  function drawLabels(ctx2d, ox, oy, ww, wh, sc, cssScale, dpr, vw, vh, pal) {
+    if (cssScale > 0.36) return;
+    const basePx = cssScale < 0.18 ? 2 : 3;
+    const pxSize = Math.max(1, Math.round(basePx * dpr));
     for (let i = 0; i < MAP_LABELS.length; i++) {
       const lbl = MAP_LABELS[i];
       const sx = ox + lbl.u * ww * sc;
       const sy = oy + lbl.v * wh * sc;
-      if (sx < -220 || sx > vw + 220 || sy < -40 || sy > vh + 40) continue;
+      if (sx < -220 * dpr || sx > vw + 220 * dpr || sy < -40 * dpr || sy > vh + 40 * dpr) continue;
       drawPixelLabel(
         ctx2d,
         lbl.text,
@@ -1328,16 +1345,45 @@ export function createSurroundingsRenderer(_opts = {}) {
     return true;
   }
 
-  function idleBuild(_budgetMs = 8) {
-    return false;
+  function idleBuild(budgetMs = 8) {
+    if (!maskReady || !idleCtx || !idleCtx.queue || idleCtx.queue.length === 0) return false;
+    if (idleCtx.stateKey !== chunkCacheKey) {
+      idleCtx = null;
+      return false;
+    }
+    const tStart = typeof performance !== 'undefined' ? performance.now() : 0;
+    const limit = Math.max(1, Number.isFinite(budgetMs) ? budgetMs : 8);
+    const { lod, ww, wh, m, wNorm, stateKey, queue } = idleCtx;
+    const pal = getCachedPalette(m, wNorm, stateKey);
+    let builtAny = false;
+
+    while (queue.length > 0) {
+      const item = queue.shift();
+      if (!item || emptyChunkKeys.has(item.cKey) || chunkCache.has(item.cKey)) continue;
+      const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
+      const chunk = buildChunk(lod, item.cx, item.cy, ww, wh, pal);
+      if (chunk.empty) {
+        emptyChunkKeys.add(item.cKey);
+      } else {
+        lruSet(item.cKey, chunk);
+        builtAny = true;
+        lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - bt0) : 0;
+      }
+      if (typeof performance !== 'undefined' && (performance.now() - tStart) >= limit) {
+        break;
+      }
+    }
+    return builtAny;
   }
 
-  function draw(ctx2d, cam, viewW, viewH, worldW, worldH, mode, weatherSnap, _drawOpts = null) {
+  function draw(ctx2d, cam, viewW, viewH, worldW, worldH, mode, weatherSnap, drawOpts = null) {
     if (!ctx2d || !cam) return false;
 
     let ox = cam.offsetX;
     let oy = cam.offsetY;
     let sc = cam.scale;
+    const dpr = (cam.dpr && cam.dpr > 0) ? cam.dpr : 1;
+    const cssScale = sc / dpr;
     let vw = viewW;
     let vh = viewH;
     let ww = worldW;
@@ -1361,6 +1407,7 @@ export function createSurroundingsRenderer(_opts = {}) {
       lastSkipped = false;
       lastDrawMs = 0;
       activeLod = 'skipped';
+      lastPendingChunks = 0;
       return false;
     }
 
@@ -1378,6 +1425,7 @@ export function createSurroundingsRenderer(_opts = {}) {
       activeLod = 'skipped';
       lastVisibleChunks = 0;
       lastBuiltChunks = 0;
+      lastPendingChunks = 0;
       return false;
     }
 
@@ -1391,12 +1439,14 @@ export function createSurroundingsRenderer(_opts = {}) {
 
     lastVisibleChunks = 0;
     lastBuiltChunks = 0;
+    lastPendingChunks = 0;
 
     const prevSmooth = ctx2d.imageSmoothingEnabled;
     ctx2d.imageSmoothingEnabled = false;
-    let pal = null;
+    const pal = getCachedPalette(m, wNorm, stateKey);
 
-    if (sc < FIT_LOD_MAX_SCALE) {
+    // Gate Fit vs chunk LOD by CSS zoom so mobile dpr=2 at 0.1x uses the single cached fitCanvas
+    if (cssScale < FIT_LOD_MAX_SCALE) {
       activeLod = 'fit';
       const fitCanvas = ensureFitCanvas(m, wNorm);
       if (fitCanvas) {
@@ -1409,7 +1459,7 @@ export function createSurroundingsRenderer(_opts = {}) {
         );
       }
     } else {
-      const lod = sc >= 0.55 ? 'high' : 'med';
+      const lod = cssScale >= 0.55 ? 'high' : 'med';
       activeLod = lod;
       if (chunkCacheKey !== stateKey) {
         for (const v of chunkCache.values()) {
@@ -1417,47 +1467,127 @@ export function createSurroundingsRenderer(_opts = {}) {
         }
         chunkCache.clear();
         chunkCacheKey = stateKey;
+        idleCtx = null;
       }
+
+      const syncBuild = !!(
+        (drawOpts && drawOpts.syncBuild)
+        || (typeof location !== 'undefined' && location.search && /[?&]t=/.test(location.search))
+      );
+      const deferBuild = !syncBuild && !!((drawOpts && drawOpts.deferBuild) || cam.moving);
 
       const chunkWorldPx = lod === 'high' ? 512 : 1024;
       const cx0 = Math.floor((vu0 * ww) / chunkWorldPx);
       const cx1 = Math.floor((vu1 * ww) / chunkWorldPx);
       const cy0 = Math.floor((vv0 * wh) / chunkWorldPx);
       const cy1 = Math.floor((vv1 * wh) / chunkWorldPx);
+      const vcx = (cx0 + cx1) * 0.5;
+      const vcy = (cy0 + cy1) * 0.5;
+
+      const visChunks = [];
+      const missing = [];
 
       for (let cy = cy0; cy <= cy1; cy++) {
         for (let cx = cx0; cx <= cx1; cx++) {
           const cKey = `${lod}:${cx}:${cy}`;
           if (emptyChunkKeys.has(cKey)) continue;
-          let chunk = lruGet(cKey);
-          if (!chunk) {
-            if (!pal) pal = buildCartoPalette(m, wNorm);
-            const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
-            chunk = buildChunk(lod, cx, cy, ww, wh, pal);
-            if (chunk.empty) {
-              emptyChunkKeys.add(cKey);
-              continue;
-            }
-            lruSet(cKey, chunk);
-            lastBuiltChunks++;
-            lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - bt0) : 0;
-          }
-          if (chunk && !chunk.empty && chunk.canvas) {
-            lastVisibleChunks++;
-            const x0 = Math.floor(ox + cx * chunkWorldPx * sc);
-            const y0 = Math.floor(oy + cy * chunkWorldPx * sc);
-            const x1 = Math.floor(ox + (cx + 1) * chunkWorldPx * sc);
-            const y1 = Math.floor(oy + (cy + 1) * chunkWorldPx * sc);
-            ctx2d.drawImage(chunk.canvas, x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+          const chunk = lruGet(cKey);
+          if (chunk) {
+            if (!chunk.empty && chunk.canvas) visChunks.push({ cx, cy, chunk });
+          } else {
+            missing.push({ cKey, cx, cy, d: Math.hypot(cx - vcx, cy - vcy) });
           }
         }
+      }
+
+      if (missing.length > 0) {
+        missing.sort((a, b) => a.d - b.d);
+        if (syncBuild) {
+          for (let i = 0; i < missing.length; i++) {
+            const item = missing[i];
+            const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
+            const chunk = buildChunk(lod, item.cx, item.cy, ww, wh, pal);
+            if (chunk.empty) {
+              emptyChunkKeys.add(item.cKey);
+            } else {
+              lruSet(item.cKey, chunk);
+              visChunks.push({ cx: item.cx, cy: item.cy, chunk });
+              lastBuiltChunks++;
+              lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - bt0) : 0;
+            }
+          }
+          missing.length = 0;
+        } else if (!deferBuild) {
+          // Stationary interactive frame: build at most 1 chunk/frame (<= 4ms budget) to stay 60fps
+          const frameBudgetMs = (drawOpts && Number.isFinite(drawOpts.buildBudgetMs))
+            ? drawOpts.buildBudgetMs
+            : 4;
+          const bStart = typeof performance !== 'undefined' ? performance.now() : 0;
+          let idx = 0;
+          while (idx < missing.length && lastBuiltChunks < 1) {
+            const item = missing[idx++];
+            const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
+            const chunk = buildChunk(lod, item.cx, item.cy, ww, wh, pal);
+            if (chunk.empty) {
+              emptyChunkKeys.add(item.cKey);
+            } else {
+              lruSet(item.cKey, chunk);
+              visChunks.push({ cx: item.cx, cy: item.cy, chunk });
+              lastBuiltChunks++;
+              lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - bt0) : 0;
+            }
+            if (typeof performance !== 'undefined' && (performance.now() - bStart) >= frameBudgetMs) {
+              break;
+            }
+          }
+          if (idx > 0) missing.splice(0, idx);
+        }
+      }
+
+      lastPendingChunks = missing.length;
+
+      // Zero-cost fallback underneath while moving or while visible chunks finish building
+      if (deferBuild || missing.length > 0) {
+        const fallbackFit = fitLru.get(stateKey) || ensureFitCanvas(m, wNorm);
+        if (fallbackFit) {
+          ctx2d.drawImage(
+            fallbackFit,
+            ox + EXT_U0 * ww * sc,
+            oy + EXT_V0 * wh * sc,
+            EXT_DU * ww * sc,
+            EXT_DV * wh * sc
+          );
+        }
+      }
+
+      for (let i = 0; i < visChunks.length; i++) {
+        const { cx, cy, chunk } = visChunks[i];
+        lastVisibleChunks++;
+        const x0 = Math.floor(ox + cx * chunkWorldPx * sc);
+        const y0 = Math.floor(oy + cy * chunkWorldPx * sc);
+        const x1 = Math.floor(ox + (cx + 1) * chunkWorldPx * sc);
+        const y1 = Math.floor(oy + (cy + 1) * chunkWorldPx * sc);
+        ctx2d.drawImage(chunk.canvas, x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+      }
+
+      // Queue remaining visible chunks + 1-chunk prefetch ring for idleBuild()
+      if (!syncBuild) {
+        const queue = missing.slice();
+        for (let cy = cy0 - 1; cy <= cy1 + 1; cy++) {
+          for (let cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+            if (cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1) continue;
+            const cKey = `${lod}:${cx}:${cy}`;
+            if (emptyChunkKeys.has(cKey) || chunkCache.has(cKey)) continue;
+            queue.push({ cKey, cx, cy, d: 100 + Math.hypot(cx - vcx, cy - vcy) });
+          }
+        }
+        idleCtx = queue.length > 0 ? { lod, ww, wh, m, wNorm, stateKey, queue } : null;
       }
     }
 
     ctx2d.imageSmoothingEnabled = prevSmooth;
 
-    if (!pal) pal = buildCartoPalette(m, wNorm);
-    drawLabels(ctx2d, ox, oy, ww, wh, sc, vw, vh, pal);
+    drawLabels(ctx2d, ox, oy, ww, wh, sc, cssScale, dpr, vw, vh, pal);
 
     lastSkipped = false;
     lastDrawMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
@@ -1469,7 +1599,7 @@ export function createSurroundingsRenderer(_opts = {}) {
   }
 
   function getPendingCollarChunks() {
-    return 0;
+    return lastPendingChunks;
   }
 
   function getDebugState() {
@@ -1492,7 +1622,7 @@ export function createSurroundingsRenderer(_opts = {}) {
       collarChunksCached: chunkCache.size,
       collarChunksVisible: lastVisibleChunks,
       collarChunksBuiltLastFrame: lastBuiltChunks,
-      collarChunksPending: 0,
+      collarChunksPending: lastPendingChunks,
       lastBuildMs,
     };
   }
