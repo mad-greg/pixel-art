@@ -4,7 +4,7 @@
  * Layer: 'water_fx' (100% depthMgr.isWaterUV-strict, zero land bleed, zero per-frame array allocations).
  */
 
-import { hashCoords } from '../../sim/rng.js?v=16.8';
+import { hashCoords } from '../../sim/rng.js?v=16.9';
 
 const N_WAVE_SUB = 8;
 const waveBufX = new Float64Array(N_WAVE_SUB + 1);

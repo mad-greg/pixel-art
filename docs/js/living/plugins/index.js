@@ -3,25 +3,25 @@
  * Registers all 18 modular living-world plugins in deterministic priority order.
  */
 
-import { createShorelinePlugin } from './shoreline.js?v=16.8';
-import { createVesselsPlugin } from './vessels.js?v=16.8';
-import { createWildlifePlugin } from './wildlife.js?v=16.8';
-import { createWildlifeLandPlugin } from './wildlife_land.js?v=16.8';
-import { createSeebadPlugin } from './seebad.js?v=16.8';
-import { createTrafficPlugin } from './traffic.js?v=16.8';
-import { createSportsPlugin } from './sports.js?v=16.8';
-import { createLindenstrasse26Plugin } from './lindenstrasse_26.js?v=16.8';
-import { createSportsTeamsPlugin } from './sports_teams.js?v=16.8';
-import { createPedestriansPlugin } from './pedestrians.js?v=16.8';
-import { createMunicipalEventsPlugin } from './municipal_events.js?v=16.8';
-import { createTrainsPlugin } from './trains.js?v=16.8';
-import { createLandmarksPlugin } from './landmarks.js?v=16.8';
-import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=16.8';
-import { createMicroMagicPlugin } from './micro_magic.js?v=16.8';
-import { createNightLightsPlugin } from './night_lights.js?v=16.8';
-import { createStreetLightingPlugin } from './street_lighting.js?v=16.8';
-import { createAtmospherePlugin } from './atmosphere.js?v=16.8';
-import { createWeatherPlugin } from './weather.js?v=16.8';
+import { createShorelinePlugin } from './shoreline.js?v=16.9';
+import { createVesselsPlugin } from './vessels.js?v=16.9';
+import { createWildlifePlugin } from './wildlife.js?v=16.9';
+import { createWildlifeLandPlugin } from './wildlife_land.js?v=16.9';
+import { createSeebadPlugin } from './seebad.js?v=16.9';
+import { createTrafficPlugin } from './traffic.js?v=16.9';
+import { createSportsPlugin } from './sports.js?v=16.9';
+import { createLindenstrasse26Plugin } from './lindenstrasse_26.js?v=16.9';
+import { createSportsTeamsPlugin } from './sports_teams.js?v=16.9';
+import { createPedestriansPlugin } from './pedestrians.js?v=16.9';
+import { createMunicipalEventsPlugin } from './municipal_events.js?v=16.9';
+import { createTrainsPlugin } from './trains.js?v=16.9';
+import { createLandmarksPlugin } from './landmarks.js?v=16.9';
+import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=16.9';
+import { createMicroMagicPlugin } from './micro_magic.js?v=16.9';
+import { createNightLightsPlugin } from './night_lights.js?v=16.9';
+import { createStreetLightingPlugin } from './street_lighting.js?v=16.9';
+import { createAtmospherePlugin } from './atmosphere.js?v=16.9';
+import { createWeatherPlugin } from './weather.js?v=16.9';
 
 export function registerDefaultPlugins(engine) {
   if (!engine || typeof engine.register !== 'function') {
