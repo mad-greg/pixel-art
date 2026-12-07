@@ -6,12 +6,12 @@
  * data packs can be injected or updated at boot or runtime without engine edits.
  */
 
-import { SBB_KILCHBERG_SERVICES } from './sbb_kilchberg.js?v=17.1';
-import { ZVV_KILCHBERG_ROUTES } from './zvv_kilchberg.js?v=17.1';
-import { KILCHBERG_INHABITANTS } from './inhabitants_kilchberg.js?v=17.1';
-import { KILCHBERG_VESSELS } from './vessels_kilchberg.js?v=17.1';
-import { KILCHBERG_SPORTS_SCHEDULES } from './sports_kilchberg.js?v=17.1';
-import { SWISS_POST_KILCHBERG_ROUTES } from './postal_kilchberg.js?v=17.1';
+import { SBB_KILCHBERG_SERVICES } from './sbb_kilchberg.js?v=17.2';
+import { ZVV_KILCHBERG_ROUTES } from './zvv_kilchberg.js?v=17.2';
+import { KILCHBERG_INHABITANTS } from './inhabitants_kilchberg.js?v=17.2';
+import { KILCHBERG_VESSELS } from './vessels_kilchberg.js?v=17.2';
+import { KILCHBERG_SPORTS_SCHEDULES } from './sports_kilchberg.js?v=17.2';
+import { SWISS_POST_KILCHBERG_ROUTES } from './postal_kilchberg.js?v=17.2';
 
 const DOMAINS = Object.freeze(['rail', 'bus', 'inhabitants', 'vessels', 'sports', 'postal']);
 const VALID_LISTENER_DOMAINS = new Set([...DOMAINS, '*']);

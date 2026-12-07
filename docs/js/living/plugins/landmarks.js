@@ -28,8 +28,8 @@
  * 100% deterministic seeded rendering, cached glow sprites, pure vector/pixel geometry.
  */
 
-import { evalWithStationStop } from '../../sim/schedule.js?v=17.1';
-import { shadeHex } from '../../render/vehicles.js?v=17.1';
+import { evalWithStationStop } from '../../sim/schedule.js?v=17.2';
+import { shadeHex } from '../../render/vehicles.js?v=17.2';
 import {
   blitGlow,
   drawMiniPersonV2,
@@ -37,7 +37,7 @@ import {
   drawSwissClockDial,
   drawSwissOrMuniFlag,
   drawWaterRipples,
-} from '../draw.js?v=17.1';
+} from '../draw.js?v=17.2';
 
 const COATS = ['#d9382e', '#2563eb', '#0d9488', '#d97706', '#7c3aed', '#e11d48'];
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
