@@ -176,7 +176,6 @@ export function createPedestriansPlugin() {
       const { worldW, worldH, wScale, tSec, mode, depthMgr } = ctx;
       const isMoving = !!(cam && cam.moving);
       const buildInspectables = !isMoving && cssZoom >= 0.35;
-      const useDepthMask = !isMoving || ctx.fixedAnimTime !== null;
       const pedItems = pedSim ? pedSim.getDrawablePedestrians(worldW, worldH, wScale, cam, depthMgr) : [];
       const citizenItems = citizenSim
         ? citizenSim.getDrawableCitizens(worldW, worldH, wScale, cam, depthMgr, ctx.weather || null)
@@ -229,7 +228,7 @@ export function createPedestriansPlugin() {
         drawables.push({
           layer: 'ground_y',
           sortY: pItem.pos.wy,
-          depthMasked: useDepthMask && !isInRailUnderpass(pItem.pos.wx, pItem.pos.wy, worldW, worldH),
+          depthMasked: !isInRailUnderpass(pItem.pos.wx, pItem.pos.wy, worldW, worldH),
           wx: pItem.pos.wx,
           wy: pItem.pos.wy,
           bounds,
@@ -273,7 +272,7 @@ export function createPedestriansPlugin() {
         drawables.push({
           layer: 'ground_y',
           sortY: cItem.pos.wy,
-          depthMasked: useDepthMask && !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
+          depthMasked: !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
           wx: cItem.pos.wx,
           wy: cItem.pos.wy,
           bounds,

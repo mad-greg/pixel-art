@@ -474,7 +474,6 @@ export function createTrafficPlugin() {
       const useLodMarkers = cssZoom < 0.25;
       const isMoving = !!(cam && cam.moving);
       const buildInspectables = !isMoving && cssZoom >= 0.35;
-      const useDepthMask = !isMoving || ctx.fixedAnimTime !== null;
       const canCull = !!(cam && typeof cam.scale === 'number' && cam.width > 0 && cam.height > 0);
       const isOffscreen = (wx, wy, padPx) => {
         if (!canCull) return false;
@@ -578,7 +577,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: busSortY,
-            depthMasked: useDepthMask && !busInUnderpass,
+            depthMasked: !busInUnderpass,
             wx: bItem.pos.wx,
             wy: bItem.pos.wy,
             bounds,
@@ -717,7 +716,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cItem.pos.wy,
-            depthMasked: useDepthMask && !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
+            depthMasked: !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
             wx: cItem.pos.wx,
             wy: cItem.pos.wy,
             bounds,
@@ -784,7 +783,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cycItem.pos.wy,
-            depthMasked: useDepthMask && !isInRailUnderpass(cycItem.pos.wx, cycItem.pos.wy, worldW, worldH),
+            depthMasked: !isInRailUnderpass(cycItem.pos.wx, cycItem.pos.wy, worldW, worldH),
             wx: cycItem.pos.wx,
             wy: cycItem.pos.wy,
             bounds,
@@ -805,7 +804,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cwW.pos.wy,
-            depthMasked: useDepthMask && !isInRailUnderpass(cwW.pos.wx, cwW.pos.wy, worldW, worldH),
+            depthMasked: !isInRailUnderpass(cwW.pos.wx, cwW.pos.wy, worldW, worldH),
             wx: cwW.pos.wx,
             wy: cwW.pos.wy,
             bounds: { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
@@ -882,7 +881,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: pv.pos.wy,
-            depthMasked: useDepthMask && !isInRailUnderpass(pv.pos.wx, pv.pos.wy, worldW, worldH),
+            depthMasked: !isInRailUnderpass(pv.pos.wx, pv.pos.wy, worldW, worldH),
             wx: pv.pos.wx,
             wy: pv.pos.wy,
             bounds: {
@@ -943,7 +942,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: ps.pos.wy,
-            depthMasked: useDepthMask && !isInRailUnderpass(ps.pos.wx, ps.pos.wy, worldW, worldH),
+            depthMasked: !isInRailUnderpass(ps.pos.wx, ps.pos.wy, worldW, worldH),
             wx: ps.pos.wx,
             wy: ps.pos.wy,
             bounds: { ex: 8 * wScale, eyUp: 11 * wScale, eyDn: 5 * wScale },
@@ -1005,7 +1004,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cc.pos.wy,
-            depthMasked: useDepthMask && !isInRailUnderpass(cc.pos.wx, cc.pos.wy, worldW, worldH),
+            depthMasked: !isInRailUnderpass(cc.pos.wx, cc.pos.wy, worldW, worldH),
             wx: cc.pos.wx,
             wy: cc.pos.wy,
             bounds: {
@@ -1049,7 +1048,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cb.pos.wy,
-            depthMasked: useDepthMask && !isInRailUnderpass(cb.pos.wx, cb.pos.wy, worldW, worldH),
+            depthMasked: !isInRailUnderpass(cb.pos.wx, cb.pos.wy, worldW, worldH),
             wx: cb.pos.wx,
             wy: cb.pos.wy,
             bounds: { ex: (isNight ? 14 : 7) * wScale, eyUp: 11 * wScale, eyDn: (isNight ? 9 : 4) * wScale },
