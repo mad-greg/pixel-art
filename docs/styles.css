@@ -403,6 +403,51 @@ body.chrome-idle:not(.popover-open) .chrome-auto {
   color: #fff3d6;
 }
 
+/* ---- Bottom-left Official Public Datasets Attribution ---- */
+.data-attribution {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 14;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 5px;
+  max-width: calc(100% - 410px);
+  padding: 5px 9px;
+  background: rgba(19, 25, 36, 0.74);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(140, 125, 98, 0.36);
+  border-radius: 5px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: rgba(174, 186, 204, 0.8);
+  pointer-events: auto;
+}
+.data-attribution .attr-label {
+  color: var(--text-muted);
+}
+.data-attribution .attr-sep {
+  color: rgba(124, 139, 161, 0.55);
+}
+.data-attribution .attr-credit {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.data-attribution a {
+  color: rgba(226, 232, 240, 0.86);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+.data-attribution a:hover,
+.data-attribution a:focus-visible {
+  color: var(--accent-gold);
+  text-decoration: underline;
+  outline: none;
+}
+
 /* ---- Bottom-right Minimal Zoom & Sound Dock ---- */
 .zoom-dock {
   position: absolute;
@@ -770,6 +815,15 @@ body.cinema-mode .exit-cinema-btn {
   .clock-scrub-panel {
     width: min(320px, calc(100vw - 20px));
   }
+  .data-attribution {
+    left: 10px;
+    right: 10px;
+    bottom: 48px;
+    max-width: none;
+    font-size: 8.5px;
+    line-height: 1.4;
+    padding: 4px 7px;
+  }
   .zoom-dock {
     right: 10px;
     bottom: 10px;
@@ -793,7 +847,7 @@ body.cinema-mode .exit-cinema-btn {
     white-space: nowrap;
   }
   .timelapse-hud {
-    bottom: 50px;
+    bottom: 92px;
   }
 }
 
