@@ -19,8 +19,8 @@
  *   - Viewport frustum culling before depth evaluation and drawable creation.
  */
 
-import { createMultimodalRouter, evalRouteAtFrac } from './router.js?v=17.0';
-import { uvToMeters, metersToUv } from './spatial.js?v=17.0';
+import { createMultimodalRouter, evalRouteAtFrac } from './router.js?v=17.1';
+import { uvToMeters, metersToUv } from './spatial.js?v=17.1';
 
 const STATE_INDOOR = 0;
 const STATE_OFFMAP = 1;
