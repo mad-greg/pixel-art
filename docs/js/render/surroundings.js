@@ -1,18 +1,19 @@
 /**
- * Crisp 90s Isometric Diorama Plinth & Architectural Map-Table Surroundings Renderer.
+ * Flat Crisp Swiss Cartographic Surroundings Renderer & Strict Kilchberg Bounds.
  *
- * Replaces the progressive-blur collar with a zero-blur 90s museum diorama presentation:
- *   - Preserves 100% of the hand-crafted pixel-art geological earth-strata cutaway (SW/W)
- *     and translucent Lake Zurich "aquarium" water-block cutaway (SE/E).
- *   - Masks out baked poster chrome/legends/borders via exterior flood-fill + analytical
- *     Lake Zurich aquarium wall seal on the 1748x768 anisotropic Euclidean SDF.
- *   - Seats the diorama slab on a Bayer 4x4 ordered-dithered architectural drafting table
- *     with a LOD-aware 100m/500m true-isometric Swiss LV95 hairline grid (+ 500m ticks),
- *     grounded multi-step Bayer-dithered plinth shadow, and subtle upper-rim bevel.
- *   - Harmonizes across day / sunset / night and all 4 seasons + weather conditions
- *     (sunny, cloudy, rain, snow, fog).
- *   - 100% deterministic (zero Math.random()), zero ctx.filter, zero createRadialGradient,
- *     zero box-blur.
+ * Completely removes the baked 3D geological cliff and Lake Zurich vertical aquarium wall
+ * with ZERO blur (no box-blur, no ctx.filter, no createRadialGradient, no Math.random()):
+ *   - High-resolution (1748 x 768) top-lip surface mask using depthMgr.occMask hard-stop +
+ *     7-tap median filter + spike smoothing + concave W/NW & NE trims + exact analytical
+ *     Lake Zurich meniscus equations.
+ *   - Seamless flat Lake Zurich continuation matching day/sunset/night + seasonal water RGBs,
+ *     with coastal shallow-water continuation along Rüschlikon & Wollishofen and fine 1px
+ *     pixel-art water ripples (no aquarium wall).
+ *   - Understated Swiss topographic surroundings (muted alpine slate-sage in day, dusk-slate
+ *     in sunset, midnight-slate at night; snow/autumn/fog/rain harmonized) with crisp 1px
+ *     Zimmerberg elevation contours, refined A3/Seestrasse/SBB/Alte Landstrasse road stubs,
+ *     a clean dashed Swiss municipal border along the land edge, and built-in 5x7 pixel-art
+ *     cartographic labels (RÜSCHLIKON, ADLISWIL, ZÜRICH-WOLLISHOFEN, ZÜRICHSEE).
  */
 
 // Verified 14-vertex Kilchberg surface polygon in normalized UV space (clockwise, +u right, +v down).
@@ -53,18 +54,7 @@ const ISO_Y_SCALE = 1.5;
 const WORLD_W_M = MASTER_W * MPP;                   // 3076.81 m
 const WORLD_H_M_ISO = MASTER_H * MPP * ISO_Y_SCALE; // 2028.51 m
 
-// Exact isometric ground-plane UV -> (East_m, North_m) inverse matrix (spatial.js)
-const E_TO_U = 0.0000674436;
-const N_TO_U = 0.0003172971;
-const E_TO_V = 0.0003593489;
-const N_TO_V = -0.0000763820;
-const UV_DET = E_TO_U * N_TO_V - N_TO_U * E_TO_V;
-const U_TO_E = N_TO_V / UV_DET;
-const V_TO_E = -N_TO_U / UV_DET;
-const U_TO_N = -E_TO_V / UV_DET;
-const V_TO_N = E_TO_U / UV_DET;
-
-// Extended drafting-table backdrop domain covering full pan/fit margins
+// Extended backdrop domain covering full pan/fit margins
 const EXT_U0 = -0.45;
 const EXT_U1 = 1.45;
 const EXT_V0 = -0.65;
@@ -72,16 +62,16 @@ const EXT_V1 = 1.65;
 const EXT_DU = EXT_U1 - EXT_U0;
 const EXT_DV = EXT_V1 - EXT_V0;
 
-// High-res slab SDF dimensions (1.76 m/px horizontal)
+// High-res top-lip SDF dimensions (1.76 m/px horizontal)
 const SDF_W = 1748;
 const SDF_H = 768;
 const SDF_DX_M = WORLD_W_M / SDF_W;
 const SDF_DY_M = WORLD_H_M_ISO / SDF_H;
 
-// Overview / fit-level pre-rendered drafting-table canvas
-const FIT_W = 1440;
-const FIT_H = 720;
-const FIT_LOD_MAX_SCALE = 0.24;
+// Overview / fit-level pre-rendered canvas (mobile 0.1x dpr=2 uses crisp med chunks)
+const FIT_W = 1520;
+const FIT_H = 760;
+const FIT_LOD_MAX_SCALE = 0.16;
 
 // High-zoom lazy crisp chunk cache (zero gutter, zero blur)
 const CHUNK_SIZE = 256;
@@ -98,6 +88,67 @@ const BAYER_4X4 = new Float32Array([
    3 / 16, 11 / 16,  1 / 16,  9 / 16,
   15 / 16,  7 / 16, 13 / 16,  5 / 16,
 ]);
+
+// Subtle continuing Swiss transport corridors (real Kilchberg exit headings)
+const CORRIDOR_SPECS = [
+  // A3 Autobahn (SW Thalwil/Rüschlikon -> NE Zürich-Wollishofen)
+  { type: 'highway', u0: 0.055, v0: 0.395, u1: 0.295, v1: 0.185, halfW: 3.4 },
+  // Seestrasse along Lake Zurich shore
+  { type: 'road',    u0: 0.295, v0: 0.770, u1: 0.942, v1: 0.285, halfW: 2.1 },
+  // SBB Linksufrige Zürichseebahn railway
+  { type: 'rail',    u0: 0.268, v0: 0.728, u1: 0.924, v1: 0.262, halfW: 1.6 },
+  // Alte Landstrasse upper village spine
+  { type: 'road',    u0: 0.195, v0: 0.568, u1: 0.875, v1: 0.190, halfW: 1.8 },
+];
+
+const CORRIDORS = CORRIDOR_SPECS.map((s) => {
+  const x0 = s.u0 * WORLD_W_M;
+  const y0 = s.v0 * WORLD_H_M_ISO;
+  const x1 = s.u1 * WORLD_W_M;
+  const y1 = s.v1 * WORLD_H_M_ISO;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy) || 1;
+  return {
+    type: s.type,
+    x0, y0,
+    ux: dx / len,
+    uy: dy / len,
+    nx: -dy / len,
+    ny: dx / len,
+    halfW: s.halfW,
+  };
+});
+
+// Compact 5x7 pixel-art bitmap font (zero external font dependency, crisp on all OS/browsers)
+const PIXEL_FONT_5X7 = {
+  A: [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+  C: [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
+  D: [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
+  E: [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
+  F: [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10],
+  H: [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
+  I: [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
+  K: [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+  L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+  N: [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+  O: [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+  R: [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
+  S: [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+  W: [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
+  Z: [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F],
+  'Ü': [0x0A, 0x00, 0x11, 0x11, 0x11, 0x11, 0x0E],
+  '-': [0x00, 0x00, 0x00, 0x0E, 0x00, 0x00, 0x00],
+  ' ': [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+};
+
+// Cartographic neighbor & lake labels (UV positions cleanly outside Kilchberg)
+const MAP_LABELS = [
+  { text: 'RÜSCHLIKON',         u: 0.10, v: 0.69, kind: 'land' },
+  { text: 'ADLISWIL',           u: 0.16, v: 0.10, kind: 'land' },
+  { text: 'ZÜRICH-WOLLISHOFEN', u: 0.87, v: 0.08, kind: 'land' },
+  { text: 'ZÜRICHSEE',          u: 0.72, v: 0.84, kind: 'lake' },
+];
 
 // ============================================================================
 // Camera Bounds Helpers (preserved verbatim for camera.js)
@@ -242,7 +293,27 @@ function normalizeWeatherSnap(weatherSnap) {
   };
 }
 
-// Felzenszwalb-Huttenlocher 1D squared Euclidean distance transform
+function hash2i(ix, iy, seed) {
+  let h = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(seed | 0, 1442695041)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return h / 4294967296;
+}
+
+function valueNoise2(x, y, seed) {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2i(ix, iy, seed);
+  const b = hash2i(ix + 1, iy, seed);
+  const c = hash2i(ix, iy + 1, seed);
+  const d = hash2i(ix + 1, iy + 1, seed);
+  return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+}
+
 function edt1d(f, d, n, v, z) {
   let k = 0;
   v[0] = 0;
@@ -379,8 +450,17 @@ function computeInscribedSafeAABBFromSdf(sdfDm, w, h, minDistInDm) {
 }
 
 // ============================================================================
-// Mode + Season + Weather Drafting-Table Palettes
+// Lake Zurich Shoreline & Harmonized Swiss Cartographic Palettes
 // ============================================================================
+
+// Analytical Lake Zurich shoreline v(u) continuing smoothly SW (Rüschlikon) and NE (Wollishofen)
+function shoreVAtU(u) {
+  const base = 0.822 - (u - 0.310) * 0.835;
+  if (u < 0.28 || u > 0.96) {
+    return base + Math.sin(u * 14.0) * 0.007;
+  }
+  return base;
+}
 
 function mixRgb(a, b, t) {
   return [
@@ -390,94 +470,160 @@ function mixRgb(a, b, t) {
   ];
 }
 
-function buildTablePalette(mode, wNorm) {
+function buildCartoPalette(mode, wNorm) {
   const m = normalizeMode(mode);
   const { season, condition, snowCover, fogDensity, rainIntensity } = wNorm;
 
-  let top, mid, bot, shadow, gridMinor, gridMajor, tickHi, rimHi;
+  // 1. Exact Lake Zurich deep-water & shallow-coast RGBs matching diorama_{day,sunset,night}.webp + z1 tiles
+  let lakeSW, lakeNE, lakeShallow;
+  if (m === 'night') {
+    lakeSW      = [22, 40, 68];
+    lakeNE      = [13, 25, 48];
+    lakeShallow = [28, 52, 84];
+  } else if (m === 'sunset') {
+    lakeSW      = [37, 64, 85];
+    lakeNE      = [25, 49, 72];
+    lakeShallow = [52, 78, 82];
+  } else {
+    lakeSW      = [42, 82, 112];
+    lakeNE      = [42, 82, 112];
+    lakeShallow = [45, 102, 120];
+  }
+
+  // Match seasons.js seasonal Lake Zurich water tinting
+  if (season === 'winter') {
+    const wt = [56, 84, 116];
+    const mul = m === 'night' ? 0.14 : 0.24;
+    lakeSW = mixRgb(lakeSW, wt, mul);
+    lakeNE = mixRgb(lakeNE, wt, mul);
+    lakeShallow = mixRgb(lakeShallow, wt, mul * 0.8);
+  } else if (season === 'spring') {
+    const wt = [48, 122, 145];
+    const mul = m === 'night' ? 0.08 : 0.16;
+    lakeSW = mixRgb(lakeSW, wt, mul);
+    lakeNE = mixRgb(lakeNE, wt, mul);
+    lakeShallow = mixRgb(lakeShallow, wt, mul);
+  } else if (season === 'autumn') {
+    const wt = [50, 84, 114];
+    const mul = m === 'night' ? 0.10 : 0.18;
+    lakeSW = mixRgb(lakeSW, wt, mul);
+    lakeNE = mixRgb(lakeNE, wt, mul);
+  }
+
+  // 2. Harmonious muted Swiss cartographic land palette
+  let landLo, landHi, contourMin, contourMaj, borderCol, borderOuter, roadCol, railCol, shoreCol;
+  let labelLand, labelLake;
 
   if (m === 'night') {
-    top       = [8,  12, 22];
-    mid       = [13, 19, 32];
-    bot       = [18, 25, 42];
-    shadow    = [3,   5, 10];
-    gridMinor = [24, 36, 56];
-    gridMajor = [40, 58, 90];
-    tickHi    = [66, 94, 136];
-    rimHi     = [56, 80, 118];
+    landLo      = [13, 19, 30];
+    landHi      = [19, 27, 42];
+    contourMin  = [26, 37, 56];
+    contourMaj  = [38, 53, 80];
+    borderCol   = [94, 126, 162];
+    borderOuter = [8, 12, 20];
+    roadCol     = [30, 42, 62];
+    railCol     = [44, 60, 86];
+    shoreCol    = [44, 68, 98];
+    labelLand   = 'rgba(138, 168, 204, 0.48)';
+    labelLake   = 'rgba(134, 182, 226, 0.38)';
   } else if (m === 'sunset') {
-    top       = [34, 24, 44];
-    mid       = [46, 33, 52];
-    bot       = [60, 40, 52];
-    shadow    = [16, 11, 22];
-    gridMinor = [66, 48, 70];
-    gridMajor = [104, 74, 94];
-    tickHi    = [148, 106, 116];
-    rimHi     = [142, 104, 112];
+    landLo      = [46, 38, 52];
+    landHi      = [60, 48, 60];
+    contourMin  = [74, 60, 72];
+    contourMaj  = [96, 76, 86];
+    borderCol   = [192, 148, 138];
+    borderOuter = [32, 24, 38];
+    roadCol     = [84, 68, 76];
+    railCol     = [106, 86, 92];
+    shoreCol    = [68, 94, 114];
+    labelLand   = 'rgba(222, 188, 178, 0.52)';
+    labelLake   = 'rgba(170, 204, 228, 0.40)';
   } else {
-    // Crisp Swiss architectural blueprint slate-navy
-    top       = [22, 32, 48];
-    mid       = [30, 42, 62];
-    bot       = [39, 53, 76];
-    shadow    = [10, 15, 25];
-    gridMinor = [43, 59, 84];
-    gridMajor = [64, 88, 120];
-    tickHi    = [96, 128, 166];
-    rimHi     = [92, 122, 158];
+    landLo      = [34, 47, 62];
+    landHi      = [44, 59, 76];
+    contourMin  = [54, 72, 92];
+    contourMaj  = [72, 94, 118];
+    borderCol   = [148, 176, 204];
+    borderOuter = [20, 30, 42];
+    roadCol     = [60, 78, 98];
+    railCol     = [80, 100, 122];
+    shoreCol    = [68, 106, 138];
+    labelLand   = 'rgba(182, 206, 230, 0.52)';
+    labelLake   = 'rgba(184, 218, 244, 0.42)';
   }
 
-  // Seasonal mood harmonization
+  // Seasonal & weather harmonization
   if (snowCover > 0.05) {
-    const st = snowCover * (m === 'night' ? 0.16 : 0.24);
-    const frost = m === 'night' ? [34, 46, 68] : (m === 'sunset' ? [92, 78, 98] : [74, 92, 116]);
-    top = mixRgb(top, frost, st);
-    mid = mixRgb(mid, frost, st);
-    bot = mixRgb(bot, frost, st);
-    gridMajor = mixRgb(gridMajor, [138, 164, 194], st * 0.65);
-    tickHi = mixRgb(tickHi, [180, 204, 228], st * 0.55);
+    const st = snowCover * (m === 'night' ? 0.18 : 0.26);
+    const frost = m === 'night' ? [38, 50, 70] : (m === 'sunset' ? [112, 98, 112] : [78, 94, 114]);
+    landLo = mixRgb(landLo, frost, st);
+    landHi = mixRgb(landHi, frost, st);
+    contourMaj = mixRgb(contourMaj, m === 'night' ? [76, 98, 126] : [138, 158, 178], st * 0.6);
   } else if (season === 'autumn' && m !== 'night') {
-    const warm = m === 'sunset' ? [68, 44, 48] : [46, 46, 56];
-    top = mixRgb(top, warm, 0.20);
-    mid = mixRgb(mid, warm, 0.20);
-    bot = mixRgb(bot, warm, 0.20);
-    gridMajor = mixRgb(gridMajor, [92, 82, 88], 0.22);
-  } else if (season === 'spring' && m === 'day') {
-    top = mixRgb(top, [24, 38, 54], 0.16);
-    mid = mixRgb(mid, [32, 49, 68], 0.16);
+    const warm = m === 'sunset' ? [78, 54, 56] : [54, 54, 62];
+    landLo = mixRgb(landLo, warm, 0.18);
+    landHi = mixRgb(landHi, warm, 0.18);
   }
 
-  // Weather mood harmonization
   if (condition === 'cloudy' && m === 'day') {
-    const ovc = [38, 46, 58];
-    top = mixRgb(top, ovc, 0.22);
-    mid = mixRgb(mid, ovc, 0.22);
-    bot = mixRgb(bot, ovc, 0.22);
+    const ovc = [44, 52, 64];
+    landLo = mixRgb(landLo, ovc, 0.20);
+    landHi = mixRgb(landHi, ovc, 0.20);
   }
 
   if (fogDensity > 0.05) {
-    const ft = fogDensity * (m === 'night' ? 0.26 : 0.38);
-    const mist = m === 'night' ? [28, 36, 50] : (m === 'sunset' ? [78, 62, 74] : [74, 84, 98]);
-    top = mixRgb(top, mist, ft);
-    mid = mixRgb(mid, mist, ft);
-    bot = mixRgb(bot, mist, ft);
+    const ft = fogDensity * (m === 'night' ? 0.24 : 0.34);
+    const mist = m === 'night' ? [30, 38, 52] : (m === 'sunset' ? [82, 68, 78] : [88, 98, 110]);
+    landLo = mixRgb(landLo, mist, ft);
+    landHi = mixRgb(landHi, mist, ft);
+    lakeSW = mixRgb(lakeSW, mist, ft * 0.55);
+    lakeNE = mixRgb(lakeNE, mist, ft * 0.55);
+    lakeShallow = mixRgb(lakeShallow, mist, ft * 0.55);
   }
 
   if (rainIntensity > 0.05) {
-    const rt = rainIntensity * 0.24;
-    const wet = m === 'night' ? [7, 11, 20] : [20, 28, 42];
-    top = mixRgb(top, wet, rt);
-    mid = mixRgb(mid, wet, rt);
-    bot = mixRgb(bot, wet, rt);
+    const rt = rainIntensity * 0.20;
+    const wet = m === 'night' ? [8, 12, 22] : [24, 34, 48];
+    landLo = mixRgb(landLo, wet, rt);
+    landHi = mixRgb(landHi, wet, rt);
   }
-
-  // Attenuate grid gently in heavy fog so mist feels cohesive
-  const gridOpacity = 1.0 - fogDensity * 0.45;
 
   return {
     mode: m,
-    top, mid, bot, shadow, gridMinor, gridMajor, tickHi, rimHi,
-    gridOpacity,
+    lakeSW, lakeNE, lakeShallow,
+    landLo, landHi,
+    contourMin, contourMaj,
+    borderCol, borderOuter,
+    roadCol, railCol, shoreCol,
+    labelLand, labelLake,
+    detailOpacity: 1.0 - fogDensity * 0.45,
   };
+}
+
+// Crisp 5x7 pixel-art bitmap string renderer (zero font dependency, 100% deterministic)
+function drawPixelLabel(ctx2d, text, cx, cy, pxSize, fillStyle) {
+  const charStep = 7 * pxSize; // 5px glyph + 2px crisp tracking
+  const totalW = text.length * charStep - 2 * pxSize;
+  const x0 = Math.round(cx - totalW * 0.5);
+  const y0 = Math.round(cy - 3.5 * pxSize);
+
+  ctx2d.fillStyle = fillStyle;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const glyph = PIXEL_FONT_5X7[ch];
+    if (!glyph) continue;
+    const gx = x0 + i * charStep;
+    for (let row = 0; row < 7; row++) {
+      const bits = glyph[row];
+      if (!bits) continue;
+      const py = y0 + row * pxSize;
+      for (let col = 0; col < 5; col++) {
+        if (bits & (16 >> col)) {
+          ctx2d.fillRect(gx + col * pxSize, py, pxSize, pxSize);
+        }
+      }
+    }
+  }
 }
 
 // ============================================================================
@@ -486,7 +632,7 @@ function buildTablePalette(mode, wNorm) {
 
 export function createSurroundingsRenderer(_opts = {}) {
   let maskReady = false;
-  let sdfDm = null; // Int16Array(SDF_W * SDF_H), signed decimeters (<0 inside, >0 outside)
+  let sdfDm = null; // Int16Array(SDF_W * SDF_H), signed decimeters (<0 inside Kilchberg flat surface, >0 outside)
   let safeAABB = null;
 
   const sourceImages = Object.create(null);
@@ -560,9 +706,9 @@ export function createSurroundingsRenderer(_opts = {}) {
   }
 
   // --------------------------------------------------------------------------
-  // Full Museum Diorama Slab Silhouette Extraction
+  // Clean Flat Top-Lip Surface Mask (100% Cliff & Aquarium Cutaway Removal)
   // --------------------------------------------------------------------------
-  function initSurfaceMask(dayOverviewImg, _depthMgr = null, _animData = null, sharedHalfDay = null) {
+  function initSurfaceMask(dayOverviewImg, depthMgr = null, _animData = null, sharedHalfDay = null) {
     if (!sharedHalfDay && !isImageReady(dayOverviewImg)) return false;
 
     let rgba = null;
@@ -599,96 +745,253 @@ export function createSurroundingsRenderer(_opts = {}) {
       rgba = sdfCtx.getImageData(0, 0, SDF_W, SDF_H).data;
     }
 
-    const total = SDF_W * SDF_H;
-    const isBg = new Uint8Array(total);
+    const masks = (depthMgr && typeof depthMgr.getMasks === 'function') ? depthMgr.getMasks() : null;
+    const occMask = masks && masks.occMask ? masks.occMask : null;
+    const occW = masks && masks.occW ? masks.occW : 0;
+    const occH = masks && masks.occH ? masks.occH : 0;
+    const hasOcc = !!(occMask && occW > 0 && occH > 0);
 
-    // 1. Classify exterior void per row, masking out baked corner legends & 1px poster border
+    function isOccAt(x, y) {
+      if (!hasOcc) return false;
+      const ox0 = Math.min(occW - 1, Math.floor(((x + 0.25) / SDF_W) * occW));
+      const oy0 = Math.min(occH - 1, Math.floor(((y + 0.15) / SDF_H) * occH));
+      const ox1 = Math.min(occW - 1, Math.floor(((x + 0.75) / SDF_W) * occW));
+      const oy1 = Math.min(occH - 1, Math.floor(((y + 0.35) / SDF_H) * occH));
+      return occMask[oy0 * occW + ox0] === 1
+        || occMask[oy0 * occW + ox1] === 1
+        || occMask[oy1 * occW + ox0] === 1
+        || occMask[oy1 * occW + ox1] === 1;
+    }
+
+    function isCliffColor(r, g, b) {
+      const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
+      const isDropShadow = maxC < 68;
+      const isShadowedCliff = maxC < 105 && g < r + 18 && b >= g - 4 && (b - r) <= 45;
+      const isSunlitCliff = g <= r + 8 && b <= g + 12 && r <= 215
+        && (r - b) >= -12 && (r - b) <= 78 && (g - b) <= 32;
+      return isDropShadow || isShadowedCliff || isSunlitCliff;
+    }
+
+    const total = SDF_W * SDF_H;
+    const fg = new Uint8Array(total);
+
+    // 1. Foreground vs sky-void classification per row
     for (let y = 0; y < SDF_H; y++) {
       const v = (y + 0.5) / SDF_H;
-      const rowOff = y * SDF_W;
-      if (v < 0.032 || v > 0.976) {
-        isBg.fill(1, rowOff, rowOff + SDF_W);
-        continue;
-      }
+      if (v < 0.032 || v > 0.975) continue;
       const refX = v >= 0.48 ? 12 : (SDF_W - 13);
-      const refIdx = (rowOff + refX) * 4;
+      const refIdx = (y * SDF_W + refX) * 4;
       const br = rgba[refIdx];
       const bg = rgba[refIdx + 1];
       const bb = rgba[refIdx + 2];
-
+      const rowOff = y * SDF_W;
       for (let x = 0; x < SDF_W; x++) {
         const u = (x + 0.5) / SDF_W;
-        if (u < 0.004 || u > 0.996) {
-          isBg[rowOff + x] = 1;
-          continue;
-        }
-        // Seal the SE Lake Zurich vertical aquarium wall so dark water never leaks into exterior bg
-        if (u >= 0.335 && u <= 0.979) {
-          const vMen = 0.9175 - 0.67793 * (u - 0.35);
-          const vBot = 0.9615 - 0.67793 * (u - 0.35);
-          if (v >= vMen - 0.01 && v <= vBot) {
-            isBg[rowOff + x] = 0;
-            continue;
-          }
-        }
+        if (u < 0.022 || u > 0.992) continue;
         const idx = (rowOff + x) * 4;
         const diff = Math.abs(rgba[idx] - br)
           + Math.abs(rgba[idx + 1] - bg)
           + Math.abs(rgba[idx + 2] - bb);
-        if (diff <= 18) {
-          isBg[rowOff + x] = 1;
-        }
+        if (diff > 20) fg[rowOff + x] = 1;
       }
     }
 
-    // 2. Flood-fill exterior background from the 4 borders so all interior dark features stay sealed
-    const ext = new Uint8Array(total);
-    const q = new Int32Array(total);
-    let head = 0;
-    let tail = 0;
-    const push = (idx) => {
-      if (isBg[idx] === 1 && ext[idx] === 0) {
-        ext[idx] = 1;
-        q[tail++] = idx;
-      }
-    };
+    // 2. Trim SW geological strata cliff wall (u in [0.022, 0.316]) using occMask hard-stop + 7-tap median
+    const rawLipY = new Int16Array(SDF_W);
+    const maxOccY = new Int16Array(SDF_W);
+    rawLipY.fill(-1);
+    maxOccY.fill(-1);
+
+    const maxStrataWalk = Math.round(SDF_H * 0.28);
     for (let x = 0; x < SDF_W; x++) {
-      push(x);
-      push((SDF_H - 1) * SDF_W + x);
-    }
-    for (let y = 0; y < SDF_H; y++) {
-      push(y * SDF_W);
-      push(y * SDF_W + (SDF_W - 1));
-    }
-    while (head < tail) {
-      const idx = q[head++];
-      const x = idx % SDF_W;
-      const y = (idx - x) / SDF_W;
-      if (x > 0) push(idx - 1);
-      if (x + 1 < SDF_W) push(idx + 1);
-      if (y > 0) push(idx - SDF_W);
-      if (y + 1 < SDF_H) push(idx + SDF_W);
+      const u = (x + 0.5) / SDF_W;
+      if (u < 0.022 || u > 0.316) continue;
+      let botY = -1;
+      for (let y = SDF_H - 1; y >= 0; y--) {
+        if (fg[y * SDF_W + x] === 1) { botY = y; break; }
+      }
+      if (botY < 0) continue;
+
+      let y = botY;
+      let walked = 0;
+      let nonCliffRun = 0;
+      let hitOcc = false;
+      while (y >= 0 && walked < maxStrataWalk) {
+        const vRow = (y + 0.5) / SDF_H;
+        const inSwCove = (u >= 0.278 && vRow > 0.812);
+        if (!inSwCove && isOccAt(x, y)) {
+          hitOcc = true;
+          maxOccY[x] = y;
+          break;
+        }
+        if (inSwCove || fg[y * SDF_W + x] === 0) {
+          nonCliffRun = 0;
+          y--;
+          walked++;
+          continue;
+        }
+        const idx = (y * SDF_W + x) * 4;
+        if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
+          nonCliffRun = 0;
+        } else {
+          nonCliffRun++;
+          if (nonCliffRun >= 3) break;
+        }
+        y--;
+        walked++;
+      }
+      rawLipY[x] = hitOcc ? y : Math.max(0, Math.min(botY, y + nonCliffRun - 2));
     }
 
-    // 3. Keep only main connected Kilchberg slab component
-    const fg = new Uint8Array(total);
+    const medBuf = [];
+    for (let x = 0; x < SDF_W; x++) {
+      const u = (x + 0.5) / SDF_W;
+      if (u < 0.022 || u > 0.316 || rawLipY[x] < 0) continue;
+      medBuf.length = 0;
+      for (let k = -3; k <= 3; k++) {
+        const nx = x + k;
+        if (nx >= 0 && nx < SDF_W && rawLipY[nx] >= 0) medBuf.push(rawLipY[nx]);
+      }
+      medBuf.sort((a, b) => a - b);
+      let lipY = medBuf[medBuf.length >> 1];
+      if (maxOccY[x] >= 0) {
+        // Cap narrow 1-2px downward tree-trunk spikes so the flat border stays clean
+        if (maxOccY[x] > lipY) lipY = Math.min(maxOccY[x], lipY + 2);
+      } else if (rawLipY[x] < lipY) {
+        lipY = rawLipY[x];
+      }
+      for (let y = lipY + 1; y < SDF_H; y++) fg[y * SDF_W + x] = 0;
+    }
+
+    // 2a. Trim concave W/NW cliff walls
+    const wConcX0 = Math.max(1, Math.floor(0.022 * SDF_W));
+    const wConcX1 = Math.min(SDF_W - 1, Math.ceil(0.220 * SDF_W));
+    const wConcY0 = Math.max(1, Math.floor(0.220 * SDF_H));
+    const wConcY1 = Math.min(SDF_H - 2, Math.ceil(0.650 * SDF_H));
+    for (let y = wConcY0; y <= wConcY1; y++) {
+      const rowOff = y * SDF_W;
+      let x = wConcX0;
+      while (x <= wConcX1) {
+        if (fg[rowOff + x - 1] === 0 && fg[rowOff + x] === 1 && !isOccAt(x, y)) {
+          const startX = x;
+          let trimmedAny = false;
+          for (let steps = 0; steps < 28 && x <= wConcX1; steps++, x++) {
+            if (isOccAt(x, y) || fg[rowOff + x] === 0) break;
+            const idx = (rowOff + x) * 4;
+            if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
+              fg[rowOff + x] = 0;
+              trimmedAny = true;
+            } else break;
+          }
+          if (trimmedAny && x <= wConcX1 && fg[rowOff + x] === 1 && !isOccAt(x, y)) {
+            fg[rowOff + x] = 0;
+            x++;
+          }
+          if (x === startX) x++;
+        } else x++;
+      }
+    }
+    for (let x = wConcX0; x <= wConcX1; x++) {
+      let y = wConcY1;
+      while (y >= wConcY0) {
+        if (fg[(y + 1) * SDF_W + x] === 0 && fg[y * SDF_W + x] === 1 && !isOccAt(x, y)) {
+          const startY = y;
+          let trimmedAny = false;
+          for (let steps = 0; steps < 24 && y >= wConcY0; steps++, y--) {
+            if (isOccAt(x, y) || fg[y * SDF_W + x] === 0) break;
+            const idx = (y * SDF_W + x) * 4;
+            if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
+              fg[y * SDF_W + x] = 0;
+              trimmedAny = true;
+            } else break;
+          }
+          if (trimmedAny && y >= wConcY0 && fg[y * SDF_W + x] === 1 && !isOccAt(x, y)) {
+            fg[y * SDF_W + x] = 0;
+            y--;
+          }
+          if (y === startY) y--;
+        } else y--;
+      }
+    }
+
+    // 2b. Trim NE shadowed cliff face beside Alte Landstrasse NE exit
+    const neAlteX0 = Math.floor(0.870 * SDF_W);
+    const neAlteX1 = Math.min(SDF_W - 1, Math.ceil(0.885 * SDF_W));
+    const neAlteY0 = Math.floor(0.175 * SDF_H);
+    const neAlteY1 = Math.min(SDF_H - 1, Math.ceil(0.200 * SDF_H));
+    for (let y = neAlteY0; y <= neAlteY1; y++) {
+      const rowOff = y * SDF_W;
+      let rightX = -1;
+      for (let x = neAlteX1; x >= neAlteX0; x--) {
+        if (fg[rowOff + x] === 1) { rightX = x; break; }
+      }
+      if (rightX < 0) continue;
+      let trimmedAny = false;
+      let x = rightX;
+      for (let steps = 0; steps < 18 && x >= neAlteX0; steps++, x--) {
+        if (isOccAt(x, y)) break;
+        if (fg[rowOff + x] === 0) continue;
+        const idx = (rowOff + x) * 4;
+        if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
+          fg[rowOff + x] = 0;
+          trimmedAny = true;
+        } else break;
+      }
+      if (trimmedAny && x >= neAlteX0 && !isOccAt(x, y)) fg[rowOff + x] = 0;
+    }
+
+    // 2c. Trim NE shoreline brown-striped cliff & vertical turquoise lake cutaway
+    const neShoreX0 = Math.floor(0.931 * SDF_W);
+    const neShoreX1 = Math.min(SDF_W - 1, Math.ceil(0.948 * SDF_W));
+    const neShoreY0 = Math.floor(0.268 * SDF_H);
+    const neShoreY1 = Math.min(SDF_H - 1, Math.ceil(0.312 * SDF_H));
+    for (let x = neShoreX0; x <= neShoreX1; x++) {
+      const u = (x + 0.5) / SDF_W;
+      const vNeLake = 0.287 + 1.48 * (u - 0.932) + 0.004;
+      for (let y = neShoreY0; y <= neShoreY1; y++) {
+        const v = (y + 0.5) / SDF_H;
+        if (v > vNeLake) break;
+        if (isOccAt(x, y)) continue;
+        if (u >= 0.9375 || v >= 0.281) fg[y * SDF_W + x] = 0;
+      }
+    }
+
+    // 3. Trim Lake Zurich vertical aquarium cutaway cleanly inside flat water
+    for (let x = 0; x < SDF_W; x++) {
+      const u = (x + 0.5) / SDF_W;
+      let maxLakeV = -1;
+      if (u >= 0.285 && u <= 0.345) {
+        maxLakeV = 0.842 + 1.494 * (u - 0.295);
+      } else if (u > 0.345 && u <= 0.992) {
+        maxLakeV = 0.9175 - 0.67793 * (u - 0.35);
+      }
+      if (maxLakeV > 0) {
+        const cutY = Math.max(0, Math.min(SDF_H - 1, Math.floor(maxLakeV * SDF_H)));
+        for (let y = cutY + 1; y < SDF_H; y++) fg[y * SDF_W + x] = 0;
+      }
+    }
+
+    // 4. Keep only main connected Kilchberg surface component
+    const keep = new Uint8Array(total);
     const seedX = SDF_W >> 1;
     const seedY = SDF_H >> 1;
-    if (ext[seedY * SDF_W + seedX] === 0) {
-      head = 0;
-      tail = 0;
+    if (fg[seedY * SDF_W + seedX] === 1) {
+      const q = new Int32Array(total);
+      let head = 0;
+      let tail = 0;
       const startIdx = seedY * SDF_W + seedX;
-      fg[startIdx] = 1;
+      keep[startIdx] = 1;
       q[tail++] = startIdx;
       while (head < tail) {
         const idx = q[head++];
         const x = idx % SDF_W;
         const y = (idx - x) / SDF_W;
-        if (x > 0 && ext[idx - 1] === 0 && !fg[idx - 1]) { fg[idx - 1] = 1; q[tail++] = idx - 1; }
-        if (x + 1 < SDF_W && ext[idx + 1] === 0 && !fg[idx + 1]) { fg[idx + 1] = 1; q[tail++] = idx + 1; }
-        if (y > 0 && ext[idx - SDF_W] === 0 && !fg[idx - SDF_W]) { fg[idx - SDF_W] = 1; q[tail++] = idx - SDF_W; }
-        if (y + 1 < SDF_H && ext[idx + SDF_W] === 0 && !fg[idx + SDF_W]) { fg[idx + SDF_W] = 1; q[tail++] = idx + SDF_W; }
+        if (x > 0 && fg[idx - 1] === 1 && !keep[idx - 1]) { keep[idx - 1] = 1; q[tail++] = idx - 1; }
+        if (x + 1 < SDF_W && fg[idx + 1] === 1 && !keep[idx + 1]) { keep[idx + 1] = 1; q[tail++] = idx + 1; }
+        if (y > 0 && fg[idx - SDF_W] === 1 && !keep[idx - SDF_W]) { keep[idx - SDF_W] = 1; q[tail++] = idx - SDF_W; }
+        if (y + 1 < SDF_H && fg[idx + SDF_W] === 1 && !keep[idx + SDF_W]) { keep[idx + SDF_W] = 1; q[tail++] = idx + SDF_W; }
       }
+      fg.set(keep);
     }
 
     sdfDm = computeAnisotropicSdfDecimeters(fg, SDF_W, SDF_H, SDF_DX_M, SDF_DY_M);
@@ -699,102 +1002,151 @@ export function createSurroundingsRenderer(_opts = {}) {
   }
 
   // --------------------------------------------------------------------------
-  // Crisp Architectural Drafting-Table Pixel Evaluator (Zero Blur)
+  // Crisp Flat Pixel Evaluator (Seamless Lake Zurich + Swiss Cartographic Land)
   // --------------------------------------------------------------------------
-  function evalTablePixel(u, v, dM, px, py, pal, majorHalfM, minorHalfM, out) {
+  function evalPixel(u, v, dM, px, py, pal, lineHalfM, out) {
     const bayer = BAYER_4X4[((py & 3) << 2) | (px & 3)];
+    const shV = shoreVAtU(u);
+    const lakeDepthV = v - shV; // > 0 on Lake Zurich side, <= 0 on land side
 
-    // 1. Vertical studio gradient + subtle radial spotlight centered on Kilchberg
-    const vt = clamp01((v - EXT_V0) / EXT_DV);
-    const dxC = (u - 0.50) * 1.15;
-    const dyC = (v - 0.48) * 1.35;
-    const rad = Math.hypot(dxC, dyC);
-    const vig = clamp01((rad - 0.42) * 0.65);
+    // 1. Lake Zurich flat seamless continuation (zero aquarium wall, zero blur)
+    if (lakeDepthV > 0) {
+      const ut = clamp01((u - 0.35) / 0.55);
+      let r = pal.lakeSW[0] + (pal.lakeNE[0] - pal.lakeSW[0]) * ut;
+      let g = pal.lakeSW[1] + (pal.lakeNE[1] - pal.lakeSW[1]) * ut;
+      let b = pal.lakeSW[2] + (pal.lakeNE[2] - pal.lakeSW[2]) * ut;
 
-    // 12-step Bayer 4x4 ordered-dithered gradient
-    const gPos = clamp01(vt * 0.85 + 0.08);
-    const qSteps = 12;
-    const gScaled = gPos * qSteps;
-    const gIdx = Math.min(qSteps - 1, Math.floor(gScaled));
-    const qT = (gIdx + ((gScaled - gIdx) > bayer ? 1 : 0)) / qSteps;
+      // Subtle shallow-water coastal continuation along neighboring Rüschlikon / Wollishofen coast
+      if (lakeDepthV < 0.004 && (u < 0.31 || u > 0.945)) {
+        r += (pal.shoreCol[0] - r) * 0.60;
+        g += (pal.shoreCol[1] - g) * 0.60;
+        b += (pal.shoreCol[2] - b) * 0.60;
+      } else if (lakeDepthV < 0.032 && (u < 0.315 || u > 0.940)) {
+        const shT = clamp01(1.0 - (lakeDepthV - 0.004) / 0.028);
+        const sStep = Math.floor(shT * 3);
+        const sQ = (sStep + ((shT * 3 - sStep) > bayer ? 1 : 0)) / 3;
+        const shMix = sQ * 0.55;
+        r += (pal.lakeShallow[0] - r) * shMix;
+        g += (pal.lakeShallow[1] - g) * shMix;
+        b += (pal.lakeShallow[2] - b) * shMix;
+      } else {
+        // Calm offshore depth deepening via 4x4 Bayer ordered dithering
+        const offT = clamp01((lakeDepthV - 0.09) * 1.15);
+        const dStep = Math.floor(offT * 5);
+        const qOff = (dStep + ((offT * 5 - dStep) > bayer ? 1 : 0)) / 5;
+        const dim = 1.0 - qOff * 0.16;
+        r *= dim;
+        g *= dim;
+        b *= dim;
+      }
 
-    let r, g, b;
-    if (qT < 0.5) {
-      const t2 = qT * 2;
-      r = pal.top[0] + (pal.mid[0] - pal.top[0]) * t2;
-      g = pal.top[1] + (pal.mid[1] - pal.top[1]) * t2;
-      b = pal.top[2] + (pal.mid[2] - pal.top[2]) * t2;
-    } else {
-      const t2 = (qT - 0.5) * 2;
-      r = pal.mid[0] + (pal.bot[0] - pal.mid[0]) * t2;
-      g = pal.mid[1] + (pal.bot[1] - pal.mid[1]) * t2;
-      b = pal.mid[2] + (pal.bot[2] - pal.mid[2]) * t2;
+      // Fine 1px horizontal pixel-art water ripples (sparse 3px dashes, never blocky)
+      if ((py & 3) === 1) {
+        const dashCell = px >> 2;
+        const h = hash2i(dashCell, py >> 2, 73);
+        if (h > 0.935 && (px & 3) < 3) {
+          r += 5;
+          g += 8;
+          b += 9;
+        }
+      }
+
+      out[0] = clampByte(r);
+      out[1] = clampByte(g);
+      out[2] = clampByte(b);
+      return;
     }
 
-    // 6-step ordered-dithered vignette darkening toward outer frame edges
-    const vigSteps = 6;
-    const vScaled = vig * vigSteps;
+    // 2. Flat Swiss Cartographic Land Surroundings
+    const wxM = u * WORLD_W_M;
+    const wyM = v * WORLD_H_M_ISO;
+    const ridgeDist = Math.max(0, -lakeDepthV) * 1450;
+    const elevM = ridgeDist * 0.14
+      + valueNoise2(wxM * 0.0014, wyM * 0.0014, 19) * 34
+      + valueNoise2(wxM * 0.0038, wyM * 0.0038, 41) * 12;
+
+    // Subtle elevation-tinted base quantized via 4x4 Bayer dithering
+    const eNorm = clamp01(elevM / 170);
+    const eSteps = 8;
+    const eScaled = eNorm * eSteps;
+    const eFloor = Math.floor(eScaled);
+    const eQ = (eFloor + ((eScaled - eFloor) > bayer ? 1 : 0)) / eSteps;
+
+    let r = pal.landLo[0] + (pal.landHi[0] - pal.landLo[0]) * eQ;
+    let g = pal.landLo[1] + (pal.landHi[1] - pal.landLo[1]) * eQ;
+    let b = pal.landLo[2] + (pal.landHi[2] - pal.landLo[2]) * eQ;
+
+    // Gentle radial edge darkening toward far outer viewport via Bayer dithering
+    const rad = Math.hypot((u - 0.50) * 1.15, (v - 0.48) * 1.35);
+    const vig = clamp01((rad - 0.48) * 0.65);
+    const vSteps = 5;
+    const vScaled = vig * vSteps;
     const vFloor = Math.floor(vScaled);
-    const vLevel = (vFloor + ((vScaled - vFloor) > bayer ? 1 : 0)) / vigSteps;
-    const vigMul = 1.0 - vLevel * 0.34;
+    const vQ = (vFloor + ((vScaled - vFloor) > bayer ? 1 : 0)) / vSteps;
+    const vigMul = 1.0 - vQ * 0.22;
     r *= vigMul;
     g *= vigMul;
     b *= vigMul;
 
-    // 2. LOD-aware true-isometric Swiss LV95 hairline grid (100m minor, 500m major + ticks)
-    if (dM > 3.0) {
-      const gridVis = clamp01(1.0 - (dM - 180) / 720) * clamp01((dM - 3.5) / 14) * pal.gridOpacity;
-      if (gridVis > bayer * 0.90) {
-        const eM = u * U_TO_E + v * V_TO_E;
-        const nM = u * U_TO_N + v * V_TO_N;
-        const mod500E = Math.abs((((eM % 500) + 750) % 500) - 250);
-        const mod500N = Math.abs((((nM % 500) + 750) % 500) - 250);
-        const tickArmM = majorHalfM * 5.0;
-        const isTick = (mod500E < majorHalfM * 1.25 && mod500N < tickArmM)
-          || (mod500N < majorHalfM * 1.25 && mod500E < tickArmM);
+    const detVis = clamp01(1.0 - (dM - 260) / 680) * pal.detailOpacity;
 
-        if (isTick) {
-          const mix = 0.56 * gridVis;
-          r += (pal.tickHi[0] - r) * mix;
-          g += (pal.tickHi[1] - g) * mix;
-          b += (pal.tickHi[2] - b) * mix;
-        } else if (mod500E < majorHalfM || mod500N < majorHalfM) {
-          const mix = 0.42 * gridVis;
-          r += (pal.gridMajor[0] - r) * mix;
-          g += (pal.gridMajor[1] - g) * mix;
-          b += (pal.gridMajor[2] - b) * mix;
-        } else {
-          const mod100E = Math.abs((((eM % 100) + 150) % 100) - 50);
-          const mod100N = Math.abs((((nM % 100) + 150) % 100) - 50);
-          if (mod100E < minorHalfM || mod100N < minorHalfM) {
-            const mix = 0.24 * gridVis;
-            r += (pal.gridMinor[0] - r) * mix;
-            g += (pal.gridMinor[1] - g) * mix;
-            b += (pal.gridMinor[2] - b) * mix;
-          }
+    // 2a. Crisp Swiss topographic elevation contour lines (20m minor, 100m index)
+    if (dM > lineHalfM * 2.2 && detVis > bayer * 0.85) {
+      const c20 = Math.abs((((elevM % 20) + 30) % 20) - 10);
+      const c100 = Math.abs((((elevM % 100) + 150) % 100) - 50);
+      const isMaj = c100 < (lineHalfM * 0.44);
+      const isMin = !isMaj && c20 < (lineHalfM * 0.26);
+      if (isMaj) {
+        const mix = 0.50 * detVis;
+        r += (pal.contourMaj[0] - r) * mix;
+        g += (pal.contourMaj[1] - g) * mix;
+        b += (pal.contourMaj[2] - b) * mix;
+      } else if (isMin) {
+        const mix = 0.30 * detVis;
+        r += (pal.contourMin[0] - r) * mix;
+        g += (pal.contourMin[1] - g) * mix;
+        b += (pal.contourMin[2] - b) * mix;
+      }
+    }
+
+    // 2b. Refined continuing Swiss road/rail stubs fading gracefully over ~140m
+    if (dM > lineHalfM * 1.6 && dM < 175 && detVis > bayer * 0.85) {
+      const roadFade = clamp01(1.0 - (dM - 25) / 145);
+      for (let i = 0; i < CORRIDORS.length; i++) {
+        const c = CORRIDORS[i];
+        const rx = wxM - c.x0;
+        const ry = wyM - c.y0;
+        const lat = Math.abs(rx * c.nx + ry * c.ny);
+        const hw = Math.min(c.halfW, Math.max(lineHalfM * 0.85, c.halfW * 0.65));
+        if (lat < hw) {
+          const along = rx * c.ux + ry * c.uy;
+          const isRailTick = c.type === 'rail' && ((((along % 12) + 12) % 12) < 4);
+          const col = (c.type === 'rail' && !isRailTick) ? pal.railCol : pal.roadCol;
+          const mix = (c.type === 'highway' ? 0.52 : 0.40) * roadFade * pal.detailOpacity;
+          r += (col[0] - r) * mix;
+          g += (col[1] - g) * mix;
+          b += (col[2] - b) * mix;
+          break;
         }
       }
     }
 
-    // 3. Grounded multi-step Bayer-dithered plinth cast shadow beneath/around the slab
-    if (dM < 44) {
-      const shDist = sampleSdfM(u - 0.0045, v - 0.014);
-      if (shDist < 26) {
-        const shStrength = clamp01(1.0 - Math.max(0, shDist) / 26) * 0.72;
-        if (shStrength > bayer * 0.85) {
-          const sMix = shDist < 6 ? 0.62 : 0.36;
-          r += (pal.shadow[0] - r) * sMix;
-          g += (pal.shadow[1] - g) * sMix;
-          b += (pal.shadow[2] - b) * sMix;
-        }
+    // 2c. Clean Swiss municipal border line right along Kilchberg's flat land edge
+    const bInner = lineHalfM * 1.25;
+    const bOuter = lineHalfM * 2.45;
+    if (dM >= 0 && dM < bOuter) {
+      if (dM < bInner) {
+        const dash = (Math.floor((wxM + wyM) / 14) & 3) !== 3;
+        const col = dash ? pal.borderCol : pal.borderOuter;
+        const mix = dash ? 0.80 : 0.45;
+        r += (col[0] - r) * mix;
+        g += (col[1] - g) * mix;
+        b += (col[2] - b) * mix;
+      } else {
+        r += (pal.borderOuter[0] - r) * 0.34;
+        g += (pal.borderOuter[1] - g) * 0.34;
+        b += (pal.borderOuter[2] - b) * 0.34;
       }
-    }
-
-    // 4. Crisp subtle 1px rim-light bevel along the upper NW/NE silhouette
-    if (dM >= 0 && dM < 3.0 && v < 0.52) {
-      r += (pal.rimHi[0] - r) * 0.30;
-      g += (pal.rimHi[1] - g) * 0.30;
-      b += (pal.rimHi[2] - b) * 0.30;
     }
 
     out[0] = clampByte(r);
@@ -803,7 +1155,7 @@ export function createSurroundingsRenderer(_opts = {}) {
   }
 
   // --------------------------------------------------------------------------
-  // Pre-rendered Fit Drafting-Table Canvas (overview & low-zoom)
+  // Pre-rendered Fit Canvas (overview zoom only)
   // --------------------------------------------------------------------------
   function ensureFitCanvas(mode, wNorm) {
     if (!maskReady) return null;
@@ -823,7 +1175,7 @@ export function createSurroundingsRenderer(_opts = {}) {
 
     const imgData = ctx.createImageData(FIT_W, FIT_H);
     const data = imgData.data;
-    const pal = buildTablePalette(mode, wNorm);
+    const pal = buildCartoPalette(mode, wNorm);
     const rgb = [0, 0, 0];
 
     for (let y = 0; y < FIT_H; y++) {
@@ -838,7 +1190,7 @@ export function createSurroundingsRenderer(_opts = {}) {
           continue;
         }
         const alpha = dM >= 1.2 ? 255 : clampByte(((dM + 1.2) / 2.4) * 255);
-        evalTablePixel(u, v, Math.max(0, dM), x, y, pal, 2.4, 1.45, rgb);
+        evalPixel(u, v, Math.max(0, dM), x, y, pal, 2.4, rgb);
         data[o] = rgb[0];
         data[o + 1] = rgb[1];
         data[o + 2] = rgb[2];
@@ -857,20 +1209,18 @@ export function createSurroundingsRenderer(_opts = {}) {
   }
 
   // --------------------------------------------------------------------------
-  // Crisp High-Zoom Chunk Builder (LOD-aware 1px hairlines, zero blur)
+  // Crisp High-Zoom Chunk Builder (zero blur, LOD-aware 1px line widths)
   // --------------------------------------------------------------------------
   function buildChunk(lod, cx, cy, worldW, worldH, pal) {
     const isHigh = lod === 'high';
     const chunkWorldPx = isHigh ? 512 : 1024;
-    const majorHalfM = isHigh ? 0.45 : 0.85;
-    const minorHalfM = isHigh ? 0.28 : 0.50;
+    const lineHalfM = isHigh ? 0.45 : 0.85;
 
     const u0 = (cx * chunkWorldPx) / worldW;
     const u1 = ((cx + 1) * chunkWorldPx) / worldW;
     const v0 = (cy * chunkWorldPx) / worldH;
     const v1 = ((cy + 1) * chunkWorldPx) / worldH;
 
-    // Quick interior reject if all 9 sample points are deep inside the diorama slab
     let allDeepInside = true;
     for (let sy = 0; sy <= 2 && allDeepInside; sy++) {
       const vv = v0 + (v1 - v0) * (sy * 0.5);
@@ -912,7 +1262,7 @@ export function createSurroundingsRenderer(_opts = {}) {
         }
         anyOpaque = true;
         const alpha = dM >= 0.8 ? 255 : clampByte(((dM + 0.8) / 1.6) * 255);
-        evalTablePixel(u, v, Math.max(0, dM), basePx + x, py, pal, majorHalfM, minorHalfM, rgb);
+        evalPixel(u, v, Math.max(0, dM), basePx + x, py, pal, lineHalfM, rgb);
         data[o] = rgb[0];
         data[o + 1] = rgb[1];
         data[o + 2] = rgb[2];
@@ -926,6 +1276,25 @@ export function createSurroundingsRenderer(_opts = {}) {
     }
     ctx.putImageData(imgData, 0, 0);
     return { empty: false, canvas };
+  }
+
+  function drawLabels(ctx2d, ox, oy, ww, wh, sc, vw, vh, pal) {
+    if (sc > 0.36) return;
+    const pxSize = sc < 0.08 ? 2 : (sc < 0.18 ? 2 : 3);
+    for (let i = 0; i < MAP_LABELS.length; i++) {
+      const lbl = MAP_LABELS[i];
+      const sx = ox + lbl.u * ww * sc;
+      const sy = oy + lbl.v * wh * sc;
+      if (sx < -220 || sx > vw + 220 || sy < -40 || sy > vh + 40) continue;
+      drawPixelLabel(
+        ctx2d,
+        lbl.text,
+        sx,
+        sy,
+        pxSize,
+        lbl.kind === 'lake' ? pal.labelLake : pal.labelLand
+      );
+    }
   }
 
   function lruGet(key) {
@@ -1025,6 +1394,7 @@ export function createSurroundingsRenderer(_opts = {}) {
 
     const prevSmooth = ctx2d.imageSmoothingEnabled;
     ctx2d.imageSmoothingEnabled = false;
+    let pal = null;
 
     if (sc < FIT_LOD_MAX_SCALE) {
       activeLod = 'fit';
@@ -1055,14 +1425,13 @@ export function createSurroundingsRenderer(_opts = {}) {
       const cy0 = Math.floor((vv0 * wh) / chunkWorldPx);
       const cy1 = Math.floor((vv1 * wh) / chunkWorldPx);
 
-      let pal = null;
       for (let cy = cy0; cy <= cy1; cy++) {
         for (let cx = cx0; cx <= cx1; cx++) {
           const cKey = `${lod}:${cx}:${cy}`;
           if (emptyChunkKeys.has(cKey)) continue;
           let chunk = lruGet(cKey);
           if (!chunk) {
-            if (!pal) pal = buildTablePalette(m, wNorm);
+            if (!pal) pal = buildCartoPalette(m, wNorm);
             const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
             chunk = buildChunk(lod, cx, cy, ww, wh, pal);
             if (chunk.empty) {
@@ -1086,6 +1455,10 @@ export function createSurroundingsRenderer(_opts = {}) {
     }
 
     ctx2d.imageSmoothingEnabled = prevSmooth;
+
+    if (!pal) pal = buildCartoPalette(m, wNorm);
+    drawLabels(ctx2d, ox, oy, ww, wh, sc, vw, vh, pal);
+
     lastSkipped = false;
     lastDrawMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
     return true;
@@ -1111,9 +1484,9 @@ export function createSurroundingsRenderer(_opts = {}) {
       safeAABB: safeAABB ? { ...safeAABB } : null,
       bounds: KILCHBERG_BOUNDS_POLY,
       extDomain: { u0: EXT_U0, u1: EXT_U1, v0: EXT_V0, v1: EXT_V1 },
-      architecture: 'crisp-90s-diorama-table',
+      architecture: 'flat-crisp-swisstopo',
       blurTransitionM: 0,
-      cliffMasked: false,
+      cliffMasked: true,
       sdfResolution: { w: SDF_W, h: SDF_H, mpp: 1.76 },
       activeLod,
       collarChunksCached: chunkCache.size,
