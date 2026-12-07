@@ -42,37 +42,37 @@ const UMBRELLA_PALETTE = [
   '#1e293b', // Charcoal black
 ];
 
-// Feature B: 18 verified Kilchberg snowman coordinates (8 schoolyards + 10 residential yards/parks)
+// Feature B: 18 verified Kilchberg snowman coordinates (8 schoolyards + 10 residential yards/parks — strictly off streets & buildings)
 const SNOWMAN_SPOTS = [
   // Schoolyards (8)
-  { u: 0.5008, v: 0.4816, label: 'Schulhaus Dorfstrasse', group: 'schoolyard', elevM: 468 },
-  { u: 0.5028, v: 0.4801, label: 'Schulhaus Dorfstrasse', group: 'schoolyard', elevM: 468 },
-  { u: 0.3674, v: 0.3982, label: 'Schulhaus Brunnenmoos', group: 'schoolyard', elevM: 486 },
-  { u: 0.3694, v: 0.3965, label: 'Schulhaus Brunnenmoos', group: 'schoolyard', elevM: 486 },
-  { u: 0.5484, v: 0.3667, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard', elevM: 472 },
-  { u: 0.5504, v: 0.3652, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard', elevM: 472 },
+  { u: 0.4968, v: 0.4716, label: 'Schulhaus Dorfstrasse', group: 'schoolyard', elevM: 468 },
+  { u: 0.4994, v: 0.4734, label: 'Schulhaus Dorfstrasse', group: 'schoolyard', elevM: 468 },
+  { u: 0.3674, v: 0.3858, label: 'Schulhaus Brunnenmoos', group: 'schoolyard', elevM: 486 },
+  { u: 0.3702, v: 0.3872, label: 'Schulhaus Brunnenmoos', group: 'schoolyard', elevM: 486 },
+  { u: 0.5480, v: 0.3672, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard', elevM: 472 },
+  { u: 0.5504, v: 0.3660, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard', elevM: 472 },
   { u: 0.1432, v: 0.4070, label: 'Campus Kilchberg', group: 'schoolyard', elevM: 505 },
   { u: 0.1451, v: 0.4055, label: 'Campus Kilchberg', group: 'schoolyard', elevM: 505 },
   // Residential yards & parks (10)
-  { u: 0.4636, v: 0.4014, label: 'Quartier Schwelle', group: 'yard', elevM: 476 },
+  { u: 0.4580, v: 0.3950, label: 'Quartier Schwelle', group: 'yard', elevM: 476 },
   { u: 0.7314, v: 0.3508, label: 'Quartier Mönchhof', group: 'yard', elevM: 414 },
   { u: 0.5276, v: 0.2580, label: 'Quartier Stocken', group: 'yard', elevM: 492 },
   { u: 0.2816, v: 0.5988, label: 'Quartier Böndler', group: 'yard', elevM: 474 },
   { u: 0.3688, v: 0.6498, label: 'Quartier Schooren', group: 'yard', elevM: 446 },
   { u: 0.2742, v: 0.2736, label: 'Quartier Lebern', group: 'yard', elevM: 502 },
-  { u: 0.5256, v: 0.5602, label: 'Quartier Bendlikon', group: 'yard', elevM: 416 },
+  { u: 0.5285, v: 0.5540, label: 'Quartier Bendlikon', group: 'yard', elevM: 416 },
   { u: 0.4496, v: 0.6538, label: 'Navillepark', group: 'park', elevM: 412 },
-  { u: 0.6608, v: 0.4878, label: 'Morfanlage', group: 'park', elevM: 412 },
-  { u: 0.3168, v: 0.7934, label: 'Sulzergut Park', group: 'park', elevM: 412 },
+  { u: 0.6630, v: 0.4958, label: 'Morfanlage', group: 'park', elevM: 412 },
+  { u: 0.3212, v: 0.7945, label: 'Sulzergut Park', group: 'park', elevM: 412 },
 ];
 
 const SNOWMAN_SCARVES = ['#dc2626', '#2563eb', '#16a34a', '#eab308'];
 
-// 3 Kilchberg schoolyards for recess snowball fights
+// 3 Kilchberg schoolyards for recess snowball fights (centered strictly inside paved schoolyard courtyards)
 const SNOWBALL_SCHOOLYARDS = [
-  { id: 'dorfstrasse', name: 'Schulhaus Dorfstrasse', u: 0.50169, v: 0.48089, elevM: 468 },
-  { id: 'brunnenmoos', name: 'Schulhaus Brunnenmoos', u: 0.36835, v: 0.39733, elevM: 486 },
-  { id: 'alte_landstrasse', name: 'Schulhaus Alte Landstrasse', u: 0.54938, v: 0.36594, elevM: 472 },
+  { id: 'dorfstrasse', name: 'Schulhaus Dorfstrasse', u: 0.4980, v: 0.4726, elevM: 468 },
+  { id: 'brunnenmoos', name: 'Schulhaus Brunnenmoos', u: 0.3688, v: 0.3865, elevM: 486 },
+  { id: 'alte_landstrasse', name: 'Schulhaus Alte Landstrasse', u: 0.5492, v: 0.3668, elevM: 472 },
 ];
 
 const KID_WINTER_COATS = ['#dc2626', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
@@ -275,8 +275,8 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
   // 1A. Simultaneous Umbrella Bloom (rain)
   const umbrellas = override === 'umbrellas' || condition === 'rain';
 
-  // 1B. Snowmen & Recess Snowball Fights
-  const snowmen = override === 'snowball' || condition === 'snow' || snowCover > 0.2;
+  // 1B. Snowmen & Recess Snowball Fights — ONLY when actual snow is present (condition === 'snow' or real snowpack >= 0.5, never dry winter frost)
+  const snowmen = override === 'snowball' || condition === 'snow' || snowCover >= 0.5;
   const isSchoolDay = dayOfWeek >= 1 && dayOfWeek <= 5;
   const isMorningRecess = sec >= (9 * 3600 + 50 * 60) && sec < (10 * 3600 + 15 * 60);
   const isAfternoonRecess = sec >= (14 * 3600 + 30 * 60) && sec < (14 * 3600 + 50 * 60);
@@ -405,12 +405,12 @@ function buildSnowballArenas() {
   for (let ai = 0; ai < SNOWBALL_SCHOOLYARDS.length; ai++) {
     const sy = SNOWBALL_SCHOOLYARDS[ai];
     const kids = [];
-    // 2 kids on left team (facing +1), 2 kids on right team (facing -1)
+    // 2 kids on left team (facing +1), 2 kids on right team (facing -1), compact inside schoolyard
     const offsets = [
-      { du: -0.0028, dv: -0.0012, team: 0, facing: 1 },
-      { du: -0.0024, dv: 0.0013, team: 0, facing: 1 },
-      { du: 0.0026, dv: -0.0013, team: 1, facing: -1 },
-      { du: 0.0028, dv: 0.0012, team: 1, facing: -1 },
+      { du: -0.0020, dv: -0.0010, team: 0, facing: 1 },
+      { du: -0.0018, dv: 0.0011, team: 0, facing: 1 },
+      { du: 0.0019, dv: -0.0011, team: 1, facing: -1 },
+      { du: 0.0020, dv: 0.0010, team: 1, facing: -1 },
     ];
     for (let ki = 0; ki < offsets.length; ki++) {
       const off = offsets[ki];
