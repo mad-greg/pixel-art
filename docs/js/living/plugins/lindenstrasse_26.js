@@ -16,8 +16,8 @@
  *   viewport-culled, pre-M6 resilient.
  */
 
-import { createMultimodalRouter, evalRouteAtFrac } from '../../sim/router.js?v=16.10';
-import { fillPoly, makeScreenIsoBasis, shadeHex } from '../../render/vehicles.js?v=16.10';
+import { createMultimodalRouter, evalRouteAtFrac } from '../../sim/router.js?v=17.0';
+import { fillPoly, makeScreenIsoBasis, shadeHex } from '../../render/vehicles.js?v=17.0';
 
 const TWO_HOURS_SEC = 7200;
 const DAY_SEC = 86400;
