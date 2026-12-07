@@ -1008,6 +1008,38 @@ export function createSurroundingsRenderer(_opts = {}) {
         if (y + 1 < SDF_H && fg[idx + SDF_W] === 1 && !keep[idx + SDF_W]) { keep[idx + SDF_W] = 1; q[tail++] = idx + SDF_W; }
       }
       fg.set(keep);
+
+      // 4b. Seal all interior holes (e.g. dark blue-grey building windows on Lindt whose RGB
+      // matched the sky-void reference within diff <= 20) by flood-filling exterior fg===0 from borders.
+      const ext = new Uint8Array(total);
+      head = 0;
+      tail = 0;
+      const pushExt = (idx) => {
+        if (fg[idx] === 0 && ext[idx] === 0) {
+          ext[idx] = 1;
+          q[tail++] = idx;
+        }
+      };
+      for (let x = 0; x < SDF_W; x++) {
+        pushExt(x);
+        pushExt((SDF_H - 1) * SDF_W + x);
+      }
+      for (let y = 0; y < SDF_H; y++) {
+        pushExt(y * SDF_W);
+        pushExt(y * SDF_W + (SDF_W - 1));
+      }
+      while (head < tail) {
+        const idx = q[head++];
+        const x = idx % SDF_W;
+        const y = (idx - x) / SDF_W;
+        if (x > 0) pushExt(idx - 1);
+        if (x + 1 < SDF_W) pushExt(idx + 1);
+        if (y > 0) pushExt(idx - SDF_W);
+        if (y + 1 < SDF_H) pushExt(idx + SDF_W);
+      }
+      for (let i = 0; i < total; i++) {
+        if (ext[i] === 0) fg[i] = 1;
+      }
     }
 
     sdfDm = computeAnisotropicSdfDecimeters(fg, SDF_W, SDF_H, SDF_DX_M, SDF_DY_M);
@@ -1546,17 +1578,36 @@ export function createSurroundingsRenderer(_opts = {}) {
 
       lastPendingChunks = missing.length;
 
-      // Zero-cost fallback underneath while moving or while visible chunks finish building
-      if (deferBuild || missing.length > 0) {
+      // Zero-cost fallback ONLY for actually-missing chunks, clipped strictly to each
+      // missing chunk rect (never drawn when missing.length === 0 or over cached chunks).
+      if (missing.length > 0) {
         const fallbackFit = fitLru.get(stateKey) || ensureFitCanvas(m, wNorm);
         if (fallbackFit) {
-          ctx2d.drawImage(
-            fallbackFit,
-            ox + EXT_U0 * ww * sc,
-            oy + EXT_V0 * wh * sc,
-            EXT_DU * ww * sc,
-            EXT_DV * wh * sc
-          );
+          const fw = fallbackFit.width;
+          const fh = fallbackFit.height;
+          ctx2d.imageSmoothingEnabled = true;
+          for (let i = 0; i < missing.length; i++) {
+            const { cx, cy } = missing[i];
+            const cu0 = (cx * chunkWorldPx) / ww;
+            const cu1 = ((cx + 1) * chunkWorldPx) / ww;
+            const cv0 = (cy * chunkWorldPx) / wh;
+            const cv1 = ((cy + 1) * chunkWorldPx) / wh;
+            const sx0 = ((cu0 - EXT_U0) / EXT_DU) * fw;
+            const sy0 = ((cv0 - EXT_V0) / EXT_DV) * fh;
+            const sw = ((cu1 - cu0) / EXT_DU) * fw;
+            const sh = ((cv1 - cv0) / EXT_DV) * fh;
+            if (sx0 + sw <= 0 || sy0 + sh <= 0 || sx0 >= fw || sy0 >= fh) continue;
+            const x0 = Math.floor(ox + cx * chunkWorldPx * sc);
+            const y0 = Math.floor(oy + cy * chunkWorldPx * sc);
+            const x1 = Math.floor(ox + (cx + 1) * chunkWorldPx * sc);
+            const y1 = Math.floor(oy + (cy + 1) * chunkWorldPx * sc);
+            ctx2d.drawImage(
+              fallbackFit,
+              sx0, sy0, sw, sh,
+              x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)
+            );
+          }
+          ctx2d.imageSmoothingEnabled = false;
         }
       }
 
