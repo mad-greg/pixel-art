@@ -240,7 +240,9 @@ export function createCameraController(opts = {}) {
   let glideStartMs = 0; // wall-clock ms when glide launched
   let glideLastStepMs = 0; // wall-clock ms of previous glide integration step
 
-  // Smooth log-space wheel zoom state
+  // Smooth log-space wheel zoom & pinch state
+  let pinching = false;
+  let directZoomUntilMs = 0;
   let zoomActive = false;
   let zoomAnchorX = 0;
   let zoomAnchorY = 0;
@@ -306,6 +308,8 @@ export function createCameraController(opts = {}) {
 
   function cancelMotion() {
     dragging = false;
+    pinching = false;
+    directZoomUntilMs = 0;
     dragTrail.length = 0;
     fly = null;
     glideActive = false;
@@ -320,10 +324,11 @@ export function createCameraController(opts = {}) {
     updateMovingFlag();
   }
 
-  function updateMovingFlag() {
+  function updateMovingFlag(nowMs = performance.now()) {
     const glideMoving = glideActive && Math.hypot(state.vx, state.vy) > GLIDE_STOP_PX_SEC;
     const keyMoving = heldKeys.size > 0 || Math.hypot(keyVx, keyVy) > GLIDE_STOP_PX_SEC;
-    state.moving = dragging || zoomActive || !!fly || glideMoving || keyMoving;
+    const directZoomMoving = directZoomUntilMs > 0 && nowMs < directZoomUntilMs;
+    state.moving = dragging || pinching || zoomActive || directZoomMoving || !!fly || glideMoving || keyMoving;
     return state.moving;
   }
 
@@ -334,7 +339,8 @@ export function createCameraController(opts = {}) {
   function isAnimating() {
     const glideMoving = glideActive && Math.hypot(state.vx, state.vy) > GLIDE_STOP_PX_SEC;
     const keyMoving = heldKeys.size > 0 || Math.hypot(keyVx, keyVy) > GLIDE_STOP_PX_SEC;
-    return zoomActive || !!fly || glideMoving || keyMoving;
+    const directZoomMoving = directZoomUntilMs > 0 && performance.now() < directZoomUntilMs;
+    return zoomActive || directZoomMoving || !!fly || glideMoving || keyMoving;
   }
 
   function getTargetScale() {
@@ -495,6 +501,90 @@ export function createCameraController(opts = {}) {
     updateMovingFlag();
   }
 
+  function beginPinch(cxDev, cyDev, nowMs = performance.now()) {
+    fly = null;
+    glideActive = false;
+    glideElapsed = 0;
+    glideStartMs = 0;
+    zoomActive = false;
+    dragging = false;
+    pinching = true;
+    state.targetScale = state.scale;
+    state.vx = 0;
+    state.vy = 0;
+    dragTrail.length = 0;
+    if (Number.isFinite(cxDev) && Number.isFinite(cyDev)) {
+      dragTrail.push({ x: cxDev, y: cyDev, t: nowMs });
+    }
+    updateMovingFlag(nowMs);
+  }
+
+  function pinchStep(dxDev, dyDev, factor, cxDev, cyDev, nowMs = performance.now()) {
+    const b = resolveBounds();
+    if (!b.worldW || !b.worldH) return;
+    fly = null;
+    glideActive = false;
+    glideElapsed = 0;
+    glideStartMs = 0;
+    zoomActive = false;
+    dragging = false;
+    pinching = true;
+
+    const safeDx = Number.isFinite(dxDev) ? dxDev : 0;
+    const safeDy = Number.isFinite(dyDev) ? dyDev : 0;
+    const safeFactor = (Number.isFinite(factor) && factor > 0) ? factor : 1;
+
+    state.offsetX += safeDx;
+    state.offsetY += safeDy;
+
+    const prevScale = state.scale;
+    const nextScale = clampScaleInternal(prevScale * safeFactor, b);
+    state.scale = nextScale;
+    state.targetScale = nextScale;
+
+    if (Number.isFinite(cxDev) && Number.isFinite(cyDev) && prevScale > 0) {
+      const wx = (cxDev - state.offsetX) / prevScale;
+      const wy = (cyDev - state.offsetY) / prevScale;
+      state.offsetX = cxDev - wx * nextScale;
+      state.offsetY = cyDev - wy * nextScale;
+
+      dragTrail.push({ x: cxDev, y: cyDev, t: nowMs });
+      while (dragTrail.length > 2 && (nowMs - dragTrail[0].t) > GLIDE_TRAIL_WINDOW_MS) {
+        dragTrail.shift();
+      }
+      const first = dragTrail[0];
+      const dtMs = nowMs - first.t;
+      if (dtMs >= 4) {
+        const effDtMs = Math.min(GLIDE_TRAIL_WINDOW_MS, dtMs);
+        state.vx = ((cxDev - first.x) / effDtMs) * 1000;
+        state.vy = ((cyDev - first.y) / effDtMs) * 1000;
+      }
+    }
+
+    clampOffsetsInternal(b);
+    updateMovingFlag(nowMs);
+  }
+
+  function endPinch(nowMs = performance.now(), resumeDragX = null, resumeDragY = null) {
+    pinching = false;
+    if (Number.isFinite(resumeDragX) && Number.isFinite(resumeDragY)) {
+      // Seamless 2->1 finger transition: continue panning with inertia intact
+      dragging = true;
+      lastDragX = resumeDragX;
+      lastDragY = resumeDragY;
+      dragTrail.length = 0;
+      dragTrail.push({ x: resumeDragX, y: resumeDragY, t: nowMs });
+      state.vx = 0;
+      state.vy = 0;
+      updateMovingFlag(nowMs);
+      return;
+    }
+    dragTrail.length = 0;
+    state.vx = 0;
+    state.vy = 0;
+    updateMovingFlag(nowMs);
+  }
+
   function wheelZoom(deltaY, deltaMode, ctrlKey, cxDev, cyDev) {
     if (!Number.isFinite(deltaY)) return;
     const b = resolveBounds();
@@ -505,6 +595,9 @@ export function createCameraController(opts = {}) {
     const mult = deltaMode === 1 ? 16 : (deltaMode === 2 ? pageH : 1);
     const dy = Math.max(-300, Math.min(300, deltaY * mult));
     const factor = Math.exp(-dy * (ctrlKey ? 0.01 : 0.0022));
+    // Direct (0ms lag) zoom for trackpad pinch (ctrlKey) and fine trackpad pixel deltas (|dy| < 40);
+    // smooth ease-out for stepped mouse-wheel notches.
+    const isDirectZoom = !isInstantMode() && (ctrlKey || (deltaMode === 0 && Math.abs(dy) < 40));
 
     fly = null;
     glideActive = false;
@@ -516,31 +609,37 @@ export function createCameraController(opts = {}) {
     const baseTarget = zoomActive ? state.targetScale : state.scale;
     const nextTarget = clampScaleInternal(baseTarget * factor, b);
 
-    // Clamp zoom anchor into KILCHBERG_BOUNDS_POLY so scrolling over blurred surroundings zooms into Kilchberg
+    // Clamp zoom anchor into KILCHBERG_BOUNDS_POLY so scrolling over surroundings zooms into Kilchberg
     const rawU = (cxDev - state.offsetX) / (b.worldW * state.scale);
     const rawV = (cyDev - state.offsetY) / (b.worldH * state.scale);
     const anchor = clampUvToKilchberg(rawU, rawV);
     zoomAnchorWx = anchor.u * b.worldW;
     zoomAnchorWy = anchor.v * b.worldH;
     if (anchor.clamped) {
-      zoomAnchorX = state.offsetX + zoomAnchorWx * state.scale;
-      zoomAnchorY = state.offsetY + zoomAnchorWy * state.scale;
+      // Glide softly toward clamped anchor instead of snapping abruptly at edges
+      const clampedScreenX = state.offsetX + zoomAnchorWx * state.scale;
+      const clampedScreenY = state.offsetY + zoomAnchorWy * state.scale;
+      zoomAnchorX = clampedScreenX + (cxDev - clampedScreenX) * 0.25;
+      zoomAnchorY = clampedScreenY + (cyDev - clampedScreenY) * 0.25;
     } else {
       zoomAnchorX = cxDev;
       zoomAnchorY = cyDev;
     }
     state.targetScale = nextTarget;
 
-    if (isInstantMode()) {
+    if (isInstantMode() || isDirectZoom) {
       state.scale = nextTarget;
       state.offsetX = zoomAnchorX - zoomAnchorWx * state.scale;
       state.offsetY = zoomAnchorY - zoomAnchorWy * state.scale;
       zoomActive = false;
       clampOffsetsInternal(b);
-      updateMovingFlag();
+      const nowMs = performance.now();
+      directZoomUntilMs = isDirectZoom ? (nowMs + 140) : 0;
+      updateMovingFlag(nowMs);
       return;
     }
 
+    directZoomUntilMs = 0;
     zoomActive = Math.abs(Math.log(state.targetScale / Math.max(1e-9, state.scale))) >= WHEEL_STOP_LOG_EPS;
     if (!zoomActive) {
       state.scale = state.targetScale;
@@ -795,7 +894,12 @@ export function createCameraController(opts = {}) {
       }
     }
 
-    updateMovingFlag();
+    if (directZoomUntilMs > 0 && nowMs >= directZoomUntilMs) {
+      directZoomUntilMs = 0;
+      changed = true; // trigger one sharp settle frame when trackpad pinch ends
+    }
+
+    updateMovingFlag(nowMs);
     return changed;
   }
 
@@ -834,6 +938,9 @@ export function createCameraController(opts = {}) {
     beginDrag,
     moveDrag,
     endDrag,
+    beginPinch,
+    pinchStep,
+    endPinch,
     wheelZoom,
     flyTo,
     setHeldKey,

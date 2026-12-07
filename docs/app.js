@@ -175,7 +175,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   // Deterministic `?t=` mode keeps the synchronous path for exact pixel parity of first frames.
   const seasonAsync = fixedAnimTime === null && urlParams.get('sw') !== '0' && typeof seasonOverlay.enableAsync === 'function'
     && seasonOverlay.enableAsync({
-      workers: Math.max(1, Math.min(2, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 2)),
+      workers: Math.max(2, Math.min(3, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 1)),
       onReady: () => scheduleDraw(),
     });
   const surroundingsBuiltModes = new Set();
@@ -724,9 +724,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       canvas.classList.toggle('smooth-scale', wantSmoothCanvas);
     }
     const rawOvW = ov ? (ov.naturalWidth || ov.width || 0) : 0;
-    // Switch to crisp z1 tiles earlier on HiDPI / low zoom (and whenever seasonal overview resolution would upscale)
+    // Below 0.16x CSS zoom, render 1 crisp high-res overview (<1ms) instead of 18-32 downscaled z1 tiles;
+    // at >=0.16x CSS zoom, switch cleanly to z1 tiles when exceeding overview resolution.
     const ovThreshold = rawOvW > 0
-      ? (needsSeasonalTransform ? Math.min(rawOvW * 0.72, 2560) : rawOvW * 0.72)
+      ? (curCssZoom < 0.16 ? (width * 0.16 * dpr) : (rawOvW * 1.05))
       : 0;
     const tileView = {
       width: canvas.width,
@@ -783,9 +784,22 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
           ? seasonOverlay.getSeasonalTile(ov, `ov:${currentMode}`, activeSeason, activeSnowCover, currentMode, 0, 0, 1, 1, depthMgr)
           : ovDrawBase;
         const ovSrcW = ovSrc.naturalWidth || ovSrc.width || 1;
+        const ovSrcH = ovSrc.naturalHeight || ovSrc.height || 1;
         const ovRatio = width / ovSrcW;
         ctx.imageSmoothingEnabled = moving || curCssZoom < 0.75 || (scale * ovRatio) < 0.95;
-        ctx.drawImage(ovSrc, destX, destY, destW, destH);
+        ctx.imageSmoothingQuality = moving ? 'low' : ((scale * ovRatio) < 0.5 ? 'medium' : 'high');
+        // Clip overview blit to visible viewport bounds so Canvas2D never resamples offscreen megapixels
+        const dx0 = Math.max(0, destX);
+        const dy0 = Math.max(0, destY);
+        const dx1 = Math.min(canvas.width, destX + destW);
+        const dy1 = Math.min(canvas.height, destY + destH);
+        if (dx1 > dx0 && dy1 > dy0 && destW > 0 && destH > 0) {
+          const sx0 = ((dx0 - destX) / destW) * ovSrcW;
+          const sy0 = ((dy0 - destY) / destH) * ovSrcH;
+          const sw = ((dx1 - dx0) / destW) * ovSrcW;
+          const sh = ((dy1 - dy0) / destH) * ovSrcH;
+          ctx.drawImage(ovSrc, sx0, sy0, sw, sh, dx0, dy0, dx1 - dx0, dy1 - dy0);
+        }
       }
     }
 
@@ -832,7 +846,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     }
 
     // 2a. Off-thread pre-shading of decoded tiles around/ahead of the viewport (pan never reveals unshaded tiles)
-    if (seasonAsync && tileBudget && isTileReadyFn && (nowMs - lastSeasonPrewarmMs) >= (moving ? 60 : 180)) {
+    if (tileRes.needTiles && seasonAsync && tileBudget && isTileReadyFn && (nowMs - lastSeasonPrewarmMs) >= (moving ? 60 : 180)) {
       lastSeasonPrewarmMs = nowMs;
       tileMgr.prewarmSeasonalRing(tileView, {
         mode: currentMode,
@@ -1424,8 +1438,14 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   let gestureMovedDist = 0;
   let downTarget = null;
   let isSingleDragging = false;
+  let isPinching = false;
+  let lastTouchTap = { t: 0, x: 0, y: 0 };
 
   viewport.addEventListener('contextmenu', (e) => e.preventDefault());
+  // Prevent iOS Safari native multi-touch page zoom
+  viewport.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
 
   viewport.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.viewport-ui') || e.target.closest('.exit-cinema-btn')) return;
@@ -1435,19 +1455,26 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     }
     pointerDownFollow = followTarget;
     if (followTarget) setFollowMode(null);
-    camCtrl.cancelMotion();
     e.preventDefault();
     viewport.focus({ preventScroll: true });
-    if (activePointers.size === 0) {
+    const nowMs = performance.now();
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 1) {
+      camCtrl.cancelMotion();
       gestureMovedDist = 0;
       downTarget = e.target;
       isSingleDragging = true;
-      camCtrl.beginDrag(e.clientX * dpr, e.clientY * dpr, performance.now());
-    } else {
+      isPinching = false;
+      camCtrl.beginDrag(e.clientX * dpr, e.clientY * dpr, nowMs);
+    } else if (activePointers.size === 2) {
       isSingleDragging = false;
-      camCtrl.endDrag(performance.now());
+      isPinching = true;
+      const pts = Array.from(activePointers.values());
+      const rect = getViewportRect();
+      const midX = ((pts[0].x + pts[1].x) * 0.5 - rect.left) * dpr;
+      const midY = ((pts[0].y + pts[1].y) * 0.5 - rect.top) * dpr;
+      camCtrl.beginPinch(midX, midY, nowMs);
     }
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
       viewport.setPointerCapture(e.pointerId);
     } catch (_) {}
@@ -1499,9 +1526,17 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
 
       gestureMovedDist += 20;
       viewport.classList.add('is-dragging');
-      camState.offsetX += (newMidX - prevMidX) * dpr;
-      camState.offsetY += (newMidY - prevMidY) * dpr;
-      zoomAt(newDist / prevDist, (newMidX - rect.left) * dpr, (newMidY - rect.top) * dpr);
+      isPinching = true;
+      camCtrl.pinchStep(
+        (newMidX - prevMidX) * dpr,
+        (newMidY - prevMidY) * dpr,
+        newDist / prevDist,
+        (newMidX - rect.left) * dpr,
+        (newMidY - rect.top) * dpr,
+        performance.now()
+      );
+      updateZoomReadout();
+      scheduleDraw();
     }
   });
 
@@ -1511,12 +1546,26 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     try {
       viewport.releasePointerCapture(e.pointerId);
     } catch (_) {}
+    const nowMs = performance.now();
+    if (activePointers.size === 1 && isPinching) {
+      // Seamless 2->1 finger lift: hand off remaining finger to single-finger drag + inertia
+      isPinching = false;
+      isSingleDragging = true;
+      const rem = activePointers.values().next().value;
+      camCtrl.endPinch(nowMs, rem.x * dpr, rem.y * dpr);
+      scheduleDraw();
+      return;
+    }
     if (activePointers.size === 0) {
       viewport.classList.remove('is-dragging');
-      if (isSingleDragging) {
+      if (isPinching) {
+        isPinching = false;
+        camCtrl.endPinch(nowMs);
+        scheduleDraw();
+      } else if (isSingleDragging) {
         isSingleDragging = false;
         if (gestureMovedDist >= 5) {
-          camCtrl.endDrag(performance.now());
+          camCtrl.endDrag(nowMs);
           scheduleDraw();
         } else {
           camCtrl.cancelMotion();
@@ -1524,6 +1573,25 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         }
       }
       if (gestureMovedDist < 5) {
+        // Touch double-tap (<320ms, <36px): smooth 1.6x zoom-in at tap point
+        if (e.pointerType === 'touch') {
+          const dtTap = nowMs - lastTouchTap.t;
+          const distTap = Math.hypot(e.clientX - lastTouchTap.x, e.clientY - lastTouchTap.y);
+          if (dtTap > 0 && dtTap < 320 && distTap < 36) {
+            lastTouchTap = { t: 0, x: 0, y: 0 };
+            const { width, height } = getWorldSize();
+            const rect = getViewportRect();
+            const cu = ((e.clientX - rect.left) * dpr - camState.offsetX) / (width * camState.scale);
+            const cv = ((e.clientY - rect.top) * dpr - camState.offsetY) / (height * camState.scale);
+            camCtrl.flyTo(Math.min(1, Math.max(0, cu)), Math.min(1, Math.max(0, cv)), pendingScale() * 1.6, { ms: 280, noArc: true });
+            updateZoomReadout();
+            scheduleDraw();
+            downTarget = null;
+            pointerDownFollow = null;
+            return;
+          }
+          lastTouchTap = { t: nowMs, x: e.clientX, y: e.clientY };
+        }
         const pinEl = downTarget && downTarget.closest ? downTarget.closest('.lm-pin') : null;
         if (pinEl && meta) {
           const idx = Number(pinEl.dataset.lmIdx);
@@ -1539,6 +1607,35 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
 
   viewport.addEventListener('pointerup', finishPointer);
   viewport.addEventListener('pointercancel', finishPointer);
+
+  // Safari macOS trackpad pinch gestures
+  let lastSafariGestureScale = 1;
+  viewport.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    lastSafariGestureScale = e.scale || 1;
+    const rect = getViewportRect();
+    const cx = Number.isFinite(e.clientX) ? (e.clientX - rect.left) * dpr : canvas.width * 0.5;
+    const cy = Number.isFinite(e.clientY) ? (e.clientY - rect.top) * dpr : canvas.height * 0.5;
+    camCtrl.beginPinch(cx, cy, performance.now());
+  }, { passive: false });
+  viewport.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    const nextScale = e.scale || 1;
+    const factor = nextScale / Math.max(0.01, lastSafariGestureScale);
+    lastSafariGestureScale = nextScale;
+    const rect = getViewportRect();
+    const cx = Number.isFinite(e.clientX) ? (e.clientX - rect.left) * dpr : canvas.width * 0.5;
+    const cy = Number.isFinite(e.clientY) ? (e.clientY - rect.top) * dpr : canvas.height * 0.5;
+    camCtrl.pinchStep(0, 0, factor, cx, cy, performance.now());
+    updateZoomReadout();
+    scheduleDraw();
+  }, { passive: false });
+  viewport.addEventListener('gestureend', (e) => {
+    e.preventDefault();
+    lastSafariGestureScale = 1;
+    camCtrl.endPinch(performance.now());
+    scheduleDraw();
+  }, { passive: false });
 
   // Wheel / Trackpad: log-space smooth pinch-zoom, smooth scroll-zoom, or two-finger pan
   viewport.addEventListener('wheel', (e) => {
@@ -1605,7 +1702,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     minimapBox.addEventListener('pointercancel', () => { minimapDragging = false; });
   }
 
-  // Double-click / double-tap: glide a 2x zoom-in centred on the clicked point
+  // Double-click: glide a 2x zoom-in (or 0.5x zoom-out with Shift) centred on the clicked point
   viewport.addEventListener('dblclick', (e) => {
     if (e.target.closest('.viewport-ui') || e.target.closest('.lm-pin')) return;
     if (followTarget) setFollowMode(null);
@@ -1613,7 +1710,9 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     const rect = viewport.getBoundingClientRect();
     const cu = ((e.clientX - rect.left) * dpr - camState.offsetX) / (width * camState.scale);
     const cv = ((e.clientY - rect.top) * dpr - camState.offsetY) / (height * camState.scale);
-    camCtrl.flyTo(Math.min(1, Math.max(0, cu)), Math.min(1, Math.max(0, cv)), pendingScale() * 2, { ms: 360, noArc: true });
+    const factor = e.shiftKey ? 0.5 : 2.0;
+    camCtrl.flyTo(Math.min(1, Math.max(0, cu)), Math.min(1, Math.max(0, cv)), pendingScale() * factor, { ms: 340, noArc: true });
+    updateZoomReadout();
     scheduleDraw();
   });
 
@@ -2422,6 +2521,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       width: canvas.width,
       height: canvas.height,
       dpr,
+      moving: fixedAnimTime === null && camCtrl.isMoving(),
     };
   }
 
@@ -2594,6 +2694,9 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     lastRafTs = 0;
   }
 
+  let movingSimSkip = false;
+  let movingSimAccumDt = 0;
+
   function frameTick(nowMs) {
     const tickT0 = performance.now();
     rafId = 0;
@@ -2641,7 +2744,20 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         livingEngine._ctx.weather = frameWeatherSnap;
         if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = frameWeatherSnap;
       }
-      livingEngine.update(animSec, dt, currentMode, frameClockSnap, frameWeatherSnap);
+      const isMovingInteractive = fixedAnimTime === null && !timelapseCtrl.isRunning() && camCtrl.isMoving();
+      if (isMovingInteractive) {
+        movingSimAccumDt += dt;
+        movingSimSkip = !movingSimSkip;
+        if (!movingSimSkip) {
+          livingEngine.update(animSec, Math.min(0.1, movingSimAccumDt), currentMode, frameClockSnap, frameWeatherSnap);
+          movingSimAccumDt = 0;
+        }
+      } else {
+        movingSimSkip = false;
+        const stepDt = movingSimAccumDt > 0 ? Math.min(0.1, dt + movingSimAccumDt) : dt;
+        movingSimAccumDt = 0;
+        livingEngine.update(animSec, stepDt, currentMode, frameClockSnap, frameWeatherSnap);
+      }
       updateClockHud(false, frameClockSnap);
       updateWeatherHud(false, frameWeatherSnap);
       if (tlState) {

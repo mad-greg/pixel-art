@@ -197,7 +197,7 @@ export function createTileManager(opts = {}) {
         .then((bmp) => {
           const cur = inflight.get(req.key);
           if (cur && cur.controller === controller) inflight.delete(req.key);
-          if (controller.signal.aborted) {
+          if (controller.signal.aborted || (req.priority < 200 && req.mode === activeMode && !visibleKeys.has(req.key))) {
             if (bmp && typeof bmp.close === 'function') {
               try { bmp.close(); } catch (_) {}
             }
@@ -354,7 +354,7 @@ export function createTileManager(opts = {}) {
       const midR = (r0 + r1) * 0.5;
 
       ctx.imageSmoothingEnabled = moving || cssZoom < 0.75 || (scale * scaleX) < 0.95;
-      ctx.imageSmoothingQuality = moving ? 'low' : 'high';
+      ctx.imageSmoothingQuality = moving ? 'low' : ((scale * scaleX) < 0.5 ? 'medium' : 'high');
 
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
@@ -481,7 +481,7 @@ export function createTileManager(opts = {}) {
       }
 
       ctx.imageSmoothingEnabled = moving || cssZoom < 0.75 || scale < 0.95;
-      ctx.imageSmoothingQuality = moving ? 'low' : 'high';
+      ctx.imageSmoothingQuality = moving ? 'low' : (scale < 0.5 ? 'medium' : 'high');
       for (let i = 0; i < l2List.length; i++) {
         const { c, r, entry } = l2List[i];
         const tx0 = offsetX + c * ts * scale;
@@ -614,6 +614,27 @@ export function createTileManager(opts = {}) {
           }
           requestTile(mode, 'z1', c, r, z1Path, 200 + Math.hypot(c - zMidC, r - zMidR));
           zRingEnq++;
+        }
+      }
+      // MiniWorld-style central-half l+1 (l2) prefetch when stationary at z1 for instant zoom-in
+      if (!moving && zRingEnq === 0 && inflight.size < 2 && cache.size < maxCached - 8) {
+        const ts = mf.tileSize;
+        const l2c0 = Math.max(0, Math.floor(((canvasW * 0.25 - offsetX) / scale) / ts));
+        const l2c1 = Math.min(mf.cols - 1, Math.floor(((canvasW * 0.75 - offsetX) / scale) / ts));
+        const l2r0 = Math.max(0, Math.floor(((canvasH * 0.25 - offsetY) / scale) / ts));
+        const l2r1 = Math.min(mf.rows - 1, Math.floor(((canvasH * 0.75 - offsetY) / scale) / ts));
+        if ((l2c1 - l2c0 + 1) * (l2r1 - l2r0 + 1) <= 6) {
+          const l2MidC = (l2c0 + l2c1) * 0.5;
+          const l2MidR = (l2r0 + l2r1) * 0.5;
+          let l2Enq = 0;
+          for (let r = l2r0; r <= l2r1 && l2Enq < 2; r++) {
+            for (let c = l2c0; c <= l2c1 && l2Enq < 2; c++) {
+              const l2Key = `${mode}:l2:${c}_${r}`;
+              if (cache.has(l2Key) || inflight.has(l2Key) || errorKeys.has(l2Key)) continue;
+              requestTile(mode, 'l2', c, r, '', 320 + Math.hypot(c - l2MidC, r - l2MidR));
+              l2Enq++;
+            }
+          }
         }
       }
     }
