@@ -12,8 +12,8 @@
  *   - 100% deterministic seeded PRNG (zero Math.random()), backwards-compatible with T2.SM.03 standalone calls
  */
 
-import { createRng } from './rng.js?v=16.6';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=16.6';
+import { createRng } from './rng.js?v=16.7';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=16.7';
 import {
   evalBellState,
   evalBusScheduleState,
@@ -23,7 +23,7 @@ import {
   getDiurnalProfile,
   getWindVector,
   samplePathAt,
-} from './schedule.js?v=16.6';
+} from './schedule.js?v=16.7';
 
 export const FIXED_DT = 0.05; // 20 Hz fixed simulation step
 const MAX_SIM_TIME = 1e9;
