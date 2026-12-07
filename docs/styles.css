@@ -62,6 +62,9 @@ html, body {
   image-rendering: crisp-edges;
   transition: opacity 0.22s ease-out;
 }
+#diorama-canvas.smooth-scale {
+  image-rendering: auto;
+}
 .viewport.mode-switching #diorama-canvas {
   opacity: 0.55;
 }

@@ -306,6 +306,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   let lastMinimapKey = '';
   let lastClockHudKey = '';
   let lastReplaceStateMs = 0;
+  let lastSmoothScale = null;
 
   function safeReplaceState(url) {
     const now = performance.now();
@@ -404,6 +405,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     c.height = h;
     const gctx = c.getContext('2d', { willReadFrequently: true });
     if (!gctx) return null;
+    gctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in gctx) gctx.imageSmoothingQuality = 'high';
     gctx.drawImage(dayImg, 0, 0, w, h);
     const data = gctx.getImageData(0, 0, w, h).data;
     sharedHalfDayCache = { src: dayImg, w, h, data, canvas: c };
@@ -714,12 +717,25 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       : null;
 
     const speedPxPerSec = Math.hypot(camState.vx, camState.vy);
+    const curCssZoom = scale / dpr;
+    const wantSmoothCanvas = curCssZoom < 0.75;
+    if (wantSmoothCanvas !== lastSmoothScale) {
+      lastSmoothScale = wantSmoothCanvas;
+      canvas.classList.toggle('smooth-scale', wantSmoothCanvas);
+    }
+    const rawOvW = ov ? (ov.naturalWidth || ov.width || 0) : 0;
+    // Switch to crisp z1 tiles earlier on HiDPI / low zoom (and whenever seasonal overview resolution would upscale)
+    const ovThreshold = rawOvW > 0
+      ? (needsSeasonalTransform ? Math.min(rawOvW * 0.72, 2560) : rawOvW * 0.72)
+      : 0;
     const tileView = {
       width: canvas.width,
       height: canvas.height,
       offsetX,
       offsetY,
       scale,
+      dpr,
+      ovThreshold,
       targetScale: camCtrl.getTargetScale(),
       worldW: width,
       worldH: height,
@@ -750,7 +766,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // 1. Draw overview image underneath (zero blank flashes); in live interactive mode use fast mip when downscaled
+      // 1. Draw overview image underneath (zero blank flashes); high-quality downscaling below 0.75x
       ctx.imageSmoothingQuality = moving ? 'low' : 'high';
       if (ov) {
         let ovDrawBase = ov;
@@ -758,16 +774,17 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
           if (moving) {
             const mip = overviewMips[currentMode] || buildOverviewMip(currentMode, ov);
             if (mip) ovDrawBase = mip;
-          } else if (destW <= 3496) {
+          } else if (destW <= 2600) {
             const halfMip = getOverviewHalfMip(currentMode, ov);
             if (halfMip) ovDrawBase = halfMip;
           }
         }
-        const ovRatio = width / (ovDrawBase.naturalWidth || ovDrawBase.width || 1);
-        ctx.imageSmoothingEnabled = moving || (scale * ovRatio) < 0.95;
         const ovSrc = seasonalTileTransform
           ? seasonOverlay.getSeasonalTile(ov, `ov:${currentMode}`, activeSeason, activeSnowCover, currentMode, 0, 0, 1, 1, depthMgr)
           : ovDrawBase;
+        const ovSrcW = ovSrc.naturalWidth || ovSrc.width || 1;
+        const ovRatio = width / ovSrcW;
+        ctx.imageSmoothingEnabled = moving || curCssZoom < 0.75 || (scale * ovRatio) < 0.95;
         ctx.drawImage(ovSrc, destX, destY, destW, destH);
       }
     }
