@@ -1213,7 +1213,10 @@ export function createMunicipalEventsPlugin() {
         }
 
         const extraVertPx = v.kind === 'tourist_bus' ? 6.2 : (v.kind === 'street_sweeper' ? 3.5 : 5.5);
-        const useMask = !!(depthMgr && v.d16);
+        const inRailUnderpass = worldW > 0 && worldH > 0
+          && (v.wx / worldW) >= 0.4035 && (v.wx / worldW) <= 0.4130
+          && (v.wy / worldH) >= 0.5805 && (v.wy / worldH) <= 0.5920;
+        const useMask = !!(depthMgr && v.d16) && !inRailUnderpass;
         drawables.push({
           layer: 'ground_y',
           sortY: v.wy,
