@@ -145,6 +145,11 @@ function runScenario(label, hour, minute, dow, durationSec, dt = 0.05, opts = {}
   let maxVeh = 0;
   let minSepNonOverlap = 999;
 
+  // Deadlock check: track continuous seconds any non-postal, non-dwelling vehicle stays at v < 0.3 m/s
+  const stuckSec = new Map();
+  const maxStuck = new Map();
+  let deadlockedCount = 0;
+
   // Citizen checks
   let citizenTeleports = 0;
   let citizenBadD16 = 0;
@@ -184,6 +189,25 @@ function runScenario(label, hour, minute, dow, durationSec, dt = 0.05, opts = {}
     trafficSim.setExternalPedestrians(pedSim.getActivePedestrianPositions());
     const { carTrips, bikeTrips } = citizenSim.getActiveVehicleTrips();
     trafficSim.syncCitizenVehicles(carTrips, bikeTrips, snap);
+
+    // Track deadlock durations (every 0.2s)
+    if (!opts.isTimelapse && stepIdx >= 4 && stepIdx % 4 === 0) {
+      const vehs = trafficSim.getActiveVehiclePositions();
+      const seen = new Set();
+      for (const v of vehs) {
+        seen.add(v.id);
+        if (v.id.startsWith('post_') || v.id.startsWith('feeder:')) continue;
+        if (v.v < 0.3) {
+          const s = (stuckSec.get(v.id) || 0) + 0.2;
+          stuckSec.set(v.id, s);
+          const prevMax = maxStuck.get(v.id);
+          if (!prevMax || s > prevMax.s) maxStuck.set(v.id, { id: v.id, s: +s.toFixed(1), t: +t.toFixed(1) });
+        } else {
+          stuckSec.set(v.id, 0);
+        }
+      }
+      for (const k of stuckSec.keys()) if (!seen.has(k)) stuckSec.delete(k);
+    }
 
     // Sample drawn vehicles
     if (stepIdx >= 4 && stepIdx % 2 === 0) {
@@ -272,8 +296,14 @@ function runScenario(label, hour, minute, dow, durationSec, dt = 0.05, opts = {}
     t += dt;
   }
 
-  console.log(`\n=== ${label} (${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')} dow=${dow}) ===`);
-  console.log(`  frames=${totalFrames} maxVeh=${maxVeh} overlapFrames=${overlapFrames} overlapPairs=${overlapPairs} uniquePairs=${worst.size} teleports=${teleportCount} (max ${maxTeleportM.toFixed(2)}m)`);
+  const deadlocked = [...maxStuck.values()].filter((x) => x.s >= 18.0).sort((a, b) => b.s - a.s);
+  deadlockedCount = deadlocked.length;
+
+  console.log(`\n=== ${label} (${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')} dow=${dow}, ${durationSec}s) ===`);
+  console.log(`  frames=${totalFrames} maxVeh=${maxVeh} overlapFrames=${overlapFrames} overlapPairs=${overlapPairs} uniquePairs=${worst.size} teleports=${teleportCount} (max ${maxTeleportM.toFixed(2)}m) deadlocks(>=18s)=${deadlockedCount}`);
+  if (deadlocked.length) {
+    console.log(`    deadlocked:`, JSON.stringify(deadlocked.slice(0, 6)));
+  }
   for (const [cls, cnt] of Object.entries(byClass).sort((a, b) => b[1] - a[1]).slice(0, 8)) {
     console.log(`    ${String(cnt).padStart(5)}  ${cls}`);
   }
@@ -286,21 +316,27 @@ function runScenario(label, hour, minute, dow, durationSec, dt = 0.05, opts = {}
   if (citizenTeleports || citizenNaN) {
     console.log(`    citizens: teleports=${citizenTeleports} NaN=${citizenNaN}`, JSON.stringify(citTeleportEx));
   }
-  return { overlapPairs, teleportCount, citizenTeleports };
+  return { overlapPairs, teleportCount, citizenTeleports, deadlockedCount };
 }
 
 let totalOv = 0;
 let totalTp = 0;
+let totalDl = 0;
 for (const [lbl, hh, mm, dow, dur, opts] of [
-  ['Morning Rush', 7, 45, 3, 20, {}],
-  ['Midday', 12, 10, 3, 20, {}],
-  ['Evening Rush', 17, 30, 3, 20, {}],
-  ['Night', 22, 40, 3, 15, {}],
-  ['Sunday Afternoon', 14, 0, 0, 15, {}],
+  ['09:25 Cloudy (Deadlock Repro)', 9, 25, 1, 120, {}],
+  ['Morning Rush', 7, 45, 3, 60, {}],
+  ['Midday', 12, 10, 3, 45, {}],
+  ['Evening Rush', 17, 30, 3, 60, {}],
+  ['Night', 22, 40, 3, 25, {}],
+  ['Sunday Afternoon', 14, 0, 0, 25, {}],
   ['Timelapse Sweep', 7, 50, 3, 12, { isTimelapse: true, timelapseMotionRate: 6, clockRate: 60 }],
 ]) {
   const r = runScenario(lbl, hh, mm, dow, dur, 0.05, opts);
   totalOv += r.overlapPairs;
   totalTp += r.teleportCount;
+  totalDl += r.deadlockedCount;
 }
-console.log(`\nSUMMARY: totalOverlapPairs=${totalOv}, totalTeleports=${totalTp}`);
+console.log(`\nSUMMARY: totalOverlapPairs=${totalOv}, totalDeadlocks=${totalDl}, totalTeleports=${totalTp}`);
+if (totalDl > 0) {
+  process.exitCode = 1;
+}

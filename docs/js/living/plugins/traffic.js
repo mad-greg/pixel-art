@@ -494,9 +494,12 @@ export function createTrafficPlugin() {
         if (s < 0.35) {
           // Lightweight Fit-zoom LOD marker (avoids ~90 offscreen depthMasked readbacks at s < 0.35)
           const isArtic = bItem.type === 'bus_artic';
+          const busSortY = (bItem.type === 'bus_artic' && bItem.pFront && bItem.pRear)
+            ? Math.max(bItem.pFront.wy, bItem.pRear.wy) - 1.5 * wScale
+            : bItem.pos.wy;
           drawables.push({
             layer: 'ground_y',
-            sortY: bItem.pos.wy,
+            sortY: busSortY,
             depthMasked: false,
             draw(targetCtx, drawCam) {
               const sx = bItem.pos.wx * drawCam.scale + drawCam.offsetX;
@@ -536,9 +539,12 @@ export function createTrafficPlugin() {
             };
           }
 
+          const busSortY = (bItem.type === 'bus_artic' && bItem.pFront && bItem.pRear)
+            ? Math.max(bItem.pFront.wy, bItem.pRear.wy) - 1.5 * wScale
+            : bItem.pos.wy;
           drawables.push({
             layer: 'ground_y',
-            sortY: bItem.pos.wy,
+            sortY: busSortY,
             depthMasked: true,
             wx: bItem.pos.wx,
             wy: bItem.pos.wy,

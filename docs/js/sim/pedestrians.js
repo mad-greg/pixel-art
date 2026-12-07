@@ -697,22 +697,29 @@ export function createPedestrianSim(animData) {
     for (let i = 0; i < count; i++) {
       const veh = useGrid ? hits[i].data : lastVehiclePositions[i];
       if (!veh || veh.isMotorway) continue;
-      const halfLen = 0.5 * veh.lengthM;
       const isFeeder = !!(veh.roadKind === 'feeder' || (veh.id && String(veh.id).startsWith('feeder:')));
+      const isBus = veh.kind === 'bus' || veh.kind === 'bus_artic';
       const effPadFwd = isFeeder ? Math.max(padFwd, 0.85) : padFwd;
-      const effPadLat = isFeeder ? Math.max(padLat, 1.55) : padLat;
-      const dx = pm.xM - veh.xM;
-      const dy = pm.yM - veh.yM;
-      const maxR = halfLen + effPadFwd + 2.5;
-      if (dx * dx + dy * dy > maxR * maxR) continue;
-      const fwd = dx * veh.txM + dy * veh.tyM;
-      const signedLat = -dx * veh.tyM + dy * veh.txM;
-      const lat = Math.abs(signedLat);
-      if (Math.abs(fwd) < halfLen + effPadFwd && lat < effPadLat) {
-        const pen = (effPadLat - lat) + (halfLen + effPadFwd - Math.abs(fwd));
-        if (pen > bestPen) {
-          bestPen = pen;
-          best = { veh, xM: pm.xM, yM: pm.yM, fwd, signedLat, lat, halfLen, effPadLat };
+      const effPadLat = isFeeder ? Math.max(padLat, 1.55) : (isBus ? Math.max(padLat, 1.55) : padLat);
+      const parts = (veh.kind === 'bus_artic' && veh.articFront && veh.articRear)
+        ? [veh.articFront, veh.articRear]
+        : [veh];
+      for (let pi = 0; pi < parts.length; pi++) {
+        const part = parts[pi];
+        const halfLen = 0.5 * part.lengthM;
+        const dx = pm.xM - part.xM;
+        const dy = pm.yM - part.yM;
+        const maxR = halfLen + effPadFwd + 2.5;
+        if (dx * dx + dy * dy > maxR * maxR) continue;
+        const fwd = dx * part.txM + dy * part.tyM;
+        const signedLat = -dx * part.tyM + dy * part.txM;
+        const lat = Math.abs(signedLat);
+        if (Math.abs(fwd) < halfLen + effPadFwd && lat < effPadLat) {
+          const pen = (effPadLat - lat) + (halfLen + effPadFwd - Math.abs(fwd));
+          if (pen > bestPen) {
+            bestPen = pen;
+            best = { veh, xM: pm.xM, yM: pm.yM, fwd, signedLat, lat, halfLen, effPadLat };
+          }
         }
       }
     }
