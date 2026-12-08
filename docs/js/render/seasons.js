@@ -61,6 +61,10 @@ const VINEYARD_POLYS = [
   [[0.569, 0.382], [0.593, 0.370], [0.597, 0.381], [0.573, 0.392]],
   // Lower Schwelle / C.F. Meyer vineyard
   [[0.421, 0.540], [0.453, 0.524], [0.458, 0.549], [0.425, 0.559]],
+  // Gmeindsrebberg hillside vineyard
+  [[0.6048, 0.3633], [0.6069, 0.3786], [0.6254, 0.3742], [0.6232, 0.3589]],
+  // Böndler southern slope vineyard
+  [[0.0822, 0.5288], [0.0957, 0.6126], [0.1542, 0.5985], [0.1407, 0.5146]],
 ];
 
 // Exact UV polygons for Kilchberg's open meadows & pastures (for summer hay-mowing cycles)
@@ -1097,10 +1101,8 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             }
           }
         } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
-          // Determine per-tree-crown species using macro (grove/area) + crown noise
-          // Conifers (~22%, clustered in ridge/park groves + naturally darker cool-green pixels)
-          const coniferField = nMacro * 0.35 + nCrown * 0.65;
-          const isConifer = cls === SURF_CANOPY && (coniferField < 0.28 || (b > r + 4 && luma < 88));
+          // Determine per-tree-crown species using grove-coherent macro noise + cool blue-green midtones (never dark shadows!)
+          const isConifer = cls === SURF_CANOPY && (nMacro < 0.24 || (b > r + 8 && luma >= 44 && luma < 110));
 
           if (isConifer) {
             // Evergreens stay deep alpine spruce/pine year-round (slightly cooler blue-green in winter)

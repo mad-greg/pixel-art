@@ -371,12 +371,12 @@ def build_90s_palette_and_lut(preset_key: str = "day") -> tuple[np.ndarray, np.n
 
     else:
         # Day: v12 crisp cel-shaded 256-color Alpine Midday palette (tinyrj.com inspired)
-        # 1. Vibrant Cel-Shaded Foliage, Meadows, Sports Turf & Blossoms — 54 colors
-        add_ramp((16, 46, 28), (54, 134, 50), (134, 206, 70), 12)
-        add_ramp((24, 56, 30), (74, 152, 58), (164, 218, 86), 11)
-        add_ramp((14, 36, 30), (34, 84, 56), (86, 148, 96), 9)
-        add_ramp((42, 52, 26), (102, 128, 54), (176, 194, 96), 9)
-        add_ramp((38, 18, 28), (92, 40, 48), (150, 72, 74), 6)
+        # 1. Grounded Lake Zurich Summer Foliage, Meadows, Sports Turf & Blossoms — 54 colors
+        add_ramp((20, 46, 22), (56, 114, 42), (122, 174, 66), 12)
+        add_ramp((26, 54, 24), (72, 132, 48), (142, 188, 78), 11)
+        add_ramp((18, 42, 28), (42, 88, 52), (94, 150, 76), 9)
+        add_ramp((38, 54, 26), (92, 128, 52), (154, 178, 86), 9)
+        add_ramp((38, 18, 28), (94, 42, 48), (164, 88, 72), 6)
         add_ramp((124, 72, 82), (218, 162, 174), (252, 232, 238), 7)
 
         # 2. Brick, Terracotta Roofs, Clay Courts, Slate/Concrete & PV — 52 colors
@@ -934,6 +934,26 @@ class SceneData:
         else:
             self.road_junction_05m = _mm_der("road_junction_05m")
 
+        # v17.5 (#154): Clear stray bushes/hedges inside Kilchberg vineyards (Schlimberg/Stockengut/Boendler/Gmeindsrebberg)
+        _vin_hedge_marker = derived_dir / ".hedge_vin_v1"
+        if not (cache_valid and _vin_hedge_marker.exists()):
+            _e05_v = E_MIN + (np.arange(GRID_W, dtype=np.float32) + 0.5) * GRID_RES
+            _n05_v = N_MAX - (np.arange(GRID_H, dtype=np.float32) + 0.5) * GRID_RES
+            _sem_v = np.asarray(self.sem)
+            _vin_05 = (_sem_v == G_VINEYARD)
+            _vin_05 |= (_sem_v == G_PARK_CEMETERY) & np.outer((_n05_v >= 1241951.0) & (_n05_v <= 1242118.0), (_e05_v >= 2683417.0) & (_e05_v <= 2683508.0))
+            _vin_05 |= (_sem_v == G_PARK_CEMETERY) & np.outer((_n05_v >= 1240562.0) & (_n05_v <= 1240746.0), (_e05_v >= 2683753.0) & (_e05_v <= 2683954.0))
+            _vin_05 |= (_sem_v == G_TERRAIN) & np.outer((_n05_v >= 1242232.0) & (_n05_v <= 1242290.0), (_e05_v >= 2683630.0) & (_e05_v <= 2683662.0))
+            _hm_clean = np.asarray(self.hedge_mask) & (~_vin_05)
+            del _vin_05, _sem_v, _e05_v, _n05_v
+            self.hedge_mask = _mmap_store_npy(derived_dir, "hedge_mask", _hm_clean)
+            _hedt_c = (ndimage.distance_transform_edt(_hm_clean).astype(np.float32) * GRID_RES).astype(np.float16)
+            del _hm_clean
+            self.hedge_edt_05m = _mmap_store_npy(derived_dir, "hedge_edt_05m", _hedt_c)
+            del _hedt_c
+            _vin_hedge_marker.write_text("v1\n")
+            gc.collect()
+
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
             self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
@@ -962,6 +982,16 @@ class SceneData:
         _evict_mmap_rss(dist_lake_mm)
         del dist_lake_mm
         dry_land_ok = (~self.lake_mask[tr_t, tc_t]) & (self.tree_dist_lake >= 1.50)
+        # v17.5 (#154): Filter out stray non-perimeter LiDAR shrubs/trees sprouting mid-trellis inside vineyards
+        _t_sem_pre = self.sem[tr_t, tc_t]
+        _in_vin_tree = (
+            (_t_sem_pre == G_VINEYARD)
+            | ((_t_sem_pre == G_PARK_CEMETERY) & (self.tree_e >= 2683422.0) & (self.tree_e <= 2683503.0) & (self.tree_n >= 1241956.0) & (self.tree_n <= 1242113.0))
+            | ((_t_sem_pre == G_PARK_CEMETERY) & (self.tree_e >= 2683758.0) & (self.tree_e <= 2683949.0) & (self.tree_n >= 1240567.0) & (self.tree_n <= 1240741.0))
+            | ((_t_sem_pre == G_TERRAIN) & (self.tree_e >= 2683634.0) & (self.tree_e <= 2683658.0) & (self.tree_n >= 1242236.0) & (self.tree_n <= 1242286.0))
+        )
+        dry_land_ok &= ~(_in_vin_tree & (self.tree_h < 10.0))
+        del _t_sem_pre, _in_vin_tree
         self.tree_e = self.tree_e[dry_land_ok]
         self.tree_n = self.tree_n[dry_land_ok]
         self.tree_z = self.tree_z[dry_land_ok]
@@ -2080,11 +2110,11 @@ def _shade_drawn_ground_90s(
         xw_sdf = scene.crosswalk_sdf_05m[r05, c05].astype(np.float32)
     is_pool_rim = scene.pool_rim_05m[r05, c05]
 
-    # 1. v12 Clean 3-Band Cel-Shaded Swiss Alpine Meadows & Garden Lawns (ZERO p_hash static!)
+    # 1. v17.5 (#154) Natural 3-Band Swiss Turf Meadows & Garden Lawns (narrow tonal step, zero camo contours!)
     lawn_col = np.where(
         (m_noise > 0.55)[:, None],
-        [102.0, 164.0, 66.0],
-        np.where((m_noise > -0.35)[:, None], [76.0, 142.0, 56.0], [58.0, 120.0, 48.0]),
+        [92.0, 140.0, 58.0],
+        np.where((m_noise > -0.35)[:, None], [76.0, 124.0, 50.0], [64.0, 110.0, 46.0]),
     ).astype(np.float32)
 
     # Occasional tiny alpine wildflowers (golden buttercups & white daisies) in open meadows!
@@ -2316,17 +2346,17 @@ def _shade_drawn_ground_90s(
         row_id = np.floor(u_perp / pitch_v)
         on_vine = u_row < 0.85
         vine_sh = (u_row >= 0.85) & (u_row < 1.25)
-        # v13.0: Clean cel-shaded tilled-earth furrow + neat mowed-grass alley (ZERO p_hash per-pixel noise!)
-        vcol = np.full((len(vi), 3), [112.0, 92.0, 68.0], dtype=np.float32)
-        cover_crop = (u_row >= 1.32) & (u_row <= (pitch_v - 0.28))
-        vcol[cover_crop] = [86.0, 122.0, 58.0]
-        vcol[vine_sh] *= 0.72
+        # v17.5 (#154): Warm sunlit Lake Zurich vineyard rows — lighter earth, wider grassy inter-rows, bright grapevine foliage
+        vcol = np.full((len(vi), 3), [138.0, 118.0, 90.0], dtype=np.float32)
+        cover_crop = (u_row >= 1.15) & (u_row <= (pitch_v - 0.18))
+        vcol[cover_crop] = [102.0, 138.0, 62.0]
+        vcol[vine_sh] *= 0.84
         # Smooth deterministic world-space trellised grapevine leaf clusters (3-step cel-shaded)
         clump_v = 0.5 + 0.5 * np.sin(v_along * 2.2 + row_id * 1.7) * np.cos(u_row * 3.2 - 0.6)
         vine_leaf = np.where(
             ((u_row < 0.44) & (clump_v > 0.46))[:, None],
-            [86.0, 146.0, 50.0],
-            np.where(((u_row < 0.68) & (clump_v > 0.28))[:, None], [58.0, 114.0, 44.0], [36.0, 78.0, 34.0]),
+            [98.0, 148.0, 54.0],
+            np.where(((u_row < 0.68) & (clump_v > 0.28))[:, None], [70.0, 116.0, 44.0], [48.0, 86.0, 34.0]),
         ).astype(np.float32)
         vcol[on_vine] = vine_leaf[on_vine]
         # Crisp wooden trellis end-posts every 11m
@@ -5770,25 +5800,25 @@ def _render_sculpted_pixel_art_trees_and_hedges(
     )
     px_base, py_base, py_top, pd_base = px_base[t_ord], py_base[t_ord], py_top[t_ord], pd_base[t_ord]
 
-    # v13.0 Botanical 5-Tone Cel-Shaded Foliage Ramps for all 8 Swiss/Zürichsee Species
+    # v17.5 (#154): Grounded Lake Zurich Summer 5-Tone Foliage Ramps (all deciduous tones keep r >= b - 2 post-lit_mult; no neon lime or baked summer pink!)
     SPECIES_RAMPS = np.array(
         [
-            # 0: Swiss Oak / Beech (deep pine-ink -> rich forest -> vibrant emerald -> olive-emerald -> bright sunlit tip)
-            [[18.0, 52.0, 34.0], [34.0, 92.0, 42.0], [58.0, 138.0, 48.0], [96.0, 174.0, 58.0], [136.0, 204.0, 72.0]],
-            # 1: Alpine Spruce / Silver Fir (deep alpine blue-spruce -> dark fir -> mountain spruce -> sunlit blue-green needles)
-            [[14.0, 40.0, 38.0], [24.0, 66.0, 50.0], [40.0, 98.0, 62.0], [62.0, 132.0, 76.0], [90.0, 160.0, 92.0]],
-            # 2: Silver Birch (fresh light-emerald / yellow-green feathery birch foliage)
-            [[28.0, 72.0, 40.0], [48.0, 118.0, 48.0], [84.0, 168.0, 56.0], [128.0, 198.0, 68.0], [172.0, 218.0, 86.0]],
-            # 3: Lakeside Weeping Willow (silvery-sage cascading Zürichsee willow)
-            [[22.0, 62.0, 44.0], [40.0, 98.0, 58.0], [70.0, 140.0, 74.0], [108.0, 176.0, 92.0], [148.0, 206.0, 116.0]],
-            # 4: Lombardy Poplar / Mediterranean Cypress (deep sculptural cypress emerald)
-            [[14.0, 42.0, 32.0], [26.0, 68.0, 42.0], [44.0, 102.0, 54.0], [68.0, 136.0, 66.0], [96.0, 166.0, 80.0]],
-            # 5: Blossoming Orchard / Cherry / Magnolia (dusty rose -> warm pink -> sunlit creamy-white petals)
-            [[122.0, 72.0, 88.0], [172.0, 114.0, 128.0], [212.0, 156.0, 170.0], [238.0, 202.0, 212.0], [252.0, 236.0, 240.0]],
-            # 6: Copper Beech / Blutbuche (deep aubergine-plum -> rich burgundy -> warm bronze-copper)
-            [[40.0, 20.0, 32.0], [66.0, 32.0, 42.0], [98.0, 46.0, 50.0], [130.0, 64.0, 60.0], [164.0, 88.0, 74.0]],
-            # 7: Swiss Linden / Maple (warm sunlit olive-emerald upright broadleaf)
-            [[24.0, 68.0, 38.0], [44.0, 108.0, 46.0], [74.0, 154.0, 52.0], [116.0, 188.0, 64.0], [156.0, 214.0, 78.0]],
+            # 0: Swiss Oak / Beech (warm rich Lake Zurich forest green)
+            [[26.0, 52.0, 24.0], [44.0, 82.0, 34.0], [64.0, 114.0, 44.0], [90.0, 144.0, 54.0], [118.0, 168.0, 66.0]],
+            # 1: Norway Spruce / Silver Fir (deep pine-emerald, g >= b + 4 in Tone 0 -> always passes SURF_CANOPY!)
+            [[18.0, 42.0, 28.0], [28.0, 64.0, 40.0], [42.0, 88.0, 52.0], [58.0, 112.0, 64.0], [78.0, 134.0, 76.0]],
+            # 2: Silver Birch (airy warm yellow-green summer birch)
+            [[34.0, 64.0, 28.0], [56.0, 102.0, 40.0], [82.0, 136.0, 50.0], [112.0, 164.0, 62.0], [142.0, 188.0, 78.0]],
+            # 3: Lakeside Weeping Willow (soft sage-olive, b <= r in tones 0-1 so never misclassified as conifer)
+            [[30.0, 58.0, 28.0], [50.0, 88.0, 44.0], [74.0, 118.0, 64.0], [102.0, 148.0, 82.0], [130.0, 174.0, 98.0]],
+            # 4: Lombardy Poplar / Mediterranean Cypress (deep sculptural emerald)
+            [[20.0, 44.0, 24.0], [34.0, 68.0, 36.0], [50.0, 96.0, 46.0], [70.0, 124.0, 58.0], [94.0, 150.0, 70.0]],
+            # 5: Orchard / Cherry (fresh warm summer orchard-green — dynamic spring blossoms handled by seasons.js!)
+            [[30.0, 60.0, 26.0], [52.0, 96.0, 38.0], [78.0, 132.0, 48.0], [108.0, 162.0, 60.0], [136.0, 184.0, 74.0]],
+            # 6: Copper Beech / Blutbuche (deep plum-bronze estate accent)
+            [[40.0, 20.0, 32.0], [66.0, 32.0, 42.0], [98.0, 46.0, 50.0], [134.0, 66.0, 58.0], [168.0, 92.0, 72.0]],
+            # 7: Swiss Linden / Maple (warm sunlit broadleaf)
+            [[28.0, 58.0, 26.0], [48.0, 94.0, 36.0], [72.0, 128.0, 46.0], [100.0, 158.0, 56.0], [128.0, 180.0, 68.0]],
         ],
         dtype=np.float32,
     )
@@ -5833,21 +5863,22 @@ def _render_sculpted_pixel_art_trees_and_hedges(
     def _leaf_tuft_field(
         dx_a: np.ndarray, dy_a: np.ndarray, s1_i: int, s2_i: int, scale_px: float = 3.0,
     ) -> np.ndarray:
-        """Aperiodic tree-relative 2-4 px coherent leaf-tuft cluster field in [-1, +1].
-        ZERO 1x1 speckle, ZERO Bayer checkerboard, ZERO periodic 2D grid, 100% macro-tile seam-invariant!"""
-        k0 = (2.0 * math.pi) / max(1.8, scale_px)
+        """v17.5 (#154): Multi-scale painterly bough-puff cluster field (6-9px primary puffs + subtle fine edge notch).
+        Breaks up uniform 3px waffle stipple while staying 100% tree-relative & macro-tile seam-invariant!"""
+        k_big = (2.0 * math.pi) / max(5.8, scale_px * 2.4)
+        k_fine = (2.0 * math.pi) / max(2.2, scale_px * 0.92)
         ang0 = (s1_i & 255) * 0.02454369
         c0, sn0 = math.cos(ang0), math.sin(ang0)
-        c1, sn1 = math.cos(ang0 + 1.13), math.sin(ang0 + 1.13)
-        c2, sn2 = math.cos(ang0 + 2.29), math.sin(ang0 + 2.29)
+        c1, sn1 = math.cos(ang0 + 1.07), math.sin(ang0 + 1.07)
+        c2, sn2 = math.cos(ang0 + 2.21), math.sin(ang0 + 2.21)
         p0 = ((s1_i >> 8) & 255) * 0.02454369
         p1 = (s2_i & 255) * 0.02454369
         p2 = ((s2_i >> 8) & 255) * 0.02454369
-        u0 = (dx_a * c0 + dy_a * sn0) * k0 + p0
-        u1 = (dx_a * c1 + dy_a * sn1) * (k0 * 0.87) + p1
-        u2 = (dx_a * c2 + dy_a * sn2) * (k0 * 1.16) + p2
-        raw = 0.42 * np.sin(u0) + 0.34 * np.cos(u1) + 0.24 * np.sin(u2)
-        return np.tanh(1.55 * raw).astype(np.float32)
+        u0 = (dx_a * c0 + dy_a * sn0) * k_big + p0
+        u1 = (dx_a * c1 + dy_a * sn1) * (k_big * 0.82) + p1
+        u2 = (dx_a * c2 + dy_a * sn2) * k_fine + p2
+        raw = 0.48 * np.sin(u0) + 0.36 * np.cos(u1) + 0.16 * np.sin(u2)
+        return np.tanh(1.35 * raw).astype(np.float32)
 
     for i in range(len(te)):
         sp = int(tsp[i])
@@ -5877,48 +5908,55 @@ def _render_sculpted_pixel_art_trees_and_hedges(
             h_px = max(10.0, min(h_m * z_px_per_m * h_var * 1.08, r_px * 4.25))
             trunk_h_px = max(1.8, h_px * 0.13)
             crown_ry = max(4.2, 0.5 * (h_px - trunk_h_px))
-        elif sp == 3:  # Lakeside Weeping Willow (tall gnarled trunk + airy dome + delicate hanging tendrils!)
+        elif sp == 3:  # Lakeside Weeping Willow (sturdy trunk + full arching dome + hanging tendrils)
             r_px = min(38.0, max(4.5, (r_m * 1.22 * w_var) / mpp))
             h_px = max(9.0, min(h_m * z_px_per_m * h_var, r_px * 2.45))
-            trunk_h_px = max(3.6, h_px * 0.34)
-            crown_ry = max(3.8, min(h_px * 0.44, r_px * 0.78))
-        elif sp == 2:  # Silver Birch (slender, taller airy crown)
-            r_px = min(36.0, max(3.6, (r_m * 1.12 * w_var) / mpp))
+            trunk_h_px = max(3.2, min(h_px * 0.32, h_px * (0.26 + 0.06 * ((s1 & 7) / 7.0))))
+            crown_ry = max(3.8, min(0.54 * (h_px - trunk_h_px), r_px * 0.88))
+        elif sp == 2:  # Silver Birch (slender, taller airy crown — lowered skirt, no lollipop stick!)
+            r_px = min(36.0, max(3.6, (r_m * 1.14 * w_var) / mpp))
             h_px = max(8.5, min(h_m * z_px_per_m * h_var * 1.06, r_px * 2.95))
-            crown_ry = max(4.0, min(h_px * 0.48, r_px * 1.06))
-            trunk_h_px = max(3.4, h_px - crown_ry * 1.66)
+            trunk_h_px = max(2.8, h_px * (0.28 + 0.06 * ((s1 & 7) / 7.0)))
+            crown_ry = max(4.0, min(0.55 * (h_px - trunk_h_px), r_px * 1.12))
         elif sp == 7:  # Swiss Linden / Maple (upright oval-dome broadleaf)
-            r_px = min(39.0, max(3.8, (r_m * 1.16 * w_var) / mpp))
+            r_px = min(39.0, max(3.8, (r_m * 1.18 * w_var) / mpp))
             h_px = max(8.0, min(h_m * z_px_per_m * h_var, r_px * 2.75))
-            crown_ry = max(4.0, min(h_px * 0.52, r_px * (0.92 + 0.16 * (((s1 >> 8) & 15) / 15.0))))
-            trunk_h_px = max(3.0, h_px - crown_ry * 1.72)
-        elif sp == 5:  # Blossoming Orchard / Cherry / Magnolia (compact open-vase)
-            r_px = min(34.0, max(3.6, (r_m * 1.18 * w_var) / mpp))
+            trunk_h_px = max(2.6, h_px * (0.26 + 0.06 * ((s1 & 7) / 7.0)))
+            crown_ry = max(4.0, min(0.56 * (h_px - trunk_h_px), r_px * (0.98 + 0.16 * (((s1 >> 8) & 15) / 15.0))))
+        elif sp == 5:  # Orchard / Cherry (full rounded summer crown)
+            r_px = min(34.0, max(3.6, (r_m * 1.20 * w_var) / mpp))
             h_px = max(7.0, min(h_m * z_px_per_m * h_var, r_px * 2.35))
-            crown_ry = max(3.4, min(h_px * 0.48, r_px * 0.86))
-            trunk_h_px = max(2.6, h_px - crown_ry * 1.72)
+            trunk_h_px = max(2.4, h_px * (0.24 + 0.06 * ((s1 & 7) / 7.0)))
+            crown_ry = max(3.6, min(0.56 * (h_px - trunk_h_px), r_px * 0.94))
         else:  # 0: Swiss Oak / Beech & 6: Copper Beech (wide-spreading majestic broadleaf)
-            r_px = min(40.0, max(4.0, (r_m * 1.25 * w_var) / mpp))
+            r_px = min(40.0, max(4.0, (r_m * 1.26 * w_var) / mpp))
             h_px = max(7.5, min(h_m * z_px_per_m * h_var, r_px * 2.60))
-            oak_ry_fac = 0.72 + 0.16 * (((s1 >> 8) & 15) / 15.0)
-            crown_ry = max(3.5, min(h_px * 0.50, r_px * oak_ry_fac))
-            trunk_h_px = max(2.6, h_px - crown_ry * 1.76)
+            trunk_h_px = max(2.4, h_px * (0.24 + 0.07 * ((s1 & 7) / 7.0)))
+            oak_ry_fac = 0.85 + 0.18 * (((s1 >> 8) & 15) / 15.0)
+            crown_ry = max(3.8, min(0.56 * (h_px - trunk_h_px), r_px * oak_ry_fac))
 
-        # 0. Clean Solid Oval Cool-Tinted Canopy Contact Shadow (ZERO checkerboard dither ring!)
-        sh_rx = int(math.ceil(r_px * (0.76 if sp in (1, 4) else 0.90)))
-        sh_ry = max(2, int(math.ceil(r_px * (0.34 if sp in (1, 4) else 0.42))))
+        # 0. v17.5 (#154): Soft radial contact shadow, skipped where LiDAR CHM shadow_buf is already active (kills double shadows!)
+        sh_rx = int(math.ceil(r_px * (0.74 if sp in (1, 4) else 0.86)))
+        sh_ry = max(2, int(math.ceil(r_px * (0.32 if sp in (1, 4) else 0.38))))
         sx0 = max(0, int(round(cx0 - sh_rx * 0.75)))
-        sx1 = min(W - 1, int(round(cx0 + sh_rx * 1.10)))
-        sy0 = max(0, int(round(cy0 - sh_ry * 0.65)))
-        sy1 = min(H - 1, int(round(cy0 + sh_ry * 0.85)))
+        sx1 = min(W - 1, int(round(cx0 + sh_rx * 1.05)))
+        sy0 = max(0, int(round(cy0 - sh_ry * 0.60)))
+        sy1 = min(H - 1, int(round(cy0 + sh_ry * 0.80)))
         if sx1 >= sx0 and sy1 >= sy0:
             sxs = np.arange(sx0, sx1 + 1, dtype=np.float32)
             sys = np.arange(sy0, sy1 + 1, dtype=np.float32)
             sgx, sgy = np.meshgrid(sxs, sys)
-            sr2 = ((sgx - (cx0 + r_px * 0.18)) / max(1.5, sh_rx)) ** 2 + ((sgy - (cy0 + 0.5)) / max(1.2, sh_ry)) ** 2
-            in_sh = (sr2 <= 0.86) & (mat_buf[sy0 : sy1 + 1, sx0 : sx1 + 1] == M_GROUND) & (zbuf[sy0 : sy1 + 1, sx0 : sx1 + 1] > (d0 - 3.5))
+            sr2 = ((sgx - (cx0 + r_px * 0.14)) / max(1.5, sh_rx)) ** 2 + ((sgy - (cy0 + 0.4)) / max(1.2, sh_ry)) ** 2
+            in_sh = (
+                (sr2 <= 0.86)
+                & (mat_buf[sy0 : sy1 + 1, sx0 : sx1 + 1] == M_GROUND)
+                & (~shadow_buf[sy0 : sy1 + 1, sx0 : sx1 + 1])
+                & (zbuf[sy0 : sy1 + 1, sx0 : sx1 + 1] > (d0 - 3.5))
+            )
             if in_sh.any():
-                rgb_buf[sy0 : sy1 + 1, sx0 : sx1 + 1][in_sh] *= np.array([0.74, 0.78, 0.86], dtype=np.float32)
+                sh_w = np.clip(1.0 - sr2[in_sh] / 0.86, 0.0, 1.0)[:, None]
+                sh_mul = 1.0 - sh_w * np.array([0.16, 0.14, 0.10], dtype=np.float32)
+                rgb_buf[sy0 : sy1 + 1, sx0 : sx1 + 1][in_sh] *= sh_mul
 
         crown_bot_y = cy0 - trunk_h_px
         crown_top_y = crown_bot_y - crown_ry * 2.0
@@ -5941,12 +5979,9 @@ def _render_sculpted_pixel_art_trees_and_hedges(
         v_h = (crown_bot_y - gy) / max(1.0, (crown_bot_y - crown_top_y))
 
         ramp = SPECIES_RAMPS[sp].copy()
-        hue_shift = (((s2 & 31) / 31.0) - 0.5) * 0.12
+        hue_shift = (((s2 & 31) / 31.0) - 0.5) * 0.10
         if abs(hue_shift) > 0.01:
-            ramp = np.clip(ramp * np.array([1.0 + hue_shift * 0.75, 1.0 + hue_shift * 0.45, 1.0 - hue_shift * 0.4], dtype=np.float32), 8.0, 252.0)
-        if not is_night and sp not in (5, 6):
-            ramp[4] = np.clip(ramp[4] + np.array([9.0, 7.0, -3.0], dtype=np.float32), 8.0, 252.0)
-            ramp[0] = np.clip(ramp[0] * np.array([0.92, 0.94, 0.96], dtype=np.float32), 10.0, 252.0)
+            ramp = np.clip(ramp * np.array([1.0 + hue_shift * 0.65, 1.0 + hue_shift * 0.45, 1.0 - hue_shift * 0.35], dtype=np.float32), 8.0, 252.0)
 
         # ---------------------------------------------------------------------
         # PASS A: Compact Shaded Lower-Core Recess (shrunk so sky & branches peek cleanly through upper/mid crown!)
@@ -6128,13 +6163,13 @@ def _render_sculpted_pixel_art_trees_and_hedges(
             for k_t in range(n_tiers):
                 hk = ((tid * 1664525 + k_t * 1013904223) ^ s1) & 0xFFFF
                 v_base = (k_t + 0.35) / float(n_tiers)
-                v_jit = (((hk & 15) / 15.0) - 0.5) * (0.20 / float(n_tiers))
+                v_jit = (((hk & 15) / 15.0) - 0.5) * (0.34 / float(n_tiers))
                 v_t = min(0.92, max(0.03, v_base + v_jit))
                 y_tier = crown_bot_y - v_t * c_h_span
-                tier_h = max(2.2, (c_h_span / float(n_tiers)) * (1.28 - 0.24 * v_t))
-                cx_t = ((((hk >> 4) & 15) / 15.0) - 0.5) * 0.16 * r_px
-                reach_l = 0.84 + 0.32 * (((hk >> 8) & 15) / 15.0)
-                reach_r = 0.84 + 0.32 * (((hk >> 12) & 15) / 15.0)
+                tier_h = max(2.4, (c_h_span / float(n_tiers)) * (1.38 - 0.24 * v_t))
+                cx_t = ((((hk >> 4) & 15) / 15.0) - 0.5) * 0.22 * r_px
+                reach_l = 0.65 + 0.60 * (((hk >> 8) & 15) / 15.0)
+                reach_r = 0.65 + 0.60 * (((hk >> 12) & 15) / 15.0)
                 w_env = max(1.6, r_px * (1.06 - 0.86 * (v_t ** 0.88)))
 
                 # 3 to 5 overlapping drooping needle-bough sub-lobes per tier (outer tips curve downward!)
@@ -6170,8 +6205,8 @@ def _render_sculpted_pixel_art_trees_and_hedges(
                     best_z[better] = lz[better]
                     best_nx[better] = np.clip((dx[better] - cx_t) / max(1.5, w_env), -1.0, 1.0)
                     best_ny[better] = np.clip(-uy[better] * 0.7 + 0.22, -0.9, 0.9)
-                    # Deep blue-spruce under-bough shadow on underside of each drooping tier!
-                    under_sh = np.where(uy[better] > 0.26, -0.38, np.where(uy[better] < -0.18, 0.24, 0.0))
+                    # Soft natural under-bough shadow so spruce tiers interlock organically (no wedding-cake stripes!)
+                    under_sh = np.where(uy[better] > 0.28, -0.22, np.where(uy[better] < -0.18, 0.18, 0.0))
                     best_bias[better] = b_lit + under_sh
 
             # Narrow windswept organic leader spire at apex (v_h > 0.84)
@@ -6408,8 +6443,6 @@ def _render_sculpted_pixel_art_trees_and_hedges(
             nd_s = np.where(rim_hi, nd_s + 0.24, nd_s)
             nd_s = nd_s - np.clip(0.38 - v_h, 0.0, 0.38) * 0.64
             d_surf = d0 - nz_n * (r_m * 0.82) - np.clip(v_h, 0.0, 1.0) * (h_m * 0.42 * sp_c)
-            if sp == 5:
-                blossom_leaf_mask = inside & (v_h < 0.40) & (nd_s < 0.24)
 
         # Clean 5-step cel-shaded tone ramp (tones 0..4)
         tone_idx = np.clip(np.floor((nd_s + 0.12) * 3.05).astype(np.int32), 0, 4)
@@ -9988,10 +10021,10 @@ def _apply_pixel_art_outlines_float(
     tree_world_edge = tree_world_sh | tree_world_sun
 
     tree_inner_edge = np.zeros(zbuf.shape, dtype=np.bool_)
-    tree_inner_edge[:, :-1] |= diff_r & both_trees_r & (dz_r > 1.35) & is_tree_m[:, :-1]
-    tree_inner_edge[:, 1:] |= diff_r & both_trees_r & (dz_r < -1.35) & is_tree_m[:, 1:]
-    tree_inner_edge[:-1, :] |= diff_d & both_trees_d & (dz_d > 1.35) & is_tree_m[:-1, :]
-    tree_inner_edge[1:, :] |= diff_d & both_trees_d & (dz_d < -1.35) & is_tree_m[1:, :]
+    tree_inner_edge[:, :-1] |= diff_r & both_trees_r & (dz_r > 2.20) & is_tree_m[:, :-1]
+    tree_inner_edge[:, 1:] |= diff_r & both_trees_r & (dz_r < -2.20) & is_tree_m[:, 1:]
+    tree_inner_edge[:-1, :] |= diff_d & both_trees_d & (dz_d > 2.20) & is_tree_m[:-1, :]
+    tree_inner_edge[1:, :] |= diff_d & both_trees_d & (dz_d < -2.20) & is_tree_m[1:, :]
     tree_inner_edge &= ~tree_world_edge
 
     if bldg_edge.any():
@@ -10011,22 +10044,22 @@ def _apply_pixel_art_outlines_float(
             rgb_buf[cy_b, cx_b] *= 0.60
         else:
             rgb_buf[cy_b, cx_b] *= np.array([0.46, 0.48, 0.56], dtype=np.float32)
-    # v13 M1B Iter2: Softer hue-shifted botanical sel-out for foliage (NEVER harsh near-black cartoon rings!)
+    # v17.5 (#154): Soft botanical sel-out so woodland canopies merge naturally instead of stamped stickers
     if tree_world_sh.any():
         ty, tx = np.nonzero(tree_world_sh)
         c_sh = rgb_buf[ty, tx]
         if is_night:
-            rgb_buf[ty, tx] = 0.66 * c_sh + 0.34 * np.array([12.0, 24.0, 30.0], dtype=np.float32)
+            rgb_buf[ty, tx] = 0.74 * c_sh + 0.26 * np.array([12.0, 24.0, 30.0], dtype=np.float32)
         else:
             is_red_fol = c_sh[:, 0] > c_sh[:, 1]
-            sel_tint = np.where(is_red_fol[:, None], [42.0, 22.0, 30.0], [18.0, 46.0, 28.0]).astype(np.float32)
-            rgb_buf[ty, tx] = 0.58 * c_sh + 0.42 * sel_tint
+            sel_tint = np.where(is_red_fol[:, None], [42.0, 22.0, 30.0], [24.0, 48.0, 24.0]).astype(np.float32)
+            rgb_buf[ty, tx] = 0.76 * c_sh + 0.24 * sel_tint
     if tree_world_sun.any():
         ty_s, tx_s = np.nonzero(tree_world_sun)
-        rgb_buf[ty_s, tx_s] *= np.array([0.76, 0.84, 0.70], dtype=np.float32) if not is_night else 0.78
+        rgb_buf[ty_s, tx_s] *= np.array([0.84, 0.89, 0.80], dtype=np.float32) if not is_night else 0.82
     if tree_inner_edge.any():
         iy_t, ix_t = np.nonzero(tree_inner_edge)
-        rgb_buf[iy_t, ix_t] *= np.array([0.78, 0.86, 0.76], dtype=np.float32) if not is_night else 0.80
+        rgb_buf[iy_t, ix_t] *= np.array([0.88, 0.92, 0.86], dtype=np.float32) if not is_night else 0.86
 
     island_fg = mat_buf > M_DROP_SHADOW
     island_border = (
