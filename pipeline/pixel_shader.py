@@ -10766,7 +10766,7 @@ def render_diorama_crop_tiled(
 
     preset = PRESETS[preset_key]
     cam, _, _, W_full, H_full, *_ = compute_full_canvas_geometry(scene, camera, crop_box_lv95, add_frame)
-    if W_full * H_full <= 6_500_000:
+    if W_full * H_full <= 3_500_000:
         img_c, _ = render_diorama(
             scene,
             cam,
@@ -10777,9 +10777,11 @@ def render_diorama_crop_tiled(
             plate_title=plate_title,
             plate_subtitle=plate_subtitle,
         )
+        scene.evict_mmaps()
         return img_c
 
-    nx, ny = 2, 2
+    nx = 4 if W_full > 4000 else 3
+    ny = 3 if H_full > 2800 else 2
     guard_x = 48 if cam.mpp <= 0.18 else 24
     guard_y = 112 if cam.mpp <= 0.18 else 56
     canvas = np.empty((H_full, W_full, 3), dtype=np.uint8)
