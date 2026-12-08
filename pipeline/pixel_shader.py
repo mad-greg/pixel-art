@@ -388,7 +388,7 @@ def build_90s_palette_and_lut(preset_key: str = "day") -> tuple[np.ndarray, np.n
         add_ramp((50, 46, 40), (144, 136, 122), (214, 206, 190), 8)
 
         # 3. Swiss Plaster Facades, Warm Sand Sidewalks, Ochre, Sage & Cool Blue-Slate Glass — 50 colors
-        add_ramp((58, 64, 76), (168, 166, 158), (252, 249, 240), 10)
+        add_ramp((96, 98, 108), (184, 178, 168), (252, 249, 240), 10)
         add_ramp((62, 52, 40), (172, 156, 128), (240, 226, 194), 9)
         add_ramp((64, 48, 22), (182, 152, 68), (250, 226, 118), 9)
         add_ramp((58, 36, 34), (154, 110, 96), (222, 180, 162), 7)
@@ -1148,28 +1148,28 @@ class SceneData:
             if is_pit:
                 if (rr - rb) >= 15.0 and rr >= 98.0:
                     warm = min(1.0, max(0.0, (rr - rg) / 34.0))
-                    c_tile = np.array([162.0 + 30.0 * warm, 82.0 + 8.0 * warm, 56.0 - 4.0 * warm], dtype=np.float32)
-                    self.bldg_clean_roof_rgb[i] = 0.65 * c_tile + 0.35 * np.clip([rr * 1.08, rg * 0.96, rb * 0.88], 48.0, 214.0)
+                    c_tile = np.array([184.0 + 28.0 * warm, 86.0 + 10.0 * warm, 54.0 - 4.0 * warm], dtype=np.float32)
+                    self.bldg_clean_roof_rgb[i] = 0.68 * c_tile + 0.32 * np.clip([rr * 1.08, rg * 0.96, rb * 0.88], 48.0, 214.0)
                     self.bldg_roof_kind[i] = 0
                 elif (rr - rb) >= 7.0:
-                    c_brn = np.array([136.0, 92.0, 68.0], dtype=np.float32)
-                    self.bldg_clean_roof_rgb[i] = 0.55 * c_brn + 0.45 * np.clip([rr * 1.04, rg * 0.96, rb * 0.90], 72.0, 184.0)
+                    c_brn = np.array([154.0, 88.0, 60.0], dtype=np.float32)
+                    self.bldg_clean_roof_rgb[i] = 0.60 * c_brn + 0.40 * np.clip([rr * 1.04, rg * 0.96, rb * 0.90], 72.0, 184.0)
                     self.bldg_roof_kind[i] = 0
                 else:
-                    base_sl = np.clip(lum_r * 0.94, 70.0, 138.0)
-                    self.bldg_clean_roof_rgb[i] = [base_sl * 0.99, base_sl * 1.00, base_sl * 1.02]
+                    base_sl = np.clip(lum_r * 0.82, 74.0, 108.0)
+                    self.bldg_clean_roof_rgb[i] = [base_sl * 0.98, base_sl * 1.00, base_sl * 1.03]
                     self.bldg_roof_kind[i] = 1
             else:
                 if (rg - rr) > 7.0 and (rg - rb) > 9.0:
-                    self.bldg_clean_roof_rgb[i] = [106.0, 138.0, 74.0]
+                    self.bldg_clean_roof_rgb[i] = [96.0, 128.0, 68.0]
                     self.bldg_roof_kind[i] = 3
                 elif lum_r > 158.0:
-                    v_l = np.clip(lum_r, 158.0, 198.0)
-                    self.bldg_clean_roof_rgb[i] = [v_l, v_l * 0.995, v_l * 0.985]
+                    v_l = np.clip(lum_r * 0.94, 146.0, 184.0)
+                    self.bldg_clean_roof_rgb[i] = [v_l, v_l * 0.995, v_l * 0.99]
                     self.bldg_roof_kind[i] = 4
                 else:
-                    v_g = np.clip(lum_r * 1.04, 114.0, 168.0)
-                    self.bldg_clean_roof_rgb[i] = [v_g * 1.02, v_g * 1.00, v_g * 0.97]
+                    v_g = np.clip(lum_r * 0.92, 106.0, 134.0)
+                    self.bldg_clean_roof_rgb[i] = [v_g * 0.99, v_g * 1.00, v_g * 1.03]
                     self.bldg_roof_kind[i] = 2
 
         # F11: Vectorized 4-point per-triangle pitched-roof aerial shadow de-biasing!
@@ -1661,23 +1661,21 @@ def _compute_building_facade_styles(
     lm = scene.lm_idx
 
     plaster_trad = [
-        (214, 210, 200),  # Classic Swiss off-white plaster
-        (204, 190, 162),  # Warm Kilchberg sand-cream stucco
-        (178, 174, 162),  # Canton Zürich pebble-greige stucco
-        (212, 194, 142),  # Historic Zürichsee golden-butter ochre villa
-        (198, 160, 148),  # Historic dusty terracotta-rose villa plaster
-        (194, 186, 172),  # Warm Jura limestone plaster
-        (218, 208, 160),  # Soft pale cream-yellow stucco
-        (164, 162, 152),  # Olive-grey Swiss apartment plaster
-        (114, 82, 58),    # Sun-weathered Swiss chalet / barn timber
+        (234, 230, 220),  # Canton ZH lime-white plaster
+        (226, 214, 188),  # Warm Kilchberg cream stucco
+        (228, 210, 158),  # Historic Zürichsee butter-ochre villa
+        (214, 204, 186),  # Warm Jura sandstone plaster
+        (214, 178, 160),  # Historic dusty apricot-terracotta villa plaster
+        (228, 222, 208),  # Warm ivory Swiss village plaster
+        (230, 222, 178),  # Soft pale lemon-cream stucco
     ]
     modern_pal = [
-        (172, 170, 164),  # Fair-faced architectural concrete / Jura stone grey
-        (196, 182, 158),  # Warm travertine / sand-limestone terrace apartment
-        (212, 210, 204),  # Architectural alabaster off-white
-        (188, 156, 136),  # Stepped hillside terracotta-sand apartment masonry
-        (152, 146, 136),  # Warm bronze-taupe natural stone modern villa
-        (198, 194, 186),  # Pale warm architectural stone
+        (232, 229, 222),  # Warm architectural alabaster
+        (224, 214, 196),  # Cream-limestone lakeside apartment
+        (216, 202, 178),  # Warm sand-travertine terrace block
+        (206, 200, 190),  # Pale Jura sandstone facade
+        (196, 186, 172),  # Warm pale taupe-stone modern villa
+        (204, 174, 154),  # Soft terracotta-sand hillside masonry
     ]
 
     sanatorium_ids = {
@@ -7302,8 +7300,8 @@ def render_diorama(
                 is_overhang_leaf = (r_kind != 3) & (r_bi != id_lindt_hoc) & ((sat_r[:, 1] - sat_r[:, 0]) > 10.0) & ((sat_r[:, 1] - sat_r[:, 2]) > 8.0)
                 is_deep_aerial_sh = (sat_lum < (0.40 * ref_lum)) & (~is_pv) & (r_bi != id_lindt_hoc)
 
-                # v12: Stylized denoised non-HoC roofs (base_w=0.30 flat, 0.18 pitched), keeping Lindt HoC strictly at 0.95!
-                base_w = np.where(r_bi == id_lindt_hoc, 0.95, np.where(pitched, 0.18, 0.30)).astype(np.float32)
+                # v17.5: Clean denoised non-HoC flat roofs (base_w=0.14 flat, 0.18 pitched), keeping Lindt HoC strictly at 0.95!
+                base_w = np.where(r_bi == id_lindt_hoc, 0.95, np.where(pitched, 0.18, 0.14)).astype(np.float32)
                 sat_w = np.where(is_overhang_leaf, 0.0, np.where(is_deep_aerial_sh, 0.15, base_w))[:, None]
                 r_alb = sat_w * sat_r + (1.0 - sat_w) * r_clean
 
@@ -8674,21 +8672,12 @@ def render_diorama(
                     if is_lvilla.any():
                         w_base[ri_l[is_lvilla & (r_h >= 2.8) & ((r_h % 3.05) < 0.20)]] = [226.0, 222.0, 212.0]
 
-                    # F12: Dark walnut Swiss timber gable bargeboards on pitched style 0 gables!
-                    z_gable_roof = bldg_z1[r_bi_w] - (bldg_z1[r_bi_w] - r_eave) * np.clip(np.abs(r_dc) / np.maximum(1.0, 0.5 * r_wlen), 0.0, 1.0)
-                    on_barge = (
-                        (r_sty == 0)
-                        & (~is_sch_w)
-                        & (~np.isin(r_bi_w, morfanlage_villas_arr))
-                        & (r_wlen >= 5.2)
-                        & ((bldg_z1[r_bi_w] - r_eave) >= 1.8)
-                        & (r_z >= (r_eave - 0.15))
-                        & (np.abs(z_gable_roof - r_z) <= 0.36)
+                    # v17.5: Removed fake diagonal on_barge slash lines (3D roof-to-wall eave outlines already rendered by eave_d + top_dist!)
+                    z_ceil = np.where(
+                        r_sty == 0,
+                        np.minimum(np.maximum(r_eave - 0.35, bldg_z1[r_bi_w] - 3.6), bldg_z1[r_bi_w] - 0.75),
+                        bldg_z1[r_bi_w] - 0.75,
                     )
-                    if on_barge.any():
-                        w_base[ri_l[on_barge]] = [78.0, 54.0, 38.0]
-
-                    z_ceil = np.where(r_sty == 0, np.minimum(r_eave - 0.35, bldg_z1[r_bi_w] - 0.75), bldg_z1[r_bi_w] - 0.75)
                     in_grid_bounds = (
                         (r_wlen >= 3.5)
                         & (r_edg >= 1.15)
@@ -8701,10 +8690,10 @@ def render_diorama(
                     wall_hash = ((r_bi_w.astype(np.int64) * 2654435761) ^ (r_db.astype(np.int64) * 40503)) & 0xFF
                     bay_hash = ((r_bi_w.astype(np.int64) * 73856093) ^ (r_db.astype(np.int64) * 19349663) ^ (bay_idx.astype(np.int64) * 83492791)) & 0xFF
 
-                    blank_narrow_wall = (r_wlen < 5.8) & ((wall_hash % 3) == 0) & (r_sty != 3)
+                    blank_narrow_wall = (r_wlen < 4.2) & ((wall_hash % 3) == 0) & (r_sty != 3)
                     solid_pier_bay = (
-                        ((r_sty == 0) & (n_bays >= 3) & ((bay_hash % 4) == 1))
-                        | ((r_sty == 1) & (n_bays >= 2) & ((bay_hash % 4) == 2))
+                        ((r_sty == 0) & (n_bays >= 4) & ((bay_hash % 7) == 1) & (r_bi_w != id_nav_1582) & (r_bi_w != id_nav_1695))
+                        | ((r_sty == 1) & (n_bays >= 4) & ((bay_hash % 7) == 2))
                         | ((r_sty == 3) & ((bay_idx % 5) == 4) & (r_bi_w != id_lindt_s1473))
                     )
 
@@ -8738,16 +8727,16 @@ def render_diorama(
                         np.where(
                             r_sty == 3,
                             0.74,
-                            np.where((bay_hash & 1) == 0, 0.94, 0.56),
+                            np.where((bay_hash & 1) == 0, 1.15, 0.72),
                         ),
                     )
-                    z_lo = np.where((r_sty == 1) & ((bay_hash & 1) == 0), 0.18, np.where(r_sty == 3, 0.36, 0.32))
-                    z_hi = np.where(r_sty == 3, 0.82, 0.74)
+                    z_lo = np.where((r_sty == 1) & ((bay_hash & 1) == 0), 0.16, np.where(r_sty == 3, 0.36, 0.32))
+                    z_hi = np.where(r_sty == 3, 0.82, 0.76)
 
                     # v12-M1C Fix 1: Whole-bay local-DEM clearance (zero stubby half-windows or vertically sliced windows!)
                     bay_ce = r_e - bay_center_offset * r_twx
                     bay_cn = r_n - bay_center_offset * r_twy
-                    bay_span = np.where(r_sty == 0, half_w + 0.38, half_w + 0.18)
+                    bay_span = np.where(r_sty == 0, half_w + 0.46, half_w + 0.18)
                     dem_bay_c = _sample_bilinear_05m(scene.dem, bay_ce, bay_cn)
                     dem_bay_l = _sample_bilinear_05m(scene.dem, bay_ce - bay_span * r_twx, bay_cn - bay_span * r_twy)
                     dem_bay_r = _sample_bilinear_05m(scene.dem, bay_ce + bay_span * r_twx, bay_cn + bay_span * r_twy)
@@ -8767,31 +8756,34 @@ def render_diorama(
                         & above_plinth_win
                     )
 
-                    # F12: Modern Swiss Apartments (style 1) — Recessed Dark Balconies / Loggias with Glass/Steel Balustrades!
-                    balc_bot_z = bldg_z0[r_bi_w] + (fl_idx.astype(np.float32) + 0.06) * fl_h
+                    # F12/v17.5: Modern Swiss Apartments (style 1) — Cantilevered White-Slab Lake-View Balconies with Laminated Glass Balustrades!
+                    balc_bot_z = bldg_z0[r_bi_w] + (fl_idx.astype(np.float32) + 0.04) * fl_h
                     is_balc_bay = (
                         (r_sty == 1)
-                        & (r_wlen >= 8.5)
+                        & (r_wlen >= 7.5)
                         & (fl_idx >= 1)
                         & active_bay
-                        & (((bay_hash >> 2) % 3) == 0)
+                        & (((bay_hash >> 2) % 5) < 3)
                         & (balc_bot_z >= (bay_dem_max + PLINTH_H + 0.10))
                     )
-                    in_balc = is_balc_bay & (np.abs(bay_center_offset) <= np.minimum(1.38, 0.40 * bay_w)) & (in_z >= 0.06) & (in_z <= 0.80)
+                    in_balc = is_balc_bay & (np.abs(bay_center_offset) <= np.minimum(1.48, 0.43 * bay_w)) & (in_z >= 0.02) & (in_z <= 0.82)
                     if in_balc.any():
                         bi_bl = ri_l[in_balc]
                         bz_bl = in_z[in_balc]
                         bco_bl = np.abs(bay_center_offset[in_balc])
                         bh_bl = bay_hash[in_balc]
-                        # Upper recessed dark loggia interior + ceiling shadow
-                        is_loggia = bz_bl >= 0.40
-                        bl_c = np.full((len(bi_bl), 3), [64.0, 68.0, 76.0], dtype=np.float32)
-                        bl_c[bz_bl > 0.72] = [44.0, 48.0, 56.0]
-                        # Lower translucent laminated glass or bronze rail balustrade + steel handrail & posts
-                        is_glass_bal = ~is_loggia
-                        bl_c[is_glass_bal] = np.where(((bh_bl[is_glass_bal] & 1) == 0)[:, None], [114.0, 138.0, 158.0], [92.0, 86.0, 80.0])
-                        bl_c[is_glass_bal & ((bco_bl > 1.24) | (bco_bl < 0.07))] = [144.0, 150.0, 158.0]
-                        bl_c[(bz_bl >= 0.36) & (bz_bl <= 0.41)] = [206.0, 212.0, 218.0]
+                        # Upper recessed loggia interior + soffit shadow
+                        is_loggia = bz_bl >= 0.42
+                        bl_c = np.full((len(bi_bl), 3), [74.0, 78.0, 86.0], dtype=np.float32)
+                        bl_c[bz_bl > 0.74] = [48.0, 52.0, 60.0]
+                        # Translucent light-blue laminated glass balustrade + crisp steel handrail & posts
+                        is_glass_bal = (bz_bl >= 0.13) & (~is_loggia)
+                        bl_c[is_glass_bal] = np.where(((bh_bl[is_glass_bal] & 3) != 3)[:, None], [142.0, 174.0, 198.0], [118.0, 128.0, 136.0])
+                        bl_c[is_glass_bal & ((bco_bl > 1.32) | (bco_bl < 0.07))] = [176.0, 182.0, 188.0]
+                        bl_c[(bz_bl >= 0.38) & (bz_bl <= 0.43)] = [218.0, 222.0, 226.0]
+                        # Crisp cantilevered white concrete slab rim + under-slab cast shadow
+                        bl_c[(bz_bl >= 0.06) & (bz_bl < 0.13)] = [234.0, 232.0, 226.0]
+                        bl_c[bz_bl < 0.06] = [104.0, 106.0, 112.0]
                         w_base[bi_bl] = bl_c
 
                     is_pane = (active_bay & (~is_balc_bay) & (in_z >= z_lo) & (in_z <= z_hi) & (np.abs(bay_center_offset) <= half_w)) | (
@@ -8821,7 +8813,7 @@ def render_diorama(
                         & (~is_pane)
                     )
                     if is_gewaende.any():
-                        w_base[ri_l[is_gewaende]] = [226.0, 222.0, 212.0]
+                        w_base[ri_l[is_gewaende]] = [238.0, 234.0, 224.0]
 
                     # Horizontal floor stringcourses / belt-courses on multi-story Swiss villas & apartments
                     if camera.mpp <= 0.16:
@@ -8841,7 +8833,7 @@ def render_diorama(
                         & (in_z >= z_lo)
                         & (in_z <= z_hi)
                         & (np.abs(bay_center_offset) > (half_w + 0.03))
-                        & (np.abs(bay_center_offset) <= (half_w + 0.38))
+                        & (np.abs(bay_center_offset) <= (half_w + 0.46))
                     )
                     if is_shutter.any():
                         sh_g = ri_l[is_shutter]
@@ -8854,18 +8846,18 @@ def render_diorama(
                         is_morf_sh = np.isin(sb_id, morfanlage_villas_arr)
                         sh_col = np.select(
                             [is_nav_sh, is_gh_sh, is_hbz_sh, is_stock_sh, is_morf_sh, sh_mode == 0, sh_mode == 1, sh_mode == 2, sh_mode == 3, sh_mode == 4],
-                            [186.0, 82.0, 42.0, 44.0, 46.0, 46.0, 62.0, 68.0, 126.0, 92.0],
-                            default=52.0,
+                            [186.0, 82.0, 44.0, 44.0, 44.0, 44.0, 68.0, 72.0, 136.0, 102.0],
+                            default=44.0,
                         )
                         sh_col_g = np.select(
                             [is_nav_sh, is_gh_sh, is_hbz_sh, is_stock_sh, is_morf_sh, sh_mode == 0, sh_mode == 1, sh_mode == 2, sh_mode == 3, sh_mode == 4],
-                            [188.0, 108.0, 86.0, 82.0, 86.0, 86.0, 104.0, 124.0, 48.0, 66.0],
-                            default=94.0,
+                            [188.0, 108.0, 96.0, 96.0, 96.0, 96.0, 108.0, 114.0, 52.0, 68.0],
+                            default=96.0,
                         )
                         sh_col_b = np.select(
                             [is_nav_sh, is_gh_sh, is_hbz_sh, is_stock_sh, is_morf_sh, sh_mode == 0, sh_mode == 1, sh_mode == 2, sh_mode == 3, sh_mode == 4],
-                            [186.0, 86.0, 58.0, 54.0, 58.0, 58.0, 162.0, 110.0, 46.0, 46.0],
-                            default=68.0,
+                            [186.0, 86.0, 62.0, 62.0, 62.0, 62.0, 152.0, 86.0, 48.0, 46.0],
+                            default=62.0,
                         )
                         sh_rgb = np.stack([sh_col, sh_col_g, sh_col_b], axis=1)
                         if camera.mpp <= 0.16:
@@ -9050,19 +9042,19 @@ def render_diorama(
                     pl_i = np.nonzero(in_plinth_zone)[0]
                     pl_h = h_above_gnd[pl_i]
                     pl_sty = w_sty[pl_i]
-                    # Clean cel-shaded Swiss limestone (sty 0) / architectural concrete (sty 1, 6) albedo
+                    # Clean cel-shaded Swiss Jura limestone (sty 0) / architectural concrete (sty 1, 6) plinth
                     pl_col = np.where(
                         (pl_sty == 0)[:, None],
-                        np.array([168.0, 165.0, 158.0], dtype=np.float32),
-                        np.array([158.0, 160.0, 162.0], dtype=np.float32),
+                        np.array([158.0, 152.0, 142.0], dtype=np.float32),
+                        np.array([152.0, 154.0, 158.0], dtype=np.float32),
                     )
                     # Subtle 1-2 px horizontal water-table trim (Sockelgesims) at top of plinth
                     is_cap = pl_h >= (PLINTH_H - 0.04)  # [0.76, 0.86] m (~1 px sunlit drip-ledge)
                     is_cap_sh = (pl_h >= (PLINTH_H - 0.14)) & (~is_cap)  # [0.66, 0.76] m (~1 px under-ledge shadow)
                     cap_col = np.where(
                         (pl_sty == 0)[:, None],
-                        np.array([196.0, 194.0, 188.0], dtype=np.float32),
-                        np.array([188.0, 190.0, 192.0], dtype=np.float32),
+                        np.array([204.0, 198.0, 188.0], dtype=np.float32),
+                        np.array([196.0, 198.0, 200.0], dtype=np.float32),
                     )
                     pl_col[is_cap] = cap_col[is_cap]
                     pl_col[is_cap_sh] *= 0.86
@@ -9473,6 +9465,15 @@ def render_diorama(
         sun_c = np.array(preset.sun_rgb, dtype=np.float32)
         sky_dome = (0.5 + 0.5 * np.clip(n_xyz[:, 2], -1.0, 1.0))[:, None]
         lit_mult = amb[None, :] * (0.72 + 0.28 * sky_dome) + sun_c[None, :] * ndotl_step[:, None] * 0.72
+        # v17.5: Warm luminous ambient bounce for shaded Swiss plaster walls in Day preset (kills battleship-grey cast)
+        if preset_key == "day":
+            is_wall_m = m_here == M_WALL
+            if is_wall_m.any():
+                amb_wall = np.array([0.56, 0.59, 0.66], dtype=np.float32)
+                lit_mult[is_wall_m] = (
+                    amb_wall[None, :] * (0.72 + 0.28 * sky_dome[is_wall_m])
+                    + sun_c[None, :] * ndotl_step[is_wall_m, None] * 0.72
+                )
 
         base_f = rgb_buf[ay, ax]
         shaded = base_f * lit_mult
