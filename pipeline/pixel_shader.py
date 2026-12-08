@@ -19,6 +19,8 @@ from __future__ import annotations
 import gc as _gc
 import json
 import math
+import os
+import zipfile
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -449,90 +451,495 @@ def quantize_to_90s_palette(
     return out
 
 
+def _mmap_store_npy(out_dir: Path, name: str, arr: np.ndarray) -> np.ndarray:
+    """Atomically save a 0.5m grid to out_dir/{name}.npy and re-open read-only mmap."""
+    p = out_dir / f"{name}.npy"
+    tmp = out_dir / f".{name}.npy.tmp"
+    with open(tmp, "wb") as fp:
+        np.save(fp, arr)
+    os.replace(tmp, p)
+    mm = np.load(p, mmap_mode="r")
+    _evict_mmap_rss(mm)
+    return mm
+
+
 class SceneData:
     """Loaded Kilchberg 0.5m rasters, 3D bridges/viaducts, 25cm parapet masks, 3D LOD2 buildings, sports & trees."""
+
+    def evict_mmaps(self) -> None:
+        """Advise Linux kernel to drop clean mmap pages for all 0.5m/0.25m/0.10m rasters."""
+        for arr in getattr(self, "_mmap_arrays", ()):
+            _evict_mmap_rss(arr)
+        _evict_mmap_rss(getattr(self, "ortho_hr", None))
+        _evict_mmap_rss(getattr(self, "roof_edge_25cm", None))
 
     def __init__(self, cache_dir: Path = RAW_CACHE_DIR):
         import gc
 
-        s = np.load(cache_dir / "scene_kilchberg_05m.npz")
-        self.dem = s["dem"].astype(np.float32)
-        self.chm = s["chm"].astype(np.float32)
-        ortho_05m = s["ortho"]
-        self.sem = s["sem"]
-        self.diorama_mask = s["diorama_mask"]
-        self.kpoly_mask = s["kpoly_mask"]
-        self.lake_mask = s["lake_mask"]
-        self.bathy_z = s["bathy_z"].astype(np.float32)
+        scene_npz_p = cache_dir / "scene_kilchberg_05m.npz"
+        raw_dir = cache_dir / "scene_05m"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        derived_dir = cache_dir / "scene_05m_derived"
+        derived_dir.mkdir(parents=True, exist_ok=True)
 
-        # V3 vector road/rail/bridge/tree layers (bounded distance/width/angle fields stored as float16 -> saves ~750 MB!)
-        self.rail_dist = s["rail_dist"].astype(np.float16)
-        self.rail_along = s["rail_along"].astype(np.float32)
-        self.road_dist = s["road_dist"].astype(np.float16)
-        self.road_along = s["road_along"].astype(np.float32)
-        self.road_hw = s["road_hw"].astype(np.float16)
-        self.crosswalk_mask = s["crosswalk_mask"] > 0
+        # Ensure raw 0.5m .npy files exist in scene_05m/ (extract once from .npz if needed)
+        _raw_keys = (
+            "dem", "chm", "ortho", "sem", "diorama_mask", "kpoly_mask", "lake_mask", "bathy_z",
+            "rail_dist", "rail_along", "road_dist", "road_along", "road_hw", "crosswalk_mask",
+            "bridge_cls", "bridge_z", "bridge_sdist", "bridge_along", "bridge_hw", "bridge_ang",
+            "bridge_id", "hedge_mask", "steps_mask", "steps_dist", "steps_ang",
+            "tree_e", "tree_n", "tree_z", "tree_h", "tree_rad", "tree_species",
+        )
+        missing_raw = [k for k in _raw_keys if not (raw_dir / f"{k}.npy").exists()]
+        if missing_raw and scene_npz_p.exists():
+            with zipfile.ZipFile(scene_npz_p, "r") as zf:
+                names = set(zf.namelist())
+                for k in missing_raw:
+                    arc = f"{k}.npy"
+                    if arc in names:
+                        tmp = raw_dir / f".{k}.npy.tmp"
+                        with zf.open(arc) as src, open(tmp, "wb") as dst:
+                            while True:
+                                chunk = src.read(4 * 1024 * 1024)
+                                if not chunk:
+                                    break
+                                dst.write(chunk)
+                        os.replace(tmp, raw_dir / arc)
 
-        self.bridge_cls = s["bridge_cls"]
-        self.bridge_z = s["bridge_z"].astype(np.float32)
-        self.bridge_sdist = s["bridge_sdist"].astype(np.float16)
-        self.bridge_along = s["bridge_along"].astype(np.float32)
-        self.bridge_hw = s["bridge_hw"].astype(np.float16)
-        self.bridge_ang = s["bridge_ang"].astype(np.float16)
-        self.bridge_id = s["bridge_id"]
-        # v13.1 Fix 1: Filter detached <20-cell stray bridge fragments (eliminates all 12 floating concrete blocks!)
-        _br_lbl, _br_n = ndimage.label(self.bridge_cls > 0, structure=np.ones((3, 3), dtype=np.int32))
-        if _br_n > 0:
-            _br_counts = np.bincount(_br_lbl.ravel())
-            _small_ids = np.nonzero(_br_counts < 20)[0]
-            _small_ids = _small_ids[_small_ids > 0]
-            if len(_small_ids) > 0:
-                _drop_br = np.isin(_br_lbl, _small_ids)
-                self.bridge_cls = self.bridge_cls.copy()
-                self.bridge_id = self.bridge_id.copy()
-                self.bridge_cls[_drop_br] = 0
-                self.bridge_id[_drop_br] = 0
-        del _br_lbl
-        # v13.1 Fixes 2 & 3: Global 0.5m bridge-proximity flags (100% macro-tile seam-consistent)
-        # bit 1: <=3.0m of any bridge; bit 2: <=4.0m of any bridge; bit 4: <=4.5m of BR_MOTORWAY
-        _br_any = self.bridge_cls > 0
-        _br_mw = self.bridge_cls == BR_MOTORWAY
-        _br_flags = np.zeros((GRID_H, GRID_W), dtype=np.uint8)
-        if _br_any.any():
-            _near3 = ndimage.binary_dilation(_br_any, iterations=6)
-            _near4 = ndimage.binary_dilation(_near3, iterations=2)
-            _br_flags[_near3] |= np.uint8(1)
-            _br_flags[_near4] |= np.uint8(2)
-            del _near3, _near4
-        if _br_mw.any():
-            _near_mw = ndimage.binary_dilation(_br_mw, iterations=14)
-            _br_flags[_near_mw] |= np.uint8(4)
-            del _near_mw
-        self.bridge_near_flags_05m = _br_flags
-        del _br_any, _br_mw
-        self.hedge_mask = s["hedge_mask"] > 0
+        def _mm_raw(name: str) -> np.ndarray:
+            return np.load(raw_dir / f"{name}.npy", mmap_mode="r")
 
-        # F14: Surface hillside stone staircases (M1 additive keys)
-        self.steps_mask = (s["steps_mask"] > 0) if "steps_mask" in s else np.zeros((GRID_H, GRID_W), dtype=np.bool_)
-        self.steps_dist = s["steps_dist"].astype(np.float16) if "steps_dist" in s else np.zeros((GRID_H, GRID_W), dtype=np.float16)
-        self.steps_ang = s["steps_ang"].astype(np.float16) if "steps_ang" in s else np.zeros((GRID_H, GRID_W), dtype=np.float16)
+        def _mm_der(name: str) -> np.ndarray:
+            return np.load(derived_dir / f"{name}.npy", mmap_mode="r")
 
-        self.tree_e = s["tree_e"].astype(np.float32)
-        self.tree_n = s["tree_n"].astype(np.float32)
-        self.tree_z = s["tree_z"].astype(np.float32)
-        self.tree_h = s["tree_h"].astype(np.float32)
-        self.tree_rad = s["tree_rad"].astype(np.float32)
-        self.tree_species = s["tree_species"].astype(np.uint8)
-        s.close()
-        del s
+        # Read-only raw 0.5m grids backed directly by mmap (0 MB persistent RSS!)
+        self.diorama_mask = _mm_raw("diorama_mask")
+        self.kpoly_mask = _mm_raw("kpoly_mask")
+        self.lake_mask = _mm_raw("lake_mask")
+        self.bathy_z = _mm_raw("bathy_z")
+        self.rail_dist = _mm_raw("rail_dist")
+        self.road_dist = _mm_raw("road_dist")
+        self.road_hw = _mm_raw("road_hw")
+        self.bridge_z = _mm_raw("bridge_z")
+        self.bridge_sdist = _mm_raw("bridge_sdist")
+        self.bridge_hw = _mm_raw("bridge_hw")
+        self.bridge_ang = _mm_raw("bridge_ang")
+        self.steps_dist = _mm_raw("steps_dist") if (raw_dir / "steps_dist.npy").exists() else _mmap_store_npy(derived_dir, "steps_dist", np.zeros((GRID_H, GRID_W), dtype=np.float16))
+        self.steps_ang = _mm_raw("steps_ang") if (raw_dir / "steps_ang.npy").exists() else _mmap_store_npy(derived_dir, "steps_ang", np.zeros((GRID_H, GRID_W), dtype=np.float16))
+        ortho_05m = _mm_raw("ortho")
 
-        # F14a + v10 + v13 M1B Iter2: Per-tree lake distance, strict dry-land guardrail & smooth shoreline SDF
-        dist_lake_05m = ndimage.distance_transform_edt(~self.lake_mask).astype(np.float32) * GRID_RES
+        # Small 1D tree vectors (~350 KB total) stay in RAM
+        self.tree_e = np.load(raw_dir / "tree_e.npy").astype(np.float32)
+        self.tree_n = np.load(raw_dir / "tree_n.npy").astype(np.float32)
+        self.tree_z = np.load(raw_dir / "tree_z.npy").astype(np.float32)
+        self.tree_h = np.load(raw_dir / "tree_h.npy").astype(np.float32)
+        self.tree_rad = np.load(raw_dir / "tree_rad.npy").astype(np.float32)
+        self.tree_species = np.load(raw_dir / "tree_species.npy").astype(np.uint8)
+
+        # Check whether derived 0.5m mmap cache is up-to-date
+        marker_p = derived_dir / ".complete_v1"
+        src_mtime = scene_npz_p.stat().st_mtime if scene_npz_p.exists() else 0.0
+        _derived_names = (
+            "chm", "rail_along", "road_along", "bridge_along", "crosswalk_mask", "steps_mask",
+            "bridge_cls", "bridge_id", "bridge_near_flags_05m", "dist_shore_05m", "lake_sdf_05m",
+            "bldg_roof_mask", "sem", "dem", "terr_nx", "terr_ny", "terr_nz", "dem_smooth_05m",
+            "steep_cliff_05m", "ortho_roof_smooth_05m", "meadow_noise_05m",
+            "yard_pave_mask_05m", "yard_pave_sdf_05m", "park_gravel_sdf_05m",
+            "crosswalk_sdf_05m", "footpath_sdf_05m", "parking_sdf_05m", "platform_sdf_05m",
+            "pool_rim_05m", "pv_clean_05m", "pier_only_mask_05m", "pier_sdf_05m",
+            "pier_deck_h_05m", "hedge_mask", "hedge_edt_05m", "foam_ring1_05m", "foam_ring2_05m",
+            "dist_lake_05m",
+        )
+        cache_valid = (
+            marker_p.exists()
+            and marker_p.stat().st_mtime >= src_mtime
+            and all((derived_dir / f"{nm}.npy").exists() for nm in _derived_names)
+        )
+
+        if not cache_valid:
+            print("[scene] Building mmap-backed 0.5m derived grids (one-time low-RAM pass)...")
+            # Cast float16/uint8 raw fields to float32/bool one-by-one and spill to mmap
+            self.chm = _mmap_store_npy(derived_dir, "chm", np.asarray(_mm_raw("chm"), dtype=np.float32))
+            self.rail_along = _mmap_store_npy(derived_dir, "rail_along", np.asarray(_mm_raw("rail_along"), dtype=np.float32))
+            self.road_along = _mmap_store_npy(derived_dir, "road_along", np.asarray(_mm_raw("road_along"), dtype=np.float32))
+            self.bridge_along = _mmap_store_npy(derived_dir, "bridge_along", np.asarray(_mm_raw("bridge_along"), dtype=np.float32))
+            self.crosswalk_mask = _mmap_store_npy(derived_dir, "crosswalk_mask", np.asarray(_mm_raw("crosswalk_mask")) > 0)
+            if (raw_dir / "steps_mask.npy").exists():
+                self.steps_mask = _mmap_store_npy(derived_dir, "steps_mask", np.asarray(_mm_raw("steps_mask")) > 0)
+            else:
+                self.steps_mask = _mmap_store_npy(derived_dir, "steps_mask", np.zeros((GRID_H, GRID_W), dtype=np.bool_))
+            gc.collect()
+
+            # v13.1 Fix 1: Filter detached <20-cell stray bridge fragments
+            _bcls = np.array(_mm_raw("bridge_cls"), copy=True)
+            _bid = np.array(_mm_raw("bridge_id"), copy=True)
+            _br_lbl, _br_n = ndimage.label(_bcls > 0, structure=np.ones((3, 3), dtype=np.int32))
+            if _br_n > 0:
+                _br_counts = np.bincount(_br_lbl.ravel())
+                _small_ids = np.nonzero(_br_counts < 20)[0]
+                _small_ids = _small_ids[_small_ids > 0]
+                if len(_small_ids) > 0:
+                    _drop_br = np.isin(_br_lbl, _small_ids)
+                    _bcls[_drop_br] = 0
+                    _bid[_drop_br] = 0
+                    del _drop_br
+            del _br_lbl
+            self.bridge_cls = _mmap_store_npy(derived_dir, "bridge_cls", _bcls)
+            self.bridge_id = _mmap_store_npy(derived_dir, "bridge_id", _bid)
+            del _bcls, _bid
+
+            # v13.1 Fixes 2 & 3: Global 0.5m bridge-proximity flags
+            _br_any = np.asarray(self.bridge_cls) > 0
+            _br_mw = np.asarray(self.bridge_cls) == BR_MOTORWAY
+            _br_flags = np.zeros((GRID_H, GRID_W), dtype=np.uint8)
+            if _br_any.any():
+                _near3 = ndimage.binary_dilation(_br_any, iterations=6)
+                _near4 = ndimage.binary_dilation(_near3, iterations=2)
+                _br_flags[_near3] |= np.uint8(1)
+                _br_flags[_near4] |= np.uint8(2)
+                del _near3, _near4
+            if _br_mw.any():
+                _near_mw = ndimage.binary_dilation(_br_mw, iterations=14)
+                _br_flags[_near_mw] |= np.uint8(4)
+                del _near_mw
+            self.bridge_near_flags_05m = _mmap_store_npy(derived_dir, "bridge_near_flags_05m", _br_flags)
+            del _br_any, _br_mw, _br_flags
+            gc.collect()
+
+            # Shoreline distances & smooth shoreline SDF
+            _dist_lake = ndimage.distance_transform_edt(~np.asarray(self.lake_mask)).astype(np.float32) * GRID_RES
+            _mmap_store_npy(derived_dir, "dist_lake_05m", _dist_lake)
+            del _dist_lake
+            _dist_shore = (ndimage.distance_transform_edt(np.asarray(self.lake_mask)).astype(np.float32) * GRID_RES).astype(np.float16)
+            self.dist_shore_05m = _mmap_store_npy(derived_dir, "dist_shore_05m", _dist_shore)
+            del _dist_shore
+            _lake_sdf = ndimage.gaussian_filter(np.asarray(self.lake_mask, dtype=np.float32), sigma=0.95).astype(np.float16)
+            self.lake_sdf_05m = _mmap_store_npy(derived_dir, "lake_sdf_05m", _lake_sdf)
+            del _lake_sdf
+            gc.collect()
+
+            # Building roof mask (dilated by 2 cells)
+            raw_rmask = np.load(cache_dir / "bldg_roof_mask_05m.npy")
+            _brm = ndimage.binary_dilation(raw_rmask, iterations=2)
+            self.bldg_roof_mask = _mmap_store_npy(derived_dir, "bldg_roof_mask", _brm)
+            del _brm
+
+            # v13 M1B Iter2: Bendlikon Pier shore abutment -> G_FOOTPATH
+            _sem = np.array(_mm_raw("sem"), copy=True)
+            _e05_row = E_MIN + (np.arange(GRID_W, dtype=np.float32) + 0.5) * GRID_RES
+            _n05_col = N_MAX - (np.arange(GRID_H, dtype=np.float32) + 0.5) * GRID_RES
+            _bend_gang_r = (_n05_col >= 1242064.0) & (_n05_col <= 1242076.0)
+            _bend_gang_c = (_e05_row >= 2684034.0) & (_e05_row <= 2684056.5)
+            _bend_gang_box = np.outer(_bend_gang_r, _bend_gang_c)
+            _sem[_bend_gang_box & (~np.asarray(self.lake_mask)) & (_sem == G_PLATFORM_PIER)] = G_FOOTPATH
+            self.sem = _mmap_store_npy(derived_dir, "sem", _sem)
+            del _sem, _e05_row, _n05_col, _bend_gang_r, _bend_gang_c
+            gc.collect()
+
+            # v12-M1C Fix 2: Smooth residential lawn/park/forest DEM with C1 distance feathering
+            _prot_dem = (
+                np.isin(
+                    np.asarray(self.sem),
+                    [
+                        G_STREET_MAIN, G_STREET_MINOR, G_MOTORWAY,
+                        G_FOOTPATH, G_PARKING, G_RAILWAY, G_PLATFORM_PIER,
+                        G_STREAM, G_POOL, G_PITCH, G_VINEYARD,
+                    ],
+                )
+                | (np.asarray(self.road_dist) <= (np.asarray(self.road_hw) + np.float16(0.5)))
+                | (np.asarray(self.bridge_cls) > 0)
+                | np.asarray(self.steps_mask)
+                | ndimage.binary_dilation(np.asarray(self.lake_mask), iterations=5)
+            )
+            _dist_prot = ndimage.distance_transform_edt(~_prot_dem).astype(np.float32) * GRID_RES
+            del _prot_dem
+            _w_sm = np.clip((_dist_prot - 0.5) / 3.5, 0.0, 1.0)
+            del _dist_prot
+            _w_sm *= _w_sm * (3.0 - 2.0 * _w_sm)
+            _dem = np.array(_mm_raw("dem"), dtype=np.float32, copy=True)
+            _dem_g = ndimage.gaussian_filter(_dem, sigma=3.5)
+            _dem += _w_sm * np.clip(_dem_g - _dem, -1.5, 1.5)
+            del _w_sm, _dem_g
+            self.dem = _mmap_store_npy(derived_dir, "dem", _dem)
+
+            # Precompute 0.5m bare-earth terrain normals & smoothed road DEM
+            dem_sm = ndimage.gaussian_filter(_dem, sigma=2.2)
+            dz_drow, dz_dcol = np.gradient(dem_sm, GRID_RES)
+            del dem_sm
+            nlen = np.sqrt(dz_dcol * dz_dcol + dz_drow * dz_drow + 1.0)
+            self.terr_nx = _mmap_store_npy(derived_dir, "terr_nx", (-dz_dcol / nlen).astype(np.float16))
+            self.terr_ny = _mmap_store_npy(derived_dir, "terr_ny", (dz_drow / nlen).astype(np.float16))
+            _tnz = (1.0 / nlen).astype(np.float16)
+            self.terr_nz = _mmap_store_npy(derived_dir, "terr_nz", _tnz)
+            del dz_drow, dz_dcol, nlen
+
+            _dem_sm16 = ndimage.gaussian_filter(_dem, sigma=1.6).astype(np.float32)
+            del _dem
+            self.dem_smooth_05m = _mmap_store_npy(derived_dir, "dem_smooth_05m", _dem_sm16)
+            del _dem_sm16
+
+            raw_cliff = (_tnz < 0.64) & (~np.asarray(self.lake_mask))
+            del _tnz
+            _cliff = ndimage.binary_opening(raw_cliff, structure=np.ones((3, 3), dtype=bool))
+            del raw_cliff
+            self.steep_cliff_05m = _mmap_store_npy(derived_dir, "steep_cliff_05m", _cliff)
+            del _cliff
+            gc.collect()
+
+            # v12: Pre-smoothed 0.5m ortho for denoised non-HoC building roofs
+            _ors = np.empty((GRID_H, GRID_W, 3), dtype=np.uint8)
+            for _ch in range(3):
+                _sm_c = ndimage.gaussian_filter(ortho_05m[:, :, _ch].astype(np.float32), sigma=1.6)
+                _ors[:, :, _ch] = np.clip(np.round(_sm_c), 0.0, 255.0).astype(np.uint8)
+                del _sm_c
+            self.ortho_roof_smooth_05m = _mmap_store_npy(derived_dir, "ortho_roof_smooth_05m", _ors)
+            del _ors
+            gc.collect()
+
+            # V6.0/v12: Multi-scale smooth organic alpine meadow variation field
+            rng_m = np.random.default_rng(1350135)
+            raw_n = rng_m.standard_normal((GRID_H // 4 + 2, GRID_W // 4 + 2)).astype(np.float32)
+            coarse_n = ndimage.gaussian_filter(raw_n, sigma=6.5)
+            med_n = ndimage.gaussian_filter(raw_n, sigma=2.0)
+            comb_n = 0.65 * coarse_n + 0.35 * med_n
+            comb_n = (comb_n - comb_n.mean()) / max(1e-5, comb_n.std())
+            _mnoise = ndimage.zoom(comb_n, 4.0, order=1)[:GRID_H, :GRID_W].astype(np.float16)
+            del raw_n, coarse_n, med_n, comb_n
+            self.meadow_noise_05m = _mmap_store_npy(derived_dir, "meadow_noise_05m", _mnoise)
+            del _mnoise
+            gc.collect()
+
+            # V6.0/v12: Clean impervious residential courtyard / patio / driveway mask (0.5m) + SDF smoothing
+            o_r = ortho_05m[:, :, 0].astype(np.int16)
+            o_g = ortho_05m[:, :, 1].astype(np.int16)
+            o_b = ortho_05m[:, :, 2].astype(np.int16)
+            lum05 = (0.299 * o_r + 0.587 * o_g + 0.114 * o_b).astype(np.float32)
+            chroma05 = (np.maximum(np.maximum(o_r, o_g), o_b) - np.minimum(np.minimum(o_r, o_g), o_b)).astype(np.int16)
+            green_excess05 = (o_g - 0.5 * (o_r + o_b)).astype(np.float32)
+            near_urban = ndimage.binary_dilation(
+                raw_rmask | np.isin(np.asarray(self.sem), [G_STREET_MAIN, G_STREET_MINOR, G_PARKING, G_PLATFORM_PIER]),
+                iterations=14,
+            )
+            raw_pave = (
+                near_urban
+                & (np.asarray(self.sem) == G_TERRAIN)
+                & (~np.asarray(self.lake_mask))
+                & (lum05 > 142.0)
+                & (chroma05 < 20)
+                & (green_excess05 < 2.5)
+            )
+            del near_urban, green_excess05
+            _ypm = ndimage.binary_closing(
+                ndimage.binary_opening(raw_pave, structure=np.ones((2, 2), dtype=bool)),
+                structure=np.ones((3, 3), dtype=bool),
+            )
+            del raw_pave
+            self.yard_pave_mask_05m = _mmap_store_npy(derived_dir, "yard_pave_mask_05m", _ypm)
+            _yps = ndimage.gaussian_filter(_ypm.astype(np.float32), sigma=1.2).astype(np.float16)
+            del _ypm
+            self.yard_pave_sdf_05m = _mmap_store_npy(derived_dir, "yard_pave_sdf_05m", _yps)
+            del _yps
+
+            # Park gravel SDF
+            raw_pg = (
+                (np.asarray(self.sem) == G_PARK_CEMETERY)
+                & (~np.asarray(self.lake_mask))
+                & (lum05 > 128.0)
+                & ((o_g - o_b) < 9)
+                & (chroma05 < 20)
+            )
+            clean_pg = ndimage.binary_closing(
+                ndimage.binary_opening(raw_pg, structure=np.ones((2, 2), dtype=bool)),
+                structure=np.ones((3, 3), dtype=bool),
+            )
+            del raw_pg
+            _pgs = ndimage.gaussian_filter(clean_pg.astype(np.float32), sigma=1.1).astype(np.float16)
+            del clean_pg
+            self.park_gravel_sdf_05m = _mmap_store_npy(derived_dir, "park_gravel_sdf_05m", _pgs)
+            del _pgs
+
+            # World-space SDF masks for crosswalks, footpaths, parking, platforms
+            self.crosswalk_sdf_05m = _mmap_store_npy(derived_dir, "crosswalk_sdf_05m", ndimage.gaussian_filter(np.asarray(self.crosswalk_mask, dtype=np.float32), sigma=0.85).astype(np.float16))
+            self.footpath_sdf_05m = _mmap_store_npy(derived_dir, "footpath_sdf_05m", ndimage.gaussian_filter((np.asarray(self.sem) == G_FOOTPATH).astype(np.float32), sigma=1.1).astype(np.float16))
+            self.parking_sdf_05m = _mmap_store_npy(derived_dir, "parking_sdf_05m", ndimage.gaussian_filter((np.asarray(self.sem) == G_PARKING).astype(np.float32), sigma=1.2).astype(np.float16))
+            self.platform_sdf_05m = _mmap_store_npy(derived_dir, "platform_sdf_05m", ndimage.gaussian_filter(((np.asarray(self.sem) == G_PLATFORM_PIER) & (~np.asarray(self.lake_mask))).astype(np.float32), sigma=1.0).astype(np.float16))
+
+            is_pool_m = np.asarray(self.sem) == G_POOL
+            _prim = ndimage.binary_dilation(is_pool_m, iterations=1) & (~is_pool_m) & (~np.asarray(self.lake_mask))
+            del is_pool_m
+            self.pool_rim_05m = _mmap_store_npy(derived_dir, "pool_rim_05m", _prim)
+            del _prim
+
+            # V6.0: Glitch-free 0.5m rooftop Solar PV mask
+            raw_pv05 = (
+                raw_rmask
+                & (o_b > (o_r + 19))
+                & (o_b > (o_g + 8))
+                & (lum05 >= 38.0)
+                & (lum05 <= 108.0)
+            )
+            opened_pv = ndimage.binary_opening(raw_pv05, structure=np.ones((3, 3), dtype=bool))
+            del raw_pv05
+            lbl_pv, n_pv = ndimage.label(opened_pv)
+            del opened_pv
+            if n_pv > 0:
+                pv_counts = np.bincount(lbl_pv.ravel())
+                keep_pv = pv_counts >= 14
+                keep_pv[0] = False
+                _pvc = ndimage.binary_closing(keep_pv[lbl_pv], structure=np.ones((2, 2), dtype=bool))
+            else:
+                _pvc = np.zeros((GRID_H, GRID_W), dtype=np.bool_)
+            del raw_rmask, lbl_pv
+            self.pv_clean_05m = _mmap_store_npy(derived_dir, "pv_clean_05m", _pvc)
+            del _pvc
+            gc.collect()
+
+            # Clean 0.5m mask of REAL piers & Seebad jetties
+            near_shore = ndimage.binary_dilation(~np.asarray(self.lake_mask), iterations=190)
+            open_water = ndimage.binary_erosion(np.asarray(self.lake_mask), iterations=1, border_value=0)
+            is_pier = (np.asarray(self.sem) == G_PLATFORM_PIER) & np.asarray(self.lake_mask)
+            is_lidar_pier = (
+                open_water
+                & near_shore
+                & (~np.asarray(self.bldg_roof_mask))
+                & (np.asarray(self.bathy_z) <= (LAKE_SURFACE_Z - 0.50))
+                & (np.asarray(self.chm) >= 0.45)
+                & (np.asarray(self.chm) <= 1.38)
+                & (lum05 > 112.0)
+                & (chroma05 < 16)
+                & ((o_r - o_b) <= 10)
+                & ((o_g - o_r) < 6)
+            )
+            del o_r, o_g, o_b, lum05, chroma05, near_shore, open_water
+            clean_pier = np.zeros_like(is_lidar_pier)
+            lbl_p, n_p = ndimage.label(is_lidar_pier & (~is_pier))
+            del is_lidar_pier
+            if n_p > 0:
+                cnt_p = np.bincount(lbl_p.ravel())
+                keep_p = (cnt_p >= 24) & (cnt_p <= 1200)
+                keep_p[0] = False
+                clean_pier = ndimage.binary_closing(
+                    keep_p[lbl_p], structure=np.ones((3, 3), dtype=bool)
+                ) & np.asarray(self.lake_mask) & (~np.asarray(self.bldg_roof_mask))
+            del lbl_p
+            _pom = (is_pier | clean_pier) & (~_bend_gang_box)
+            del is_pier, clean_pier, _bend_gang_box
+            self.pier_only_mask_05m = _mmap_store_npy(derived_dir, "pier_only_mask_05m", _pom)
+            del _pom
+            gc.collect()
+
+            # v13 M1B Iter2: Systemic bush/hedge clearance from paved paths, roads, plazas, parking & pier approaches
+            _paved_clear_base = (
+                np.isin(
+                    np.asarray(self.sem),
+                    [
+                        G_FOOTPATH, G_STREET_MINOR, G_STREET_MAIN, G_MOTORWAY,
+                        G_PARKING, G_PLATFORM_PIER, G_RAILWAY, G_POOL, G_PITCH,
+                    ],
+                )
+                | (np.asarray(self.road_dist) <= (np.asarray(self.road_hw) + np.float16(0.5)))
+                | np.asarray(self.lake_mask)
+                | np.asarray(self.pier_only_mask_05m)
+            )
+            _paved_buf_05m = ndimage.binary_dilation(_paved_clear_base, iterations=1)
+            del _paved_clear_base
+            _path_pier_buf = ndimage.binary_dilation(
+                np.isin(np.asarray(self.sem), [G_FOOTPATH, G_PLATFORM_PIER]) | np.asarray(self.pier_only_mask_05m),
+                iterations=2,
+            )
+            _pier_entry_buf = ndimage.binary_dilation(
+                (np.asarray(self.sem) == G_PLATFORM_PIER) | np.asarray(self.pier_only_mask_05m),
+                iterations=3,
+            )
+            _hm = (
+                (np.asarray(_mm_raw("hedge_mask")) > 0)
+                & (~_paved_buf_05m)
+                & (~_path_pier_buf)
+                & (~_pier_entry_buf)
+                & (~np.asarray(self.yard_pave_mask_05m))
+            )
+            del _paved_buf_05m, _path_pier_buf, _pier_entry_buf
+            _lbl_h, _n_h = ndimage.label(_hm)
+            if _n_h > 0:
+                _cnt_h = np.bincount(_lbl_h.ravel())
+                _keep_h = _cnt_h >= 4
+                _keep_h[0] = False
+                _hm = _keep_h[_lbl_h]
+            del _lbl_h
+            self.hedge_mask = _mmap_store_npy(derived_dir, "hedge_mask", _hm)
+            _hedt = (ndimage.distance_transform_edt(_hm).astype(np.float32) * GRID_RES).astype(np.float16)
+            del _hm
+            self.hedge_edt_05m = _mmap_store_npy(derived_dir, "hedge_edt_05m", _hedt)
+            del _hedt
+            gc.collect()
+
+            # World-space smooth pier SDF & flat per-pier deck height
+            _psdf = ndimage.gaussian_filter(np.asarray(self.pier_only_mask_05m, dtype=np.float32), sigma=0.75).astype(np.float16)
+            self.pier_sdf_05m = _mmap_store_npy(derived_dir, "pier_sdf_05m", _psdf)
+            pier_h = np.full((GRID_H, GRID_W), 0.88, dtype=np.float32)
+            _pom_arr = np.asarray(self.pier_only_mask_05m)
+            lbl_ph, n_ph = ndimage.label(_pom_arr)
+            if n_ph > 0:
+                for k_ph in range(1, n_ph + 1):
+                    mk_ph = lbl_ph == k_ph
+                    med_h = float(np.clip(np.median(self.chm[mk_ph]), 0.78, 1.12))
+                    pier_h[mk_ph] = med_h
+            del lbl_ph
+            pier_h_dil = ndimage.maximum_filter(np.where(_pom_arr, pier_h, 0.0), size=3)
+            fringe_ph = (~_pom_arr) & (_psdf >= 0.35) & (pier_h_dil > 0.1)
+            pier_h[fringe_ph] = pier_h_dil[fringe_ph]
+            del _pom_arr, _psdf, pier_h_dil, fringe_ph
+            self.pier_deck_h_05m = _mmap_store_npy(derived_dir, "pier_deck_h_05m", pier_h.astype(np.float16))
+            del pier_h
+
+            # F9: Crisp 1-2px organic shore & pier foam rings
+            foam_base = (~np.asarray(self.lake_mask)) | np.asarray(self.pier_only_mask_05m)
+            _fr1 = np.asarray(self.lake_mask) & (~np.asarray(self.pier_only_mask_05m)) & ndimage.binary_dilation(foam_base, iterations=1)
+            _fr2 = (
+                np.asarray(self.lake_mask)
+                & (~np.asarray(self.pier_only_mask_05m))
+                & (~_fr1)
+                & ndimage.binary_dilation(foam_base, iterations=3)
+            )
+            del foam_base
+            self.foam_ring1_05m = _mmap_store_npy(derived_dir, "foam_ring1_05m", _fr1)
+            self.foam_ring2_05m = _mmap_store_npy(derived_dir, "foam_ring2_05m", _fr2)
+            del _fr1, _fr2
+            marker_p.write_text("v1\n")
+            gc.collect()
+        else:
+            # Fast path: open all precomputed derived 0.5m grids directly as read-only mmaps!
+            for _nm in _derived_names:
+                if _nm != "dist_lake_05m":
+                    setattr(self, _nm, _mm_der(_nm))
+
+        self.harbor_obj_mask = self.pier_only_mask_05m
+        self._mmap_arrays = [
+            self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
+            self.rail_dist, self.road_dist, self.road_hw,
+            self.bridge_z, self.bridge_sdist, self.bridge_hw, self.bridge_ang,
+            self.steps_dist, self.steps_ang,
+            self.chm, self.rail_along, self.road_along, self.bridge_along,
+            self.crosswalk_mask, self.steps_mask,
+            self.bridge_cls, self.bridge_id, self.bridge_near_flags_05m,
+            self.dist_shore_05m, self.lake_sdf_05m, self.bldg_roof_mask,
+            self.sem, self.dem, self.terr_nx, self.terr_ny, self.terr_nz,
+            self.dem_smooth_05m, self.steep_cliff_05m, self.ortho_roof_smooth_05m,
+            self.meadow_noise_05m, self.yard_pave_mask_05m, self.yard_pave_sdf_05m,
+            self.park_gravel_sdf_05m, self.crosswalk_sdf_05m, self.footpath_sdf_05m,
+            self.parking_sdf_05m, self.platform_sdf_05m, self.pool_rim_05m,
+            self.pv_clean_05m, self.pier_only_mask_05m, self.pier_sdf_05m,
+            self.pier_deck_h_05m, self.hedge_mask, self.hedge_edt_05m,
+            self.foam_ring1_05m, self.foam_ring2_05m,
+        ]
+
+        # F14a + v10 + v13 M1B Iter2: Per-tree lake distance & strict dry-land guardrail
+        dist_lake_mm = _mm_der("dist_lake_05m")
         tc_t = np.clip(((self.tree_e - E_MIN) / GRID_RES).astype(np.int32), 0, GRID_W - 1)
         tr_t = np.clip(((N_MAX - self.tree_n) / GRID_RES).astype(np.int32), 0, GRID_H - 1)
-        self.tree_dist_lake = dist_lake_05m[tr_t, tc_t].astype(np.float32)
-        del dist_lake_05m
-        # v13 M1B Iter2: Strict global-LV95 dry-land guardrail (ZERO trees half-submerged in Lake Zurich!)
+        self.tree_dist_lake = dist_lake_mm[tr_t, tc_t].astype(np.float32)
+        _evict_mmap_rss(dist_lake_mm)
+        del dist_lake_mm
         dry_land_ok = (~self.lake_mask[tr_t, tc_t]) & (self.tree_dist_lake >= 1.50)
         self.tree_e = self.tree_e[dry_land_ok]
         self.tree_n = self.tree_n[dry_land_ok]
@@ -544,11 +951,10 @@ class SceneData:
         tr_t = tr_t[dry_land_ok]
         tc_t = tc_t[dry_land_ok]
         del dry_land_ok
-        self.dist_shore_05m = (ndimage.distance_transform_edt(self.lake_mask).astype(np.float32) * GRID_RES).astype(np.float16)
-        # v13 M1B Iter2: Smooth world-space shoreline SDF (eliminates 0.5m staircase shore edge globally, 0 seams!)
-        self.lake_sdf_05m = ndimage.gaussian_filter(
-            self.lake_mask.astype(np.float32), sigma=0.95
-        ).astype(np.float16)
+        # Re-snap land tree bases to smoothed lawn DEM so zero tree trunks float or sink
+        _land_t = ~self.lake_mask[tr_t, tc_t]
+        self.tree_z = np.where(_land_t, self.dem[tr_t, tc_t], self.tree_z).astype(np.float32)
+        del _land_t
 
         # v13.0: Deterministic geographic 8-species Swiss/Zürichsee botanical assignment (ZERO cache rebuild!)
         # 0: Swiss Oak/Beech, 1: Alpine Spruce/Fir, 2: Silver Birch, 3: Lakeside Weeping Willow,
@@ -667,8 +1073,6 @@ class SceneData:
             self.ortho_h = ORTHO25_H
         self.ortho_25cm = self.ortho_hr
         self.roof_edge_25cm = np.load(cache_dir / "roof_edge_step_25cm.npy", mmap_mode="r")
-        raw_rmask = np.load(cache_dir / "bldg_roof_mask_05m.npy")
-        self.bldg_roof_mask = ndimage.binary_dilation(raw_rmask, iterations=2)
 
         b = np.load(cache_dir / "buildings_kilchberg_3d.npz")
         self.verts = b["verts"]
@@ -688,251 +1092,6 @@ class SceneData:
 
         # F13: Canonical LV95 proximity-resolved landmark building IDs
         self.lm_idx = _resolve_landmark_ids(self.buildings)
-
-        # v12-M1C Fix 2: Smooth residential lawn/park/forest DEM with C1 distance feathering away from
-        # hard/protected infrastructure & Lake Zurich shoreline (0.000 m diff on roads/sidewalks/rails/
-        # bridges/shoreline, 0 extra permanent RAM, 100% macro-tile seam-free!).
-        _prot_dem = (
-            np.isin(
-                self.sem,
-                [
-                    G_STREET_MAIN, G_STREET_MINOR, G_MOTORWAY,
-                    G_FOOTPATH, G_PARKING, G_RAILWAY, G_PLATFORM_PIER,
-                    G_STREAM, G_POOL, G_PITCH, G_VINEYARD,
-                ],
-            )
-            | (self.road_dist <= (self.road_hw + np.float16(0.5)))
-            | (self.bridge_cls > 0)
-            | self.steps_mask
-            | ndimage.binary_dilation(self.lake_mask, iterations=5)  # 2.5 m shoreline buffer
-        )
-        _dist_prot = ndimage.distance_transform_edt(~_prot_dem).astype(np.float32) * GRID_RES
-        _w_sm = np.clip((_dist_prot - 0.5) / 3.5, 0.0, 1.0)
-        del _prot_dem, _dist_prot
-        _w_sm *= _w_sm * (3.0 - 2.0 * _w_sm)  # C1 Hermite smoothstep: zero curb/shoreline crease!
-        _dem_g = ndimage.gaussian_filter(self.dem, sigma=3.5)
-        self.dem += _w_sm * np.clip(_dem_g - self.dem, -1.5, 1.5)
-        del _w_sm, _dem_g
-        # Re-snap land tree bases to smoothed lawn DEM so zero tree trunks float or sink
-        _land_t = ~self.lake_mask[tr_t, tc_t]
-        self.tree_z = np.where(_land_t, self.dem[tr_t, tc_t], self.tree_z).astype(np.float32)
-        del _land_t
-
-        # Precompute 0.5m bare-earth terrain normals (v12-M1C: sigma=2.2 yields silky TinyRJ cel-shaded lawn slopes!)
-        dem_sm = ndimage.gaussian_filter(self.dem, sigma=2.2)
-        dz_drow, dz_dcol = np.gradient(dem_sm, GRID_RES)
-        del dem_sm
-        nlen = np.sqrt(dz_dcol * dz_dcol + dz_drow * dz_drow + 1.0)
-        self.terr_nx = (-dz_dcol / nlen).astype(np.float16)
-        self.terr_ny = (dz_drow / nlen).astype(np.float16)
-        self.terr_nz = (1.0 / nlen).astype(np.float16)
-        del dz_drow, dz_dcol, nlen
-
-        # v12 Iter2: Retained smoothed bare-earth DEM for wobble-free paved roads, sidewalks, footpaths, parking & platforms
-        self.dem_smooth_05m = ndimage.gaussian_filter(self.dem, sigma=1.6).astype(np.float32)
-
-        # v12: Sustained steep cliff mask (morphologically opened s_nz < 0.64 -> kills jagged grassy roadside streaks!)
-        raw_cliff = (self.terr_nz < 0.64) & (~self.lake_mask)
-        self.steep_cliff_05m = ndimage.binary_opening(raw_cliff, structure=np.ones((3, 3), dtype=bool))
-        del raw_cliff
-
-        # v12: Pre-smoothed 0.5m ortho for denoised non-HoC building roofs (frees temporary float32 per channel)
-        self.ortho_roof_smooth_05m = np.empty_like(ortho_05m)
-        for _ch in range(3):
-            _sm_c = ndimage.gaussian_filter(ortho_05m[:, :, _ch].astype(np.float32), sigma=1.6)
-            self.ortho_roof_smooth_05m[:, :, _ch] = np.clip(np.round(_sm_c), 0.0, 255.0).astype(np.uint8)
-            del _sm_c
-
-        # (v13 M1B Iter2: self.hedge_edt_05m is computed below after systemic bush/path clearance)
-
-        # V6.0/v12: Multi-scale smooth organic alpine meadow variation field (bilinear zoom -> zero 2x2m square steps!)
-        rng_m = np.random.default_rng(1350135)
-        raw_n = rng_m.standard_normal((GRID_H // 4 + 2, GRID_W // 4 + 2)).astype(np.float32)
-        coarse_n = ndimage.gaussian_filter(raw_n, sigma=6.5)
-        med_n = ndimage.gaussian_filter(raw_n, sigma=2.0)
-        comb_n = 0.65 * coarse_n + 0.35 * med_n
-        comb_n = (comb_n - comb_n.mean()) / max(1e-5, comb_n.std())
-        self.meadow_noise_05m = ndimage.zoom(comb_n, 4.0, order=1)[:GRID_H, :GRID_W].astype(np.float16)
-        del raw_n, coarse_n, med_n, comb_n
-
-        # V6.0/v12: Clean impervious residential courtyard / patio / driveway mask (0.5m) + SDF smoothing
-        o_r = ortho_05m[:, :, 0].astype(np.float32)
-        o_g = ortho_05m[:, :, 1].astype(np.float32)
-        o_b = ortho_05m[:, :, 2].astype(np.float32)
-        lum05 = 0.299 * o_r + 0.587 * o_g + 0.114 * o_b
-        chroma05 = np.maximum(np.maximum(o_r, o_g), o_b) - np.minimum(np.minimum(o_r, o_g), o_b)
-        green_excess05 = o_g - 0.5 * (o_r + o_b)
-        near_urban = ndimage.binary_dilation(
-            raw_rmask | np.isin(self.sem, [G_STREET_MAIN, G_STREET_MINOR, G_PARKING, G_PLATFORM_PIER]),
-            iterations=14,
-        )
-        raw_pave = (
-            near_urban
-            & (self.sem == G_TERRAIN)
-            & (~self.lake_mask)
-            & (lum05 > 142.0)
-            & (chroma05 < 20.0)
-            & (green_excess05 < 2.5)
-        )
-        self.yard_pave_mask_05m = ndimage.binary_closing(
-            ndimage.binary_opening(raw_pave, structure=np.ones((2, 2), dtype=bool)),
-            structure=np.ones((3, 3), dtype=bool),
-        )
-        self.yard_pave_sdf_05m = ndimage.gaussian_filter(self.yard_pave_mask_05m.astype(np.float32), sigma=1.2).astype(np.float16)
-        del near_urban, raw_pave, green_excess05
-
-        # v12 Iter2: World-space SDF masks for smooth footpaths, parking lots, platforms, crosswalks & park gravel
-        raw_pg = (
-            (self.sem == G_PARK_CEMETERY)
-            & (~self.lake_mask)
-            & (lum05 > 128.0)
-            & ((o_g - o_b) < 9.0)
-            & (chroma05 < 20.0)
-        )
-        clean_pg = ndimage.binary_closing(
-            ndimage.binary_opening(raw_pg, structure=np.ones((2, 2), dtype=bool)),
-            structure=np.ones((3, 3), dtype=bool),
-        )
-        self.park_gravel_sdf_05m = ndimage.gaussian_filter(clean_pg.astype(np.float32), sigma=1.1).astype(np.float16)
-        del raw_pg, clean_pg
-
-        # v13 M1B Iter2: Bendlikon Pier shore abutment — convert land G_PLATFORM_PIER into G_FOOTPATH (kills grey concrete blob!)
-        _e05_row = E_MIN + (np.arange(GRID_W, dtype=np.float32) + 0.5) * GRID_RES
-        _n05_col = N_MAX - (np.arange(GRID_H, dtype=np.float32) + 0.5) * GRID_RES
-        _bend_gang_r = (_n05_col >= 1242064.0) & (_n05_col <= 1242076.0)
-        _bend_gang_c = (_e05_row >= 2684034.0) & (_e05_row <= 2684056.5)
-        _bend_gang_box = np.outer(_bend_gang_r, _bend_gang_c)
-        self.sem[_bend_gang_box & (~self.lake_mask) & (self.sem == G_PLATFORM_PIER)] = G_FOOTPATH
-
-        self.crosswalk_sdf_05m = ndimage.gaussian_filter(self.crosswalk_mask.astype(np.float32), sigma=0.85).astype(np.float16)
-        self.footpath_sdf_05m = ndimage.gaussian_filter((self.sem == G_FOOTPATH).astype(np.float32), sigma=1.1).astype(np.float16)
-        self.parking_sdf_05m = ndimage.gaussian_filter((self.sem == G_PARKING).astype(np.float32), sigma=1.2).astype(np.float16)
-        self.platform_sdf_05m = ndimage.gaussian_filter(((self.sem == G_PLATFORM_PIER) & (~self.lake_mask)).astype(np.float32), sigma=1.0).astype(np.float16)
-
-        is_pool_m = self.sem == G_POOL
-        self.pool_rim_05m = ndimage.binary_dilation(is_pool_m, iterations=1) & (~is_pool_m) & (~self.lake_mask)
-        del is_pool_m
-
-        # V6.0: Glitch-free 0.5m rooftop Solar PV mask
-        raw_pv05 = (
-            raw_rmask
-            & (o_b > (o_r + 19.0))
-            & (o_b > (o_g + 8.0))
-            & (lum05 >= 38.0)
-            & (lum05 <= 108.0)
-        )
-        opened_pv = ndimage.binary_opening(raw_pv05, structure=np.ones((3, 3), dtype=bool))
-        lbl_pv, n_pv = ndimage.label(opened_pv)
-        if n_pv > 0:
-            pv_counts = np.bincount(lbl_pv.ravel())
-            keep_pv = pv_counts >= 14
-            keep_pv[0] = False
-            self.pv_clean_05m = ndimage.binary_closing(keep_pv[lbl_pv], structure=np.ones((2, 2), dtype=bool))
-        else:
-            self.pv_clean_05m = np.zeros((GRID_H, GRID_W), dtype=np.bool_)
-        del raw_rmask, raw_pv05, opened_pv, lbl_pv
-
-        # Clean 0.5m mask of REAL piers & Seebad jetties (v13 M1B: remove noisy point-splat LiDAR moored boats!)
-        near_shore = ndimage.binary_dilation(~self.lake_mask, iterations=190)
-        open_water = ndimage.binary_erosion(self.lake_mask, iterations=1, border_value=0)
-        is_pier = (self.sem == G_PLATFORM_PIER) & self.lake_mask
-        rb_diff05 = o_r - o_b
-        is_lidar_pier = (
-            open_water
-            & near_shore
-            & (~self.bldg_roof_mask)
-            & (self.bathy_z <= (LAKE_SURFACE_Z - 0.50))
-            & (self.chm >= 0.45)
-            & (self.chm <= 1.38)
-            & (lum05 > 112.0)
-            & (chroma05 < 16.0)
-            & (rb_diff05 <= 10.0)
-            & ((o_g - o_r) < 6.0)
-        )
-        del o_r, o_g, o_b, lum05, chroma05, rb_diff05, near_shore, open_water
-        clean_pier = np.zeros_like(is_lidar_pier)
-        lbl_p, n_p = ndimage.label(is_lidar_pier & (~is_pier))
-        if n_p > 0:
-            cnt_p = np.bincount(lbl_p.ravel())
-            keep_p = (cnt_p >= 24) & (cnt_p <= 1200)
-            keep_p[0] = False
-            clean_pier = ndimage.binary_closing(
-                keep_p[lbl_p], structure=np.ones((3, 3), dtype=bool)
-            ) & self.lake_mask & (~self.bldg_roof_mask)
-        del is_lidar_pier, lbl_p
-        self.pier_only_mask_05m = (is_pier | clean_pier) & (~_bend_gang_box)
-        self.harbor_obj_mask = self.pier_only_mask_05m
-        del is_pier, clean_pier, _bend_gang_box, _bend_gang_r, _bend_gang_c, _e05_row, _n05_col
-
-        # v13 M1B Iter2: Systemic bush/hedge clearance from paved paths, roads, plazas, parking & pier approaches
-        _paved_clear_base = (
-            np.isin(
-                self.sem,
-                [
-                    G_FOOTPATH, G_STREET_MINOR, G_STREET_MAIN, G_MOTORWAY,
-                    G_PARKING, G_PLATFORM_PIER, G_RAILWAY, G_POOL, G_PITCH,
-                ],
-            )
-            | (self.road_dist <= (self.road_hw + np.float16(0.5)))
-            | self.lake_mask
-            | self.pier_only_mask_05m
-        )
-        _paved_buf_05m = ndimage.binary_dilation(_paved_clear_base, iterations=1)
-        _path_pier_buf = ndimage.binary_dilation(
-            np.isin(self.sem, [G_FOOTPATH, G_PLATFORM_PIER]) | self.pier_only_mask_05m,
-            iterations=2,  # 1.0 m clearance around footpaths & pier/gangway entrances
-        )
-        _pier_entry_buf = ndimage.binary_dilation(
-            (self.sem == G_PLATFORM_PIER) | self.pier_only_mask_05m,
-            iterations=3,  # 1.5 m clearance right at pier/gangway approaches
-        )
-        self.hedge_mask = (
-            self.hedge_mask
-            & (~_paved_buf_05m)
-            & (~_path_pier_buf)
-            & (~_pier_entry_buf)
-            & (~self.yard_pave_mask_05m)
-        )
-        # Remove tiny orphan 1-3 cell fragments clipped at path edges so borders stay clean & sculpted
-        _lbl_h, _n_h = ndimage.label(self.hedge_mask)
-        if _n_h > 0:
-            _cnt_h = np.bincount(_lbl_h.ravel())
-            _keep_h = _cnt_h >= 4
-            _keep_h[0] = False
-            self.hedge_mask = _keep_h[_lbl_h]
-        del _paved_clear_base, _paved_buf_05m, _path_pier_buf, _pier_entry_buf, _lbl_h
-        self.hedge_edt_05m = (
-            ndimage.distance_transform_edt(self.hedge_mask).astype(np.float32) * GRID_RES
-        ).astype(np.float16)
-
-        # World-space smooth pier SDF & flat per-pier deck height (100% macro-tile seam-safe!)
-        self.pier_sdf_05m = ndimage.gaussian_filter(
-            self.pier_only_mask_05m.astype(np.float32), sigma=0.75
-        ).astype(np.float16)
-        pier_h = np.full((GRID_H, GRID_W), 0.88, dtype=np.float32)
-        lbl_ph, n_ph = ndimage.label(self.pier_only_mask_05m)
-        if n_ph > 0:
-            for k_ph in range(1, n_ph + 1):
-                mk_ph = lbl_ph == k_ph
-                med_h = float(np.clip(np.median(self.chm[mk_ph]), 0.78, 1.12))
-                pier_h[mk_ph] = med_h
-        # Propagate flat deck height 1 cell into SDF fringe so bilinearly expanded pier edges stay flat
-        pier_h_dil = ndimage.maximum_filter(np.where(self.pier_only_mask_05m, pier_h, 0.0), size=3)
-        fringe_ph = (~self.pier_only_mask_05m) & (self.pier_sdf_05m >= 0.35) & (pier_h_dil > 0.1)
-        pier_h[fringe_ph] = pier_h_dil[fringe_ph]
-        self.pier_deck_h_05m = pier_h.astype(np.float16)
-        del pier_h, pier_h_dil, fringe_ph, lbl_ph
-
-        # F9: Crisp 1-2px organic shore & pier foam rings (strictly shoreline + real piers, zero removed boats!)
-        foam_base = (~self.lake_mask) | self.pier_only_mask_05m
-        self.foam_ring1_05m = self.lake_mask & (~self.pier_only_mask_05m) & ndimage.binary_dilation(foam_base, iterations=1)
-        self.foam_ring2_05m = (
-            self.lake_mask
-            & (~self.pier_only_mask_05m)
-            & (~self.foam_ring1_05m)
-            & ndimage.binary_dilation(foam_base, iterations=3)
-        )
-        del foam_base
         gc.collect()
 
         # Precompute per-building 3D pitched-roof geometry, eave height, and clean de-shadowed roof RGB
@@ -1035,6 +1194,7 @@ class SceneData:
             pc4 = np.clip(((pts4[:, :, 0] - E_MIN) * (1.0 / GRID_RES)).astype(np.int32), 0, GRID_W - 1)
             pr4 = np.clip(((N_MAX - pts4[:, :, 1]) * (1.0 / GRID_RES)).astype(np.int32), 0, GRID_H - 1)
             rgb4 = np.asarray(ortho_05m[pr4, pc4], dtype=np.float32)  # (N_pit, 4, 3)
+            _evict_mmap_rss(ortho_05m)
             del ortho_05m
             lum4 = 0.299 * rgb4[:, :, 0] + 0.587 * rgb4[:, :, 1] + 0.114 * rgb4[:, :, 2]
             not_leaf4 = ~(((rgb4[:, :, 1] - rgb4[:, :, 0]) > 9.0) & ((rgb4[:, :, 1] - rgb4[:, :, 2]) > 7.0))
@@ -1091,11 +1251,27 @@ class SceneData:
         np.minimum.at(self.wall_u_min, w_keys_all, self.tri_u_verts[wm_all].min(axis=1))
         np.maximum.at(self.wall_u_max, w_keys_all, self.tri_u_verts[wm_all].max(axis=1))
 
-        # F4: Hoist parked cars strictly inside diorama_mask & G_PARKING (~21s/preset speedup, 0 floating sky cars!)
-        self.parked_cars: list[tuple[float, float, float, int, float]] = self._precompute_parked_cars()
-
-        # F7: Deterministic 3D streetlamps along main sidewalks, viaducts, Bahnhof platforms & lakeside promenade
-        self.lamp_e, self.lamp_n, self.lamp_z, self.lamp_kind = self._precompute_streetlamps()
+        # F4 + F7: Cache deterministic parked cars & streetlamps alongside derived 0.5m mmaps (< 30 KB JSON, avoids scanning 10x 0.5m mmaps!)
+        ent_cache_p = derived_dir / "precomputed_entities.json"
+        if cache_valid and ent_cache_p.exists():
+            _ec = json.loads(ent_cache_p.read_text())
+            self.parked_cars = [tuple(c) for c in _ec["parked_cars"]]
+            self.lamp_e = np.array(_ec["lamp_e"], dtype=np.float32)
+            self.lamp_n = np.array(_ec["lamp_n"], dtype=np.float32)
+            self.lamp_z = np.array(_ec["lamp_z"], dtype=np.float32)
+            self.lamp_kind = np.array(_ec["lamp_kind"], dtype=np.uint8)
+        else:
+            self.evict_mmaps()
+            self.parked_cars: list[tuple[float, float, float, int, float]] = self._precompute_parked_cars()
+            self.evict_mmaps()
+            self.lamp_e, self.lamp_n, self.lamp_z, self.lamp_kind = self._precompute_streetlamps()
+            ent_cache_p.write_text(json.dumps({
+                "parked_cars": [list(c) for c in self.parked_cars],
+                "lamp_e": self.lamp_e.tolist(),
+                "lamp_n": self.lamp_n.tolist(),
+                "lamp_z": self.lamp_z.tolist(),
+                "lamp_kind": self.lamp_kind.tolist(),
+            }))
 
         # F12/F13: Precompute per-building facade styles & vernacular flags once
         (
@@ -1104,9 +1280,8 @@ class SceneData:
             self.bldg_is_shopfront,
             self.bldg_is_riegelhaus,
         ) = _compute_building_facade_styles(self)
-        # v12-M1B: Evict large read-only mmap pages touched during SceneData init to keep 0.11 m/px peak RSS < 4.5 GiB
-        _evict_mmap_rss(self.ortho_hr)
-        _evict_mmap_rss(self.roof_edge_25cm)
+        # Evict all read-only mmap pages touched during SceneData init to keep RSS < 450 MB
+        self.evict_mmaps()
 
     def _precompute_parked_cars(self) -> list[tuple[float, float, float, int, float]]:
         """Precompute valid parked cars strictly inside diorama_mask & G_PARKING (all 5 points verified)."""
@@ -9261,8 +9436,7 @@ def render_diorama(
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, ce_u, cn_u, cz_u + 3.0, cz_u + 3.45, 0.22, (106.0, 162.0, 142.0), b_cup_id + 1, M_WALL)
         _draw_finial_seg(ce_u, cn_u, cz_u + 3.4, ce_u, cn_u, cz_u + 4.2, [156.0, 196.0, 180.0], foid=244953)
 
-    _evict_mmap_rss(scene.ortho_hr)
-    _evict_mmap_rss(scene.roof_edge_25cm)
+    scene.evict_mmaps()
 
     # -------------------------------------------------------------------------
     # STAGE 4: Sculpted 90s Pixel-Art 3D Trees & Trimmed Garden Hedges!
@@ -10297,8 +10471,7 @@ def render_diorama_tiled_hires(
 
                 del sub_img
                 gc.collect()
-                _evict_mmap_rss(scene.ortho_hr)
-                _evict_mmap_rss(scene.roof_edge_25cm)
+                scene.evict_mmaps()
                 if full_rgb is not None:
                     full_rgb.flush()
                     _evict_mmap_rss(full_rgb)

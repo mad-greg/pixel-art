@@ -2,8 +2,11 @@
 and swisstopo MVT topography into a unified 3D scene for Kilchberg ZH."""
 
 from __future__ import annotations
+import ctypes
+import gc
 import json
 import math
+import os
 import zipfile
 from pathlib import Path
 import mapbox_vector_tile
@@ -220,6 +223,29 @@ def _iter_linestrings(geom) -> list[LineString]:
     return []
 
 
+def _madvise_dontneed_file(path: Path) -> None:
+    """Ask Linux kernel to drop page cache for a large file to keep RSS/cache low."""
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(fd)
+    except Exception:
+        pass
+
+
+def _spill_npy(spill_dir: Path, name: str, arr: np.ndarray) -> Path:
+    """Save a completed grid to spill_dir/{name}.npy atomically and drop page cache."""
+    p = spill_dir / f"{name}.npy"
+    tmp = spill_dir / f".{name}.npy.tmp"
+    with open(tmp, "wb") as fp:
+        np.save(fp, arr)
+    os.replace(tmp, p)
+    _madvise_dontneed_file(p)
+    return p
+
+
 def _ensure_v2_rasters(cache_dir: Path, bldg_npz: Path, force: bool = False) -> None:
     """Ensure native 10cm SWISSIMAGE texture atlas (ortho_10cm.npy), exact 2D building roof mask, and 25cm roof parapet edge step exist."""
     ortho10_p = cache_dir / "ortho_10cm.npy"
@@ -233,7 +259,8 @@ def _ensure_v2_rasters(cache_dir: Path, bldg_npz: Path, force: bool = False) -> 
 
     if not ortho10_p.exists():
         print(f"[scene] Building native 10 cm SWISSIMAGE DOP10 true-color texture atlas (ortho_10cm.npy, {h10}x{w10})...")
-        out10 = np.lib.format.open_memmap(ortho10_p, mode="w+", dtype=np.uint8, shape=(h10, w10, 3))
+        ortho10_tmp = cache_dir / ".ortho_10cm.npy.tmp"
+        out10 = np.lib.format.open_memmap(ortho10_tmp, mode="w+", dtype=np.uint8, shape=(h10, w10, 3))
         out10[:] = 0
         for e_km in (2682, 2683, 2684, 2685):
             for n_km in (1240, 1241, 1242, 1243):
@@ -264,8 +291,12 @@ def _ensure_v2_rasters(cache_dir: Path, bldg_npz: Path, force: bool = False) -> 
                         )
                         out10[sr0:sr1, c0:c1, :] = np.transpose(arr, (1, 2, 0))
                         del arr
+                out10.flush()
+                _madvise_dontneed_file(ortho10_tmp)
         out10.flush()
         del out10
+        os.replace(ortho10_tmp, ortho10_p)
+        _madvise_dontneed_file(ortho10_p)
 
     if (force or not roof_mask_p.exists() or not roof_edge25_p.exists()) and bldg_npz.exists():
         print("[scene] Rasterizing exact LOD2 building roof mask & 25cm parapet rim bands...")
@@ -276,6 +307,9 @@ def _ensure_v2_rasters(cache_dir: Path, bldg_npz: Path, force: bool = False) -> 
         rm = stype == 1
         rv = verts[rm][:, :, :2]
         rb = bidx[rm]
+        max_bid = int(rb.max()) + 1 if rb.size > 0 else 1
+        b.close()
+        del b, verts, stype, bidx, rm
 
         tfm05 = from_bounds(E_MIN, N_MIN, E_MAX, N_MAX, GRID_W, GRID_H)
         shapes_id = []
@@ -285,15 +319,21 @@ def _ensure_v2_rasters(cache_dir: Path, bldg_npz: Path, force: bool = False) -> 
             if p.area > 0.015:
                 polys_05.append((p.buffer(0.25), 1))
                 shapes_id.append((p, int(bid) + 1))
+        del rv, rb
 
         rmask = rasterize(polys_05, out_shape=(GRID_H, GRID_W), transform=tfm05, dtype=np.uint8) > 0
         np.save(roof_mask_p, rmask)
+        del polys_05, rmask
+        gc.collect()
 
-        # Rasterize building ID onto 25cm grid and compute fast perimeter bands:
+        # Rasterize building ID onto 25cm grid (uint16 halves erosion RAM spike!) and compute perimeter bands:
         # 0 = outside, 1 = outer 0.50m coping rim, 2 = inner 0.50..0.85m parapet shadow band,
         # 3 = near-edge 0.85..1.35m, 4 = interior (>1.35m from roof perimeter)
         tfm25 = from_bounds(E_MIN, N_MIN, E_MAX, N_MAX, w25, h25)
-        bmap25 = rasterize(shapes_id, out_shape=(h25, w25), transform=tfm25, dtype=np.int32)
+        id_dtype = np.uint16 if max_bid < 65535 else np.int32
+        bmap25 = rasterize(shapes_id, out_shape=(h25, w25), transform=tfm25, dtype=id_dtype)
+        del shapes_id
+        gc.collect()
 
         def _erode_same_id(cur_id: np.ndarray) -> np.ndarray:
             nxt = cur_id.copy()
@@ -303,6 +343,7 @@ def _ensure_v2_rasters(cache_dir: Path, bldg_npz: Path, force: bool = False) -> 
             bad[:-1, :] |= cur_id[:-1, :] != cur_id[1:, :]
             bad[1:, :] |= cur_id[1:, :] != cur_id[:-1, :]
             nxt[bad] = 0
+            del bad
             return nxt
 
         step = np.zeros((h25, w25), dtype=np.uint8)
@@ -322,6 +363,8 @@ def _ensure_v2_rasters(cache_dir: Path, bldg_npz: Path, force: bool = False) -> 
         step[e4 > 0] = 4
         del e4
         np.save(roof_edge25_p, step)
+        del step
+        gc.collect()
 
 
 def _rasterize_centerline_field(
@@ -401,12 +444,16 @@ def _rasterize_centerline_field(
             s_seg += seg_len
         s_accum = (s_accum + length + 10.0) % 256.0
 
-    return (
-        best_dist.astype(np.float16),
-        best_s.astype(np.float16),
-        best_hw.astype(np.float16),
-        best_ang.astype(np.float16),
-    )
+    del best_key
+    d16 = best_dist.astype(np.float16)
+    del best_dist
+    s16 = best_s.astype(np.float16)
+    del best_s
+    hw16 = best_hw.astype(np.float16)
+    del best_hw
+    ang16 = best_ang.astype(np.float16)
+    del best_ang
+    return d16, s16, hw16, ang16
 
 
 def _extend_bridge_ramp(
@@ -475,40 +522,74 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
 
     tfm = from_bounds(E_MIN, N_MIN, E_MAX, N_MAX, GRID_W, GRID_H)
 
+    spill_dir = cache_dir / "scene_05m"
+    spill_dir.mkdir(parents=True, exist_ok=True)
+    spilled_keys: list[str] = []
+
+    def _spill(name: str, arr: np.ndarray) -> Path:
+        p = _spill_npy(spill_dir, name, arr)
+        if name not in spilled_keys:
+            spilled_keys.append(name)
+        return p
+
     print("[scene] Mosaicking 0.5m swissALTI3D bare-earth terrain...")
     dem = _mosaic_tiles(cache_dir, "alti3d", bands=1, dtype=np.float32)
     nan_mask = np.isnan(dem)
     if nan_mask.any():
         dem[nan_mask] = LAKE_SURFACE_Z
+    del nan_mask
 
     print("[scene] Mosaicking 0.5m swissSURFACE3D LiDAR canopy & bridge surface...")
     dsm = _mosaic_tiles(cache_dir, "surface3d", bands=1, dtype=np.float32)
     dsm_nan = np.isnan(dsm) | (dsm < 300.0)
     dsm[dsm_nan] = dem[dsm_nan]
-    chm = np.maximum(0.0, dsm - dem)
+    del dsm_nan
+    chm16 = np.maximum(0.0, dsm - dem).astype(np.float16)
+    _spill("chm", chm16)
+    del chm16
+    dsm_tmp_p = _spill_npy(spill_dir, "_tmp_dsm", dsm)
+    del dsm
+    gc.collect()
+    dsm = np.load(dsm_tmp_p, mmap_mode="r")
 
     print("[scene] Mosaicking 10cm SWISSIMAGE DOP10 true-color orthophotos to 0.5m...")
-    ortho = _mosaic_tiles(cache_dir, "swissimage", bands=3, dtype=np.uint8)
+    ortho_arr = _mosaic_tiles(cache_dir, "swissimage", bands=3, dtype=np.uint8)
+    ortho_p = _spill("ortho", ortho_arr)
+    del ortho_arr
+    gc.collect()
+    ortho = np.load(ortho_p, mmap_mode="r")
 
     print("[scene] Rasterizing semantic vector ground, roads, rail, pools & 3D viaducts...")
     diorama_mask = rasterize([(diorama_poly, 1)], out_shape=(GRID_H, GRID_W), transform=tfm, dtype=np.uint8) > 0
+    _spill("diorama_mask", diorama_mask)
     kpoly_mask = rasterize([(kpoly, 1)], out_shape=(GRID_H, GRID_W), transform=tfm, dtype=np.uint8) > 0
+    _spill("kpoly_mask", kpoly_mask)
+    del kpoly_mask
     lake_mask = rasterize([(g, 1) for g in lake_geoms], out_shape=(GRID_H, GRID_W), transform=tfm, dtype=np.uint8) > 0
+    _spill("lake_mask", lake_mask)
 
     dem[lake_mask] = LAKE_SURFACE_Z
+    dem_p = _spill("dem", dem)
 
     # Interpolate Lake Zurich underwater bathymetry from swisstopo bathymetry polygons + shoreline distance
     bathy_depth = np.zeros((GRID_H, GRID_W), dtype=np.float32)
     dist_offshore_m = ndimage.distance_transform_edt(lake_mask).astype(np.float32) * GRID_RES
     bathy_depth[lake_mask] = np.minimum(125.0, 0.14 * dist_offshore_m[lake_mask] + 0.00022 * (dist_offshore_m[lake_mask] ** 2))
+    dist_offshore_tmp_p = _spill_npy(spill_dir, "_tmp_dist_offshore", dist_offshore_m)
+    del dist_offshore_m
     for g, p in mvt.get("bathymetry", []):
         d_val = abs(float(p.get("lake_depth", 0.0)))
         if d_val > 0:
             bm = rasterize([(g, 1)], out_shape=(GRID_H, GRID_W), transform=tfm, dtype=np.uint8) > 0
             bathy_depth[bm & lake_mask] = np.maximum(bathy_depth[bm & lake_mask], d_val)
+            del bm
     bathy_depth = ndimage.gaussian_filter(bathy_depth, sigma=6.0)
     bathy_depth[~lake_mask] = 0.0
     bathy_z = LAKE_SURFACE_Z - bathy_depth
+    del bathy_depth
+    _spill("bathy_z", bathy_z)
+    del bathy_z
+    gc.collect()
 
     # True Swiss road hierarchy directly from swisstopo MVT transportation classes:
     # - ONLY primary, secondary, tertiary (and Dorfstrasse Viaduct) are 2-lane main roads (G_STREET_MAIN)
@@ -747,11 +828,14 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
     _burn([g.buffer(0.75) for g, _ in mvt.get("construct", [])] + [g.buffer(1.6) for g in pier_gangways], G_PLATFORM_PIER)
 
     print("[scene] Computing exact 0.5m vector road & SBB railway distance/tangent fields...")
+    del foot_geoms, minor_geoms, main_geoms, mw_geoms, rail_surf_geoms, pier_gangways
+    gc.collect()
     rail_dist, rail_along, _, rail_ang = _rasterize_centerline_field(rail_all_centerlines, max_dist_m=10.0)
-    road_dist, road_along, road_hw, road_ang = _rasterize_centerline_field(road_centerlines_hw, max_dist_m=10.0)
+    _spill("rail_along", rail_along)
+    _spill("rail_ang", rail_ang)
+    del rail_along, rail_ang
 
     # Add Bahnhof Kilchberg SBB passenger platforms alongside tracks (E≈2683842..2683892, N≈1241990..1242125)
-    rr_grid, cc_grid = np.meshgrid(np.arange(GRID_H, dtype=np.int32), np.arange(GRID_W, dtype=np.int32), indexing="ij")
     e_grid_1d = E_MIN + (np.arange(GRID_W, dtype=np.float64) + 0.5) * GRID_RES
     n_grid_1d = N_MAX - (np.arange(GRID_H, dtype=np.float64) + 0.5) * GRID_RES
     bhf_r0 = int(np.clip((N_MAX - 1242125.0) / GRID_RES, 0, GRID_H))
@@ -761,24 +845,33 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
     sub_rd = rail_dist[bhf_r0:bhf_r1, bhf_c0:bhf_c1]
     bhf_plat = (sub_rd >= 1.55) & (sub_rd <= 4.25)
     sem[bhf_r0:bhf_r1, bhf_c0:bhf_c1][bhf_plat] = G_PLATFORM_PIER
+    _spill("rail_dist", rail_dist)
+    del rail_dist
+    gc.collect()
+
+    road_dist, road_along, road_hw, road_ang = _rasterize_centerline_field(road_centerlines_hw, max_dist_m=10.0)
+    del road_centerlines_hw
 
     # Swimming pools & Lake Zurich on top (preserving real wooden/stone lake piers as G_PLATFORM_PIER!)
     pool_geoms = [g for g, p in mvt.get("water", []) if p.get("class") == "pool"]
     _burn(pool_geoms, G_POOL)
     sem[lake_mask & (sem != G_PLATFORM_PIER)] = G_LAKE
+    _spill("sem", sem)
 
     # Clean geometric Swiss yellow pedestrian crosswalk zones detected from SWISSIMAGE on streets
-    r_ch = ortho[:, :, 0].astype(np.float32)
-    g_ch = ortho[:, :, 1].astype(np.float32)
-    b_ch = ortho[:, :, 2].astype(np.float32)
+    r_u8 = ortho[:, :, 0].astype(np.int16)
+    g_u8 = ortho[:, :, 1].astype(np.int16)
+    b_u8 = ortho[:, :, 2].astype(np.int16)
     raw_yel = (
         ((sem == G_STREET_MAIN) | (sem == G_STREET_MINOR))
-        & (r_ch > 134.0)
-        & (g_ch > 118.0)
-        & ((r_ch - b_ch) >= 20.0)
-        & ((g_ch - b_ch) >= 12.0)
+        & (r_u8 > 134)
+        & (g_u8 > 118)
+        & ((r_u8 - b_u8) >= 20)
+        & ((g_u8 - b_u8) >= 12)
     )
+    del r_u8, g_u8, b_u8
     lbl_xw, n_xw = ndimage.label(ndimage.binary_dilation(raw_yel, iterations=2))
+    del raw_yel
     crosswalk_mask = np.zeros((GRID_H, GRID_W), dtype=np.bool_)
     if n_xw > 0:
         objs_xw = ndimage.find_objects(lbl_xw)
@@ -799,6 +892,13 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
                 rd_sub = road_dist[r_lo:r_hi, c_lo:c_hi].astype(np.float32)
                 hw_sub = np.minimum(3.2, road_hw[r_lo:r_hi, c_lo:c_hi].astype(np.float32) * 0.72)
                 crosswalk_mask[r_lo:r_hi, c_lo:c_hi] |= in_road & (ds <= 1.85) & (rd_sub <= hw_sub)
+    del lbl_xw
+    _spill("road_dist", road_dist)
+    _spill("road_along", road_along)
+    _spill("road_hw", road_hw)
+    _spill("crosswalk_mask", crosswalk_mask.astype(np.uint8))
+    del road_dist, road_along, road_hw, crosswalk_mask
+    gc.collect()
 
     # -------------------------------------------------------------------------
     # Build 3D Elevated Viaducts & Bridges (Dorfstrasse Horseshoe Viaduct,
@@ -1035,6 +1135,19 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
         f"[scene] Built {cur_bid} elevated 3D bridges/viaducts, "
         f"{len(viaduct_piers)} concrete viaduct piers & {len(catenary_portals)} SBB catenary portals!"
     )
+    del bridge_clear_zone, dsm
+    if dsm_tmp_p.exists():
+        dsm_tmp_p.unlink()
+    _spill("road_ang", road_ang)
+    _spill("bridge_cls", bridge_cls)
+    _spill("bridge_z", bridge_z)
+    _spill("bridge_sdist", bridge_sdist)
+    _spill("bridge_along", bridge_along)
+    _spill("bridge_hw", bridge_hw)
+    _spill("bridge_ang", bridge_ang)
+    _spill("bridge_id", bridge_id)
+    del road_ang, bridge_z, bridge_sdist, bridge_along, bridge_hw, bridge_ang, bridge_id
+    gc.collect()
 
     # Extract surface MVT staircases (subclass == "steps") as dedicated overlay fields
     # while keeping legacy sem == G_FOOTPATH bit-for-bit compatible
@@ -1069,6 +1182,12 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
                 "length": round(float(ls.length), 2),
             })
     print(f"[scene] Extracted {len(surface_steps)} surface staircases ({int(steps_mask.sum()):,} 0.5m cells)!")
+    _spill("steps_mask", steps_mask.astype(np.uint8))
+    _spill("steps_dist", steps_dist)
+    _spill("steps_along", steps_along)
+    _spill("steps_ang", steps_ang)
+    del steps_mask, steps_dist, steps_along, steps_ang
+    gc.collect()
 
     # Collect street names & housenumbers for building metadata matching
     street_pts = []
@@ -1089,6 +1208,8 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
         if nm and p.get("class") == "neighbourhood":
             c = g.centroid
             place_pts.append((c.x, c.y, nm))
+    del mvt, sem, dem, bridge_cls, diorama_mask, lake_mask
+    gc.collect()
 
     # 5. Parse CityGML 3D LOD2 buildings (RoofSurface + WallSurface triangles)
     print("[scene] Extracting 3D LOD2 CityGML triangles & sampling clean roof colors...")
@@ -1283,25 +1404,46 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
         surf_type=all_stype,
         rgb=all_rgb,
     )
-    _ensure_v2_rasters(cache_dir, bldg_npz, force=True)
+    del tri_verts, tri_normals, tri_bldg_idx, tri_surf_type, tri_rgb
+    del all_verts, all_norms, all_bidx, all_stype, all_rgb
+    gc.collect()
+    _ensure_v2_rasters(
+        cache_dir,
+        bldg_npz,
+        force=not ((cache_dir / "bldg_roof_mask_05m.npy").exists() and (cache_dir / "roof_edge_step_25cm.npy").exists()),
+    )
 
     # 6. Extract exact individual real LiDAR trees & garden hedges (strictly clear of buildings, bridges, rail & roads!)
     print("[scene] Extracting individual 3D LiDAR tree entities, species & garden hedges...")
+    sem = np.load(spill_dir / "sem.npy")
+    bridge_cls = np.load(spill_dir / "bridge_cls.npy")
+    diorama_mask = np.load(spill_dir / "diorama_mask.npy")
     exact_roof_mask = np.load(cache_dir / "bldg_roof_mask_05m.npy")
     bldg_excl = ndimage.binary_dilation(exact_roof_mask, iterations=2)
+    del exact_roof_mask
     bridge_excl = ndimage.binary_dilation(bridge_cls > 0, iterations=4)  # 2.0m strict buffer around every viaduct/bridge!
+    del bridge_cls
     pitch_excl = ndimage.binary_dilation(sem == G_PITCH, iterations=5)   # 2.5m strict buffer around tennis/football aprons!
     hard_surface_excl = np.isin(
         sem,
         [G_LAKE, G_POOL, G_PITCH, G_STREET_MINOR, G_STREET_MAIN, G_MOTORWAY, G_RAILWAY, G_PLATFORM_PIER, G_PARKING],
     )
     non_veg = bldg_excl | bridge_excl | pitch_excl | hard_surface_excl
+    del bldg_excl, bridge_excl, pitch_excl, hard_surface_excl
 
-    greenness = g_ch - 0.50 * r_ch - 0.44 * b_ch
-    lum = 0.299 * r_ch + 0.587 * g_ch + 0.114 * b_ch
-    # Note: SWISSIMAGE is early-spring (leaf-off for deciduous trees), so tall CHM outside non_veg is genuine tree canopy!
-    is_veg_low = (greenness > 3.5) | ((g_ch > r_ch * 0.96) & (g_ch > 24.0) & (lum < 155.0))
+    # Compute is_veg_low & lum in low-RAM int16/float32 chunks without holding 3x float32 channels simultaneously
+    r_i16 = ortho[:, :, 0].astype(np.int16)
+    g_i16 = ortho[:, :, 1].astype(np.int16)
+    b_i16 = ortho[:, :, 2].astype(np.int16)
+    lum = (0.299 * r_i16 + 0.587 * g_i16 + 0.114 * b_i16).astype(np.float32)
+    is_veg_low = (
+        ((g_i16 - 0.50 * r_i16 - 0.44 * b_i16) > 3.5)
+        | ((g_i16 > r_i16 * 0.96) & (g_i16 > 24) & (lum < 155.0))
+    )
+    del r_i16, g_i16, b_i16
+    gc.collect()
 
+    chm = np.load(spill_dir / "chm.npy").astype(np.float32)
     canopy_chm = ndimage.gaussian_filter(chm, sigma=0.85)
     valid_tree = diorama_mask & (~non_veg) & (canopy_chm >= 2.0) & ((canopy_chm >= 2.8) | is_veg_low)
 
@@ -1312,11 +1454,15 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
         ((canopy_chm < 7.5) & max_small)
         | ((canopy_chm >= 7.5) & max_large)
     )
+    del canopy_chm, valid_tree, max_small, max_large
     tr_rows, tr_cols = np.nonzero(peaks)
+    del peaks
 
+    dem_mm = np.load(dem_p, mmap_mode="r")
     tree_e = (E_MIN + (tr_cols + 0.5) * GRID_RES).astype(np.float32)
     tree_n = (N_MAX - (tr_rows + 0.5) * GRID_RES).astype(np.float32)
-    tree_z = dem[tr_rows, tr_cols].astype(np.float32)
+    tree_z = dem_mm[tr_rows, tr_cols].astype(np.float32)
+    del dem_mm
     tree_h = np.clip(chm[tr_rows, tr_cols], 2.0, 30.0).astype(np.float32)
 
     # Measure local canopy compactness around each peak to distinguish slender cypresses/conifers from broad oaks
@@ -1325,15 +1471,9 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
     tree_rad = np.clip((0.95 + 0.215 * tree_h) * np.clip(0.75 + 0.42 * compact_ratio, 0.72, 1.15), 1.30, 5.10).astype(np.float32)
 
     # Classify species from leaf-off March SWISSIMAGE + crown geometry:
-    # 0 = Lush Deep-Emerald Broadleaf (Swiss Oak / Beech / Sycamore)
-    # 1 = Sunlit Warm-Olive Broadleaf (Linden / Maple / Birch / Orchard)
-    # 2 = Alpine Spruce / Fir Conifer (deep evergreen in early-spring SWISSIMAGE + mixed alpine woods)
-    # 3 = Slender Cypress / Lombardy Poplar (slender crown along villas & cemetery)
-    # 4 = Stately Copper Beech / Blutbuche (rare ~2% park/estate specimen — NEVER clumped in forests!)
-    # 5 = Spring Blossom / Flowering Cherry & Apple Tree (delicate ~4% villa/orchard accent!)
-    tr_r = r_ch[tr_rows, tr_cols]
-    tr_g = g_ch[tr_rows, tr_cols]
-    tr_b = b_ch[tr_rows, tr_cols]
+    tr_r = ortho[tr_rows, tr_cols, 0].astype(np.float32)
+    tr_g = ortho[tr_rows, tr_cols, 1].astype(np.float32)
+    tr_b = ortho[tr_rows, tr_cols, 2].astype(np.float32)
     tr_lum = lum[tr_rows, tr_cols]
     tr_sem = sem[tr_rows, tr_cols]
     tr_hash = ((tr_cols.astype(np.int64) * 73856093) ^ (tr_rows.astype(np.int64) * 19349663)) & 0xFFFF
@@ -1405,11 +1545,28 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
     else:
         hedge_mask = opened_hedge
     print(f"[scene] Extracted {len(tree_e):,} individual 3D trees & {int(hedge_mask.sum()):,} clean hedge cells across Kilchberg ZH!")
+    _spill("hedge_mask", hedge_mask.astype(np.uint8))
+    _spill("tree_e", tree_e)
+    _spill("tree_n", tree_n)
+    _spill("tree_z", tree_z)
+    _spill("tree_h", tree_h)
+    _spill("tree_rad", tree_rad)
+    _spill("tree_species", tree_species)
+    del chm, is_veg_low, raw_hedge, closed_hedge, opened_hedge, hedge_mask, non_veg
+    del tree_e, tree_n, tree_z, tree_h, tree_rad, tree_species
+    gc.collect()
 
     # 7. Detect real moored boats on Lake Zurich from SWISSIMAGE DOP10
+    lake_mask = np.load(spill_dir / "lake_mask.npy")
+    dist_offshore_m = np.load(dist_offshore_tmp_p)
     offshore_zone = diorama_mask & lake_mask & (dist_offshore_m > 10.0) & (dist_offshore_m < 240.0) & (sem != G_PLATFORM_PIER)
+    del lake_mask, dist_offshore_m, diorama_mask, sem
+    if dist_offshore_tmp_p.exists():
+        dist_offshore_tmp_p.unlink()
     bg_lum = ndimage.median_filter(lum, size=25)
     boat_cand = offshore_zone & ((lum - bg_lum) > 34.0) & (lum > 95.0)
+    del offshore_zone, bg_lum, lum, ortho
+    gc.collect()
     lbl, n_comp = ndimage.label(boat_cand)
     boats = []
     if n_comp > 0:
@@ -1445,44 +1602,17 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
                         "sail": bool(length_m >= 6.2 and (idx_c % 3 != 0)),
                     })
     print(f"[scene] Detected {len(boats)} real moored boats in Kilchberg's Lake Zurich harbors!")
+    del boat_cand, lbl
+    gc.collect()
 
-    np.savez_compressed(
-        scene_npz,
-        dem=dem,
-        chm=chm.astype(np.float16),
-        ortho=ortho,
-        sem=sem,
-        diorama_mask=diorama_mask,
-        kpoly_mask=kpoly_mask,
-        lake_mask=lake_mask,
-        bathy_z=bathy_z,
-        rail_dist=rail_dist,
-        rail_along=rail_along,
-        rail_ang=rail_ang,
-        road_dist=road_dist,
-        road_along=road_along,
-        road_hw=road_hw,
-        road_ang=road_ang,
-        crosswalk_mask=crosswalk_mask.astype(np.uint8),
-        steps_mask=steps_mask.astype(np.uint8),
-        steps_dist=steps_dist,
-        steps_along=steps_along,
-        steps_ang=steps_ang,
-        bridge_cls=bridge_cls,
-        bridge_z=bridge_z,
-        bridge_sdist=bridge_sdist,
-        bridge_along=bridge_along,
-        bridge_hw=bridge_hw,
-        bridge_ang=bridge_ang,
-        bridge_id=bridge_id,
-        hedge_mask=hedge_mask.astype(np.uint8),
-        tree_e=tree_e,
-        tree_n=tree_n,
-        tree_z=tree_z,
-        tree_h=tree_h,
-        tree_rad=tree_rad,
-        tree_species=tree_species,
-    )
+    print(f"[scene] Streaming {len(spilled_keys)} spilled .npy grids into {scene_npz.name}...")
+    scene_tmp = scene_npz.with_suffix(".npz.tmp")
+    with zipfile.ZipFile(scene_tmp, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+        for key in spilled_keys:
+            p = spill_dir / f"{key}.npy"
+            zf.write(p, arcname=f"{key}.npy")
+            _madvise_dontneed_file(p)
+    os.replace(scene_tmp, scene_npz)
     meta_json.write_text(
         json.dumps(
             {

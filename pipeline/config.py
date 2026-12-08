@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RAW_CACHE_DIR = Path("/tmp/kilchberg-cache")
+_DEFAULT_CACHE = (
+    Path("/home/greg/kilchberg-cache")
+    if Path("/home/greg/kilchberg-cache").exists()
+    else Path("/tmp/kilchberg-cache")
+)
+RAW_CACHE_DIR = Path(os.environ.get("KILCHBERG_CACHE_DIR", str(_DEFAULT_CACHE)))
 RENDERS_DIR = REPO_ROOT / "renders"
 CROPS_DIR = RENDERS_DIR / "crops"
 GIS_LAYERS_DIR = RENDERS_DIR / "gis_layers"
