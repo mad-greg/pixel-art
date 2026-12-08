@@ -913,6 +913,27 @@ class SceneData:
                 if _nm != "dist_lake_05m":
                     setattr(self, _nm, _mm_der(_nm))
 
+        # v17.5 (#152): Precompute 0.5m T-junction & driveway apron mask (bit 1 = minor-meets-main, bit 2 = driveway-meets-road)
+        rj_p = derived_dir / "road_junction_05m.npy"
+        if not (cache_valid and rj_p.exists()):
+            _sem_a = np.asarray(self.sem)
+            _is_main_05 = _sem_a == G_STREET_MAIN
+            _is_min_05 = _sem_a == G_STREET_MINOR
+            _min_dil = ndimage.binary_dilation(_is_min_05, iterations=3)
+            _t_junc = _min_dil & ndimage.binary_dilation(_is_main_05, iterations=2)
+            del _min_dil
+            _any_rd = _is_main_05 | _is_min_05
+            _drv_apr = ndimage.binary_dilation(np.asarray(self.yard_pave_mask_05m), iterations=2) & _any_rd
+            _rj = np.zeros((GRID_H, GRID_W), dtype=np.uint8)
+            _rj[_t_junc] |= np.uint8(1)
+            _rj[_drv_apr] |= np.uint8(2)
+            del _sem_a, _is_main_05, _is_min_05, _t_junc, _any_rd, _drv_apr
+            self.road_junction_05m = _mmap_store_npy(derived_dir, "road_junction_05m", _rj)
+            del _rj
+            gc.collect()
+        else:
+            self.road_junction_05m = _mm_der("road_junction_05m")
+
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
             self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
@@ -930,7 +951,7 @@ class SceneData:
             self.parking_sdf_05m, self.platform_sdf_05m, self.pool_rim_05m,
             self.pv_clean_05m, self.pier_only_mask_05m, self.pier_sdf_05m,
             self.pier_deck_h_05m, self.hedge_mask, self.hedge_edt_05m,
-            self.foam_ring1_05m, self.foam_ring2_05m,
+            self.foam_ring1_05m, self.foam_ring2_05m, self.road_junction_05m,
         ]
 
         # F14a + v10 + v13 M1B Iter2: Per-tree lake distance & strict dry-land guardrail
@@ -2047,12 +2068,16 @@ def _shade_drawn_ground_90s(
     r05 = np.clip(((N_MAX - gn) * 2.0).astype(np.int32), 0, GRID_H - 1)
     if mpp <= 0.18:
         m_noise = _sample_bilinear_05m(scene.meadow_noise_05m, ge, gn)
-        is_pave = _sample_bilinear_05m(scene.yard_pave_sdf_05m, ge, gn) >= 0.5
+        yp_sdf = _sample_bilinear_05m(scene.yard_pave_sdf_05m, ge, gn)
+        is_pave = yp_sdf >= 0.50
         ro_sm = _sample_bilinear_rgb_05m(scene.ortho_roof_smooth_05m, ge, gn)
+        xw_sdf = _sample_bilinear_05m(scene.crosswalk_sdf_05m, ge, gn)
     else:
         m_noise = scene.meadow_noise_05m[r05, c05].astype(np.float32)
+        yp_sdf = scene.yard_pave_sdf_05m[r05, c05].astype(np.float32)
         is_pave = scene.yard_pave_mask_05m[r05, c05]
         ro_sm = scene.ortho_roof_smooth_05m[r05, c05].astype(np.float32)
+        xw_sdf = scene.crosswalk_sdf_05m[r05, c05].astype(np.float32)
     is_pool_rim = scene.pool_rim_05m[r05, c05]
 
     # 1. v12 Clean 3-Band Cel-Shaded Swiss Alpine Meadows & Garden Lawns (ZERO p_hash static!)
@@ -2117,16 +2142,25 @@ def _shade_drawn_ground_90s(
             lawn_col[ci_c[is_stone]] = [214.0, 210.0, 200.0]
             gz[ci_c[is_stone]] += 0.65
 
-    # Clean Jura limestone patios, terraces & paved residential driveways (smooth SDF edges & smoothed warm tone!)
-    pave_joint = ((ix25 % 8) == 0) | ((iy25 % 8) == 0)
+    # v17.5 (#152): Swiss Jura/concrete residential driveways & courtyards (staggered 1.0m slabs + granite edging!)
+    slab_x = np.floor((ge - E_MIN) * 1.0).astype(np.int32)
+    slab_y = np.floor((gn - N_MIN) * 1.0).astype(np.int32)
+    slab_u = ((ge - E_MIN) + (slab_y & 1) * 0.5) % 1.0
+    slab_v = (gn - N_MIN) % 1.0
+    pave_joint = (slab_u < 0.10) | (slab_v < 0.10)
+    slab_h = ((slab_x * 73856093) ^ (slab_y * 19349663)) & 7
     is_warm_yard = (ro_sm[:, 0] - ro_sm[:, 2]) > 10.0
-    yard_col = np.where(is_warm_yard[:, None], [202.0, 190.0, 168.0], [182.0, 178.0, 170.0]).astype(np.float32)
-    yard_col[pave_joint] *= 0.93
+    yard_col = np.where(is_warm_yard[:, None], [184.0, 180.0, 172.0], [172.0, 170.0, 166.0]).astype(np.float32)
+    yard_col[slab_h < 2] -= 4.0
+    yard_col[slab_h >= 6] += 4.0
+    yard_col[pave_joint] *= 0.92
+    yard_edge = is_pave & (yp_sdf < 0.62)
+    yard_col[yard_edge] = [142.0, 138.0, 132.0]
 
     is_lawn = (~is_pave) | is_for | is_park
     gcol[:] = np.where(is_lawn[:, None], lawn_col, yard_col)
 
-    # 1b. v11 Landmark Plazas & Formal Gardens (Enea dark charcoal Schokoladenplatz & Broelberggut parterre)
+    # 1b. v11/v17.5 Landmark Plazas & Formal Gardens (Enea dark charcoal Schokoladenplatz + historic granite cobble plazas!)
     in_lindt_plaza = (
         (ge >= 2684106.0) & (ge <= 2684152.0) & (gn >= 1241392.0) & (gn <= 1241436.0)
         & (~glake) & (~scene.bldg_roof_mask[r05, c05]) & (~scene.hedge_mask[r05, c05])
@@ -2134,14 +2168,50 @@ def _shade_drawn_ground_90s(
     )
     if in_lindt_plaza.any():
         lpi = np.nonzero(in_lindt_plaza)[0]
-        # Real Enea Schokoladenplatz: dark charcoal-anthracite linear brushed paving flush to HoC entrance
-        lp_stripe = (((ge[lpi] * 0.72 + gn[lpi] * 0.69) % 1.6) < 0.22)
-        lp_col = np.where(lp_stripe[:, None], [64.0, 66.0, 70.0], [76.0, 78.0, 82.0]).astype(np.float32)
+        # Real Enea Schokoladenplatz: dark charcoal-anthracite linear brushed paving + 2.4m slab cross-joints + 0.4m granite trim
+        lp_u = ge[lpi] * 0.72 + gn[lpi] * 0.69
+        lp_v = -ge[lpi] * 0.69 + gn[lpi] * 0.72
+        lp_stripe = (lp_u % 1.6) < 0.22
+        lp_xjoint = (lp_v % 2.4) < 0.14
+        lp_col = np.where(lp_stripe[:, None], [66.0, 68.0, 72.0], [78.0, 80.0, 84.0]).astype(np.float32)
+        lp_col[lp_xjoint] = [58.0, 60.0, 64.0]
         lp_rad = np.hypot(ge[lpi] - 2684129.0, gn[lpi] - 1241414.0)
         lp_edge = (lp_rad >= 18.5) & (lp_rad <= 19.3)
         lp_col[lp_edge] = [94.0, 96.0, 100.0]
+        lp_perim = (
+            (ge[lpi] < 2684106.4) | (ge[lpi] > 2684151.6)
+            | (gn[lpi] < 1241392.4) | (gn[lpi] > 1241435.6)
+        )
+        lp_col[lp_perim] = [134.0, 136.0, 140.0]
         gcol[lpi] = lp_col
         gz[lpi] += 0.06
+
+    # v17.5 (#152): Historic Swiss granite Kopfsteinpflaster cobble plazas (Dorfplatz / Ref. Kirche & Gemeindehaus forecourt)
+    in_cobble_plaza = (
+        (
+            ((ge >= 2683390.0) & (ge <= 2683430.0) & (gn >= 1241295.0) & (gn <= 1241345.0))
+            | ((ge >= 2683605.0) & (ge <= 2683656.0) & (gn >= 1242058.0) & (gn <= 1242116.0))
+        )
+        & (~glake) & (~scene.bldg_roof_mask[r05, c05]) & (~scene.hedge_mask[r05, c05])
+        & (gsem != G_STREET_MAIN) & (gsem != G_RAILWAY)
+        & (is_pave | (gsem == G_FOOTPATH) | (gsem == G_PARKING))
+    )
+    if in_cobble_plaza.any():
+        cpi = np.nonzero(in_cobble_plaza)[0]
+        cb_row = np.floor((gn[cpi] - N_MIN) / 0.35).astype(np.int32)
+        cb_col = np.floor(((ge[cpi] - E_MIN) + (cb_row & 1) * 0.25) / 0.50).astype(np.int32)
+        cb_u = (((ge[cpi] - E_MIN) + (cb_row & 1) * 0.25) % 0.50) / 0.50
+        cb_v = ((gn[cpi] - N_MIN) % 0.35) / 0.35
+        cb_mortar = (cb_u < 0.16) | (cb_v < 0.18)
+        cb_h = ((cb_col * 73856093) ^ (cb_row * 19349663)) % 3
+        cb_col_rgb = np.where(
+            (cb_h == 0)[:, None],
+            [144.0, 140.0, 134.0],
+            np.where((cb_h == 1)[:, None], [158.0, 154.0, 148.0], [170.0, 166.0, 158.0]),
+        ).astype(np.float32)
+        cb_col_rgb[cb_mortar] = [114.0, 110.0, 106.0]
+        gcol[cpi] = cb_col_rgb
+        gz[cpi] += 0.04
 
     # M3.5 Seebad Kilchberg pebble beach (Kiesstrand) shoreline gravel strip
     in_seebad_beach = (
@@ -2465,15 +2535,15 @@ def _shade_drawn_ground_90s(
         is_pk = gsem == G_PARKING
         is_pl = (gsem == G_PLATFORM_PIER) & (~glake)
 
-    # 5. Footpaths & Garden Walkways (G_FOOTPATH): smooth warm sand-limestone paving + crisp edge trim!
+    # 5. Footpaths & Garden Walkways (G_FOOTPATH): warm-neutral Swiss Mergel/limestone + crisp edge trim (distinct from grey Trottoirs!)
     if is_fp.any():
         fi = np.nonzero(is_fp)[0]
         if gz_smooth is not None:
             gz[fi] = gz_smooth[fi]
-        fcol = np.full((len(fi), 3), [196.0, 184.0, 162.0], dtype=np.float32)
+        fcol = np.full((len(fi), 3), [186.0, 178.0, 162.0], dtype=np.float32)
         if fp_sdf is not None:
             fp_edge = fp_sdf[fi] < 0.62
-            fcol[fp_edge] = [148.0, 138.0, 120.0]
+            fcol[fp_edge] = [144.0, 138.0, 126.0]
         gcol[fi] = fcol
 
     # 5a. v11 Morfanlage Weathered Jura-Stone Embankment & Fine-Gravel Promenade (strictly N=1242334..1242402)
@@ -2525,12 +2595,12 @@ def _shade_drawn_ground_90s(
         gz[sti[on_tread & (~on_curb)]] += 0.10
         gz[sti[on_curb]] += 0.24
 
-    # 6. Parking Lots (G_PARKING): smooth cool-slate asphalt + crisp white bays + smooth dark curb!
+    # 6. Parking Lots (G_PARKING): Swiss Walzasphalt + crisp white bays + subtle granite curb!
     if is_pk.any():
         ki = np.nonzero(is_pk)[0]
         if gz_smooth is not None:
             gz[ki] = gz_smooth[ki]
-        kcol = np.full((len(ki), 3), [94.0, 104.0, 116.0], dtype=np.float32)
+        kcol = np.full((len(ki), 3), [92.0, 98.0, 108.0], dtype=np.float32)
         pk_ang = math.radians(28.5)
         ck, sk = math.cos(pk_ang), math.sin(pk_ang)
         ku = (ge[ki] - E_MIN) * ck + (gn[ki] - N_MIN) * sk
@@ -2541,13 +2611,13 @@ def _shade_drawn_ground_90s(
         head_line = np.abs(kv_m - 4.9) < 0.18
         stall_div = in_bay & ((ku % 2.65) < 0.20)
         end_tick = (np.abs(kv_m) < 0.18) | (np.abs(kv_m - 9.8) < 0.18)
-        kcol[stall_div | head_line] = [232.0, 236.0, 240.0]
-        kcol[end_tick & ((ku % 2.65) < 0.55)] = [212.0, 216.0, 222.0]
+        kcol[stall_div | head_line] = [226.0, 228.0, 230.0]
+        kcol[end_tick & ((ku % 2.65) < 0.55)] = [210.0, 212.0, 216.0]
         aisle_mid = (kv_m >= 11.4) & (kv_m <= 13.8)
         kcol[aisle_mid] *= 0.96
         if pk_sdf is not None:
             pk_curb = pk_sdf[ki] < 0.64
-            kcol[pk_curb] = [56.0, 64.0, 76.0]
+            kcol[pk_curb] = [146.0, 144.0, 138.0]
         gcol[ki] = kcol
 
     # v12: Sub-pixel smooth road boundary using exact continuous rd_dist <= rd_hw (eliminates 4x4 px stair-stepping!)
@@ -2555,31 +2625,54 @@ def _shade_drawn_ground_90s(
     is_mw_smooth = ((gsem == G_MOTORWAY) & (rd_dist <= (rd_hw + 0.25))) | (can_road & (rd_hw >= 4.85) & (rd_dist <= rd_hw))
     is_main_smooth = can_road & (~is_mw_smooth) & (rd_hw >= 3.85) & (rd_hw < 4.85) & (rd_dist <= rd_hw)
     is_min_smooth = can_road & (~is_mw_smooth) & (~is_main_smooth) & (rd_hw >= 1.50) & (rd_hw < 3.85) & (rd_dist <= rd_hw)
-    # v13.1 Fix 3: Bridge abutment proximity masks (suppress rounded road/motorway end-cap U-curbs & guardrail barricades!)
+    # v13.1 Fix 3 + v17.5 (#152): Bridge abutment & T-junction / driveway apron masks
     br_flags_g = scene.bridge_near_flags_05m[r05, c05]
     near_br_road = (br_flags_g & 1) != 0
     near_br_mw = (br_flags_g & 4) != 0
+    rj_flags_g = scene.road_junction_05m[r05, c05]
+    xwalk_clear = xw_sdf >= 0.25
 
-    # 7. Minor Village Streets (G_STREET_MINOR): smooth cool-slate asphalt + warm cream curb/sidewalk + crisp dark curb!
+    # 7. Minor Village Streets (G_STREET_MINOR): Swiss Walzasphalt + neutral granite Trottoir + Granitrandsteine curb pair!
     if is_min_smooth.any():
         mi = np.nonzero(is_min_smooth)[0]
         if gz_smooth is not None:
             gz[mi] = gz_smooth[mi]
         m_d = rd_dist[mi]
+        m_s = rd_along[mi]
         m_hw = np.maximum(1.85, rd_hw[mi])
-        mcol = np.full((len(mi), 3), [108.0, 118.0, 130.0], dtype=np.float32)
+        mcol = np.full((len(mi), 3), [98.0, 104.0, 112.0], dtype=np.float32)
+        # Fine aggregate micro-dither (±3 RGB on 25cm cells)
+        m_ph = p_hash[mi]
+        mcol[m_ph < 76] -= 3.0
+        mcol[m_ph > 179] += 3.0
+
         has_sw_m = m_hw >= 2.25
         no_br_cap_m = ~near_br_road[mi]
-        curb_outer = (m_d >= (m_hw - 0.20)) & no_br_cap_m
-        on_sw_m = has_sw_m & (m_d >= (m_hw - 0.72)) & (m_d < (m_hw - 0.20)) & no_br_cap_m
-        on_curb_m = np.where(has_sw_m, (m_d >= (m_hw - 0.96)) & (m_d < (m_hw - 0.72)), (m_d >= (m_hw - 0.44)) & (m_d < (m_hw - 0.20))) & no_br_cap_m
-        mcol[on_sw_m] = [218.0, 204.0, 178.0]
-        mcol[on_curb_m] = [52.0, 60.0, 72.0]
-        mcol[curb_outer] = [66.0, 74.0, 84.0]
-        gz[mi[on_sw_m]] += 0.14
+        is_apr_m = (rj_flags_g[mi] & 2) != 0
+        curb_outer = (m_d >= (m_hw - 0.18)) & no_br_cap_m
+        on_sw_m = has_sw_m & (m_d >= (m_hw - 0.56)) & (m_d < (m_hw - 0.18)) & no_br_cap_m
+        on_curb_stone_m = np.where(
+            has_sw_m,
+            (m_d >= (m_hw - 0.72)) & (m_d < (m_hw - 0.56)),
+            (m_d >= (m_hw - 0.34)) & (m_d < (m_hw - 0.18)),
+        ) & no_br_cap_m
+        on_gutter_m = np.where(
+            has_sw_m,
+            (m_d >= (m_hw - 0.86)) & (m_d < (m_hw - 0.72)),
+            (m_d >= (m_hw - 0.46)) & (m_d < (m_hw - 0.34)),
+        ) & no_br_cap_m & (~is_apr_m)
+
+        mcol[on_gutter_m] = [68.0, 72.0, 80.0]
+        mcol[on_curb_stone_m & (~is_apr_m)] = [194.0, 192.0, 186.0]
+        mcol[on_curb_stone_m & is_apr_m] = [158.0, 156.0, 150.0]
+        sw_joint_m = on_sw_m & ((m_s % 2.2) < 0.16)
+        mcol[on_sw_m] = [174.0, 170.0, 164.0]
+        mcol[sw_joint_m] = [156.0, 152.0, 146.0]
+        mcol[curb_outer] = [146.0, 144.0, 138.0]
+        gz[mi[on_sw_m | (on_curb_stone_m & (~is_apr_m))]] += 0.14
         gcol[mi] = mcol
 
-    # 8. Main Roads (G_STREET_MAIN): smooth cool blue-slate asphalt + crisp white dashes + warm-cream sidewalks + dark curbs!
+    # 8. Main Roads (G_STREET_MAIN): Swiss Walzasphalt + tire wear + crisp lane dashes + granite Trottoir + T-junction openings!
     if is_main_smooth.any():
         ai = np.nonzero(is_main_smooth)[0]
         if gz_smooth is not None:
@@ -2589,31 +2682,52 @@ def _shade_drawn_ground_90s(
         a_hw = np.maximum(3.85, rd_hw[ai])
         sw_start = a_hw - 1.32
         no_br_cap_a = ~near_br_road[ai]
+        is_junc_a = (rj_flags_g[ai] & 1) != 0
+        is_apr_a = ((rj_flags_g[ai] & 2) != 0) & (~is_junc_a)
+        open_curb_a = no_br_cap_a & (~is_junc_a)
 
-        acol = np.full((len(ai), 3), [100.0, 110.0, 124.0], dtype=np.float32)
-        edge_line = (np.abs(a_d - (sw_start - 0.44)) < 0.14) & no_br_cap_a
-        dash_c = (a_d < 0.24) & ((a_s % 5.6) < 2.5)
-        acol[edge_line | dash_c] = [242.0, 244.0, 246.0]
+        acol = np.full((len(ai), 3), [90.0, 96.0, 106.0], dtype=np.float32)
+        # Subtle tire-track wear (-6 RGB) + fine aggregate dither (±3 RGB) + recessed gutter drainage grate
+        tire_wear = (a_d >= 0.85) & (a_d <= 1.85)
+        acol[tire_wear] -= 6.0
+        a_ph = p_hash[ai]
+        acol[a_ph < 76] -= 3.0
+        acol[a_ph > 179] += 3.0
+        grate = open_curb_a & (a_d >= (sw_start - 0.40)) & (a_d < (sw_start - 0.16)) & ((a_s % 24.0) < 0.45)
+        acol[grate] = [58.0, 62.0, 70.0]
 
-        on_curb = (a_d >= (sw_start - 0.26)) & (a_d < sw_start) & no_br_cap_a
-        on_sw = (a_d >= sw_start) & (a_d < (a_hw - 0.18)) & no_br_cap_a
-        sw_outer = (a_d >= (a_hw - 0.18)) & no_br_cap_a
-        acol[on_curb] = [44.0, 52.0, 64.0]
-        sw_joint = on_sw & ((a_s % 2.2) < 0.18)
-        acol[on_sw] = [224.0, 210.0, 182.0]
-        acol[sw_joint] = [202.0, 188.0, 162.0]
-        acol[sw_outer] = [56.0, 64.0, 76.0]
-        gz[ai[on_sw]] += 0.18
+        # Crisp Swiss white lane dashes (luma > 224 -> SURF_OTHER in seasons.js) & edge lines, masked cleanly at crosswalks!
+        not_xw_a = ~xwalk_clear[ai]
+        edge_line = (np.abs(a_d - (sw_start - 0.44)) < 0.12) & open_curb_a & not_xw_a
+        dash_c = (a_d < 0.15) & ((a_s % 6.0) < 3.0) & not_xw_a
+        acol[edge_line] = [210.0, 212.0, 216.0]
+        acol[dash_c] = [226.0, 228.0, 230.0]
+
+        # Inner curb pair: 0.14m dark Wasserrinne gutter + 0.16m raised Swiss granite curbstone + granite Trottoir deck
+        on_gutter = (a_d >= (sw_start - 0.14)) & (a_d < sw_start) & open_curb_a & (~is_apr_a)
+        on_curb_stone = (a_d >= sw_start) & (a_d < (sw_start + 0.16)) & open_curb_a
+        on_sw = (a_d >= (sw_start + 0.16)) & (a_d < (a_hw - 0.18)) & open_curb_a
+        sw_outer = (a_d >= (a_hw - 0.18)) & open_curb_a
+
+        acol[on_gutter] = [68.0, 72.0, 80.0]
+        acol[on_curb_stone & (~is_apr_a)] = [194.0, 192.0, 186.0]
+        acol[on_curb_stone & is_apr_a] = [158.0, 156.0, 150.0]
+        sw_joint = on_sw & ((a_s % 2.2) < 0.16)
+        acol[on_sw] = [174.0, 170.0, 164.0]
+        acol[sw_joint] = [156.0, 152.0, 146.0]
+        acol[sw_outer] = [146.0, 144.0, 138.0]
+        gz[ai[on_sw | (on_curb_stone & (~is_apr_a))]] += 0.16
         gcol[ai] = acol
 
-    # 8b. Crisp Geometric Swiss Yellow Zebra Crosswalks on Main Roads!
-    is_xw = xwalk & is_main_smooth
+    # 8b. Crisp Geometric Swiss Yellow Zebra Crosswalks (Verkehrsgelb, main + village streets, uniform 0.48m bars!)
+    is_xw = xwalk & (is_main_smooth | is_min_smooth)
     if is_xw.any():
         xi = np.nonzero(is_xw)[0]
-        bar = ((rd_dist[xi] % 0.95) < 0.48) & (rd_dist[xi] <= np.maximum(2.0, rd_hw[xi] - 1.45))
-        gcol[xi[bar]] = [242.0, 202.0, 60.0]
+        xw_margin = np.where(is_main_smooth[xi], 1.45, 0.90)
+        bar = (((rd_dist[xi] + 0.24) % 0.95) < 0.48) & (rd_dist[xi] <= np.maximum(1.5, rd_hw[xi] - xw_margin))
+        gcol[xi[bar]] = [244.0, 198.0, 48.0]
 
-    # 9. A3 Motorway (G_MOTORWAY): smooth highway asphalt, crisp lane dashes, white shoulders & steel barriers
+    # 9. A3 Motorway (G_MOTORWAY): smooth highway Walzasphalt, crisp lane dashes, white shoulders & steel barriers
     if is_mw_smooth.any():
         wi = np.nonzero(is_mw_smooth)[0]
         if gz_smooth is not None:
@@ -2622,11 +2736,11 @@ def _shade_drawn_ground_90s(
         w_s = rd_along[wi]
         w_hw = np.maximum(3.4, rd_hw[wi])
         no_br_cap_w = ~near_br_mw[wi]
-        wcol = np.full((len(wi), 3), [84.0, 94.0, 108.0], dtype=np.float32)
-        w_dash = (np.abs(w_d - 1.8) < 0.24) & ((w_s % 6.5) < 2.8) & no_br_cap_w
-        w_edge = (np.abs(w_d - (w_hw - 0.85)) < 0.24) & no_br_cap_w
+        wcol = np.full((len(wi), 3), [78.0, 84.0, 94.0], dtype=np.float32)
+        w_dash = (np.abs(w_d - 1.8) < 0.20) & ((w_s % 6.5) < 2.8) & no_br_cap_w
+        w_edge = (np.abs(w_d - (w_hw - 0.85)) < 0.20) & no_br_cap_w
         w_guard = (w_d >= (w_hw - 0.42)) & no_br_cap_w
-        wcol[w_dash | w_edge] = [240.0, 242.0, 246.0]
+        wcol[w_dash | w_edge] = [226.0, 228.0, 230.0]
         wcol[w_guard] = [164.0, 170.0, 178.0]
         gz[wi[w_guard]] += 0.72
         gcol[wi] = wcol
@@ -3174,21 +3288,21 @@ def _render_elevated_bridges_and_rail_portals(
             sw_in = np.where(hw_r >= 5.0, hw_r - 1.55, hw_r - 1.05)
             rail_in = hw_r - 0.52
 
-            # Match surface road slate ([98,106,118] viaduct; [86,94,106] motorway) for seamless abutment blend
-            col_r = np.where(is_mw_r[:, None], [86.0, 94.0, 106.0], [98.0, 106.0, 118.0]).astype(np.float32)
+            # Match surface road Walzasphalt ([90,96,106] viaduct; [78,84,94] motorway) for seamless abutment blend
+            col_r = np.where(is_mw_r[:, None], [78.0, 84.0, 94.0], [90.0, 96.0, 106.0]).astype(np.float32)
             col_r[ph[ri] < 64] += 3.0
             # Crisp white dashed centerline (only on 2-lane main viaducts/motorways); NO white edge_l on narrow viaducts (<5.2m)!
-            dash = (hw_r >= 4.4) & (sd_r < 0.25) & ((al_r % 5.6) < 2.6)
-            edge_l = (hw_r >= 5.2) & (np.abs(sd_r - (sw_in - 0.55)) < 0.14)
-            col_r[dash] = [232.0, 234.0, 238.0]
-            col_r[edge_l] = [198.0, 202.0, 210.0]
+            dash = (hw_r >= 4.4) & (sd_r < 0.15) & ((al_r % 6.0) < 3.0)
+            edge_l = (hw_r >= 5.2) & (np.abs(sd_r - (sw_in - 0.55)) < 0.12)
+            col_r[dash] = [226.0, 228.0, 230.0]
+            col_r[edge_l] = [210.0, 212.0, 216.0]
 
-            # Raised concrete sidewalks with expansion joints every 2.0m (only on viaducts, not motorway underpass, tapered at abutment)
+            # Raised granite-grey sidewalks with expansion joints every 2.2m (matches surface Trottoirs!)
             on_sw = (~is_mw_r) & (sd_r >= sw_in) & (sd_r < rail_in) & (clr_r >= 0.15)
-            sw_j = on_sw & ((al_r % 2.0) < 0.20)
-            col_r[on_sw] = [184.0, 180.0, 172.0]
-            col_r[sw_j] = [164.0, 160.0, 154.0]
-            bz[ri[on_sw]] += 0.18 * clr_r[on_sw]
+            sw_j = on_sw & ((al_r % 2.2) < 0.16)
+            col_r[on_sw] = [174.0, 170.0, 164.0]
+            col_r[sw_j] = [156.0, 152.0, 146.0]
+            bz[ri[on_sw]] += 0.16 * clr_r[on_sw]
 
             # Clean TinyRJ-grade smooth concrete parapet (tapered at abutments, suppressed on twin-span inner edges & low motorway underpasses)
             cand_rail_r = (sd_r >= rail_in) & (clr_r >= 0.15) & (~(is_mw_r & (raw_h_r < 1.20)))
