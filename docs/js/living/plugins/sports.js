@@ -14,9 +14,9 @@
  * Counts reported under livingCounts (sportsPlayers, sportsSpectators), NEVER simStats.pedestrians.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=17.4';
-import { createSportsSim } from '../../sim/sports_sim.js?v=17.4';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=17.4';
+import { shadeHex } from '../../render/vehicles.js?v=18.0';
+import { createSportsSim } from '../../sim/sports_sim.js?v=18.0';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=18.0';
 
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const SPEC_COATS = ['#334155', '#0d9488', '#d97706', '#64748b', '#7c3aed', '#2563eb'];

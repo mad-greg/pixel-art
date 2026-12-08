@@ -21,15 +21,15 @@
  * Counts reported under livingCounts (vineyardWorkers, fireflies, laundryLines), NEVER simStats.pedestrians.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=17.4';
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=17.4';
+import { hashCoords } from '../../sim/rng.js?v=18.0';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=18.0';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
   drawWaterRipples,
-} from '../draw.js?v=17.4';
+} from '../draw.js?v=18.0';
 
 function hash01(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;

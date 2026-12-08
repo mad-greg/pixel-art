@@ -13,10 +13,10 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawShipEntity, shadeHex } from '../../render/vehicles.js?v=17.4';
-import { samplePathAt } from '../../sim/schedule.js?v=17.4';
-import { createVesselSim, MOORED_BOATS } from '../../sim/vessel_sim.js?v=17.4';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=17.4';
+import { drawShipEntity, shadeHex } from '../../render/vehicles.js?v=18.0';
+import { samplePathAt } from '../../sim/schedule.js?v=18.0';
+import { createVesselSim, MOORED_BOATS } from '../../sim/vessel_sim.js?v=18.0';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=18.0';
 
 function drawFerryPixelWake(targetCtx, drawCam, pos, speedMps, speedRatio, wScale, mode, tSec) {
   const safeSpeedMps = Number.isFinite(speedMps) ? speedMps : 0;
