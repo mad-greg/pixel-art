@@ -353,8 +353,9 @@ export function createTileManager(opts = {}) {
       const midC = (c0 + c1) * 0.5;
       const midR = (r0 + r1) * 0.5;
 
-      ctx.imageSmoothingEnabled = moving || cssZoom < 0.75 || (scale * scaleX) < 0.95;
-      ctx.imageSmoothingQuality = moving ? 'low' : ((scale * scaleX) < 0.5 ? 'medium' : 'high');
+      const smoothHold = view.smoothSettleAlpha || 0;
+      ctx.imageSmoothingEnabled = moving || smoothHold > 0.01 || cssZoom < 0.96 || (scale * scaleX) < 0.98;
+      ctx.imageSmoothingQuality = 'high';
 
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
@@ -447,8 +448,8 @@ export function createTileManager(opts = {}) {
         const zc1 = Math.min(z1.cols - 1, Math.floor(((canvasW - offsetX) / (scale * scaleX)) / z1ts));
         const zr0 = Math.max(0, Math.floor((-offsetY / (scale * scaleY)) / z1ts));
         const zr1 = Math.min(z1.rows - 1, Math.floor(((canvasH - offsetY) / (scale * scaleY)) / z1ts));
-        ctx.imageSmoothingEnabled = moving || (scale * scaleX) < 0.95;
-        ctx.imageSmoothingQuality = moving ? 'low' : 'high';
+        ctx.imageSmoothingEnabled = moving || (view.smoothSettleAlpha || 0) > 0.01 || (scale * scaleX) < 0.98;
+        ctx.imageSmoothingQuality = 'high';
         for (let r = zr0; r <= zr1; r++) {
           for (let c = zc0; c <= zc1; c++) {
             const zKey = `${mode}:z1:${c}_${r}`;
@@ -480,8 +481,9 @@ export function createTileManager(opts = {}) {
         }
       }
 
-      ctx.imageSmoothingEnabled = moving || cssZoom < 0.75 || scale < 0.95;
-      ctx.imageSmoothingQuality = moving ? 'low' : (scale < 0.5 ? 'medium' : 'high');
+      const smoothHoldL2 = view.smoothSettleAlpha || 0;
+      ctx.imageSmoothingEnabled = moving || smoothHoldL2 > 0.01 || cssZoom < 0.96 || scale < 0.98;
+      ctx.imageSmoothingQuality = 'high';
       for (let i = 0; i < l2List.length; i++) {
         const { c, r, entry } = l2List[i];
         const tx0 = offsetX + c * ts * scale;

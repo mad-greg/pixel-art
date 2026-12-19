@@ -130,16 +130,19 @@ export function createShorelinePlugin() {
         draw(targetCtx) {
           targetCtx.save();
 
-          // 1. Sunlit Shallow-Water Caustics (day & sunset, strictly waterMask-guarded)
+          const dpr = Math.max(1, (cam && cam.dpr) ? cam.dpr : 1);
+          const uPx = Math.max(1, Math.round(dpr));
+
+          // 1. Sunlit Shallow-Water Caustics: broken 1-px pixel-art arcs (no closed ◇ diamond glyphs, #19)
           const effCausticAlpha = diurnal.causticAlpha * causticMul;
           if (!isNight && s >= 0.45 && effCausticAlpha > 0.02) {
-            const cRgb = isSunset ? '255, 224, 152' : '156, 246, 236';
-            const cHiRgb = isSunset ? '255, 244, 206' : '226, 254, 255';
-            targetCtx.lineWidth = Math.max(0.8, 0.9 * s);
+            const cHex = isSunset ? '#ffe098' : '#a8f0e8';
+            const cHiHex = isSunset ? '#fff4ce' : '#e2feff';
             for (let zi = 0; zi < CAUSTIC_ZONES.length; zi++) {
               const z = CAUSTIC_ZONES[zi];
               if (!ctx.boxInView(z.u - z.ru, z.v - z.rv, z.u + z.ru, z.v + z.rv)) continue;
-              for (let ci = 0; ci < z.count; ci++) {
+              const cnt = Math.max(4, Math.round(z.count * 0.5));
+              for (let ci = 0; ci < cnt; ci++) {
                 const r0 = det01(zi * 31 + ci, 11);
                 const r1 = det01(zi * 31 + ci, 23);
                 const r2 = det01(zi * 31 + ci, 37);
@@ -148,55 +151,42 @@ export function createShorelinePlugin() {
                 const cu = z.u + (r0 - 0.5) * 2 * z.ru + driftU;
                 const cv = z.v + (r1 - 0.5) * 2 * z.rv + driftV;
                 if (!checkWater(cu, cv)) continue;
-                const sx = ctx.toX(cu);
-                const sy = ctx.toY(cv);
+                const sx = Math.round(ctx.toX(cu));
+                const sy = Math.round(ctx.toY(cv));
                 if (!ctx.inView(sx, sy, 24)) continue;
 
                 const shimmer = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(tSec * (1.8 + r2 * 1.4) + ci * 2.1), 2.0);
-                const alpha = effCausticAlpha * shimmer;
-                const rx = (2.8 + r2 * 3.4) * s;
-                const ry = rx * 0.46;
-
-                targetCtx.strokeStyle = `rgba(${cRgb}, ${(alpha * 0.72).toFixed(2)})`;
-                targetCtx.beginPath();
-                targetCtx.moveTo(sx - rx, sy);
-                targetCtx.lineTo(sx, sy - ry);
-                targetCtx.lineTo(sx + rx, sy);
-                targetCtx.lineTo(sx, sy + ry);
-                targetCtx.closePath();
-                targetCtx.stroke();
-
-                if (shimmer > 0.72) {
-                  const dot = Math.max(1.2, 1.35 * s);
-                  targetCtx.fillStyle = `rgba(${cHiRgb}, ${(alpha * 0.85).toFixed(2)})`;
-                  targetCtx.fillRect(Math.round(sx - dot * 0.5), Math.round(sy - dot * 0.5), Math.round(dot), Math.max(1, Math.round(dot * 0.7)));
+                const alpha = Math.min(0.45, effCausticAlpha * shimmer * 0.72);
+                if (alpha <= 0.03) continue;
+                const segW = Math.max(2 * uPx, Math.round((2.2 + r2 * 2.4) * s));
+                targetCtx.globalAlpha = alpha;
+                targetCtx.fillStyle = cHex;
+                // Broken 2-step pixel-art ripple arc (left shoulder + stepped right tail with 1px gap)
+                targetCtx.fillRect(sx - segW, sy, Math.max(uPx, Math.round(segW * 0.7)), uPx);
+                targetCtx.fillRect(sx + uPx, sy - uPx, Math.max(uPx, Math.round(segW * 0.55)), uPx);
+                if (shimmer > 0.78) {
+                  targetCtx.globalAlpha = Math.min(0.52, alpha * 1.15);
+                  targetCtx.fillStyle = cHiHex;
+                  targetCtx.fillRect(sx - uPx, sy, uPx, uPx);
                 }
               }
             }
           }
 
-          // 2. Organic Shoreline Waves rolling inward toward the Kilchberg shore (zero per-frame allocs)
-          const troughCol = isNight
-            ? 'rgba(8, 22, 48, 0.30)'
-            : (isSunset ? 'rgba(38, 30, 56, 0.24)' : 'rgba(12, 58, 78, 0.24)');
-          const swellCol = isNight
-            ? 'rgba(124, 170, 226, 0.44)'
-            : (isSunset ? 'rgba(255, 198, 134, 0.48)' : 'rgba(176, 232, 240, 0.50)');
-          const foamCol = isNight
-            ? 'rgba(198, 226, 255, 0.66)'
-            : (isSunset ? 'rgba(255, 234, 188, 0.72)' : 'rgba(242, 253, 255, 0.78)');
+          // 2. Pixel-snapped 1-px shoreline swell dashes (40% shorter, alpha <= 0.45, no vector trough/caps, #5)
+          const swellHex = isNight ? '#7caae2' : (isSunset ? '#ffc686' : '#b8eef6');
+          const foamHex = isNight ? '#c6e2ff' : (isSunset ? '#ffeabc' : '#f2fdff');
 
           const cycleSec = 5.6;
           const nWaves = 3;
-          const maxDistWorld = 48.0 * wScale;
-          const minDistWorld = 4.0 * wScale;
+          const maxDistWorld = 34.0 * wScale;
+          const minDistWorld = 3.5 * wScale;
 
-          targetCtx.lineCap = 'round';
           for (let i = 0; i < stations.length; i++) {
             const st = stations[i];
             const baseSx = offsetX + st.u * worldW * scale;
             const baseSy = offsetY + st.v * worldH * scale;
-            if (baseSx < -90 || baseSx > canvasW + 90 || baseSy < -90 || baseSy > canvasH + 90) continue;
+            if (baseSx < -60 || baseSx > canvasW + 60 || baseSy < -60 || baseSy > canvasH + 60) continue;
 
             const tanX = st.tx * worldW;
             const tanY = st.ty * worldH;
@@ -208,16 +198,17 @@ export function createShorelinePlugin() {
               const phaseOff = (w / nWaves) + Math.sin(i * 0.42 + w * 1.9) * 0.08 + (st.seed - 0.5) * 0.07;
               const p = (((tSec / cycleSec) + phaseOff) % 1 + 1) % 1;
               const alpha = p < 0.20 ? (p / 0.20) : (p > 0.80 ? ((1.0 - p) / 0.20) : 1.0);
-              if (alpha <= 0.05) continue;
+              if (alpha <= 0.06) continue;
 
               const eased = 1.0 - Math.pow(1.0 - p, 1.35);
               const dist = maxDistWorld * (1.0 - eased) + minDistWorld * eased;
               const wx = st.u * worldW + st.nx * dist;
               const wy = st.v * worldH + st.ny * dist;
 
-              const isBreaking = p > 0.66;
-              const halfLenW = (15.0 + st.seed * 12.0) * (0.65 + 0.35 * Math.sin(p * Math.PI)) * wScale;
-              const bowW = -2.2 * wScale;
+              const isBreaking = p > 0.68;
+              // ~40% of previous 15..27m half-length so swells read as crisp lakeside wavelets
+              const halfLenW = (6.0 + st.seed * 4.8) * (0.65 + 0.35 * Math.sin(p * Math.PI)) * wScale;
+              const bowW = -1.0 * wScale;
               const wx0 = wx - ux * halfLenW;
               const wy0 = wy - uy * halfLenW;
               const wx1 = wx + ux * halfLenW;
@@ -254,44 +245,33 @@ export function createShorelinePlugin() {
               }
               if (runCount === 0) continue;
 
-              const shX = st.nx * 2.1 * s;
-              const shY = st.ny * 2.1 * s;
+              const waveA = Math.min(0.45, alpha * (isBreaking ? 0.44 : 0.32));
+              targetCtx.globalAlpha = waveA;
+              targetCtx.fillStyle = isBreaking ? foamHex : swellHex;
+
               for (let ri = 0; ri < runCount; ri++) {
                 const rStart = waveRunStart[ri];
                 const rLen = waveRunLen[ri];
-                targetCtx.globalAlpha = alpha * 0.65;
-                targetCtx.strokeStyle = troughCol;
-                targetCtx.lineWidth = Math.max(1.1, 1.8 * s);
-                targetCtx.beginPath();
-                for (let k = 0; k < rLen; k++) {
+                // Rasterize segment-by-segment into integer pixel-snapped 1-CSS-px horizontal runs
+                let prevPx = -99999;
+                let prevPy = -99999;
+                for (let k = 0; k < rLen - 1; k++) {
                   const idx = rStart + k;
-                  if (k === 0) targetCtx.moveTo(waveBufX[idx] + shX, waveBufY[idx] + shY);
-                  else targetCtx.lineTo(waveBufX[idx] + shX, waveBufY[idx] + shY);
-                }
-                targetCtx.stroke();
-
-                targetCtx.globalAlpha = alpha * (isBreaking ? 0.88 : 0.68);
-                targetCtx.strokeStyle = isBreaking ? foamCol : swellCol;
-                targetCtx.lineWidth = Math.max(1.0, (isBreaking ? 1.9 : 1.35) * s);
-                targetCtx.beginPath();
-                for (let k = 0; k < rLen; k++) {
-                  const idx = rStart + k;
-                  if (k === 0) targetCtx.moveTo(waveBufX[idx], waveBufY[idx]);
-                  else targetCtx.lineTo(waveBufX[idx], waveBufY[idx]);
-                }
-                targetCtx.stroke();
-
-                if (isBreaking && alpha > 0.35 && rLen >= 3) {
-                  const midIdx = rStart + Math.floor(rLen / 2);
-                  const pxSz = Math.max(1.2, 1.5 * s);
-                  targetCtx.globalAlpha = alpha * 0.9;
-                  targetCtx.fillStyle = foamCol;
-                  targetCtx.fillRect(
-                    Math.round(waveBufX[midIdx] - pxSz * 1.4),
-                    Math.round(waveBufY[midIdx] - pxSz * 0.5),
-                    Math.round(pxSz * 2.8),
-                    Math.max(1, Math.round(pxSz)),
-                  );
+                  if (((k + i) & 3) === 2) continue; // subtle broken-dash cadence
+                  const x0 = waveBufX[idx];
+                  const y0 = waveBufY[idx];
+                  const x1 = waveBufX[idx + 1];
+                  const y1 = waveBufY[idx + 1];
+                  const steps = Math.min(12, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / uPx)));
+                  for (let stp = 0; stp <= steps; stp++) {
+                    const f = stp / steps;
+                    const px = Math.round((x0 + (x1 - x0) * f) / uPx) * uPx;
+                    const py = Math.round((y0 + (y1 - y0) * f) / uPx) * uPx;
+                    if (px === prevPx && py === prevPy) continue;
+                    prevPx = px;
+                    prevPy = py;
+                    targetCtx.fillRect(px, py, uPx, uPx);
+                  }
                 }
               }
             }
@@ -320,6 +300,28 @@ export function createShorelinePlugin() {
                 if (pulse > 0.82) {
                   targetCtx.fillRect(rx, ry - Math.round(px * 0.6), Math.max(1, Math.round(px * 0.8)), Math.max(2, Math.round(px * 2.0)));
                 }
+              }
+            }
+
+            // 3b. Sunset Alpenglow Warm Sun-Path Column across Lake Zurich (#18)
+            if (isSunset && glintMul > 0.08) {
+              // Warm amber reflection path angled across the open lake toward the setting western sun
+              for (let i = 0; i < 48; i++) {
+                const f = i / 47;
+                const spread = (det01(i, 707) - 0.5) * (0.026 + f * 0.048);
+                const su = 0.69 - f * 0.20 + spread + Math.sin(tSec * 1.15 + i * 1.9) * 0.0022;
+                const sv = 0.44 + f * 0.36 + (det01(i, 808) - 0.5) * 0.010;
+                if (!depthMgr.isWaterUV(su, sv)) continue;
+                const sx = ctx.toX(su);
+                const sy = ctx.toY(sv);
+                if (sx < -32 || sx > canvasW + 32 || sy < -12 || sy > canvasH + 12) continue;
+                const pulse = 0.38 + 0.62 * Math.pow(0.5 + 0.5 * Math.sin(tSec * 1.85 + i * 2.1), 1.6);
+                const wPx = Math.max(2 * uPx, Math.round((4.5 + det01(i, 909) * 7.5) * Math.max(0.45, s)) * uPx);
+                targetCtx.globalAlpha = Math.min(0.52, pulse * 0.44 * glintMul);
+                targetCtx.fillStyle = (i % 3 === 0) ? '#ffe8b0' : ((i % 3 === 1) ? '#ffb969' : '#ff9454');
+                const rx = Math.round(sx / uPx) * uPx;
+                const ry = Math.round(sy / uPx) * uPx;
+                targetCtx.fillRect(rx - Math.round(wPx * 0.5), ry, wPx, uPx);
               }
             }
 

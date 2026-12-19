@@ -55,9 +55,11 @@ const DEFAULT_TC_COURT0 = {
 const TC_TERRACE_UV = [0.1635, 0.3695];
 const TC_TERRACE_D16 = 33400;
 
-// Seebad Kilchberg Beach Volleyball court (clear of seebad.js pool/umbrellas/jetty)
+// Seebad Kilchberg Beach Volleyball court (clear of seebad.js pool/umbrellas/jetty).
+// v18 re-render: centre moved off the changing-room roof onto the open Seebad lawn
+// (depth-map occ = 0 and 100% lawn pixels across a 1.25x-padded court footprint).
 const BEACH_VOLLEY = {
-  center: [0.3948, 0.7062],
+  center: [0.4038, 0.7061],
   half_l: [0.00205, -0.00165],
   half_w: [0.00088, 0.00105],
   d16: 25620,
@@ -1968,14 +1970,18 @@ export function createSportsTeamsPlugin() {
           const n0 = bvUV(0, -1.06);
           const n1 = bvUV(0, 1.06);
 
+          const bvExW = (Math.abs(bvHL[0]) + Math.abs(bvHW[0])) * worldW * 1.08 + 3 * wScale;
+          const bvEyW = (Math.abs(bvHL[1]) + Math.abs(bvHW[1])) * worldH * 1.08 + 3 * wScale;
           drawables.push({
             layer: 'ground_y',
             sortY: bvC[1] * worldH - 12,
-            depthMasked: false,
+            depthMasked: true,
+            groundPlane: true,
+            extraVertPx: 0,
             wx: bvC[0] * worldW,
             wy: bvC[1] * worldH,
-            bounds: { ex: 32 * wScale, eyUp: 24 * wScale, eyDn: 24 * wScale },
-            d16: 0,
+            bounds: { ex: bvExW, eyUp: bvEyW + 7 * wScale, eyDn: bvEyW },
+            d16: evalD16(bvC[0], bvC[1], BEACH_VOLLEY.elevM, BEACH_VOLLEY.d16),
             draw(targetCtx) {
               targetCtx.save();
               // Warm sand court fill

@@ -63,9 +63,11 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       }
     };
 
+    let doneAtMs = null;
     const dismiss = () => {
       if (dismissScheduled) return;
       dismissScheduled = true;
+      doneAtMs = performance.now();
       done = true;
       stage = 'ready';
       percent = 100;
@@ -123,9 +125,14 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         stage = key;
         if (nextLabel) label = nextLabel;
         syncDom();
+        // Lighten the backdrop once only tile streaming is left: the scene is already drawn.
+        if (overlayEl && percent >= 85) overlayEl.classList.add('is-late');
         if (percent >= 100) {
           dismiss();
         }
+      },
+      getDoneAtMs() {
+        return doneAtMs;
       },
       getState() {
         return {
@@ -307,6 +314,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   let lastClockHudKey = '';
   let lastReplaceStateMs = 0;
   let lastSmoothScale = null;
+  let lastPanMoveMs = 0;
 
   function safeReplaceState(url) {
     const now = performance.now();
@@ -718,7 +726,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
 
     const speedPxPerSec = Math.hypot(camState.vx, camState.vy);
     const curCssZoom = scale / dpr;
-    const wantSmoothCanvas = curCssZoom < 0.75;
+    if (moving && fixedAnimTime === null) lastPanMoveMs = nowMs;
+    const settleElapsed = (fixedAnimTime === null && lastPanMoveMs > 0) ? (nowMs - lastPanMoveMs) : 9999;
+    const smoothSettleAlpha = moving ? 1 : (settleElapsed < 160 ? (1 - settleElapsed / 160) : 0);
+    const wantSmoothCanvas = curCssZoom < 0.96 || smoothSettleAlpha > 0.01;
     if (wantSmoothCanvas !== lastSmoothScale) {
       lastSmoothScale = wantSmoothCanvas;
       canvas.classList.toggle('smooth-scale', wantSmoothCanvas);
@@ -747,6 +758,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       vy: camState.vy,
       fixedAnimTime,
       nowMs,
+      smoothSettleAlpha,
     };
 
     const isTwilightBlend = !!(
@@ -767,8 +779,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // 1. Draw overview image underneath (zero blank flashes); high-quality downscaling below 0.75x
-      ctx.imageSmoothingQuality = moving ? 'low' : 'high';
+      // 1. Draw overview image underneath (zero blank flashes); hold 'high' quality across pan/settle (#21)
+      ctx.imageSmoothingQuality = 'high';
       if (ov) {
         let ovDrawBase = ov;
         if (fixedAnimTime === null && !needsSeasonalTransform) {
@@ -786,8 +798,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         const ovSrcW = ovSrc.naturalWidth || ovSrc.width || 1;
         const ovSrcH = ovSrc.naturalHeight || ovSrc.height || 1;
         const ovRatio = width / ovSrcW;
-        ctx.imageSmoothingEnabled = moving || curCssZoom < 0.75 || (scale * ovRatio) < 0.95;
-        ctx.imageSmoothingQuality = moving ? 'low' : ((scale * ovRatio) < 0.5 ? 'medium' : 'high');
+        ctx.imageSmoothingEnabled = moving || smoothSettleAlpha > 0.01 || curCssZoom < 0.96 || (scale * ovRatio) < 0.98;
+        ctx.imageSmoothingQuality = 'high';
         // Clip overview blit to visible viewport bounds so Canvas2D never resamples offscreen megapixels
         const dx0 = Math.max(0, destX);
         const dy0 = Math.max(0, destY);
@@ -983,7 +995,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     if (showLoupe) drawLoupe(ov, width, height, tiled, mf);
 
     if (livingInitialized && fixedAnimTime === null) {
-      const tilesSettled = !tileRes.needTiles || (tileRes.tilesLoaded >= tileRes.tilesVisible && tileMgr.getStats().inflight === 0);
+      // Dismiss once the first visible tile pass is drawn over the overview; full
+      // inflight==0 settling could keep the loader up for >5 s over a finished scene.
+      const firstPass = tileRes.tilesVisible > 0 && tileRes.tilesLoaded >= Math.ceil(tileRes.tilesVisible * 0.5);
+      const tilesSettled = !tileRes.needTiles || firstPass || (tileRes.tilesLoaded >= tileRes.tilesVisible && tileMgr.getStats().inflight === 0);
       if (tilesSettled) {
         bootLoader.completeMilestone('tiles', 'Kilchberg Ready');
       }
@@ -994,7 +1009,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     renderStamps.push(nowStamp);
     while (renderStamps.length && nowStamp - renderStamps[0] > 1000) renderStamps.shift();
 
-    return tileRes.crossfading || modeFading || pendingSurroundings || !!(tileBudget && tileBudget.deferred);
+    return tileRes.crossfading || modeFading || pendingSurroundings || smoothSettleAlpha > 0.01 || !!(tileBudget && tileBudget.deferred);
   }
 
   // Gold diamond reticle on inspected building, or teal tracking reticle on inspected moving entity.
@@ -1909,13 +1924,30 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   };
 
   function updateWeatherHud(force = false, weatherSnapOverride = null) {
-    const snap = weatherSnapOverride || weatherService.getSnapshot(livingRuntime.getClockSnapshot(getAnimTimeSec()));
+    const cSnap = livingRuntime.getClockSnapshot(getAnimTimeSec());
+    const snap = weatherSnapOverride || weatherService.getSnapshot(cSnap);
     if (!snap) return;
-    const wKey = `${snap.season}|${snap.condition}|${snap.seasonMode}|${snap.weatherMode}|${snap.source}|${Math.round(snap.temperatureC ?? 0)}`;
+    const forcedPreset = (cSnap && cSnap.presetOverride && cSnap.presetOverride !== 'auto')
+      ? cSnap.presetOverride
+      : (explicitMode || null);
+    const effMode = forcedPreset || (cSnap && cSnap.effectivePreset) || currentMode;
+    const wKey = `${snap.season}|${snap.condition}|${snap.seasonMode}|${snap.weatherMode}|${snap.source}|${Math.round(snap.temperatureC ?? 0)}|${effMode}|${forcedPreset || ''}`;
     if (!force && wKey === lastWeatherHudKey) return;
     lastWeatherHudKey = wKey;
     if (weatherSeasonLabelEl) weatherSeasonLabelEl.textContent = SEASON_LABELS[snap.season] || snap.season;
-    if (weatherCondLabelEl) weatherCondLabelEl.textContent = WEATHER_LABELS[snap.condition] || snap.condition;
+    if (weatherCondLabelEl) {
+      let condLabel = WEATHER_LABELS[snap.condition] || snap.condition;
+      if (snap.condition === 'sunny') {
+        if (forcedPreset === 'sunset' || effMode === 'sunset') condLabel = 'Sunset';
+        else if (forcedPreset === 'night' || effMode === 'night') condLabel = 'Clear Night';
+        else if (forcedPreset === 'day') condLabel = 'Daylight';
+      } else if (forcedPreset === 'sunset') {
+        condLabel = `Sunset · ${condLabel}`;
+      } else if (forcedPreset === 'night') {
+        condLabel = `Night · ${condLabel}`;
+      }
+      weatherCondLabelEl.textContent = condLabel;
+    }
     if (weatherMetaEl) {
       const tempStr = Number.isFinite(snap.temperatureC) ? `${Math.round(snap.temperatureC)}°C` : '';
       const srcStr = snap.source === 'override' ? 'Preview' : (snap.source === 'deterministic' ? 'Deterministic' : 'Live');
@@ -2013,9 +2045,18 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         if (tlSpeedBadgeEl) {
           const rateX = Math.max(1, Math.round((tlState.currentTimeScale || 1) * 60));
           const isSlowMo = tlState.currentBeat && tlState.currentBeat.kind === 'slowmo';
-          const rateLabel = rateX >= 1000 ? `${(rateX / 1000).toFixed(1)}k×` : `${rateX}×`;
-          const liveRate = Math.max(1, Math.round(tlState.motionRate || 1));
-          tlSpeedBadgeEl.textContent = isSlowMo ? `Live ${liveRate}×` : rateLabel;
+          if (isSlowMo || rateX <= 4) {
+            tlSpeedBadgeEl.textContent = '1× Scene';
+          } else if (rateX >= 7500) {
+            tlSpeedBadgeEl.textContent = '10k×';
+          } else if (rateX >= 2500) {
+            tlSpeedBadgeEl.textContent = '5k×';
+          } else if (rateX >= 750) {
+            tlSpeedBadgeEl.textContent = '1k×';
+          } else {
+            const nice = rateX >= 250 ? Math.round(rateX / 100) * 100 : Math.max(10, Math.round(rateX / 10) * 10);
+            tlSpeedBadgeEl.textContent = `${nice}×`;
+          }
         }
       }
     }
@@ -2231,18 +2272,25 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     if (clockTzEl) clockTzEl.textContent = snap.tzLabel;
     if (clockDateLabelEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
       const mName = MONTH_SHORT[Math.max(0, Math.min(11, snap.month - 1))] || '';
-      clockDateLabelEl.textContent = `${mName} ${snap.dayOfMonth}`;
+      clockDateLabelEl.textContent = `${snap.dayOfMonth}. ${mName}`;
     }
-    if (clockDateInputEl && document.activeElement !== clockDateInputEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
+    if (clockDateInputEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
       const yr = snap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear;
       const mm = String(snap.month).padStart(2, '0');
       const dd = String(snap.dayOfMonth).padStart(2, '0');
-      clockDateInputEl.value = `${yr}-${mm}-${dd}`;
+      if (document.activeElement !== clockDateInputEl) {
+        clockDateInputEl.value = `${yr}-${mm}-${dd}`;
+      }
+      const chDateEl = document.getElementById('clock-date-ch');
+      if (chDateEl) chDateEl.textContent = `${dd}.${mm}.${yr}`;
     }
     if (clockDotEl) {
-      clockDotEl.classList.toggle('live', snap.clockMode === 'live');
-      clockDotEl.classList.toggle('manual', snap.clockMode === 'manual');
+      const effMode = snap.effectivePreset || currentMode;
+      const isForcedPreset = snap.presetOverride && snap.presetOverride !== 'auto';
+      clockDotEl.classList.toggle('live', snap.clockMode === 'live' && !isForcedPreset);
+      clockDotEl.classList.toggle('manual', snap.clockMode === 'manual' || !!isForcedPreset);
       clockDotEl.classList.toggle('deterministic', snap.clockMode === 'deterministic');
+      clockDotEl.classList.toggle('night-dim', effMode === 'night');
     }
     if (clockSpeedBadgeEl) {
       if (speed === 0) {
@@ -2492,18 +2540,38 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   if (btnZoomFit) btnZoomFit.addEventListener('click', () => fitToScreen());
 
   // Auto-hide minimal floating chrome while watching the present (paused when popover open or deterministic ?t=)
+  // Touch / coarse pointers never auto-hide, and nothing hides during the first 15 s
+  // after the boot loader goes, so first-time visitors see the chrome.
   let chromeIdleTimer = null;
+  const coarsePointerQuery = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+  const CHROME_IDLE_MS = 5500;
+  const CHROME_BOOT_GRACE_MS = 15000;
   function wakeChrome() {
     document.body.classList.remove('chrome-idle');
     if (chromeIdleTimer) clearTimeout(chromeIdleTimer);
     if (fixedAnimTime !== null) return;
+    if (coarsePointerQuery && coarsePointerQuery.matches) return;
+    const bootDoneAt = bootLoader.getDoneAtMs();
+    const graceLeft = bootDoneAt === null ? CHROME_BOOT_GRACE_MS : Math.max(0, bootDoneAt + CHROME_BOOT_GRACE_MS - performance.now());
     chromeIdleTimer = setTimeout(() => {
+      if (bootLoader.getDoneAtMs() === null) { wakeChrome(); return; }
       if (!document.body.classList.contains('popover-open')) {
         document.body.classList.add('chrome-idle');
       }
-    }, 5500);
+    }, Math.max(CHROME_IDLE_MS, graceLeft));
   }
   if (fixedAnimTime === null) {
+    // A touch/pen tap on faded chrome only wakes it: swallow that tap's click so an
+    // invisible button isn't triggered, and never let it fall through to the canvas.
+    window.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' || !document.body.classList.contains('chrome-idle')) return;
+      const hit = ev.target && ev.target.closest ? ev.target.closest('.chrome-auto') : null;
+      if (!hit) return;
+      ev.stopPropagation();
+      const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+    }, { capture: true });
     ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach((evt) => {
       window.addEventListener(evt, wakeChrome, { passive: true });
     });
@@ -3146,8 +3214,36 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   })();
 
   const DEFAULT_START_POSE = { u: 0.5196, v: 0.5078, zoom: 0.1 };
+  const PORTRAIT_START_POSE = { u: 0.4850, v: 0.4520, zoom: 0.135 };
+
+  // Mobile collapsed attribution toggle (#13)
+  const dataAttrEl = document.getElementById('data-attribution');
+  const dataAttrToggleBtn = document.getElementById('data-attr-toggle');
+  if (dataAttrEl && dataAttrToggleBtn) {
+    dataAttrToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const exp = dataAttrEl.classList.toggle('is-expanded');
+      dataAttrToggleBtn.setAttribute('aria-expanded', exp ? 'true' : 'false');
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (dataAttrEl.classList.contains('is-expanded') && !e.target.closest('#data-attribution')) {
+        dataAttrEl.classList.remove('is-expanded');
+        dataAttrToggleBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  function getDefaultStartPose() {
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    if (fixedAnimTime === null && vh > vw * 1.08) {
+      return PORTRAIT_START_POSE;
+    }
+    return DEFAULT_START_POSE;
+  }
 
   function applyInitialView() {
+    const defPose = getDefaultStartPose();
     const qLandmarkId = (urlParams.get('landmark') || '').trim();
     const qLandmark = (qLandmarkId && meta && Array.isArray(meta.landmarks))
       ? meta.landmarks.find((l) => l.id === qLandmarkId)
@@ -3158,13 +3254,13 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     if (qLandmark) {
       flyToLandmark(qLandmark, (Number.isFinite(qZoom) && qZoom > 0) ? qZoom : null, true);
     } else if (Number.isFinite(qZoom) && qZoom > 0) {
-      const cu = Number.isFinite(qU) ? Math.min(1, Math.max(0, qU)) : DEFAULT_START_POSE.u;
-      const cv = Number.isFinite(qV) ? Math.min(1, Math.max(0, qV)) : DEFAULT_START_POSE.v;
+      const cu = Number.isFinite(qU) ? Math.min(1, Math.max(0, qU)) : defPose.u;
+      const cv = Number.isFinite(qV) ? Math.min(1, Math.max(0, qV)) : defPose.v;
       camCtrl.setView(cu, cv, clampScale(qZoom * dpr));
       updateZoomReadout();
       draw();
     } else {
-      camCtrl.setView(DEFAULT_START_POSE.u, DEFAULT_START_POSE.v, clampScale(DEFAULT_START_POSE.zoom * dpr));
+      camCtrl.setView(defPose.u, defPose.v, clampScale(defPose.zoom * dpr));
       updateZoomReadout();
       draw();
     }
@@ -3291,6 +3387,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     });
     Promise.all([stage1OverviewP, stage2DayOvP]).finally(() => {
       bootLoader.completeMilestone('overview', 'Loading 16-bit 3D elevation & depth…');
+      // Tile-streaming ceiling counts from overview-ready (loader then closes as soon as living is up)
+      setTimeout(() => {
+        bootLoader.completeMilestone('tiles', 'Kilchberg Ready');
+      }, 2500);
     });
     Promise.resolve(stage2DepthP).finally(() => {
       bootLoader.completeMilestone('depth', 'Building Lake Zurich & surroundings…');

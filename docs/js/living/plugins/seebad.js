@@ -95,9 +95,11 @@ export function createSeebadPlugin() {
         return drawables;
       }
 
-      // ── 1. Pool Glow (night) OR Pool Lane Swimmers + Umbrellas (day & sunset, weather/season reactive) ──
+      // ── 1. Pool Glow (night, closed in winter #9) OR Pool Lane Swimmers + Umbrellas (day & sunset, weather/season reactive) ──
+      const snowCov = (ctx.weather && Number.isFinite(ctx.weather.snowCover)) ? ctx.weather.snowCover : 0;
+      const poolClosedWinter = leisure.season === 'winter' || snowCov > 0.05;
       if (isNight) {
-        if (ctx.boxInView(seebadPool[0] - 0.005, seebadPool[1] - 0.006, seebadPool[0] + 0.006, seebadPool[1] + 0.007)) {
+        if (!poolClosedWinter && ctx.boxInView(seebadPool[0] - 0.005, seebadPool[1] - 0.006, seebadPool[0] + 0.006, seebadPool[1] + 0.007)) {
           drawables.push({
             layer: 'landmark',
             sortY: seebadPool[1] * worldH,
@@ -157,32 +159,36 @@ export function createSeebadPlugin() {
               const p = Math.max(0.95, s);
               for (let i = 0; i < umbrellaCount; i++) {
                 const um = UMBRELLAS[i];
-                const ux = ctx.toX(um.u);
-                const uy = ctx.toY(um.v);
-                // Soft elliptical ground shadow on the lawn
-                targetCtx.fillStyle = 'rgba(16, 30, 20, 0.26)';
+                const ux = Math.round(ctx.toX(um.u));
+                const uy = Math.round(ctx.toY(um.v));
+                // Canopy is lifted on a visible pole so the umbrella stands on the lawn
+                // (previously the canopy sat on its own foot point and read as floating discs).
+                const cy = uy - 5.4 * p;
+                // Soft elliptical ground shadow on the lawn, offset away from the sun
+                targetCtx.fillStyle = 'rgba(16, 30, 20, 0.30)';
                 targetCtx.beginPath();
-                targetCtx.ellipse(ux + 1.1 * p, uy + 0.9 * p, 3.6 * p, 1.9 * p, 0, 0, Math.PI * 2);
+                targetCtx.ellipse(ux + 1.6 * p, uy + 0.3 * p, 3.4 * p, 1.5 * p, 0, 0, Math.PI * 2);
                 targetCtx.fill();
-                // Slender timber pole
+                // Slender timber pole from the lawn up into the canopy
+                const poleW = Math.max(1, Math.round(0.8 * p));
                 targetCtx.fillStyle = '#5c4028';
-                targetCtx.fillRect(Math.round(ux - 0.4 * p), Math.round(uy - 2.6 * p), Math.max(1, Math.round(0.8 * p)), Math.max(2, Math.round(3.0 * p)));
+                targetCtx.fillRect(ux - (poleW >> 1), Math.round(cy), poleW, Math.max(3, uy - Math.round(cy) + 1));
                 // Rounded lakeside sunshade canopy (clean, no heavy black box border)
                 targetCtx.fillStyle = shadeHex(um.dk, 1.0, mode);
                 targetCtx.beginPath();
-                targetCtx.ellipse(ux, uy - 2.5 * p, 3.4 * p, 2.0 * p, 0, 0, Math.PI * 2);
+                targetCtx.ellipse(ux, cy, 3.4 * p, 1.6 * p, 0, 0, Math.PI * 2);
                 targetCtx.fill();
                 targetCtx.fillStyle = shadeHex(um.c1, 1.04, mode);
                 targetCtx.beginPath();
-                targetCtx.ellipse(ux, uy - 2.9 * p, 3.2 * p, 1.8 * p, 0, 0, Math.PI * 2);
+                targetCtx.ellipse(ux, cy - 0.4 * p, 3.2 * p, 1.4 * p, 0, 0, Math.PI * 2);
                 targetCtx.fill();
                 // Crisp contrasting center stripe & sunlit finial dot
                 targetCtx.fillStyle = shadeHex(um.c2, 1.04, mode);
                 targetCtx.beginPath();
-                targetCtx.ellipse(ux, uy - 3.0 * p, 1.3 * p, 1.6 * p, 0, 0, Math.PI * 2);
+                targetCtx.ellipse(ux, cy - 0.5 * p, 1.3 * p, 1.3 * p, 0, 0, Math.PI * 2);
                 targetCtx.fill();
                 targetCtx.fillStyle = '#fffef8';
-                targetCtx.fillRect(Math.round(ux - 0.5 * p), Math.round(uy - 3.4 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.9 * p)));
+                targetCtx.fillRect(ux - (poleW >> 1), Math.round(cy - 1.6 * p), poleW, Math.max(1, Math.round(0.9 * p)));
               }
             },
           });

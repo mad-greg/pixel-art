@@ -493,12 +493,9 @@ export function createAtmospherePlugin() {
                 const sx = ctx.toX(pt[0]);
                 const sy = ctx.toY(pt[1]);
                 if (!ctx.inView(sx, sy, 28)) continue;
-                const lr = Math.max(6, 12.5 * s);
-                blitGlow(targetCtx, sx, sy, lr * 1.15, '255,208,120', 0.30, lr * 0.72);
+                // Light pools + bulbs are owned by street_lighting.js (depth-masked ground pools);
+                // the old unmasked overlay glow here painted over canopies, roofs and walls.
                 if (s >= 0.8) {
-                  const gSz = Math.max(1.5, Math.round(1.5 * s));
-                  targetCtx.fillStyle = 'rgba(255, 236, 176, 0.86)';
-                  targetCtx.fillRect(Math.round(sx - gSz * 0.5), Math.round(sy - 3.5 * s), gSz, gSz);
                   // New v13.0 tiny orbiting streetlamp moths
                   const mSz = Math.max(1, Math.round(0.75 * s));
                   targetCtx.fillStyle = 'rgba(248, 244, 224, 0.72)';

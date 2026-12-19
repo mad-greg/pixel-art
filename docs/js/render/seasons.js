@@ -828,6 +828,12 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
         let outWR = r + (wr * lumaRefW * modeMulR - r) * wMix;
         let outWG = g + (wg * lumaRefW * modeMulG - g) * wMix;
         let outWB = b + (wb * lumaRefW * modeMulB - b) * wMix;
+        // Sunset alpenglow warm reflection cast across Lake Zurich deep water (#18)
+        if (isSunset && !hasWet) {
+          outWR = Math.min(255, outWR * 1.10 + 9);
+          outWG = Math.min(255, outWG * 0.99 + 3);
+          outWB = outWB * 0.89;
+        }
 
         // Subtle winter ice-crystal sheen concentrated along cold sunlit/shallow water bands
         if (iceShimmer > 0.30 && !isNight) {
@@ -850,6 +856,28 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
         data[idx + 1] = outWG <= 0 ? 0 : (outWG >= 255 ? 255 : Math.round(outWG));
         data[idx + 2] = outWB <= 0 ? 0 : (outWB >= 255 ? 255 : Math.round(outWB));
         continue;
+      }
+
+      // Winter Seebad outdoor pool cover (#9): Nov–Mar (bareWinter > 0.35 or snow), replace baked bright cyan pool water
+      // inside Seebad Schooren UV [0.4050..0.4125, 0.7060..0.7162] with a weathered winter tarp / snow cover.
+      if (!isLegacySummer && (bareWinter > 0.35 || hasSnow) && v >= 0.7060 && v <= 0.7162) {
+        if (wxWorld >= 2831 && wxWorld <= 2885 && b > r + 18 && g > r + 10) {
+          const rib = ((wxWorld + wyWorld) & 3) === 0 ? -9 : 5;
+          let cr = (88 + rib) * modeMulR;
+          let cg = (102 + rib) * modeMulG;
+          let cb = (116 + rib) * modeMulB;
+          if (hasSnow) {
+            const pSnow = Math.min(0.88, cov * 0.96);
+            cr += (216 * modeMulR - cr) * pSnow;
+            cg += (224 * modeMulG - cg) * pSnow;
+            cb += (234 * modeMulB - cb) * pSnow;
+          }
+          const cMix = hasSnow ? 1.0 : clamp01((bareWinter - 0.30) * 2.2);
+          data[idx] = Math.max(0, Math.min(255, Math.round(r + (cr - r) * cMix)));
+          data[idx + 1] = Math.max(0, Math.min(255, Math.round(g + (cg - g) * cMix)));
+          data[idx + 2] = Math.max(0, Math.min(255, Math.round(b + (cb - b) * cMix)));
+          continue;
+        }
       }
 
       // Night warm light protection: keep glowing building windows 100% untouched
@@ -892,9 +920,14 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               const dIdx = oRow + dx;
               const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
               const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
-              if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+              const isFrontSlope = (dzDown >= 1 && dzDown <= 26) || (dzUp >= 1 && dzUp <= 26);
+              const isStrongTerra = (r > b + 20 && r > g + 6 && r >= 86);
+              const isBackTerra = isStrongTerra && ((dzDown >= -18 && dzDown <= -1) || (dzUp >= -18 && dzUp <= -1));
+              if (isFrontSlope) {
                 if (r > b + 6 && r >= g) cls = SURF_ROOF_TERRA;
                 else if (chroma <= 52) cls = SURF_ROOF_FLAT;
+              } else if (isBackTerra) {
+                cls = SURF_ROOF_TERRA;
               }
             }
           } else if (r >= 120 && r > b + 20 && r > g + 5 && g > b + 5 && luma >= 92 && luma <= 218) {
@@ -924,7 +957,10 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               const dIdx = oRow + dx;
               const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
               const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
-              if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+              const maxSlope = surf === SURF_ROOF_TERRA ? 26 : 22;
+              const minSlope = surf === SURF_ROOF_TERRA ? -18 : 1;
+              if ((dzDown >= minSlope && dzDown <= maxSlope && dzDown !== 0)
+                || (dzUp >= minSlope && dzUp <= maxSlope && dzUp !== 0)) {
                 cls = surf;
               }
             } else {
@@ -946,7 +982,10 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               const dIdx = oRow + dx;
               const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
               const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
-              if ((dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22)) {
+              const maxSlope = surf === SURF_ROOF_TERRA ? 26 : 22;
+              const minSlope = surf === SURF_ROOF_TERRA ? -18 : 1;
+              if ((dzDown >= minSlope && dzDown <= maxSlope && dzDown !== 0)
+                || (dzUp >= minSlope && dzUp <= maxSlope && dzUp !== 0)) {
                 cls = surf;
               }
             } else {
@@ -1275,19 +1314,22 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       // ------------------------------------------------------------------
       if (hasWet) {
         if (cls === SURF_ROAD) {
-          const damp = 1 - wetness * (isNight ? 0.18 : 0.24);
-          outR = outR * damp;
-          outG = outG * (damp + wetness * 0.02);
-          outB = outB * (damp + wetness * 0.08);
-          // Crisp Bayer-dithered wet-asphalt sheen on lighter road pixels
-          if (lumaRef > 0.58 && nFine > 0.54) {
-            const glintRamp = (nFine - 0.54) * 2.8;
-            const glintAlpha = fineDither ? (glintRamp > bayer ? 1 : 0) : clamp01(glintRamp * 0.65);
+          // Brightened cool wet-road sky reflection sheen + crisp Bayer specular highlights (#8)
+          const sheenBase = wetness * (isNight ? 0.14 : 0.22);
+          const skyR = 164 * modeMulR;
+          const skyG = 182 * modeMulG;
+          const skyB = 206 * modeMulB;
+          outR = outR * (1 - sheenBase * 0.35) + (skyR - outR) * sheenBase;
+          outG = outG * (1 - sheenBase * 0.30) + (skyG - outG) * sheenBase;
+          outB = outB * (1 - sheenBase * 0.22) + (skyB - outB) * (sheenBase * 1.18);
+          if (lumaRef > 0.42 && nFine > 0.46) {
+            const glintRamp = (nFine - 0.46) * 2.8;
+            const glintAlpha = fineDither ? (glintRamp > bayer ? 1 : 0) : clamp01(glintRamp * 0.72);
             if (glintAlpha > 0) {
-              const glintMix = wetness * glintAlpha * (isNight ? 0.20 : 0.26);
-              outR += (166 * modeMulR - outR) * glintMix;
-              outG += (188 * modeMulG - outG) * glintMix;
-              outB += (216 * modeMulB - outB) * glintMix;
+              const glintMix = wetness * glintAlpha * (isNight ? 0.28 : 0.36);
+              outR += (196 * modeMulR - outR) * glintMix;
+              outG += (214 * modeMulG - outG) * glintMix;
+              outB += (236 * modeMulB - outB) * glintMix;
             }
           }
           modified = true;
@@ -1386,11 +1428,26 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               sg = (166 + tL * 42) * modeMulG;
               sb = (178 + tL * 40) * modeMulB;
               sMix = Math.min(0.32, localCov * 0.38) * (0.52 + tL * 0.56) * patchAlpha;
-            } else if (cls === SURF_ROOF_TERRA || cls === SURF_ROOF_FLAT) {
-              sr = (216 + tL * 28) * modeMulR;
-              sg = (214 + tL * 28) * modeMulG;
-              sb = (208 + tL * 30) * modeMulB;
-              sMix = Math.min(0.72, localCov * 0.88) * (0.55 + tL * 0.50) * patchAlpha;
+            } else if (cls === SURF_ROOF_TERRA) {
+              // Pitched terracotta roofs accumulate bright alpine snow (cap ~0.92) with a crisp dithered eave line (#9)
+              let eaveKeep = 1.0;
+              if (hasDepth) {
+                const dIdxE = oRow + dx;
+                const dzEave = (dy + 1 < dh && om[dIdxE + dw] === 1) ? (d16[dIdxE] - d16[dIdxE + dw]) : 999;
+                if (dzEave > 26 || dzEave < -26) {
+                  // Bottom eave pixel where roof drops onto facade: Bayer-dither a thin terracotta eave drip line
+                  eaveKeep = (fineDither ? (bayer < 0.5 ? 0.38 : 0.90) : 0.64);
+                }
+              }
+              sr = (224 + tL * 26) * modeMulR;
+              sg = (228 + tL * 24) * modeMulG;
+              sb = (236 + tL * 18) * modeMulB;
+              sMix = Math.min(0.92, localCov * 1.12) * (0.82 + tL * 0.20) * patchAlpha * eaveKeep;
+            } else if (cls === SURF_ROOF_FLAT) {
+              sr = (218 + tL * 28) * modeMulR;
+              sg = (220 + tL * 26) * modeMulG;
+              sb = (226 + tL * 24) * modeMulB;
+              sMix = Math.min(0.84, localCov * 0.98) * (0.68 + tL * 0.36) * patchAlpha;
             } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
               const crownCap = (lumaRef - 0.56) / 0.25;
               const crownAlpha = fineDither ? (crownCap > bayer ? 1.0 : 0.0) : clamp01(crownCap);
@@ -2071,19 +2128,22 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
           } else {
             // Use 16-bit vertical depth gradient dz to separate roofs from vertical facades
             let isRoofGeom = true;
+            let isBackTerraGeom = false;
             if (hasDepth) {
               const dIdx = dRow + dx;
               const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
               const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
-              isRoofGeom = (dzDown >= 1 && dzDown <= 22) || (dzUp >= 1 && dzUp <= 22);
+              isRoofGeom = (dzDown >= 1 && dzDown <= 26) || (dzUp >= 1 && dzUp <= 26);
+              isBackTerraGeom = (r > b + 20 && r > g + 6 && r >= 86)
+                && ((dzDown >= -18 && dzDown <= -1) || (dzUp >= -18 && dzUp <= -1));
             }
 
             if (hasDepth) {
-              if (isRoofGeom && luma >= 34 && luma <= 244) {
+              if ((isRoofGeom || isBackTerraGeom) && luma >= 34 && luma <= 244) {
                 if (r > b + 6 && r >= g) {
                   surf[idx] = SURF_ROOF_TERRA;
                   rCount++;
-                } else if (chroma <= 52) {
+                } else if (isRoofGeom && chroma <= 52) {
                   surf[idx] = SURF_ROOF_FLAT;
                   rCount++;
                 } else {
