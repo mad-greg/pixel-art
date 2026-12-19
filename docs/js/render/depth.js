@@ -279,7 +279,7 @@ export function createDepthManager() {
     return { ...depthFrameStats };
   }
 
-  function drawDepthMasked(ctx, cam, wx, wy, boundsOrPadW, vehD16, worldW, worldH, drawFn, extraVertPx = 4.0) {
+  function drawDepthMasked(ctx, cam, wx, wy, boundsOrPadW, vehD16, worldW, worldH, drawFn, extraVertPx = 4.0, groundPlane = false) {
     let ex, eyUp, eyDn;
     if (typeof boundsOrPadW === 'object' && boundsOrPadW !== null) {
       ex = boundsOrPadW.ex;
@@ -337,8 +337,10 @@ export function createDepthManager() {
     // dyW < 0 (up vertically on vehicle roof): closer by depthSlopeVert, capped at excess height extraVertPx * resFactor.
     const resFactor = 0.25 / dc.mppMaster;
     const maxVertPx = Math.max(0, Number.isFinite(extraVertPx) ? extraVertPx : 0) * resFactor;
+    // groundPlane: flat ground decals (lamp light pools) recede along the ground in both
+    // directions, so canopies/roofs/facades standing on ground behind them still occlude.
     const evalRowD16 = (dyW) => (
-      dyW >= 0
+      (dyW >= 0 || groundPlane)
         ? vehD16 - dyW * depthSlopeGround
         : vehD16 - Math.min(-dyW, maxVertPx) * depthSlopeVert
     );
@@ -370,7 +372,7 @@ export function createDepthManager() {
         const dTop = evalRowD16(rawTop);
         const dBot = evalRowD16(rawBot);
         const rowMinD16 = Math.min(dTop, dBot);
-        const rowMaxD16 = (rawTop <= 0 && rawBot >= 0) ? vehD16 : Math.max(dTop, dBot);
+        const rowMaxD16 = (!groundPlane && rawTop <= 0 && rawBot >= 0) ? vehD16 : Math.max(dTop, dBot);
         const rowOff = dy * depthW;
         for (let dx = dx0; dx <= dx1; dx++) {
           const idx = rowOff + dx;
