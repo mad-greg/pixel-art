@@ -20,9 +20,9 @@ function hash01(n) {
   return s - Math.floor(s);
 }
 
-const SNOW_COUNT = 480;
+const SNOW_COUNT = 640;
 const RAIN_COUNT = 180;
-const RIPPLE_COUNT = 40;
+const RIPPLE_COUNT = 64;
 const SPLASH_COUNT = 32;
 const SHIMMER_COUNT = 64;
 const PETAL_COUNT = 56;
@@ -101,7 +101,7 @@ function resolvePluginDoy(weather, clock) {
 const SNOW_PARTICLES = (() => {
   const arr = new Array(SNOW_COUNT);
   for (let i = 0; i < SNOW_COUNT; i++) {
-    const plane = i < 190 ? 0 : (i < 370 ? 1 : 2);
+    const plane = i < 240 ? 0 : (i < 480 ? 1 : 2);
     const speedBase = plane === 0 ? 22 : (plane === 1 ? 38 : 56);
     arr[i] = {
       x0: hash01(i * 1.73 + 0.11),
@@ -117,8 +117,8 @@ const SNOW_PARTICLES = (() => {
 })();
 
 // Pre-allocated scratch coordinate buffers for interactive snow batching (zero per-frame alloc)
-const SNOW_P1_COUNT = 180;
-const SNOW_P2_COUNT = SNOW_COUNT - 370;
+const SNOW_P1_COUNT = 240;
+const SNOW_P2_COUNT = SNOW_COUNT - 480;
 const SNOW_P1_X = new Int32Array(SNOW_P1_COUNT);
 const SNOW_P1_Y = new Int32Array(SNOW_P1_COUNT);
 const SNOW_P2_X = new Int32Array(SNOW_P2_COUNT);
@@ -263,16 +263,83 @@ function getBayerPattern(targetCtx, r, g, b, alpha, level, cellPx) {
   return pat;
 }
 
-function fillBayerBand(targetCtx, x, y, w, h, r, g, b, alpha, level, cellPx) {
+function fillBayerBand(targetCtx, x, y, w, h, r, g, b, alpha, level, cellPx, offX = 0, offY = 0) {
   if (h <= 0 || w <= 0 || level <= 0 || alpha <= 0) return;
   const pat = getBayerPattern(targetCtx, r, g, b, alpha, level, cellPx);
   if (pat) {
-    targetCtx.fillStyle = pat;
-    targetCtx.fillRect(x, y, w, h);
+    const cPx = Math.max(1, Math.round(cellPx || 1));
+    const period = 4 * cPx;
+    const ox = ((Math.round(offX) % period) + period) % period;
+    const oy = ((Math.round(offY) % period) + period) % period;
+    if (ox !== 0 || oy !== 0) {
+      targetCtx.save();
+      targetCtx.translate(ox, oy);
+      targetCtx.fillStyle = pat;
+      targetCtx.fillRect(x - ox, y - oy, w, h);
+      targetCtx.restore();
+    } else {
+      targetCtx.fillStyle = pat;
+      targetCtx.fillRect(x, y, w, h);
+    }
   } else {
     targetCtx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(alpha * (level / 16)).toFixed(3)})`;
     targetCtx.fillRect(x, y, w, h);
   }
+}
+
+// Cached 4x256 smooth Bayer-dithered vertical fog gradient strip per mode (zero per-frame gradient allocations, #7)
+const FOG_GRAD_STRIPS = { day: null, sunset: null, night: null };
+function getFogGradStrip(mode) {
+  const key = (mode === 'night' || mode === 'sunset') ? mode : 'day';
+  if (FOG_GRAD_STRIPS[key]) return FOG_GRAD_STRIPS[key];
+  if (typeof document === 'undefined') return null;
+  const W = 4;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const img = g.createImageData(W, H);
+  const d = img.data;
+  const col = key === 'night' ? [108, 134, 168] : (key === 'sunset' ? [230, 196, 188] : [216, 230, 244]);
+  for (let y = 0; y < H; y++) {
+    const t = y / (H - 1);
+    // Smooth Hochnebel optical profile: misty upper canopy easing into denser low lake-basin fog
+    const prof = 0.24 + 0.56 * Math.pow(t, 1.35) + 0.12 * Math.pow(1 - t, 2.2);
+    const f = Math.max(0, Math.min(15.99, prof * 16));
+    for (let x = 0; x < W; x++) {
+      if (f > BAYER_4X4[((y & 3) << 2) | (x & 3)] + 0.5) {
+        const idx = (y * W + x) * 4;
+        d[idx] = col[0];
+        d[idx + 1] = col[1];
+        d[idx + 2] = col[2];
+        d[idx + 3] = 255;
+      }
+    }
+  }
+  g.putImageData(img, 0, 0);
+  FOG_GRAD_STRIPS[key] = c;
+  return c;
+}
+
+// Overcast colour grade (#8): desaturate harsh sunny contrast + cool slate multiply
+function applyOvercastGrade(targetCtx, width, height, isNight, isSunset, strength) {
+  if (strength <= 0.01) return;
+  const prevComp = targetCtx.globalCompositeOperation;
+  const prevAlpha = targetCtx.globalAlpha;
+  // 1. Desaturate baked sunny colours via 'saturation' blend
+  targetCtx.globalCompositeOperation = 'saturation';
+  targetCtx.globalAlpha = Math.min(0.65, 0.36 * strength);
+  targetCtx.fillStyle = '#808892';
+  targetCtx.fillRect(0, 0, width, height);
+  // 2. Soften baked sun highlights & cast shadows toward cool Swiss overcast slate via 'multiply'
+  targetCtx.globalCompositeOperation = 'multiply';
+  targetCtx.globalAlpha = Math.min(0.75, (isNight ? 0.28 : 0.48) * strength);
+  targetCtx.fillStyle = isNight ? '#9aaac2' : (isSunset ? '#c6bed2' : '#b8c4d4');
+  targetCtx.fillRect(0, 0, width, height);
+  targetCtx.globalCompositeOperation = prevComp;
+  targetCtx.globalAlpha = prevAlpha;
 }
 
 const FOG_BAND_SPRITES = { day: [null, null, null], sunset: [null, null, null], night: [null, null, null] };
@@ -459,8 +526,8 @@ export function createWeatherPlugin() {
       if (condition === 'rain') {
         counts = { weatherParticles: RAIN_COUNT, weatherRipples: RIPPLE_COUNT };
 
-        // 1. water_fx: expanding raindrop ripple rings strictly on Lake Zurich
-        if (depthMgr && typeof depthMgr.isWaterUV === 'function') {
+        // 1. water_fx: expanding raindrop ripple rings strictly on Lake Zurich (visible from 0.25x, #8)
+        if (cssZoom >= 0.25 && depthMgr && typeof depthMgr.isWaterUV === 'function') {
           drawables.push({
             layer: 'water_fx',
             sortY: 0,
@@ -487,8 +554,8 @@ export function createWeatherPlugin() {
                 if (typeof inView === 'function' && !inView(sx, sy, 24)) continue;
 
                 const prog = wrap01(tSec / rp.period + rp.phase);
-                const r = (1.0 + prog * rp.maxR) * Math.max(0.55, s * 0.85);
-                const alpha = (1 - prog) * (isNight ? 0.34 : 0.48) * (0.65 + 0.35 * precipIntensity);
+                const r = (1.1 + prog * rp.maxR) * Math.max(0.75 * dpr, s * 0.92);
+                const alpha = (1 - prog) * (isNight ? 0.40 : 0.56) * (0.65 + 0.35 * precipIntensity);
                 if (alpha <= 0.02) continue;
 
                 targetCtx.strokeStyle = `rgba(${baseCol}, ${alpha.toFixed(3)})`;
@@ -508,10 +575,11 @@ export function createWeatherPlugin() {
           draw(targetCtx) {
             targetCtx.save();
 
-            // Cool overcast wet-atmosphere tint
+            // Overcast desaturation + slate multiply grade + cool wet-atmosphere veil (#8)
+            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.85 + 0.25 * precipIntensity);
             targetCtx.fillStyle = isNight
-              ? 'rgba(20, 32, 56, 0.16)'
-              : (isSunset ? 'rgba(62, 68, 102, 0.22)' : 'rgba(72, 98, 132, 0.18)');
+              ? 'rgba(22, 34, 58, 0.18)'
+              : (isSunset ? 'rgba(68, 74, 108, 0.20)' : 'rgba(92, 114, 142, 0.16)');
             targetCtx.fillRect(0, 0, width, height);
 
             const windSlant = (0.14 + Math.min(0.32, windSpeedKmh * 0.008));
@@ -584,8 +652,8 @@ export function createWeatherPlugin() {
             fillBayerBand(targetCtx, 0, 0, width, band1H, frostR, frostG, frostB, frostA, 3, cellPx);
             fillBayerBand(targetCtx, 0, band1H, width, band2H, frostR, frostG, frostB, frostA, 1, cellPx);
 
-            // 2. Crisp zoom-aware 2-tone pixel snowflakes across 3 depth planes (1x1 dot, 2x2 block, 3x3 pixel cross)
-            const uPx = Math.max(1, Math.round(dpr * (cssZoom >= 2.2 ? 1.5 : 1)));
+            // 2. Crisp zoom-aware 2-tone pixel snowflakes across 3 depth planes (#9: 2px flakes at <=0.75x so 0.5x snow reads crisply)
+            const uPx = Math.max(1, Math.round(dpr * (cssZoom <= 0.75 ? 2 : (cssZoom >= 2.2 ? 2 : 1))));
             const windDrift = 8 + windSpeedKmh * 0.95;
             const gust = Math.sin(tSec * 0.32) * 14;
 
@@ -607,7 +675,7 @@ export function createWeatherPlugin() {
 
             // Plane 0: Far 1x1 crisp pixel dots
             targetCtx.fillStyle = farCol;
-            for (let i = 0; i < 190; i++) {
+            for (let i = 0; i < 240; i++) {
               const fl = SNOW_PARTICLES[i];
               const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.62) / height) * (height + 24) - 12;
               const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
@@ -621,7 +689,7 @@ export function createWeatherPlugin() {
             const detSnow = ctx && ctx.fixedAnimTime !== null;
             if (detSnow) {
               // Deterministic (?t=) exact per-flake overlap order
-              for (let i = 190; i < 370; i++) {
+              for (let i = 240; i < 480; i++) {
                 const fl = SNOW_PARTICLES[i];
                 const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.72) / height) * (height + 24) - 12;
                 const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
@@ -634,7 +702,7 @@ export function createWeatherPlugin() {
                 targetCtx.fillStyle = midCoreCol;
                 targetCtx.fillRect(px, py, uPx, uPx);
               }
-              for (let i = 370; i < SNOW_COUNT; i++) {
+              for (let i = 480; i < SNOW_COUNT; i++) {
                 const fl = SNOW_PARTICLES[i];
                 const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.78) / height) * (height + 24) - 12;
                 const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
@@ -651,7 +719,7 @@ export function createWeatherPlugin() {
             } else {
               // Plane 1: Mid 2x2 crisp 2-tone pixel blocks (batched: all rims then all cores)
               targetCtx.fillStyle = midRimCol;
-              for (let i = 190, k = 0; i < 370; i++, k++) {
+              for (let i = 240, k = 0; i < 480; i++, k++) {
                 const fl = SNOW_PARTICLES[i];
                 const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.72) / height) * (height + 24) - 12;
                 const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
@@ -670,7 +738,7 @@ export function createWeatherPlugin() {
 
               // Plane 2: Near 3x3 crisp 2-tone pixel crosses (batched: all rims then all cores)
               targetCtx.fillStyle = nearRimCol;
-              for (let i = 370, k = 0; i < SNOW_COUNT; i++, k++) {
+              for (let i = 480, k = 0; i < SNOW_COUNT; i++, k++) {
                 const fl = SNOW_PARTICLES[i];
                 const y = wrap01(fl.y0 + (tSec * fl.fallSpeed * 0.78) / height) * (height + 24) - 12;
                 const sway = Math.sin(tSec * fl.swayFreq * 0.8 + fl.phase) * fl.swayAmp
@@ -712,30 +780,32 @@ export function createWeatherPlugin() {
             targetCtx.save();
             targetCtx.imageSmoothingEnabled = false;
 
-            const cellPx = 1;
+            const cellPx = Math.max(1, Math.round(dpr));
+            const camOffX = (cam && Number.isFinite(cam.offsetX)) ? cam.offsetX : 0;
+            const camOffY = (cam && Number.isFinite(cam.offsetY)) ? cam.offsetY : 0;
 
-            // 1. Zoom-attenuated visibility veil + 4 stepped Bayer Hochnebel bands
-            const veilAlpha = (isNight ? 0.15 : (isSunset ? 0.16 : 0.15)) * veilZoomAtten;
+            // 1. Soft overcast desaturation + ~0.30 Hochnebel visibility veil + world-anchored dithered vertical gradient (#7)
+            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.55 * veilZoomAtten);
+            const veilAlpha = (isNight ? 0.27 : (isSunset ? 0.29 : 0.30)) * (0.35 + 0.65 * veilZoomAtten) * fogDensity;
             targetCtx.fillStyle = isNight
-              ? `rgba(74, 98, 134, ${veilAlpha.toFixed(3)})`
+              ? `rgba(82, 106, 142, ${veilAlpha.toFixed(3)})`
               : (isSunset
-                ? `rgba(222, 184, 178, ${veilAlpha.toFixed(3)})`
-                : `rgba(212, 226, 240, ${veilAlpha.toFixed(3)})`);
+                ? `rgba(224, 192, 186, ${veilAlpha.toFixed(3)})`
+                : `rgba(214, 228, 240, ${veilAlpha.toFixed(3)})`);
             targetCtx.fillRect(0, 0, width, height);
 
-            const bR = isNight ? 108 : (isSunset ? 230 : 216);
-            const bG = isNight ? 134 : (isSunset ? 196 : 230);
-            const bB = isNight ? 168 : (isSunset ? 188 : 244);
-            const bA = (isNight ? 0.38 : (isSunset ? 0.44 : 0.42)) * (0.48 + 0.52 * veilZoomAtten);
-            const bayerDensity = fogDensity * veilZoomAtten;
-
-            const y1 = Math.round(height * 0.22);
-            const y2 = Math.round(height * 0.48);
-            const y3 = Math.round(height * 0.72);
-            fillBayerBand(targetCtx, 0, 0, width, y1, bR, bG, bB, bA, Math.round(3 * bayerDensity), cellPx);
-            fillBayerBand(targetCtx, 0, y1, width, y2 - y1, bR, bG, bB, bA, Math.round(2 * bayerDensity), cellPx);
-            fillBayerBand(targetCtx, 0, y2, width, y3 - y2, bR, bG, bB, bA, Math.round(5 * bayerDensity), cellPx);
-            fillBayerBand(targetCtx, 0, y3, width, height - y3, bR, bG, bB, bA, Math.round(8 * bayerDensity), cellPx);
+            const strip = getFogGradStrip(mode);
+            if (strip) {
+              const period = 4 * cellPx;
+              const ox = ((Math.round(camOffX) % period) + period) % period;
+              const oy = ((Math.round(camOffY) % period) + period) % period;
+              const stripW = 4 * cellPx;
+              targetCtx.globalAlpha = (isNight ? 0.24 : (isSunset ? 0.28 : 0.28)) * fogDensity * (0.45 + 0.55 * veilZoomAtten);
+              for (let x = ox - period; x < width; x += stripW) {
+                targetCtx.drawImage(strip, 0, 0, 4, 256, x, oy - period, stripW, height + period * 2);
+              }
+              targetCtx.globalAlpha = 1;
+            }
 
             // 2. World-anchored Hochnebel lake & valley mist banks scaled smoothly by camera scale `s`
             const toX = ctx.toX;
@@ -744,7 +814,7 @@ export function createWeatherPlugin() {
             if (typeof toX === 'function' && typeof toY === 'function') {
               const driftSpeed = 0.0014 + windSpeedKmh * 0.00007;
               const worldScaleBase = Math.max(0.42 * dpr, s * 1.45);
-              const lakeAlpha = (isNight ? 0.44 : 0.56) * fogDensity * bankZoomAlpha;
+              const lakeAlpha = Math.min(0.78, (isNight ? 0.56 : 0.70) * fogDensity * bankZoomAlpha);
 
               for (let i = 0; i < FOG_LAKE_BANDS.length; i++) {
                 const fb = FOG_LAKE_BANDS[i];
@@ -762,7 +832,7 @@ export function createWeatherPlugin() {
                 targetCtx.drawImage(sprite, Math.round(sx - bw * 0.5), Math.round(sy - bh * 0.5), bw, bh);
               }
 
-              const valleyAlpha = (isNight ? 0.30 : 0.40) * fogDensity * bankZoomAlpha;
+              const valleyAlpha = Math.min(0.62, (isNight ? 0.42 : 0.54) * fogDensity * bankZoomAlpha);
               for (let i = 0; i < FOG_VALLEY_BANDS.length; i++) {
                 const vb = FOG_VALLEY_BANDS[i];
                 const u = 0.04 + wrap01((vb.u0 - 0.04) / 0.92 + tSec * driftSpeed * 0.85 * vb.driftMul) * 0.92;
@@ -798,11 +868,11 @@ export function createWeatherPlugin() {
 
             const pxScale = Math.max(1, Math.round(dpr));
 
-            // 1. Clean subtle full-frame cool overcast grade + gentle top-sky overcast bands
-            // (zero gradients, zero coarse Bayer dot-matrix over the town)
+            // 1. Clean half-strength overcast desaturation/multiply grade + gentle top-sky overcast bands (#8)
+            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.50 * coverScale);
             targetCtx.fillStyle = isNight
-              ? 'rgba(14, 22, 40, 0.10)'
-              : (isSunset ? 'rgba(92, 82, 118, 0.09)' : 'rgba(128, 148, 174, 0.08)');
+              ? 'rgba(14, 22, 40, 0.09)'
+              : (isSunset ? 'rgba(92, 82, 118, 0.08)' : 'rgba(128, 148, 174, 0.07)');
             targetCtx.fillRect(0, 0, width, height);
 
             const cR = isNight ? 18 : (isSunset ? 106 : 144);
@@ -862,7 +932,7 @@ export function createWeatherPlugin() {
       // ------------------------------------------------------------------
       // Seasonal Lake Zurich shimmer & winter ice-crystal glints (water_fx)
       // ------------------------------------------------------------------
-      if (condition !== 'rain' && depthMgr && typeof depthMgr.isWaterUV === 'function') {
+      if (s >= 0.3 && condition !== 'rain' && condition !== 'fog' && depthMgr && typeof depthMgr.isWaterUV === 'function') {
         const isColdWinter = doy <= 62 || doy >= 336 || snowCover >= 0.25;
         const showWaterShimmer = isColdWinter || (condition === 'sunny' && !isNight);
         if (showWaterShimmer) {
@@ -880,11 +950,12 @@ export function createWeatherPlugin() {
               if (typeof toX !== 'function' || typeof toY !== 'function') return;
 
               targetCtx.save();
+              // 1 CSS px tall (dpr device px), width scales linearly with s (no 0.7 floor, #6)
               const uPx = Math.max(1, Math.round(dpr));
               const colRgb = isColdWinter
                 ? (isNight ? '164, 206, 240' : (isSunset ? '240, 218, 228' : '226, 244, 255'))
                 : (isSunset ? '255, 220, 184' : '220, 246, 255');
-              const baseAlpha = isColdWinter ? (isNight ? 0.28 : 0.46) : 0.30;
+              const baseAlpha = (isColdWinter ? (isNight ? 0.26 : 0.40) : 0.28) * Math.min(1, (s - 0.25) / 0.35);
 
               for (let i = 0; i < SHIMMER_COUNT; i++) {
                 const sh = LAKE_SHIMMER[i];
@@ -895,8 +966,8 @@ export function createWeatherPlugin() {
                 const pulse = 0.5 + 0.5 * Math.sin(tSec * (Math.PI * 2 / sh.period) + sh.phase);
                 if (pulse < 0.55) continue;
                 const a = ((pulse - 0.55) / 0.45) * baseAlpha;
+                const wPx = Math.max(uPx, Math.round(sh.len * s * 0.85));
                 targetCtx.fillStyle = `rgba(${colRgb}, ${a.toFixed(3)})`;
-                const wPx = Math.max(uPx, Math.round(sh.len * Math.max(0.7, s * 0.85)));
                 targetCtx.fillRect(Math.round(sx), Math.round(sy), wPx, uPx);
               }
               targetCtx.restore();

@@ -95,9 +95,11 @@ export function createSeebadPlugin() {
         return drawables;
       }
 
-      // ── 1. Pool Glow (night) OR Pool Lane Swimmers + Umbrellas (day & sunset, weather/season reactive) ──
+      // ── 1. Pool Glow (night, closed in winter #9) OR Pool Lane Swimmers + Umbrellas (day & sunset, weather/season reactive) ──
+      const snowCov = (ctx.weather && Number.isFinite(ctx.weather.snowCover)) ? ctx.weather.snowCover : 0;
+      const poolClosedWinter = leisure.season === 'winter' || snowCov > 0.05;
       if (isNight) {
-        if (ctx.boxInView(seebadPool[0] - 0.005, seebadPool[1] - 0.006, seebadPool[0] + 0.006, seebadPool[1] + 0.007)) {
+        if (!poolClosedWinter && ctx.boxInView(seebadPool[0] - 0.005, seebadPool[1] - 0.006, seebadPool[0] + 0.006, seebadPool[1] + 0.007)) {
           drawables.push({
             layer: 'landmark',
             sortY: seebadPool[1] * worldH,
