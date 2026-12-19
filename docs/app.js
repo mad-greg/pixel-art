@@ -63,9 +63,11 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       }
     };
 
+    let doneAtMs = null;
     const dismiss = () => {
       if (dismissScheduled) return;
       dismissScheduled = true;
+      doneAtMs = performance.now();
       done = true;
       stage = 'ready';
       percent = 100;
@@ -123,9 +125,14 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         stage = key;
         if (nextLabel) label = nextLabel;
         syncDom();
+        // Lighten the backdrop once only tile streaming is left: the scene is already drawn.
+        if (overlayEl && percent >= 85) overlayEl.classList.add('is-late');
         if (percent >= 100) {
           dismiss();
         }
+      },
+      getDoneAtMs() {
+        return doneAtMs;
       },
       getState() {
         return {
@@ -983,7 +990,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     if (showLoupe) drawLoupe(ov, width, height, tiled, mf);
 
     if (livingInitialized && fixedAnimTime === null) {
-      const tilesSettled = !tileRes.needTiles || (tileRes.tilesLoaded >= tileRes.tilesVisible && tileMgr.getStats().inflight === 0);
+      // Dismiss once the first visible tile pass is drawn over the overview; full
+      // inflight==0 settling could keep the loader up for >5 s over a finished scene.
+      const firstPass = tileRes.tilesVisible > 0 && tileRes.tilesLoaded >= Math.ceil(tileRes.tilesVisible * 0.5);
+      const tilesSettled = !tileRes.needTiles || firstPass || (tileRes.tilesLoaded >= tileRes.tilesVisible && tileMgr.getStats().inflight === 0);
       if (tilesSettled) {
         bootLoader.completeMilestone('tiles', 'Kilchberg Ready');
       }
@@ -2492,18 +2502,38 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   if (btnZoomFit) btnZoomFit.addEventListener('click', () => fitToScreen());
 
   // Auto-hide minimal floating chrome while watching the present (paused when popover open or deterministic ?t=)
+  // Touch / coarse pointers never auto-hide, and nothing hides during the first 15 s
+  // after the boot loader goes, so first-time visitors see the chrome.
   let chromeIdleTimer = null;
+  const coarsePointerQuery = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+  const CHROME_IDLE_MS = 5500;
+  const CHROME_BOOT_GRACE_MS = 15000;
   function wakeChrome() {
     document.body.classList.remove('chrome-idle');
     if (chromeIdleTimer) clearTimeout(chromeIdleTimer);
     if (fixedAnimTime !== null) return;
+    if (coarsePointerQuery && coarsePointerQuery.matches) return;
+    const bootDoneAt = bootLoader.getDoneAtMs();
+    const graceLeft = bootDoneAt === null ? CHROME_BOOT_GRACE_MS : Math.max(0, bootDoneAt + CHROME_BOOT_GRACE_MS - performance.now());
     chromeIdleTimer = setTimeout(() => {
+      if (bootLoader.getDoneAtMs() === null) { wakeChrome(); return; }
       if (!document.body.classList.contains('popover-open')) {
         document.body.classList.add('chrome-idle');
       }
-    }, 5500);
+    }, Math.max(CHROME_IDLE_MS, graceLeft));
   }
   if (fixedAnimTime === null) {
+    // A touch/pen tap on faded chrome only wakes it: swallow that tap's click so an
+    // invisible button isn't triggered, and never let it fall through to the canvas.
+    window.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'mouse' || !document.body.classList.contains('chrome-idle')) return;
+      const hit = ev.target && ev.target.closest ? ev.target.closest('.chrome-auto') : null;
+      if (!hit) return;
+      ev.stopPropagation();
+      const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+    }, { capture: true });
     ['pointermove', 'pointerdown', 'keydown', 'wheel'].forEach((evt) => {
       window.addEventListener(evt, wakeChrome, { passive: true });
     });
@@ -3291,6 +3321,10 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     });
     Promise.all([stage1OverviewP, stage2DayOvP]).finally(() => {
       bootLoader.completeMilestone('overview', 'Loading 16-bit 3D elevation & depth…');
+      // Tile-streaming ceiling counts from overview-ready (loader then closes as soon as living is up)
+      setTimeout(() => {
+        bootLoader.completeMilestone('tiles', 'Kilchberg Ready');
+      }, 2500);
     });
     Promise.resolve(stage2DepthP).finally(() => {
       bootLoader.completeMilestone('depth', 'Building Lake Zurich & surroundings…');

@@ -103,9 +103,14 @@ body[data-mode="night"] .viewport {
   opacity: 1;
   transition: opacity 0.45s ease;
 }
+/* Fade only: keep pointer-events so a tap on faded chrome reaches it (app.js wakes
+   the chrome and swallows that first tap); badge + clock stay faintly visible. */
 body.chrome-idle:not(.popover-open) .chrome-auto {
   opacity: 0;
-  pointer-events: none;
+}
+body.chrome-idle:not(.popover-open) .brand-badge.chrome-auto,
+body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
+  opacity: 0.35;
 }
 
 /* ---- Top-left Kilchberg ZH Coat of Arms Brand Badge ---- */
