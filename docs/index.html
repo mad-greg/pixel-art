@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="de-CH">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -115,7 +115,7 @@
       border: 1px solid #0f1520;
     }
     .boot-led.on {
-      background: #48b8c0;
+      background: #e2b45b;
       box-shadow: 0 0 4px rgba(72, 184, 192, 0.7);
     }
   </style>
@@ -249,7 +249,10 @@
         <div id="clock-scrub-panel" class="clock-scrub-panel hidden" role="group" aria-label="Date, time, weather and timelapse controls">
           <div class="clock-scrub-row">
             <label class="clock-scrub-label" for="clock-date">Date</label>
-            <input id="clock-date" class="clock-date-input" type="date" aria-label="Kilchberg date" />
+            <div class="clock-date-wrap">
+              <span id="clock-date-ch" class="clock-date-ch" aria-hidden="true">--.--.----</span>
+              <input id="clock-date" class="clock-date-input" type="date" lang="de-CH" aria-label="Kilchberg date" />
+            </div>
             <button id="btn-clock-live" class="clock-live-btn" type="button" title="Return to Kilchberg Present (live Europe/Zurich time &amp; weather)">Present</button>
           </div>
           <div class="clock-scrub-row">
@@ -295,6 +298,8 @@
       </div>
 
       <div class="data-attribution viewport-ui chrome-auto" id="data-attribution" role="contentinfo" aria-label="Official public datasets">
+        <button id="data-attr-toggle" class="attr-summary-btn" type="button" aria-expanded="false" title="Show full dataset attribution">© swisstopo · Open-Meteo <span class="attr-info-icon" aria-hidden="true">ⓘ</span></button>
+        <div class="attr-full">
         <span class="attr-label">Data:</span>
         <a href="https://www.swisstopo.admin.ch/en/height-model-swissalti3d" target="_blank" rel="noopener noreferrer">swissALTI3D</a>
         <span class="attr-sep" aria-hidden="true">·</span>
@@ -312,6 +317,7 @@
         <span class="attr-credit">(© <a href="https://www.swisstopo.admin.ch/en" target="_blank" rel="noopener noreferrer">swisstopo</a>)</span>
         <span class="attr-sep" aria-hidden="true">·</span>
         <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+        </div>
       </div>
 
       <div class="zoom-dock viewport-ui chrome-auto" role="group" aria-label="Zoom and sound controls">
