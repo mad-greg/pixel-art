@@ -467,10 +467,6 @@ function evalZvvRouteTrips(spec, rd, stopsM, zurichSecOfDay, dayOfWeek) {
 
   const secOfDay = (((typeof zurichSecOfDay === 'number' && Number.isFinite(zurichSecOfDay)) ? zurichSecOfDay : 0) % 86400 + 86400) % 86400;
   const nightActive = tt.nightActive !== false;
-  // Suspend non-night routes strictly between 00:00 and 05:30
-  if (!nightActive && secOfDay < 5.5 * 3600) {
-    return [];
-  }
 
   const L = rd.length_m;
   const vCruise = Math.max(2.5, (rd.speed_mps || 9.0) * 0.88);
@@ -557,7 +553,15 @@ function evalZvvRouteTrips(spec, rd, stopsM, zurichSecOfDay, dayOfWeek) {
       const m = depMins[mi];
       if (typeof m !== 'number' || !Number.isFinite(m)) continue;
       const depHourFrac = effH + m / 60;
-      if (!nightActive && (depHourFrac < firstHour || depHourFrac >= lastHour)) continue;
+      if (!nightActive) {
+        // Operating window; lastHour > 24 wraps past midnight (24.5 = last departure before 00:30)
+        const inWin = lastHour > 24
+          ? (depHourFrac >= firstHour || depHourFrac < lastHour - 24)
+          : (depHourFrac >= firstHour && depHourFrac < lastHour);
+        if (!inWin) continue;
+      }
+      // Sunday reduced service: keep every other base departure (15 -> 30 min headway)
+      if (dayOfWeek === 0 && tt.sundayHeadwayMin >= 30 && mi < baseMins.length && (mi & 1) === 1) continue;
       const isPeakExtra = mi >= baseMins.length;
       if (isPeakExtra && !isWeekdayRushHour(depHourFrac, dayOfWeek)) continue;
 

@@ -246,6 +246,9 @@ function normalizeDaySec(sec) {
   return r < 0 ? r + DAY_SEC : r;
 }
 
+let _ferrySeason = 'summer';
+const _ALL_HOURS = Object.freeze(Array.from({ length: 24 }, (_, i) => i));
+
 function evalTimetableFerry(v, zurichSecOfDay) {
   const sched = v.stopSched;
   const spSched = v.schedule;
@@ -255,10 +258,14 @@ function evalTimetableFerry(v, zurichSecOfDay) {
   const sec = normalizeDaySec(zurichSecOfDay);
   const firstHour = Number.isFinite(spSched.firstHour) ? spSched.firstHour : 7;
   const lastHour = Number.isFinite(spSched.lastHour) ? spSched.lastHour : 21;
-  const mins = spSched.minutesPastHour;
+  const isWinterTT = _ferrySeason === 'winter' && Array.isArray(spSched.winterMinutesPastHour);
+  const mins = isWinterTT ? spSched.winterMinutesPastHour : spSched.minutesPastHour;
+  const hours = isWinterTT && Array.isArray(spSched.winterActiveHours) ? spSched.winterActiveHours : _ALL_HOURS;
   const dur = sched.activeSec;
 
-  for (let h = firstHour; h <= lastHour; h++) {
+  for (let hi = 0; hi < hours.length; hi++) {
+    const h = hours[hi];
+    if (h < firstHour || h > lastHour) continue;
     for (let mi = 0; mi < mins.length; mi++) {
       const depSec = h * 3600 + mins[mi] * 60;
       let elapsed = sec - depSec;
@@ -1123,6 +1130,7 @@ export function createVesselSim(animData, specs = null) {
     const isLiveMode = !!(clockSnapshot && clockSnapshot.clockMode !== 'deterministic');
     const zurichSec = isLiveMode ? normalizeDaySec(clockSnapshot.zurichSecOfDay) : null;
     const profile = computeLakeLeisureProfile(clockSnapshot, weatherSnapshot, normMode);
+    _ferrySeason = profile.season;
     const profileKey = `${profile.level}|${profile.season}|${profile.sailboats}|${profile.sups}|${profile.skiff ? 1 : 0}|${profile.motorboat ? 1 : 0}`;
     const jumpNonce = isLiveMode ? (clockSnapshot.jumpNonce ?? 0) : null;
     const isRewinding = !!(isLiveMode && clockSnapshot.isRewinding);

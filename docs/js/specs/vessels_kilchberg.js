@@ -29,6 +29,9 @@ export const KILCHBERG_VESSELS = Object.freeze([
       minutesPastHour: Object.freeze([15, 45]),
       firstHour: 7,
       lastHour: 21,
+      // ZSG winter timetable (Nov–Mar): sparse midday Kursschiff calls at Kilchberg (See)/Bendlikon only, none at night
+      winterMinutesPastHour: Object.freeze([20]),
+      winterActiveHours: Object.freeze([11, 13, 15, 16]),
       stops: Object.freeze([
         Object.freeze({
           pierId: 'bendlikon',

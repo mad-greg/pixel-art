@@ -37,7 +37,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       mode: 'clock_minutes',
       minutesPastHour: Object.freeze([17, 47]),
       firstHour: 5,
-      lastHour: 24,
+      lastHour: 25,
     }),
     periodicFallback: Object.freeze({
       mode: 'periodic',
@@ -73,7 +73,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       mode: 'clock_minutes',
       minutesPastHour: Object.freeze([12, 42]),
       firstHour: 5,
-      lastHour: 24,
+      lastHour: 25,
     }),
     periodicFallback: Object.freeze({
       mode: 'periodic',
@@ -109,7 +109,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       mode: 'clock_minutes',
       minutesPastHour: Object.freeze([4, 34]),
       firstHour: 5,
-      lastHour: 24,
+      lastHour: 25,
     }),
     periodicFallback: Object.freeze({
       mode: 'periodic',
@@ -145,7 +145,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
       mode: 'clock_minutes',
       minutesPastHour: Object.freeze([25, 55]),
       firstHour: 5,
-      lastHour: 24,
+      lastHour: 25,
     }),
     periodicFallback: Object.freeze({
       mode: 'periodic',
