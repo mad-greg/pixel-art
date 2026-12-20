@@ -19,14 +19,14 @@
  * Counts are reported under livingCounts (seebadDivers, seebadSwimmers), NEVER simStats.pedestrians.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=18.3';
-import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=18.3';
+import { shadeHex } from '../../render/vehicles.js?v=18.4';
+import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=18.4';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSplashPlume,
   drawWaterRipples,
-} from '../draw.js?v=18.3';
+} from '../draw.js?v=18.4';
 
 const COATS = ['#d9382e', '#2563eb', '#0d9488', '#d97706', '#7c3aed', '#e11d48'];
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
@@ -97,7 +97,10 @@ export function createSeebadPlugin() {
 
       // ── 1. Pool Glow (night, closed in winter #9) OR Pool Lane Swimmers + Umbrellas (day & sunset, weather/season reactive) ──
       const snowCov = (ctx.weather && Number.isFinite(ctx.weather.snowCover)) ? ctx.weather.snowCover : 0;
-      const poolClosedWinter = leisure.season === 'winter' || snowCov > 0.05;
+      // Seebad Kilchberg season runs mid-May to mid-September: closed Oct–Apr (live/manual clocks)
+      const clockMonth = (ctx.clock && ctx.clock.clockMode !== 'deterministic' && Number.isInteger(ctx.clock.month)) ? ctx.clock.month : 0;
+      const offSeasonMonth = clockMonth > 0 && (clockMonth < 5 || clockMonth > 9) && leisure.season !== 'summer';
+      const poolClosedWinter = leisure.season === 'winter' || snowCov > 0.05 || offSeasonMonth;
       if (isNight) {
         if (!poolClosedWinter && ctx.boxInView(seebadPool[0] - 0.005, seebadPool[1] - 0.006, seebadPool[0] + 0.006, seebadPool[1] + 0.007)) {
           drawables.push({
