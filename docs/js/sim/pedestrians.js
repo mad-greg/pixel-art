@@ -1749,6 +1749,15 @@ export function createPedestrianSim(animData) {
   function finalizeResetPresence() {
     refreshRoleDemand(true);
     assignPresenceRanks();
+    // Snowy free time: schoolkids already out are carrying their sleds to/from the Kirchhügel
+    const h0 = getCurrentMinOfDay() / 60;
+    const dow0 = clockSnapshot && Number.isFinite(clockSnapshot.dayOfWeek) ? clockSnapshot.dayOfWeek : 3;
+    const snowNow = !!(weatherSnapshot && weatherSnapshot.condition === 'snow');
+    const schoolLeg0 = dow0 >= 1 && dow0 <= 5 && roleDemand.schoolkid >= 1;
+    for (let i = 0; i < agents.length; i++) {
+      const ag = agents[i];
+      if (ag.role === 'schoolkid') ag.sled = snowNow && !schoolLeg0 && h0 >= 9 && h0 < 17;
+    }
     railSpawnCount.clear();
   }
 

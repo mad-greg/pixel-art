@@ -658,10 +658,11 @@ export function createMunicipalEventsPlugin() {
   let adventGarlands = [];
   let adventTreePos = { u: 0.4655, v: 0.4028, d16: 32914 };
   let marketSlots = [];
+  let marketPos = { u: 0.29934, v: 0.3359, d16: 34125 };
   const MARKET_STALLS = [
-    { du: -0.0030, dv: 0.0004, roof: '#b91c1c' },
-    { du: 0.0026, dv: 0.0006, roof: '#f8fafc' },
-    { du: -0.0004, dv: 0.0024, roof: '#b91c1c' },
+    { du: -0.0016, dv: 0.0003, roof: '#b91c1c' },
+    { du: 0.0015, dv: 0.0004, roof: '#f8fafc' },
+    { du: 0.0000, dv: 0.0013, roof: '#b91c1c' },
   ];
   let matchSpectatorSlots = [];
   let fireworkBarges = [];
@@ -803,16 +804,18 @@ export function createMunicipalEventsPlugin() {
       v: sV + 0.0014,
       d16: (schwelle && schwelle.d16) ? schwelle.d16 : 32914,
     };
-    // Chlausmarkt visitors browsing the stalls around the village tree
+    // Chlausmarkt on the Dorfplatz at the Reformierte Kirche fountain
+    const dorfplatz = poisById.get('poi_fountain_kirche');
+    if (dorfplatz) marketPos = { u: dorfplatz.u, v: dorfplatz.v, d16: dorfplatz.d16 || 34125 };
     const mRng = mulberry32(hashString('kilchberg_chlausmarkt_v18_4'));
     marketSlots = [];
     for (let i = 0; i < 16; i++) {
       const st = MARKET_STALLS[i % MARKET_STALLS.length];
       const ang = mRng() * Math.PI * 2;
       marketSlots.push({
-        u: adventTreePos.u + st.du * 0.8 + Math.cos(ang) * (0.0008 + mRng() * 0.0016),
-        v: adventTreePos.v + st.dv * 0.8 + Math.sin(ang) * (0.0006 + mRng() * 0.0012) + 0.0006,
-        d16: adventTreePos.d16,
+        u: marketPos.u + st.du + Math.cos(ang) * (0.0004 + mRng() * 0.0008),
+        v: marketPos.v + st.dv + 0.0005 + Math.sin(ang) * (0.0003 + mRng() * 0.0006),
+        d16: marketPos.d16,
         coat: TOURIST_COATS[Math.floor(mRng() * TOURIST_COATS.length)],
         pants: TOURIST_PANTS[Math.floor(mRng() * TOURIST_PANTS.length)],
         hair: TOURIST_HAIRS[Math.floor(mRng() * TOURIST_HAIRS.length)],
@@ -1589,8 +1592,8 @@ export function createMunicipalEventsPlugin() {
       // E0. CHLAUSMARKT: wooden stalls with warm glow + browsing crowd (ground_y, depth-masked)
       // ---------------------------------------------------------------------
       if (ev.chlausmarkt && marketSlots.length > 0) {
-        const mu = adventTreePos.u;
-        const mv = adventTreePos.v;
+        const mu = marketPos.u;
+        const mv = marketPos.v;
         if (typeof ctx.boxInView !== 'function' || ctx.boxInView(mu - 0.008, mv - 0.008, mu + 0.008, mv + 0.008)) {
           const glowMul = isNight ? 1.0 : (mode === 'sunset' ? 0.75 : 0.35);
           for (let si = 0; si < MARKET_STALLS.length; si++) {
@@ -1605,7 +1608,7 @@ export function createMunicipalEventsPlugin() {
               wx: su * worldW,
               wy: swy,
               bounds: stallBounds,
-              d16: adventTreePos.d16,
+              d16: marketPos.d16,
               extraVertPx: 4.0,
               draw(targetCtx) {
                 const cx = ctx.toX(su);
