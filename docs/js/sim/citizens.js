@@ -19,8 +19,8 @@
  *   - Viewport frustum culling before depth evaluation and drawable creation.
  */
 
-import { createMultimodalRouter, evalRouteAtFrac } from './router.js?v=18.4';
-import { uvToMeters, metersToUv } from './spatial.js?v=18.4';
+import { createMultimodalRouter, evalRouteAtFrac } from './router.js?v=18.5';
+import { uvToMeters, metersToUv } from './spatial.js?v=18.5';
 
 const STATE_INDOOR = 0;
 const STATE_OFFMAP = 1;
@@ -1494,9 +1494,12 @@ export function createCitizenSim(opts = {}) {
         d16 = depthMgr.guardGroundWalkerD16(u, v, d16, false);
       }
 
-      const hasDog = !!(app.dog && (st.activity === 'dog_walk' || st.activity === 'promenade_walk'));
+      const hasDog = !!(app.dog && (st.activity === 'dog_walk' || st.activity === 'promenade_walk' || st.activity === 'evening_walk' || st.activity === 'park'));
       const isSchoolkid = c.ageGroup === 'child' || c.archetype === 'primarschule' || c.archetype === 'kindergarten';
       const isJogger = st.activity === 'sports' && st.state === 'sports_active';
+      const vestCol = (isSchoolkid && st.activity === 'commute_school')
+        ? ((h & 1) ? '#facc15' : '#fb923c')
+        : null;
 
       out.push({
         type: 'citizen',
@@ -1522,6 +1525,7 @@ export function createCitizenSim(opts = {}) {
         pantsCol: app.pants || '#243040',
         hairCol: app.hair || '#3a3430',
         bagCol: app.bag || null,
+        vestCol,
         hatCol: app.hat || null,
         hasDog,
         dogCol: app.dog || '#9c6b3b',

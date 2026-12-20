@@ -14,8 +14,8 @@
  *  - Diurnal density curve (night < sunset < day) & zoom-independent simStats telemetry
  */
 
-import { createRng, hashString } from './rng.js?v=18.4';
-import { metersToUv, uvToMeters } from './spatial.js?v=18.4';
+import { createRng, hashString } from './rng.js?v=18.5';
+import { metersToUv, uvToMeters } from './spatial.js?v=18.5';
 import {
   evalBusScheduleState,
   evalShipState,
@@ -23,9 +23,9 @@ import {
   formatRoadName,
   getDiurnalProfile,
   samplePathAt,
-} from './schedule.js?v=18.4';
-import { shadeHex } from '../render/vehicles.js?v=18.4';
-import { drawMiniPersonV2 } from '../living/draw.js?v=18.4';
+} from './schedule.js?v=18.5';
+import { shadeHex } from '../render/vehicles.js?v=18.5';
+import { drawMiniPersonV2 } from '../living/draw.js?v=18.5';
 
 export const PED_FIXED_DT = 0.05;
 const MAX_SIM_TIME = 1e9;
@@ -197,7 +197,20 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
     canvasH,
   };
 
-  // Walking couple: draw back partner first for clean depth ordering
+  const drawLeuchtweste = (cx, cy, sc) => {
+    if (!item.vestCol) return;
+    const p = Math.max(0.75, sc);
+    const vw = Math.max(2, Math.round(2.3 * p));
+    const vh = Math.max(2, Math.round(2.1 * p));
+    const vx = Math.round(cx - vw * 0.5);
+    const vy = Math.round(cy - 4.3 * p);
+    targetCtx.fillStyle = shadeHex(item.vestCol, 1.05, mode);
+    targetCtx.fillRect(vx, vy, vw, vh);
+    targetCtx.fillStyle = '#f8fafc';
+    targetCtx.fillRect(vx, vy + Math.max(1, Math.floor(vh * 0.55)), vw, 1);
+  };
+
+  // Walking couple or schoolkid pair: draw back partner first for clean depth ordering
   if (item.partnerCoat) {
     const latX = -uy * 2.5 * px;
     const latY = ux * 1.45 * px;
@@ -209,7 +222,7 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
       hairCol: item.partnerHair || item.hairCol,
       isNight,
       phase: isChatting ? (tSec * 2.2 + (idHash % 7) + 1.1) : (item.stridePhase + 0.35),
-      bagCol: null,
+      bagCol: item.role === 'schoolkid' ? SCHOOL_BAGS[(idHash + 2) % SCHOOL_BAGS.length] : null,
       scarfCol: (idHash % 3 === 0) ? shadeHex('#f59e0b', 1.0, mode) : null,
       isChatting,
       facing,
@@ -218,10 +231,14 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
     };
     if (latY < 0) {
       drawMiniPersonV2(targetCtx, pSx, pSy, sBase * 0.96, partnerOpts);
+      drawLeuchtweste(pSx, pSy, sBase * 0.96);
       drawMiniPersonV2(targetCtx, sx, sy, sBase, baseOpts);
+      drawLeuchtweste(sx, sy, sBase);
     } else {
       drawMiniPersonV2(targetCtx, sx, sy, sBase, baseOpts);
+      drawLeuchtweste(sx, sy, sBase);
       drawMiniPersonV2(targetCtx, pSx, pSy, sBase * 0.96, partnerOpts);
+      drawLeuchtweste(pSx, pSy, sBase * 0.96);
     }
     return;
   }
@@ -244,6 +261,7 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
 
   // Primary person
   drawMiniPersonV2(targetCtx, sx, sy, sBase, baseOpts);
+  drawLeuchtweste(sx, sy, sBase);
 
   // Crisp 2px pixel-art scarf accent at neck height when explicitly requested at lower zoom
   if (item.scarfCol && scarfCol && px < 0.95) {
@@ -251,38 +269,43 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
     targetCtx.fillRect(Math.round(sx - 1), Math.round(sy - 4.5 * px), 2, 1);
   }
 
-  // Dog walker: subtle leash + expressive trotting dog with wagging tail ahead
+  // Dog walker: taut leash + animated tiny pixel dog trotting 2.5–3m ahead with sniff sway & wagging tail
   if (item.hasDog) {
-    const dogX = sx + ux * 3.2 * px;
-    const dogY = sy + uy * 2.0 * px;
-    const trot = Math.abs(Math.sin(item.stridePhase * 1.5)) * 0.7 * px;
-    const tailWag = Math.sin(item.stridePhase * 3.2 + tSec * 2.0) * 0.85 * px;
-    targetCtx.strokeStyle = isNight ? 'rgba(180,192,210,0.45)' : 'rgba(60,52,44,0.55)';
-    targetCtx.lineWidth = Math.max(0.7, 0.65 * px);
+    const sniff = Math.sin(tSec * 2.6 + (idHash % 13)) * 0.75 * px;
+    const sniffDip = Math.sin(tSec * 3.4 + (idHash % 11)) > 0.55 ? 0.45 * px : 0;
+    const dogX = sx + ux * 4.1 * px - uy * sniff;
+    const dogY = sy + uy * 2.5 * px + ux * sniff * 0.58;
+    const trot = Math.abs(Math.sin(item.stridePhase * 1.6)) * 0.75 * px;
+    const tailWag = Math.sin(item.stridePhase * 3.4 + tSec * 2.8) * 0.95 * px;
+    targetCtx.strokeStyle = isNight ? 'rgba(203,213,225,0.58)' : 'rgba(68,54,42,0.68)';
+    targetCtx.lineWidth = Math.max(0.75, 0.68 * px);
     targetCtx.beginPath();
     targetCtx.moveTo(sx + ux * 0.8 * px, sy - 2.6 * px);
-    targetCtx.lineTo(dogX, dogY - 1.1 * px);
+    targetCtx.lineTo(dogX - ux * 0.3 * px, dogY - 1.3 * px);
     targetCtx.stroke();
 
-    const dogCol = shadeHex(item.dogCol || '#9c6b3b', 1.0, mode);
-    const dogShade = shadeHex(item.dogCol || '#9c6b3b', 0.76, mode);
-    targetCtx.fillStyle = isNight ? 'rgba(6,10,20,0.38)' : 'rgba(18,24,32,0.24)';
+    const dogCol = shadeHex(item.dogCol || '#9c6b3b', 1.05, mode);
+    const dogShade = shadeHex(item.dogCol || '#9c6b3b', 0.74, mode);
+    targetCtx.fillStyle = isNight ? 'rgba(6,10,20,0.40)' : 'rgba(18,24,32,0.26)';
     targetCtx.beginPath();
-    targetCtx.ellipse(dogX, dogY + 0.4 * px, Math.max(1.2, 1.3 * px), Math.max(0.6, 0.55 * px), 0, 0, Math.PI * 2);
+    targetCtx.ellipse(dogX, dogY + 0.45 * px, Math.max(1.4, 1.55 * px), Math.max(0.65, 0.62 * px), 0, 0, Math.PI * 2);
     targetCtx.fill();
-    // Legs
+    // Trotting legs
     targetCtx.fillStyle = dogShade;
-    const legStep = Math.round(Math.sin(item.stridePhase * 1.5) * 0.45 * px);
-    targetCtx.fillRect(Math.round(dogX - 0.8 * px + legStep), Math.round(dogY - 0.6 * px), Math.max(1, Math.round(0.55 * px)), Math.max(1, Math.round(0.8 * px)));
-    targetCtx.fillRect(Math.round(dogX + 0.4 * px - legStep), Math.round(dogY - 0.6 * px), Math.max(1, Math.round(0.55 * px)), Math.max(1, Math.round(0.8 * px)));
-    // Body, head, ear & wagging tail
+    const legStep = Math.round(Math.sin(item.stridePhase * 1.6) * 0.55 * px);
+    targetCtx.fillRect(Math.round(dogX - 0.95 * px + legStep), Math.round(dogY - 0.7 * px), Math.max(1, Math.round(0.6 * px)), Math.max(1, Math.round(0.95 * px)));
+    targetCtx.fillRect(Math.round(dogX + 0.45 * px - legStep), Math.round(dogY - 0.7 * px), Math.max(1, Math.round(0.6 * px)), Math.max(1, Math.round(0.95 * px)));
+    // Body, sniffing head, red collar pixel, perky ear & wagging tail
     targetCtx.fillStyle = dogCol;
-    targetCtx.fillRect(Math.round(dogX - 1.15 * px), Math.round(dogY - 1.5 * px - trot), Math.max(2, Math.round(2.4 * px)), Math.max(1.2, Math.round(1.3 * px)));
-    targetCtx.fillRect(Math.round(dogX + ux * 1.05 * px - 0.5 * px), Math.round(dogY - 2.15 * px - trot), Math.max(1, Math.round(1.05 * px)), Math.max(1, Math.round(1.05 * px)));
+    targetCtx.fillRect(Math.round(dogX - 1.3 * px), Math.round(dogY - 1.65 * px - trot), Math.max(2, Math.round(2.7 * px)), Math.max(1.3, Math.round(1.45 * px)));
+    targetCtx.fillStyle = '#dc2626';
+    targetCtx.fillRect(Math.round(dogX + ux * 0.65 * px - 0.3 * px), Math.round(dogY - 1.65 * px - trot), Math.max(1, Math.round(0.6 * px)), Math.max(1, Math.round(1.1 * px)));
+    targetCtx.fillStyle = dogCol;
+    targetCtx.fillRect(Math.round(dogX + ux * 1.15 * px - 0.55 * px), Math.round(dogY - 2.25 * px - trot + sniffDip), Math.max(1, Math.round(1.2 * px)), Math.max(1, Math.round(1.15 * px)));
     targetCtx.fillStyle = dogShade;
-    targetCtx.fillRect(Math.round(dogX + ux * 0.75 * px - 0.3 * px), Math.round(dogY - 2.3 * px - trot), Math.max(1, Math.round(0.55 * px)), Math.max(1, Math.round(0.6 * px)));
+    targetCtx.fillRect(Math.round(dogX + ux * 0.85 * px - 0.3 * px), Math.round(dogY - 2.55 * px - trot + sniffDip), Math.max(1, Math.round(0.6 * px)), Math.max(1, Math.round(0.65 * px)));
     targetCtx.fillStyle = dogCol;
-    targetCtx.fillRect(Math.round(dogX - ux * 1.3 * px), Math.round(dogY - 2.0 * px - trot + tailWag * 0.5), Math.max(1, Math.round(0.85 * px)), Math.max(1, Math.round(0.8 * px)));
+    targetCtx.fillRect(Math.round(dogX - ux * 1.45 * px), Math.round(dogY - 2.15 * px - trot + tailWag * 0.55), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.9 * px)));
   }
 
   // Parent with stroller: detailed canopy + chassis + wheels pushed ahead
@@ -354,10 +377,10 @@ export function computeAmbientDemand(minOfDay, dayOfWeek, condition, season, mon
   // Pier: ZSG Kursschiff; winter only sparse midday calls
   out.pier_pax = winter ? (inWin(h, 10.8, 17.2) ? 0.35 : 0) : (inWin(h, 7, 21.5) ? 1 : 0);
 
-  // Lindt Home of Chocolate: open daily 10–18, Advent/December weekends busiest
-  let lindt = inWin(h, 9.75, 18.25) ? 0.7 : 0;
+  // Lindt Home of Chocolate: open daily 10–18 ("chocolate pilgrims" between Bendlikon pier / Bahnhof & Lindt)
+  let lindt = inWin(h, 9.75, 18.25) ? 0.85 : 0;
   if (lindt > 0 && (sat || sun)) lindt = 1;
-  if (lindt > 0 && month === 12) lindt = Math.min(1, lindt + 0.2);
+  if (lindt > 0 && month === 12) lindt = Math.min(1, lindt + 0.15);
   out.lindt_visitor = lindt;
 
   // Generic street activity
@@ -365,9 +388,9 @@ export function computeAmbientDemand(minOfDay, dayOfWeek, condition, season, mon
   if (morningPeak || eveningPeak || inWin(h, 11.5, 13.5)) street = Math.max(street, 0.95);
   out.crosswalk_commuter = street;
 
-  // Dog walkers: 06:30–08:00 and 18:00–20:00 peaks
-  let dog = deadNight ? 0 : (lateEve ? 0.15 : 0.35);
-  if (inWin(h, 6.5, 8.0) || inWin(h, 18, 20)) dog = 1;
+  // Dog walkers: 06:45–08:30 and 17:15–19:30 peaks on lakeside parks & ridge paths
+  let dog = deadNight ? 0 : (lateEve ? 0.15 : 0.55);
+  if (inWin(h, 6.75, 8.5) || inWin(h, 17.25, 19.5)) dog = 1;
   if (inWin(h, 21.5, 22.5)) dog = 0.45;
   out.dog_walker = dog;
 
@@ -658,13 +681,13 @@ export function createPedestrianSim(animData) {
     .filter((id) => fpNodes.has(id));
   const SLED_POIS = ['poi_kirche', 'poi_navillepark', 'poi_sulzergut', 'poi_fountain_kirche']
     .filter((id) => fpNodes.has(id));
-  const DOG_POIS = ['poi_morfanlage', 'poi_bendlikon_pier', 'poi_bus_bendlikon', 'poi_lindt_plaza', 'poi_gemeindehaus', 'poi_sanatorium', 'poi_schulhaus_brunnenmoos', 'poi_kirche']
+  const DOG_POIS = ['poi_navillepark', 'poi_morfanlage', 'poi_sulzergut', 'poi_bendlikon_pier', 'poi_kirche', 'poi_sanatorium', 'poi_schulhaus_brunnenmoos', 'poi_gemeindehaus']
     .filter((id) => fpNodes.has(id));
   const BAHNHOF_APPROACH_POIS = ['poi_bus_bendlikon', 'poi_bendlikon_pier', 'poi_schulhaus_dorf', 'poi_bus_schwelle']
     .filter((id) => fpNodes.has(id));
-  const PIER_APPROACH_POIS = ['poi_bahnhof', 'poi_bus_bendlikon', 'poi_morfanlage']
+  const PIER_APPROACH_POIS = ['poi_bahnhof', 'poi_bus_bendlikon', 'poi_morfanlage', 'poi_lindt_plaza']
     .filter((id) => fpNodes.has(id));
-  const LINDT_APPROACH_POIS = ['poi_bus_lindt', 'poi_bus_bendlikon', 'poi_seebad']
+  const LINDT_APPROACH_POIS = ['poi_bendlikon_pier', 'poi_bahnhof', 'poi_bus_lindt', 'poi_bus_bendlikon', 'poi_seebad', 'poi_navillepark']
     .filter((id) => fpNodes.has(id));
 
   // Simulation state
@@ -689,10 +712,17 @@ export function createPedestrianSim(animData) {
   const _vehQueryBuf = [];
   let weatherSnapshot = null;
   let railPlatformStates = null;
+  let busRouteSpecs = null;
   const roleDemand = {};
   for (let i = 0; i < AMBIENT_ROLES.length; i++) roleDemand[AMBIENT_ROLES[i]] = 1;
   let demandMinKey = -1;
   const railSpawnCount = new Map();
+  const busStopSpawnCount = new Map();
+  const busEtaByPoi = new Map();
+  const roadByIdLocal = new Map();
+  for (let ri = 0; ri < roads.length; ri++) {
+    if (roads[ri] && roads[ri].id) roadByIdLocal.set(roads[ri].id, roads[ri]);
+  }
 
   function refreshRoleDemand(force) {
     const minOfDay = getCurrentMinOfDay();
@@ -1759,6 +1789,7 @@ export function createPedestrianSim(animData) {
       if (ag.role === 'schoolkid') ag.sled = snowNow && !schoolLeg0 && h0 >= 9 && h0 < 17;
     }
     railSpawnCount.clear();
+    busStopSpawnCount.clear();
   }
 
   function buildTransitContext(tSec, transitSnapshot) {
@@ -1839,6 +1870,7 @@ export function createPedestrianSim(animData) {
       const poiId = stopKeyToPoi.get(key);
       if (poiId) dwellingBusPois.add(poiId);
     }
+    spawnBusStopCrowd(tCtx, dwellingBusPois);
 
     // Trigger alighting wave when an SBB train opens doors at Bahnhof Kilchberg
     for (const [trId, trSt] of trainStateById.entries()) {
@@ -1893,28 +1925,41 @@ export function createPedestrianSim(animData) {
       prevShipDocked = false;
     }
 
-    // Trigger alighting wave when a ZVV bus dwells at a stop
+    // Trigger alighting wave (1–3 passengers) when a ZVV bus dwells at a stop
     for (const poiId of dwellingBusPois) {
       if (!prevStopDwelling.get(poiId)) {
         prevStopDwelling.set(poiId, true);
         const geo = poiCurbGeo.get(poiId);
         if (geo) {
+          const hNow = getCurrentMinOfDay() / 60;
+          const isMajor = poiId === 'poi_bus_lindt' || poiId === 'poi_bus_bendlikon'
+            || poiId === 'poi_bus_gemeindehaus' || poiId === 'poi_bus_schwelle';
+          const isBusy = (poiId === 'poi_bus_lindt' && hNow >= 9.8 && hNow < 18.2)
+            || (hNow >= 6.8 && hNow < 8.8) || (hNow >= 16.5 && hNow < 19.0);
+          const maxAlight = Math.max(1, Math.min(3, Math.round((isMajor ? (isBusy ? 3 : 2) : 1.5) * Math.max(0.4, roleDemand.bus_rider))));
+          let alighted = 0;
           for (const ag of agents) {
+            if (alighted >= maxAlight) break;
             if (
               ag.role === 'bus_rider'
               && ag.state === 'in_transit'
-              && (simTime - (ag.transitStartT ?? -100)) >= MIN_BUS_TRANSIT_SEC
+              && isAgentWanted(ag)
+              && (simTime - (ag.transitStartT ?? -100)) >= 5.0
             ) {
               ag.state = 'alighting';
-              ag.stateTimer = 0.85;
+              ag.stateTimer = 0.85 + alighted * 0.22;
               ag.targetStopPoiId = poiId;
               const lat = (geo.isMain ? 5.2 : 4.2) * resFactor;
-              ag.u = clamp(geo.u + (geo.rx * lat) / masterW, 0.002, 0.998);
-              ag.v = clamp(geo.v + (geo.ry * lat) / masterH, 0.002, 0.998);
+              const along = (alighted - 0.8) * 2.8 * resFactor;
+              ag.u = clamp(geo.u + (geo.rx * lat + geo.tx * along) / masterW, 0.002, 0.998);
+              ag.v = clamp(geo.v + (geo.ry * lat + geo.ty * along) / masterH, 0.002, 0.998);
+              ag.prevU = ag.u;
+              ag.prevV = ag.v;
+              ag.prevState = 'alighting';
               ag.d16 = geo.d16;
               ag.tx = geo.tx; ag.ty = geo.ty;
               ag.tripLabel = `${geo.routeLabel} Alighting · ${geo.stopName}`;
-              break;
+              alighted++;
             }
           }
         }
@@ -2601,6 +2646,142 @@ export function createPedestrianSim(animData) {
     }
   }
 
+  /**
+   * Gather 2–6 waiting passengers at active ZVV bus stops (Kirche/Schwelle,
+   * Gemeindehaus, Bendlikon/Bahnhof, Lindt & Sprüngli, etc.) 1–3 min before
+   * Bus 161/165/162/163 arrives; they board & fade out when the bus dwells.
+   */
+  function spawnBusStopCrowd(tCtx, dwellingBusPois) {
+    if (!clockSnapshot || clockSnapshot.clockMode === 'deterministic') return;
+    const demand = roleDemand.bus_rider;
+    if (!(demand > 0.05)) return;
+
+    busEtaByPoi.clear();
+    if (tCtx && Array.isArray(tCtx.buses)) {
+      for (let bi = 0; bi < tCtx.buses.length; bi++) {
+        const b = tCtx.buses[bi];
+        const rd = b && roadByIdLocal.get(b.roadId);
+        if (!rd || !Array.isArray(rd.stops)) continue;
+        const L = rd.length_m || 1200;
+        const vCruise = Math.max(3.0, (rd.speed_mps || 9.0) * 0.85);
+        for (let si = 0; si < rd.stops.length; si++) {
+          const dFrac = rd.stops[si] - (b.frac || 0);
+          if (dFrac > 0.002) {
+            const eta = (dFrac * L) / vCruise;
+            const poiId = stopKeyToPoi.get(`${rd.id}:${si}`);
+            if (poiId && eta < (busEtaByPoi.get(poiId) ?? Infinity)) {
+              busEtaByPoi.set(poiId, eta);
+            }
+          }
+        }
+      }
+    }
+    if (Array.isArray(busRouteSpecs) && Number.isFinite(clockSnapshot.zurichSecOfDay)) {
+      const secOfDay = ((clockSnapshot.zurichSecOfDay % 86400) + 86400) % 86400;
+      const curH = Math.floor(secOfDay / 3600);
+      const dow = Number.isInteger(clockSnapshot.dayOfWeek) ? clockSnapshot.dayOfWeek : 3;
+      const isWeekday = dow >= 1 && dow <= 5;
+      for (let ri = 0; ri < busRouteSpecs.length; ri++) {
+        const spec = busRouteSpecs[ri];
+        const tt = spec && spec.timetable;
+        const seg0 = spec && Array.isArray(spec.corridorSegments) && spec.corridorSegments[0];
+        const rd = seg0 && roadByIdLocal.get(seg0.roadId);
+        if (!tt || !rd || !Array.isArray(tt.minutesPastHour) || !Array.isArray(spec.stops)) continue;
+        const L = rd.length_m || 1200;
+        const vCruise = Math.max(2.5, (rd.speed_mps || 9.0) * 0.88);
+        const firstH = typeof tt.firstHour === 'number' ? tt.firstHour : 6;
+        const lastH = typeof tt.lastHour === 'number' ? tt.lastHour : 24.5;
+        for (let dh = 0; dh <= 1; dh++) {
+          const candH = curH + dh;
+          const effH = ((candH % 24) + 24) % 24;
+          const baseMins = tt.minutesPastHour;
+          const extras = (isWeekday && Array.isArray(tt.peakExtraMinutes)) ? tt.peakExtraMinutes : null;
+          const totalLen = baseMins.length + (extras ? extras.length : 0);
+          for (let mi = 0; mi < totalLen; mi++) {
+            const isExtra = mi >= baseMins.length;
+            const m = isExtra ? extras[mi - baseMins.length] : baseMins[mi];
+            const depHFrac = effH + m / 60;
+            const inWinH = lastH > 24 ? (depHFrac >= firstH || depHFrac < lastH - 24) : (depHFrac >= firstH && depHFrac < lastH);
+            if (!inWinH) continue;
+            if (!isExtra && dow === 0 && tt.sundayHeadwayMin >= 30 && (mi & 1) === 1) continue;
+            if (isExtra && !((depHFrac >= 6.5 && depHFrac < 9.0) || (depHFrac >= 16.5 && depHFrac < 19.0))) continue;
+            const depSec = candH * 3600 + m * 60;
+            let accDwell = 0;
+            for (let si = 0; si < spec.stops.length; si++) {
+              const st = spec.stops[si];
+              const arrSec = depSec + ((st.frac || 0) * L) / vCruise + accDwell;
+              accDwell += st.dwellSec || 5.0;
+              const until = arrSec - secOfDay;
+              if (until > 0 && until <= 185 && st.poiId && poiCurbGeo.has(st.poiId)) {
+                if (until < (busEtaByPoi.get(st.poiId) ?? Infinity)) {
+                  busEtaByPoi.set(st.poiId, until);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const hNow = getCurrentMinOfDay() / 60;
+    for (let pi = 0; pi < activeBusPoiIds.length; pi++) {
+      const poiId = activeBusPoiIds[pi];
+      if (dwellingBusPois.has(poiId)) continue;
+      const until = busEtaByPoi.get(poiId);
+      if (!(until > 0 && until <= 170)) {
+        busStopSpawnCount.set(poiId, 0);
+        continue;
+      }
+      const isKeyStop = poiId === 'poi_bus_schwelle' || poiId === 'poi_bus_gemeindehaus'
+        || poiId === 'poi_bus_bendlikon' || poiId === 'poi_bus_lindt';
+      const lindtPeak = poiId === 'poi_bus_lindt' && hNow >= 10 && hNow < 18.2;
+      const baseTarget = isKeyStop ? (lindtPeak ? 5 : 4) : 2;
+      const cap = Math.max(2, Math.min(6, Math.round(baseTarget * demand)));
+
+      let waitingNow = 0;
+      for (let i = 0; i < agents.length; i++) {
+        const ag = agents[i];
+        if (ag.role === 'bus_rider' && ag.state === 'queue_bus' && ag.targetStopPoiId === poiId && isAgentWanted(ag)) {
+          waitingNow++;
+        }
+      }
+      const spawned = busStopSpawnCount.get(poiId) || 0;
+      if (waitingNow >= cap || spawned >= cap) continue;
+      if (until > 170 - spawned * (135 / Math.max(1, cap))) continue;
+
+      let picked = null;
+      for (let i = 0; i < agents.length; i++) {
+        const ag = agents[i];
+        if (ag.role === 'bus_rider' && ag.state === 'in_transit' && isAgentWanted(ag) && (simTime - (ag.transitStartT ?? -100)) > 4.0) {
+          picked = ag;
+          break;
+        }
+      }
+      busStopSpawnCount.set(poiId, spawned + 1);
+      if (!picked) continue;
+      const geo = poiCurbGeo.get(poiId);
+      if (!geo) continue;
+      const slot = waitingNow;
+      const along = ((slot % 5) - 2) * 3.1 * resFactor;
+      const lat = ((geo.isMain ? 6.0 : 4.9) + (slot >= 3 ? 1.4 : 0)) * resFactor;
+      picked.state = 'queue_bus';
+      picked.targetStopPoiId = poiId;
+      picked.stopSlot = slot;
+      picked.u = clamp(geo.u + (geo.rx * lat + geo.tx * along) / masterW, 0.002, 0.998);
+      picked.v = clamp(geo.v + (geo.ry * lat + geo.ty * along) / masterH, 0.002, 0.998);
+      picked.prevU = picked.u;
+      picked.prevV = picked.v;
+      picked.prevState = 'queue_bus';
+      picked.d16 = geo.d16;
+      picked.tx = geo.tx;
+      picked.ty = geo.ty;
+      picked.presence = 0;
+      picked.originName = geo.stopName;
+      picked.destName = `${geo.routeLabel} Corridor`;
+      picked.tripLabel = `Waiting · ${geo.routeLabel} (${geo.stopName})`;
+    }
+  }
+
   function updateToTime(tSec, mode = 'day', transitSnapshot = null, liveMode = false) {
     const safeT = Number.isFinite(tSec) ? Math.max(0, Math.min(MAX_SIM_TIME, tSec)) : 0;
     const normMode = normModeName(mode);
@@ -2700,6 +2881,13 @@ export function createPedestrianSim(animData) {
     const wCond = weatherSnapshot ? weatherSnapshot.condition : null;
     const isRain = wCond === 'rain';
     const isSnowW = wCond === 'snow';
+    const curMin = getCurrentMinOfDay();
+    const curH = curMin / 60;
+    const curDow = clockSnapshot && Number.isFinite(clockSnapshot.dayOfWeek) ? clockSnapshot.dayOfWeek : 3;
+    const isSchulweg = clockSnapshot && clockSnapshot.clockMode !== 'deterministic'
+      && curDow >= 1 && curDow <= 5
+      && ((curH >= 7.65 && curH < 8.22) || (curH >= 11.80 && curH < 12.22)
+        || (curDow !== 3 && curH >= 13.25 && curH < 13.72) || (curH >= 15.45 && curH < 16.20));
     const out = [];
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
@@ -2727,11 +2915,20 @@ export function createPedestrianSim(animData) {
       if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
         d16 = depthMgr.guardGroundWalkerD16(u, v, d16, !!ag.onElevatedDeck);
       }
-      const wide = ag.hasDog || ag.hasStroller || !!ag.partnerCoat;
+      const isSchoolPair = ag.role === 'schoolkid' && isSchulweg && (((ag.seedOffset * 10) | 0) % 3 !== 0);
+      const effPartnerCoat = ag.partnerCoat || (isSchoolPair ? COAT_PALETTE[((ag.seedOffset * 10) | 0) % COAT_PALETTE.length] : null);
+      const effPartnerHair = ag.partnerHair || (isSchoolPair ? HAIR_PALETTE[((ag.seedOffset * 10) | 0) % HAIR_PALETTE.length] : null);
+      const vestCol = (ag.role === 'schoolkid' && isSchulweg)
+        ? ((((ag.seedOffset * 10) | 0) & 1) ? '#facc15' : '#fb923c')
+        : null;
+      const boardAlpha = ag.state === 'boarding'
+        ? Math.min(ag.presence, clamp((ag.stateTimer || 0) / 0.65, 0, 1))
+        : ag.presence;
+      const wide = ag.hasDog || ag.hasStroller || !!effPartnerCoat;
       out.push({
         type: 'ped_sim',
         id: ag.id,
-        alpha: ag.presence,
+        alpha: boardAlpha,
         role: ag.role,
         state: ag.state,
         pos: { wx, wy, tx: ag.tx, ty: ag.ty, d16 },
@@ -2744,6 +2941,7 @@ export function createPedestrianSim(animData) {
         pantsCol: ag.pantsCol,
         hairCol: ag.hairCol,
         bagCol: ag.bagCol,
+        vestCol,
         hatCol: ag.hatCol || (isSnowW && ((ag.seedOffset * 100) | 0) % 3 === 0 ? '#7f1d1d' : null),
         scarfCol: isSnowW && ((ag.seedOffset * 100) | 0) % 2 === 0 ? WINTER_SCARVES[((ag.seedOffset * 10) | 0) % WINTER_SCARVES.length] : null,
         umbrellaCol: (isRain || (isSnowW && ag.role !== 'schoolkid')) && ag.role !== 'jogger' && ((ag.seedOffset * 100) | 0) % 5 < (isRain ? 3 : 1)
@@ -2752,8 +2950,8 @@ export function createPedestrianSim(animData) {
         hasDog: ag.hasDog,
         dogCol: ag.dogCol,
         hasStroller: ag.hasStroller,
-        partnerCoat: ag.partnerCoat,
-        partnerHair: ag.partnerHair,
+        partnerCoat: effPartnerCoat,
+        partnerHair: effPartnerHair,
         stridePhase,
         tripLabel: ag.tripLabel,
         originName: ag.originName,
@@ -2882,6 +3080,10 @@ export function createPedestrianSim(animData) {
     railPlatformStates = states || null;
   }
 
+  function setBusRouteSpecs(specs) {
+    busRouteSpecs = Array.isArray(specs) ? specs : null;
+  }
+
   function getRoleDemand() {
     return Object.assign({}, roleDemand);
   }
@@ -2903,6 +3105,7 @@ export function createPedestrianSim(animData) {
     setExtraPedestrianPositions,
     setWeatherSnapshot,
     setRailPlatformStates,
+    setBusRouteSpecs,
     getRoleDemand,
   };
 }

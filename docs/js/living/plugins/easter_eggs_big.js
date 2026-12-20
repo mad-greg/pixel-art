@@ -17,10 +17,10 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=18.4';
-import { shadeHex } from '../../render/vehicles.js?v=18.4';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=18.4';
-import { samplePathAt } from '../../sim/schedule.js?v=18.4';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=18.5';
+import { shadeHex } from '../../render/vehicles.js?v=18.5';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=18.5';
+import { samplePathAt } from '../../sim/schedule.js?v=18.5';
 
 const DAY_SEC = 86400;
 
@@ -73,6 +73,14 @@ const SNOWBALL_SCHOOLYARDS = [
   { id: 'dorfstrasse', name: 'Schulhaus Dorfstrasse', u: 0.4980, v: 0.4726, elevM: 468 },
   { id: 'brunnenmoos', name: 'Schulhaus Brunnenmoos', u: 0.3688, v: 0.3865, elevM: 486 },
   { id: 'alte_landstrasse', name: 'Schulhaus Alte Landstrasse', u: 0.5492, v: 0.3668, elevM: 472 },
+];
+
+// Dry-weather Znünipause (09:50–10:15) & afternoon pre-class (13:15–13:35) tag/play courtyards (100% !isOcc paved)
+const RECESS_PLAY_COURTYARDS = [
+  { id: 'alte_landstr_upper', name: 'Schulhaus Alte Landstrasse · Pausenhof', u: 0.5492, v: 0.3668, elevM: 472, nKids: 5 },
+  { id: 'alte_landstr_front', name: 'Schulhaus Alte Landstrasse · Vorplatz', u: 0.5284, v: 0.3830, elevM: 469, nKids: 6 },
+  { id: 'dorfstrasse_yard', name: 'Schulhaus Dorfstrasse · Pausenhof', u: 0.4980, v: 0.4726, elevM: 468, nKids: 4 },
+  { id: 'brunnenmoos_yard', name: 'Schulhaus Brunnenmoos · Pausenhof', u: 0.3688, v: 0.3865, elevM: 486, nKids: 4 },
 ];
 
 const KID_WINTER_COATS = ['#dc2626', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
@@ -279,8 +287,10 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
   const snowmen = override === 'snowball' || condition === 'snow' || snowCover >= 0.5;
   const isSchoolDay = dayOfWeek >= 1 && dayOfWeek <= 5;
   const isMorningRecess = sec >= (9 * 3600 + 50 * 60) && sec < (10 * 3600 + 15 * 60);
+  const isPreClassPlay = dayOfWeek !== 3 && sec >= (13 * 3600 + 15 * 60) && sec < (13 * 3600 + 35 * 60);
   const isAfternoonRecess = sec >= (14 * 3600 + 30 * 60) && sec < (14 * 3600 + 50 * 60);
   const snowballFight = override === 'snowball' || (snowmen && isSchoolDay && (isMorningRecess || isAfternoonRecess));
+  const schoolRecessPlay = !isDeterministic && !snowballFight && condition !== 'rain' && isSchoolDay && (isMorningRecess || isPreClassPlay);
 
   // 2A. Rare ~5-Minute Pink-Gold Swiss Alpenglow
   const crispSunsetWeather = condition === 'sunny' || (condition === 'cloudy' && cloudCoverPct < 45);
@@ -342,6 +352,7 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
   if (umbrellas) activeList.push('umbrellas');
   if (snowmen) activeList.push('snowmen');
   if (snowballFight) activeList.push('snowballFight');
+  if (schoolRecessPlay) activeList.push('schoolRecessPlay');
   if (alpenglowActive) activeList.push('alpenglow');
   if (shootingStarsActive) activeList.push(isPerseids ? 'perseids' : 'shootingStars');
   if (thomasMann) activeList.push('thomasMann');
@@ -352,6 +363,7 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
     umbrellas,
     snowmen,
     snowballFight,
+    schoolRecessPlay,
     alpenglow: {
       active: alpenglowActive,
       intensity: alpenglowIntensity,
@@ -1069,6 +1081,91 @@ export function createEasterEggsBigPlugin() {
                 ['Location', sl.label],
                 ['Area', sl.group === 'schoolyard' ? 'Schoolyard' : (sl.group === 'park' ? 'Park' : 'Residential Yard')],
               ],
+            });
+          }
+        }
+      }
+
+      if (st.schoolRecessPlay) {
+        for (let yi = 0; yi < RECESS_PLAY_COURTYARDS.length; yi++) {
+          const yard = RECESS_PLAY_COURTYARDS[yi];
+          if (typeof ctx.boxInView === 'function' && !ctx.boxInView(yard.u - 0.008, yard.v - 0.008, yard.u + 0.008, yard.v + 0.008)) {
+            continue;
+          }
+          inspectables.push({
+            kind: 'easter_egg',
+            id: `easter_egg:recess_${yard.id}`,
+            wx: yard.u * worldW,
+            wy: yard.v * worldH,
+            radiusCss: 16,
+            title: `Znünipause Schoolyard Play · ${yard.name}`,
+            sub: 'Kilchberg Volksschule Recess (Fangen & Znüni)',
+            specs: [
+              ['Courtyard', yard.name],
+              ['Windows', '09:50–10:15 Znünipause & 13:15–13:35 Pre-Class'],
+            ],
+          });
+
+          for (let ki = 0; ki < yard.nKids; ki++) {
+            const h = hashCoords(yi * 17 + ki, 41, 0x7A6C);
+            const isChaser = ki < 3; // 3 kids playing tag (Fangen) in an energetic figure-8 / orbit, rest in Znüni chat circle
+            const ang = isChaser
+              ? (tSec * (1.25 + (ki % 2) * 0.18) + ki * 2.09 + yi)
+              : ((ki - 3) * 2.2 + yi * 0.7);
+            const ru = isChaser ? 0.0018 : 0.0009;
+            const rv = isChaser ? 0.0010 : 0.0006;
+            const ku = yard.u + (isChaser ? Math.cos(ang) * ru : (0.0007 + Math.cos(ang) * ru));
+            const kv = yard.v + (isChaser ? Math.sin(ang * 2) * rv * 0.75 : (0.0004 + Math.sin(ang) * rv));
+            if (depthMgr && typeof depthMgr.isOccUV === 'function' && depthMgr.isOccUV(ku, kv)) continue;
+            const kwx = ku * worldW;
+            const kwy = kv * worldH;
+            let d16K = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
+              ? depthMgr.evalWalkerD16(kwx, kwy, yard.elevM, worldW, worldH, false)
+              : 0;
+            if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
+              d16K = depthMgr.guardGroundWalkerD16(ku, kv, d16K, false);
+            }
+            const coat = KID_WINTER_COATS[h % KID_WINTER_COATS.length];
+            const pants = WATCHER_PANTS[(h >>> 4) % WATCHER_PANTS.length];
+            const vest = (ki % 2 === 0) ? ((ki & 2) ? '#fb923c' : '#facc15') : null;
+            const facing = isChaser ? (-Math.sin(ang) >= 0 ? 1 : -1) : (Math.cos(ang) >= 0 ? -1 : 1);
+
+            drawables.push({
+              layer: 'ground_y',
+              sortY: kwy,
+              depthMasked: Boolean(depthMgr && d16K),
+              wx: kwx,
+              wy: kwy,
+              bounds: walkerBounds,
+              d16: d16K,
+              extraVertPx: 1.8,
+              draw(targetCtx) {
+                const px = ctx.toX(ku);
+                const py = ctx.toY(kv);
+                const sc = s * 0.80;
+                drawMiniPersonV2(targetCtx, px, py, sc, {
+                  coatCol: shadeHex(coat, 1.0, mode),
+                  pantsCol: pants,
+                  facing,
+                  isNight,
+                  isChatting: !isChaser,
+                  isWaving: isChaser && Math.sin(tSec * 4.5 + ki) > 0.72,
+                  phase: isChaser ? (tSec * 9.5 + ki * 1.4) : (tSec * 2.2 + ki),
+                  canvasW: camW,
+                  canvasH: camH,
+                });
+                if (vest) {
+                  const p = Math.max(0.75, sc);
+                  const vw = Math.max(2, Math.round(2.2 * p));
+                  const vh = Math.max(2, Math.round(2.0 * p));
+                  const vx = Math.round(px - vw * 0.5);
+                  const vy = Math.round(py - 4.2 * p);
+                  targetCtx.fillStyle = vest;
+                  targetCtx.fillRect(vx, vy, vw, vh);
+                  targetCtx.fillStyle = '#f8fafc';
+                  targetCtx.fillRect(vx, vy + 1, vw, 1);
+                }
+              },
             });
           }
         }

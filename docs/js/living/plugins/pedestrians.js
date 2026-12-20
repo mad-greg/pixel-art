@@ -10,10 +10,10 @@
  *   - Rich click inspection and Follow mode for both ambient pedestrians and named citizens.
  */
 
-import { createPedestrianSim, drawPedestrianEntity } from '../../sim/pedestrians.js?v=18.4';
-import { computeRailPlatformStates } from './trains.js?v=18.4';
-import { createMultimodalRouter } from '../../sim/router.js?v=18.4';
-import { createCitizenSim } from '../../sim/citizens.js?v=18.4';
+import { createPedestrianSim, drawPedestrianEntity } from '../../sim/pedestrians.js?v=18.5';
+import { computeRailPlatformStates } from './trains.js?v=18.5';
+import { createMultimodalRouter } from '../../sim/router.js?v=18.5';
+import { createCitizenSim } from '../../sim/citizens.js?v=18.5';
 
 function isCitizenDataset(list) {
   if (!Array.isArray(list) || list.length === 0) return false;
@@ -132,6 +132,10 @@ export function createPedestriansPlugin() {
         if (typeof pedSim.setRailPlatformStates === 'function') {
           const railSpecs = ctx.specs && typeof ctx.specs.getRailServices === 'function' ? ctx.specs.getRailServices() : null;
           pedSim.setRailPlatformStates(computeRailPlatformStates(railSpecs, ctx.clock || null, railPlatformBuf));
+        }
+        if (typeof pedSim.setBusRouteSpecs === 'function') {
+          const busSpecs = ctx.specs && typeof ctx.specs.getBusRoutes === 'function' ? ctx.specs.getBusRoutes() : null;
+          pedSim.setBusRouteSpecs(busSpecs);
         }
         pedSim.updateToTime(ctx.tSec, ctx.mode, liveSnap, isLiveMode);
       }
