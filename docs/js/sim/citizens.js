@@ -33,6 +33,15 @@ const PROFILE_DEFS = [
   { key: 'sunday', dayOfWeek: 0, useWeekend: true },
 ];
 
+// School-run leg windows (minutes of day); `end` anchors the arrival time, `start` the departure.
+const SCHOOL_LEG_WINDOWS = [
+  { anchor: 'end', lo: 465, hi: 490 },   // arrive 07:45–08:10
+  { anchor: 'start', lo: 710, hi: 730 }, // home for lunch 11:50–12:10
+  { anchor: 'end', lo: 800, hi: 820 },   // back 13:20–13:40
+  { anchor: 'start', lo: 930, hi: 970 }, // out 15:30–16:10
+];
+const WED_AFTERNOON_POIS = ['poi_morfanlage', 'poi_navillepark', 'poi_sulzergut', 'poi_bendlikon_pier'];
+
 const UMBRELLA_PALETTE = [
   '#1e293b', '#dc2626', '#0284c7', '#059669', '#d97706', '#7c3aed', '#334155', '#be123c',
 ];
@@ -463,6 +472,55 @@ export function createCitizenSim(opts = {}) {
   const postalByIdMap = new Map();
   let selectedCitizenId = null;
 
+  /**
+   * Realistic Kilchberg Volksschule day: spread each pupil's school-run legs over
+   * deterministic per-child windows (arrive 07:45–08:10, home 11:50–12:10,
+   * back 13:20–13:40, out 15:30–16:10) instead of one synchronized 15-min pulse,
+   * and send pupils to the lake/parks on the free Wednesday afternoon.
+   */
+  function adjustSchoolRoutine(c, routine, dayOfWeek) {
+    const arch = c && c.archetype;
+    if (arch !== 'primarschule' && arch !== 'kindergarten' && arch !== 'sekundarschule') return routine;
+    if (!Array.isArray(routine) || routine.length < 3) return routine;
+    const h = hashString(`${c.id}:school`);
+    const out = routine.map((sl) => Object.assign({}, sl));
+    let k = 0;
+    for (let si = 1; si < out.length - 1; si++) {
+      const sl = out[si];
+      if (sl.activity !== 'commute_school') continue;
+      // Pick the window nearest to the authored leg time (robust to routines without a lunch leg)
+      let w = SCHOOL_LEG_WINDOWS[0];
+      let bestD = Infinity;
+      for (let wi = 0; wi < SCHOOL_LEG_WINDOWS.length; wi++) {
+        const cand = SCHOOL_LEG_WINDOWS[wi];
+        const ref = cand.anchor === 'end' ? sl.endMin : sl.startMin;
+        const d = Math.abs(ref - 0.5 * (cand.lo + cand.hi));
+        if (d < bestD) { bestD = d; w = cand; }
+      }
+      k++;
+      const dur = Math.max(8, (sl.endMin - sl.startMin) | 0);
+      const u = ((h >>> (k * 5)) & 31) / 31;
+      let start = w.anchor === 'end' ? Math.round(w.lo + u * (w.hi - w.lo)) - dur : Math.round(w.lo + u * (w.hi - w.lo));
+      const prev = out[si - 1];
+      const next = out[si + 1];
+      start = clamp(start, prev.startMin + 5, next.endMin - dur - 5);
+      sl.startMin = start;
+      sl.endMin = start + dur;
+      prev.endMin = start;
+      next.startMin = start + dur;
+    }
+    if (dayOfWeek === 3) {
+      for (let si = 0; si < out.length; si++) {
+        const sl = out[si];
+        if (Array.isArray(sl.days) && !sl.days.includes(3) && sl.fallbackPoi) {
+          sl.fallbackPoi = WED_AFTERNOON_POIS[h % WED_AFTERNOON_POIS.length];
+          sl.activity = sl.activity === 'school' ? 'park' : sl.activity;
+        }
+      }
+    }
+    return out;
+  }
+
   function buildProfiles(list) {
     const N = list.length;
     const built = Object.create(null);
@@ -480,11 +538,12 @@ export function createCitizenSim(opts = {}) {
         const rawRoutine = (def.useWeekend && Array.isArray(c.weekendRoutine) && c.weekendRoutine.length > 0)
           ? c.weekendRoutine
           : (Array.isArray(c.routine) ? c.routine : []);
-        routines[ci] = rawRoutine;
-        const metaArr = new Array(rawRoutine.length);
+        const routine = def.useWeekend ? rawRoutine : adjustSchoolRoutine(c, rawRoutine, def.dayOfWeek);
+        routines[ci] = routine;
+        const metaArr = new Array(routine.length);
 
-        for (let si = 0; si < rawRoutine.length; si++) {
-          const slot = rawRoutine[si];
+        for (let si = 0; si < routine.length; si++) {
+          const slot = routine[si];
           metaArr[si] = classifySlotForDay(slot, def.dayOfWeek);
           const startM = clamp(Math.floor(Number(slot.startMin) || 0), 0, 1439);
           if (!buckets[startM]) buckets[startM] = [];

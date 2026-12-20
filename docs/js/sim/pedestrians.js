@@ -116,6 +116,22 @@ function getActiveBusCountForMode(rd, mode) {
  * stroller, walking partner, Lindt bag, backpack, jogger stride) onto targetCtx.
  */
 export function drawPedestrianEntity(targetCtx, cam, item, wScale, mode, tSec = 0) {
+  const a = item.alpha;
+  if (a !== undefined && a < 0.999) {
+    if (!(a > 0.01)) return;
+    const prevA = targetCtx.globalAlpha;
+    targetCtx.globalAlpha = prevA * a;
+    try {
+      drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec);
+    } finally {
+      targetCtx.globalAlpha = prevA;
+    }
+    return;
+  }
+  drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec);
+}
+
+function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
   const { scale, offsetX, offsetY, width: canvasW, height: canvasH } = cam;
   const isNight = mode === 'night';
   const sBase = scale * wScale * (item.role === 'schoolkid' ? 0.82 : 0.92);
@@ -274,6 +290,113 @@ export function drawPedestrianEntity(targetCtx, cam, item, wScale, mode, tSec = 
     targetCtx.fillRect(Math.round(stX - 1.15 * px), Math.round(stY - 0.6 * px), wSz, wSz);
     targetCtx.fillRect(Math.round(stX + 0.55 * px), Math.round(stY - 0.6 * px), wSz, wSz);
   }
+}
+
+// ---------------------------------------------------------------------------
+// v18.4 time-of-day / weekday / weather presence model for ambient archetypes.
+// Each ambient agent gets a deterministic low-discrepancy rank in [0,1); it is
+// present while rank < demand(role). Changes fade over PRESENCE_FADE_SEC.
+// ---------------------------------------------------------------------------
+const PRESENCE_FADE_SEC = 0.3;
+const AMBIENT_ROLES = ['rail_commuter', 'bus_rider', 'pier_pax', 'lindt_visitor', 'crosswalk_commuter', 'dog_walker',
+  'stroller_parent', 'couple', 'jogger', 'schoolkid', 'seebad_bather', 'village_walker'];
+
+function inWin(h, a, b) {
+  return h >= a && h < b;
+}
+
+/** Fill `out[role]` with the active share (0..1) of each ambient pool. Pure & deterministic. */
+export function computeAmbientDemand(minOfDay, dayOfWeek, condition, season, month, out) {
+  const h = (((minOfDay % 1440) + 1440) % 1440) / 60;
+  const dow = Number.isInteger(dayOfWeek) ? dayOfWeek : 3;
+  const weekday = dow >= 1 && dow <= 5;
+  const sun = dow === 0;
+  const sat = dow === 6;
+  const rain = condition === 'rain';
+  const snow = condition === 'snow';
+  const winter = season === 'winter';
+  const deadNight = h >= 0.6 && h < 5.3;
+  const lateEve = h >= 22.5 || h < 0.6;
+  const morningPeak = weekday && inWin(h, 6.5, 8.6);
+  const eveningPeak = weekday && inWin(h, 16.5, 19.0);
+
+  // Rail: weekday peaks, near-empty after the last S-Bahn, none 01–05
+  let rail = deadNight ? 0.04 : (lateEve ? 0.3 : 0.55);
+  if (morningPeak || eveningPeak) rail = 1;
+  if (!weekday && !deadNight && !lateEve) rail = sun ? 0.35 : 0.5;
+  out.rail_commuter = rail;
+
+  // Bus 161/165 operate 06:00–00:30
+  const busOn = !(h >= 0.5 && h < 6);
+  let bus = busOn ? (morningPeak || eveningPeak ? 1 : (lateEve ? 0.25 : 0.6)) : 0;
+  if (busOn && sun) bus *= 0.55;
+  out.bus_rider = bus;
+
+  // Pier: ZSG Kursschiff; winter only sparse midday calls
+  out.pier_pax = winter ? (inWin(h, 10.8, 17.2) ? 0.35 : 0) : (inWin(h, 7, 21.5) ? 1 : 0);
+
+  // Lindt Home of Chocolate: open daily 10–18, Advent/December weekends busiest
+  let lindt = inWin(h, 9.75, 18.25) ? 0.7 : 0;
+  if (lindt > 0 && (sat || sun)) lindt = 1;
+  if (lindt > 0 && month === 12) lindt = Math.min(1, lindt + 0.2);
+  out.lindt_visitor = lindt;
+
+  // Generic street activity
+  let street = deadNight ? 0.03 : (lateEve ? 0.18 : (inWin(h, 5.3, 6.5) ? 0.3 : 0.75));
+  if (morningPeak || eveningPeak || inWin(h, 11.5, 13.5)) street = Math.max(street, 0.95);
+  out.crosswalk_commuter = street;
+
+  // Dog walkers: 06:30–08:00 and 18:00–20:00 peaks
+  let dog = deadNight ? 0 : (lateEve ? 0.15 : 0.35);
+  if (inWin(h, 6.5, 8.0) || inWin(h, 18, 20)) dog = 1;
+  if (inWin(h, 21.5, 22.5)) dog = 0.45;
+  out.dog_walker = dog;
+
+  // Strollers: daytime, more at weekends
+  out.stroller_parent = inWin(h, 9, 17.5) ? (sun || sat ? 1 : 0.6) : 0;
+
+  // Couples / promenaders: evenings & Sunday
+  let couple = deadNight ? 0 : (lateEve ? 0.15 : (inWin(h, 6, 10) ? 0.2 : 0.5));
+  if (inWin(h, 17.5, 21.5)) couple = 0.85;
+  if ((sun || sat) && inWin(h, 10, 18)) couple = 1;
+  out.couple = couple;
+
+  // Lake joggers: weekday 06:30–08:00 / 17:00–19:00, weekend mornings
+  let jog = (h < 6 || h >= 21.5) ? 0 : 0.25;
+  if (weekday && (inWin(h, 6.5, 8) || inWin(h, 17, 19))) jog = 1;
+  if (!weekday && inWin(h, 8, 11.5)) jog = 1;
+  out.jogger = jog;
+
+  // Schoolkids: Volksschule legs on school days; Wednesday afternoon free
+  let kid = 0;
+  if (weekday) {
+    if (inWin(h, 7.6, 8.25) || inWin(h, 11.8, 12.25) || inWin(h, 15.45, 16.25)) kid = 1;
+    else if (dow !== 3 && inWin(h, 13.25, 13.75)) kid = 1;
+    else if (dow === 3 && inWin(h, 13.5, 17.5)) kid = 0.7;
+    else if (inWin(h, 16.25, 18.5)) kid = 0.35;
+    else if (inWin(h, 8.25, 15.45)) kid = 0.05;
+  } else if (inWin(h, 9.5, 18)) {
+    kid = sat ? 0.45 : 0.3;
+  }
+  out.schoolkid = kid;
+
+  // Seebad: summer season only
+  out.seebad_bather = (season === 'summer' && inWin(h, 9.5, 20.5)) ? 1 : 0;
+
+  // Villagers: shops closed Sunday, church-goers 09:15–10:15
+  let vill = deadNight ? 0.04 : (lateEve ? 0.2 : 0.7);
+  if (inWin(h, 8, 12) || inWin(h, 16, 18.5)) vill = Math.max(vill, 0.9);
+  if (sun && !deadNight && !lateEve) vill = inWin(h, 9.25, 10.25) ? 1 : 0.5;
+  out.village_walker = vill;
+
+  // Weather modulation
+  if (rain) {
+    out.dog_walker *= 0.75; out.stroller_parent *= 0.25; out.couple *= 0.35; out.jogger *= 0.3;
+    out.village_walker *= 0.65; out.crosswalk_commuter *= 0.8; out.lindt_visitor *= 1.0;
+  } else if (snow) {
+    out.stroller_parent *= 0.35; out.couple *= 0.6; out.jogger *= 0.15; out.village_walker *= 0.8;
+  }
+  return out;
 }
 
 export function createPedestrianSim(animData) {
@@ -542,6 +665,68 @@ export function createPedestrianSim(animData) {
   let spatialGrid = null;
   let extraPedestrianPositions = null;
   const _vehQueryBuf = [];
+  let weatherSnapshot = null;
+  let railPlatformStates = null;
+  const roleDemand = {};
+  for (let i = 0; i < AMBIENT_ROLES.length; i++) roleDemand[AMBIENT_ROLES[i]] = 1;
+  let demandMinKey = -1;
+  const railSpawnCount = new Map();
+
+  function refreshRoleDemand(force) {
+    const minOfDay = getCurrentMinOfDay();
+    const dow = clockSnapshot && Number.isFinite(clockSnapshot.dayOfWeek) ? clockSnapshot.dayOfWeek : 3;
+    const cond = weatherSnapshot && typeof weatherSnapshot.condition === 'string' ? weatherSnapshot.condition : 'sunny';
+    const season = (weatherSnapshot && weatherSnapshot.season) || (clockSnapshot && clockSnapshot.season) || 'summer';
+    const month = clockSnapshot && Number.isFinite(clockSnapshot.month) ? clockSnapshot.month : 6;
+    const key = Math.floor(minOfDay) * 8 + dow;
+    const wKey = `${key}|${cond}|${season}|${month}`;
+    if (!force && wKey === demandMinKey) return;
+    demandMinKey = wKey;
+    computeAmbientDemand(minOfDay, dow, cond, season, month, roleDemand);
+  }
+
+  function isAgentWanted(ag) {
+    if (!(ag.rank >= 0)) return true;
+    const d = roleDemand[ag.role];
+    return d === undefined ? true : ag.rank < d;
+  }
+
+  function assignPresenceRanks() {
+    const counters = {};
+    for (let i = 0; i < agents.length; i++) {
+      const ag = agents[i];
+      if (ag.inhabitantId || roleDemand[ag.role] === undefined) continue;
+      const n = counters[ag.role] || 0;
+      counters[ag.role] = n + 1;
+      // Golden-ratio low-discrepancy sequence: any active share picks agents spread over all routes
+      const r = (n * 0.6180339887 + (hashString(ag.role) % 1000) / 1000) % 1;
+      ag.rank = r;
+      ag.presence = isAgentWanted(ag) ? 1 : 0;
+    }
+  }
+
+  function stepPresence(dt) {
+    const k = dt / PRESENCE_FADE_SEC;
+    for (let i = 0; i < agents.length; i++) {
+      const ag = agents[i];
+      if (!(ag.rank >= 0)) continue;
+      if (isAgentWanted(ag)) {
+        if (ag.presence < 1) ag.presence = Math.min(1, ag.presence + k);
+      } else if (ag.presence > 0) {
+        ag.presence = Math.max(0, ag.presence - k);
+      }
+    }
+  }
+
+  function zurichBoundShare() {
+    const minOfDay = getCurrentMinOfDay();
+    const h = minOfDay / 60;
+    const dow = clockSnapshot && Number.isFinite(clockSnapshot.dayOfWeek) ? clockSnapshot.dayOfWeek : 3;
+    const weekday = dow >= 1 && dow <= 5;
+    if (weekday && h >= 6.0 && h < 9.0) return 0.75;
+    if (weekday && h >= 16.5 && h < 19.0) return 0.35;
+    return 0.5;
+  }
 
   function getCurrentMinOfDay() {
     if (clockSnapshot && Number.isFinite(clockSnapshot.zurichSecOfDay)) {
@@ -1223,6 +1408,8 @@ export function createPedestrianSim(animData) {
       tripLabel: 'Villager · Kilchberg',
       transitStartT: -100,
       seedOffset: idx * 1.37,
+      rank: -1,
+      presence: 1,
     };
   }
 
@@ -1290,7 +1477,7 @@ export function createPedestrianSim(animData) {
     for (let i = 0; i < counts.rail_commuter; i++) {
       const arng = rng.fork(`rail:${i}`);
       const ag = makeBaseAgent(nextId++, 'rail_commuter', arng);
-      const isSE = i % 2 === 1;
+      const isSE = !arng.chance(zurichBoundShare());
       ag.platIsSE = isSE;
       ag.targetTrainId = isSE ? 'sbb_s8_south' : 'sbb_ic_north';
       ag.platFrac = 0.14 + ((i % visibleRailCount) / Math.max(1, visibleRailCount)) * 0.72;
@@ -1305,8 +1492,8 @@ export function createPedestrianSim(animData) {
         const p = samplePlatformPos(isSE, ag.platFrac, 0);
         ag.u = p.u; ag.v = p.v; ag.zGnd = p.zGnd; ag.tx = p.tx; ag.ty = p.ty;
         ag.originName = 'Kilchberg Dorf';
-        ag.destName = isSE ? 'Zürich HB (S8)' : 'Pfäffikon SZ (S24)';
-        ag.tripLabel = isSE ? 'Commuter → Bahnhof Kilchberg (S8)' : 'Commuter → Bahnhof Kilchberg (S24)';
+        ag.destName = isSE ? 'Pfäffikon SZ (S8)' : 'Zürich HB (S8/S24)';
+        ag.tripLabel = isSE ? 'Commuter → Gleis 1 (S8 Pfäffikon SZ)' : 'Commuter → Gleis 2 (S8/S24 Zürich HB)';
       } else if (i % 4 === 0) {
         ag.state = 'walk_footbridge';
         ag.fbFrac = arng.range(0.1, 0.9);
@@ -1537,6 +1724,12 @@ export function createPedestrianSim(animData) {
     initialized = true;
   }
 
+  function finalizeResetPresence() {
+    refreshRoleDemand(true);
+    assignPresenceRanks();
+    railSpawnCount.clear();
+  }
+
   function buildTransitContext(tSec, transitSnapshot) {
     if (transitSnapshot && transitSnapshot.trains && transitSnapshot.ships && transitSnapshot.dwellingStops) {
       return transitSnapshot;
@@ -1592,7 +1785,15 @@ export function createPedestrianSim(animData) {
     occupiedCrosswalks = new Set();
 
     const trainStateById = new Map();
-    for (const tr of tCtx.trains) trainStateById.set(tr.id, tr.state);
+    if (railPlatformStates && railPlatformStates.se && railPlatformStates.nw) {
+      // Live timetable: Gleis 1 (SE, southbound) / Gleis 2 (NW, Zürich-bound, Linksverkehr)
+      trainStateById.set('sbb_s8_south', railPlatformStates.se);
+      trainStateById.set('sbb_ic_north', railPlatformStates.nw);
+    } else {
+      for (const tr of tCtx.trains) trainStateById.set(tr.id, tr.state);
+    }
+    refreshRoleDemand(false);
+    spawnPlatformCrowd(trainStateById);
 
     let steamerState = null;
     for (const sh of tCtx.ships) {
@@ -1615,10 +1816,13 @@ export function createPedestrianSim(animData) {
       if (nowAlight && !wasDwell) {
         prevTrainDwelling.set(trId, true);
         let spawned = 0;
-        const maxAlight = currentMode === 'night' ? 2 : 4;
+        const fromZurich = trId === 'sbb_s8_south';
+        const share = zurichBoundShare();
+        const peakMul = fromZurich ? (share < 0.5 ? 1.6 : (share > 0.5 ? 0.6 : 1)) : (share > 0.5 ? 0.6 : 1);
+        const maxAlight = Math.max(1, Math.round((currentMode === 'night' ? 2 : 4) * peakMul * Math.max(0.25, roleDemand.rail_commuter)));
         for (const ag of agents) {
           if (spawned >= maxAlight) break;
-          if (ag.role === 'rail_commuter' && ag.state === 'in_transit') {
+          if (ag.role === 'rail_commuter' && ag.state === 'in_transit' && isAgentWanted(ag)) {
             ag.state = 'alighting';
             ag.stateTimer = 0.95;
             ag.targetTrainId = trId;
@@ -1769,7 +1973,7 @@ export function createPedestrianSim(animData) {
         if (trSt && trSt.isDwelling && trSt.dwellProgress < 0.70) {
           ag.state = 'boarding';
           ag.stateTimer = 1.4;
-          ag.tripLabel = ag.platIsSE ? 'Boarding SBB S8 → Zürich' : 'Boarding SBB S24 → Thalwil';
+          ag.tripLabel = ag.platIsSE ? 'Boarding SBB S8 → Pfäffikon SZ' : 'Boarding SBB S8/S24 → Zürich HB';
         }
         continue;
       }
@@ -1988,7 +2192,11 @@ export function createPedestrianSim(animData) {
         if (cw) {
           updateCrosswalkPosition(ag, cw);
           // Immediately announce waiting pedestrian to oncoming traffic on both lanes
-          occupiedCrosswalks.add(cw.id);
+          if (ag.presence > 0) occupiedCrosswalks.add(cw.id);
+        }
+        if (ag.presence <= 0) {
+          if (ag.stateTimer <= 0) ag.stateTimer = 0.5;
+          continue;
         }
         if (ag.stateTimer <= 0 && cw) {
           // Check across the full crosswalk span (near lane, center, far lane) for occupying or oncoming vehicles
@@ -2110,6 +2318,8 @@ export function createPedestrianSim(animData) {
         if (!ag.edgeList || ag.edgeIdx >= ag.edgeList.length) {
           const curPoi = ag.destPoi || fpNodeList[0];
           if (ag.role === 'rail_commuter' && curPoi === 'poi_bahnhof') {
+            ag.platIsSE = !rng.chance(zurichBoundShare());
+            ag.targetTrainId = ag.platIsSE ? 'sbb_s8_south' : 'sbb_ic_north';
             if (!ag.platIsSE) {
               const fbEnd = sampleFootbridgePos(1.0);
               startConnectorWalk(
@@ -2292,8 +2502,58 @@ export function createPedestrianSim(animData) {
       }
     }
 
+    stepPresence(dt);
+
     // Final safety guarantee: ensure zero ground pedestrians remain inside any vehicle footprint
     resolveAllVehicleOverlaps();
+  }
+
+  /**
+   * Pre-departure platform crowd: 2–4 min before a timetabled train, commuters
+   * appear (fade-in at the station) on the platform of their direction and later
+   * board (despawn into the train). Morning peak favours Gleis 2 (Zürich-bound).
+   */
+  function spawnPlatformCrowd(trainStateById) {
+    if (!railPlatformStates) return;
+    const share = zurichBoundShare();
+    const demand = roleDemand.rail_commuter;
+    for (const [trId, st] of trainStateById.entries()) {
+      if (!st) continue;
+      const until = st.secUntilArrival;
+      if (!(until > 0 && until <= 220)) {
+        if (!st.isDwelling) railSpawnCount.set(trId, 0);
+        continue;
+      }
+      const isSE = trId === 'sbb_s8_south';
+      const dirShare = isSE ? 1 - share : share;
+      const cap = Math.round((currentMode === 'night' ? 2 : 6) * dirShare * 2 * demand);
+      const n = railSpawnCount.get(trId) || 0;
+      if (n >= cap) continue;
+      // Stagger arrivals over 220 s → ~30 s
+      if (until > 220 - n * (190 / Math.max(1, cap))) continue;
+      let picked = null;
+      for (let i = 0; i < agents.length; i++) {
+        const ag = agents[i];
+        if (ag.role === 'rail_commuter' && ag.state === 'in_transit' && isAgentWanted(ag) && (simTime - (ag.transitStartT ?? -100)) > 30) {
+          picked = ag;
+          break;
+        }
+      }
+      railSpawnCount.set(trId, n + 1);
+      if (!picked) continue;
+      picked.state = 'queue_rail';
+      picked.platIsSE = isSE;
+      picked.targetTrainId = trId;
+      picked.platFrac = 0.16 + ((n * 0.6180339887 + 0.21) % 1) * 0.68;
+      const p = samplePlatformPos(isSE, picked.platFrac, 0);
+      picked.u = p.u; picked.v = p.v; picked.zGnd = p.zGnd; picked.tx = p.tx; picked.ty = p.ty;
+      picked.prevU = p.u; picked.prevV = p.v; picked.prevState = 'queue_rail';
+      picked.onElevatedDeck = false;
+      picked.presence = 0;
+      picked.originName = 'Kilchberg Dorf';
+      picked.destName = isSE ? 'Pfäffikon SZ (S8)' : 'Zürich HB (S8/S24)';
+      picked.tripLabel = isSE ? 'Waiting · Gleis 1 → Pfäffikon SZ' : 'Waiting · Gleis 2 → Zürich HB';
+    }
   }
 
   function updateToTime(tSec, mode = 'day', transitSnapshot = null, liveMode = false) {
@@ -2317,6 +2577,7 @@ export function createPedestrianSim(animData) {
     if (needReset) {
       const tStart = safeT <= 60 ? 0 : Math.floor(safeT - 60);
       resetState(normMode, tStart);
+      finalizeResetPresence();
       let guard = 0;
       while (simTime + PED_FIXED_DT <= safeT + 1e-9 && guard < 2400) {
         step(PED_FIXED_DT, null);
@@ -2359,7 +2620,7 @@ export function createPedestrianSim(animData) {
     let activeTrips = 0;
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
-      if (ag.state === 'in_transit') continue;
+      if (ag.state === 'in_transit' || !(ag.presence > 0)) continue;
       pedestrians += ag.role === 'couple' ? 2 : 1;
       if (ag.state === 'boarding' || ag.state === 'alighting' || ag.state === 'walk_gangplank') {
         boardingCount++;
@@ -2394,7 +2655,7 @@ export function createPedestrianSim(animData) {
     const out = [];
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
-      if (ag.state === 'in_transit') continue;
+      if (ag.state === 'in_transit' || !(ag.presence > 0.01)) continue;
       let u = ag.u;
       let v = ag.v;
       let stridePhase = ag.stridePhase;
@@ -2419,6 +2680,7 @@ export function createPedestrianSim(animData) {
       out.push({
         type: 'ped_sim',
         id: ag.id,
+        alpha: ag.presence,
         role: ag.role,
         state: ag.state,
         pos: { wx, wy, tx: ag.tx, ty: ag.ty, d16 },
@@ -2457,7 +2719,7 @@ export function createPedestrianSim(animData) {
     const out = [];
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
-      if (ag.state === 'in_transit') continue;
+      if (ag.state === 'in_transit' || !(ag.presence > 0.5)) continue;
       let u = ag.u;
       let v = ag.v;
       if (alpha > 0 && ag.prevU !== undefined && ag.prevState !== 'in_transit') {
@@ -2494,7 +2756,7 @@ export function createPedestrianSim(animData) {
     const out = [];
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
-      if (ag.state === 'in_transit') continue;
+      if (ag.state === 'in_transit' || !(ag.presence > 0)) continue;
       out.push({
         id: ag.id,
         u: ag.u,
@@ -2557,6 +2819,18 @@ export function createPedestrianSim(animData) {
     spatialGrid = grid || null;
   }
 
+  function setWeatherSnapshot(w) {
+    weatherSnapshot = w || null;
+  }
+
+  function setRailPlatformStates(states) {
+    railPlatformStates = states || null;
+  }
+
+  function getRoleDemand() {
+    return Object.assign({}, roleDemand);
+  }
+
   function setExtraPedestrianPositions(list) {
     extraPedestrianPositions = Array.isArray(list) ? list : null;
   }
@@ -2572,5 +2846,8 @@ export function createPedestrianSim(animData) {
     setClockSnapshot,
     setSpatialGrid,
     setExtraPedestrianPositions,
+    setWeatherSnapshot,
+    setRailPlatformStates,
+    getRoleDemand,
   };
 }

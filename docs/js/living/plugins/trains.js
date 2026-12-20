@@ -143,6 +143,59 @@ function evalClockMinutesTrainState(spec, track, clockSnap) {
   return { headFrac, midFrac, speedRatio, isDwelling, dwellProgress };
 }
 
+/**
+ * Live/manual timetable platform states for Bahnhof Kilchberg, consumed by the
+ * pedestrian sim (boarding / alighting / pre-departure crowd). Gleis 1 (SE) =
+ * southbound, Gleis 2 (NW) = Zürich-bound (Swiss Linksverkehr). Returns null in
+ * deterministic `?t=` mode so the periodic baseline stays bit-identical.
+ * Reuses `out` to avoid per-frame allocation.
+ */
+export function computeRailPlatformStates(specs, clockSnap, out) {
+  if (!clockSnap || (clockSnap.clockMode !== 'live' && clockSnap.clockMode !== 'manual')) return null;
+  if (!Array.isArray(specs) || specs.length === 0) return null;
+  const res = out || { se: {}, nw: {} };
+  const rawSec = Number.isFinite(clockSnap.zurichSecOfDay) ? clockSnap.zurichSecOfDay : 0;
+  const secOfDay = ((rawSec % 86400) + 86400) % 86400;
+  const curHour = Math.floor(secOfDay / 3600);
+  for (let pi = 0; pi < 2; pi++) {
+    const st = pi === 0 ? res.se : res.nw;
+    st.isDwelling = false;
+    st.dwellProgress = 0;
+    st.secUntilArrival = Infinity;
+  }
+  for (let si = 0; si < specs.length; si++) {
+    const spec = specs[si];
+    const tt = spec && spec.timetable;
+    if (!tt || tt.mode !== 'clock_minutes' || !Array.isArray(tt.minutesPastHour)) continue;
+    const stop0 = Array.isArray(spec.stops) && spec.stops.length > 0 ? spec.stops[0] : null;
+    if (!stop0 || !(stop0.dwellSec > 0)) continue;
+    const st = spec.animTrackId === 'sbb_s8_south' ? res.se : res.nw;
+    const firstHour = typeof tt.firstHour === 'number' ? tt.firstHour : 5;
+    const lastHour = typeof tt.lastHour === 'number' ? tt.lastHour : 24;
+    const halfDwell = stop0.dwellSec * 0.5;
+    for (let dh = -1; dh <= 1; dh++) {
+      const candH = curHour + dh;
+      const effHour = ((candH % 24) + 24) % 24;
+      const inWindow = lastHour <= 24
+        ? (effHour >= firstHour && effHour < lastHour)
+        : (effHour >= firstHour || effHour < (lastHour - 24));
+      if (!inWindow) continue;
+      for (let i = 0; i < tt.minutesPastHour.length; i++) {
+        const d = secOfDay - (candH * 3600 + tt.minutesPastHour[i] * 60);
+        if (Math.abs(d) <= halfDwell) {
+          st.isDwelling = true;
+          st.dwellProgress = clamp((d + halfDwell) / stop0.dwellSec, 0, 1);
+          st.secUntilArrival = 0;
+        } else if (d < -halfDwell) {
+          const until = -d - halfDwell;
+          if (until < st.secUntilArrival) st.secUntilArrival = until;
+        }
+      }
+    }
+  }
+  return res;
+}
+
 export function createTrainsPlugin() {
   let activeTrainCount = 0;
   let cachedInspectables = [];

@@ -11,6 +11,7 @@
  */
 
 import { createPedestrianSim, drawPedestrianEntity } from '../../sim/pedestrians.js?v=18.3';
+import { computeRailPlatformStates } from './trains.js?v=18.3';
 import { createMultimodalRouter } from '../../sim/router.js?v=18.3';
 import { createCitizenSim } from '../../sim/citizens.js?v=18.3';
 
@@ -37,6 +38,7 @@ export function createPedestriansPlugin() {
   let unsubInhabSpecs = null;
   let counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: 0 };
   let cachedInspectables = [];
+  const railPlatformBuf = { se: {}, nw: {} };
 
   function syncInhabitants(list) {
     const arr = Array.isArray(list) ? list : [];
@@ -123,6 +125,13 @@ export function createPedestriansPlugin() {
         }
         if (typeof pedSim.setClockSnapshot === 'function') {
           pedSim.setClockSnapshot(ctx.clock || null);
+        }
+        if (typeof pedSim.setWeatherSnapshot === 'function') {
+          pedSim.setWeatherSnapshot(ctx.weather || null);
+        }
+        if (typeof pedSim.setRailPlatformStates === 'function') {
+          const railSpecs = ctx.specs && typeof ctx.specs.getRailServices === 'function' ? ctx.specs.getRailServices() : null;
+          pedSim.setRailPlatformStates(computeRailPlatformStates(railSpecs, ctx.clock || null, railPlatformBuf));
         }
         pedSim.updateToTime(ctx.tSec, ctx.mode, liveSnap, isLiveMode);
       }
