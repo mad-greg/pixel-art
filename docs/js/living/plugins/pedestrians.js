@@ -140,6 +140,7 @@ export function createPedestriansPlugin() {
         citizenSim.update(ctx.clock || null, ctx.tSec, ctx.mode, {
           weather: ctx.weather || null,
           spatialGrid,
+          depthMgr: ctx.depthMgr || null,
           transitSnapshot: liveSnap,
           postalTelemetry: (ctx.shared && ctx.shared.postalTelemetry) || null,
         });

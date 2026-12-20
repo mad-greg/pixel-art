@@ -253,7 +253,7 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
     return id;
   }
 
-  function addDirectedEdge(fromId, toId, distM, modes, pts, costMul = 1.0) {
+  function addDirectedEdge(fromId, toId, distM, modes, pts, costMul = 1.0, isAnchorSpur = false) {
     if (fromId === toId) return;
     const safeDist = Math.max(0.05, Number.isFinite(distM) ? distM : 0.05);
     adj[fromId].push({
@@ -262,11 +262,12 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
       modes,
       pts,
       costMul,
+      isAnchorSpur,
     });
     edgeCount++;
   }
 
-  function addBidirectionalEdge(aId, bId, modes, ptsAB = null, costMul = 1.0) {
+  function addBidirectionalEdge(aId, bId, modes, ptsAB = null, costMul = 1.0, isAnchorSpur = false) {
     if (aId === bId) return;
     const na = nodes[aId];
     const nb = nodes[bId];
@@ -276,8 +277,8 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
     const dM = ptsAB && ptsAB.length >= 2
       ? polylineLengthMeters(forwardPts)
       : distMeters(na.xM, na.yM, nb.xM, nb.yM);
-    addDirectedEdge(aId, bId, dM, modes, forwardPts, costMul);
-    addDirectedEdge(bId, aId, dM, modes, reversePolyline(forwardPts), costMul);
+    addDirectedEdge(aId, bId, dM, modes, forwardPts, costMul, isAnchorSpur);
+    addDirectedEdge(bId, aId, dM, modes, reversePolyline(forwardPts), costMul, isAnchorSpur);
   }
 
   function findNearestNode(xM, yM, candidateIds) {
@@ -561,22 +562,44 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
     });
   }
 
+  const footpathPoiIds = new Set();
+  for (let i = 0; i < footpathEndpoints.length; i++) {
+    const fe = footpathEndpoints[i];
+    if (fe.fromPoi) footpathPoiIds.add(fe.fromPoi);
+    if (fe.toPoi) footpathPoiIds.add(fe.toPoi);
+  }
+
   // Helper to attach an anchor node (POI / Place / Sport / Building) to road/feeder + footpath
   function registerAnchorNode(id, u, v, d16, kind) {
     const m = uvToMeters(u, v);
     const nearRoad = findNearestNode(m.xM, m.yM, roadNodes);
-    const resolvedD16 = Number.isFinite(d16)
-      ? Math.round(d16)
-      : (nearRoad.nodeId >= 0 ? nodes[nearRoad.nodeId].d16 : 32000);
-    const nid = addNode(u, v, resolvedD16, 0, kind);
-    if (nearRoad.nodeId >= 0) {
-      addBidirectionalEdge(nid, nearRoad.nodeId, ALL_MODES, null, 1.0);
-    }
-    if (footNodes.length > 0) {
-      const nearFoot = findNearestNode(m.xM, m.yM, footNodes);
-      if (nearFoot.nodeId >= 0 && nearFoot.distM <= nearRoad.distM + 40) {
-        addBidirectionalEdge(nid, nearFoot.nodeId, WALK_BIKE, null, 0.92);
+    const nearFoot = footNodes.length > 0 ? findNearestNode(m.xM, m.yM, footNodes) : { nodeId: -1, distM: Infinity };
+    let resolvedD16 = 32000;
+    if (Number.isFinite(d16)) {
+      resolvedD16 = Math.round(d16);
+    } else {
+      const refNode = (nearFoot.nodeId >= 0 && nearFoot.distM < nearRoad.distM)
+        ? nodes[nearFoot.nodeId]
+        : (nearRoad.nodeId >= 0 ? nodes[nearRoad.nodeId] : null);
+      if (refNode) {
+        const dv = v - refNode.v;
+        resolvedD16 = Math.max(1, Math.min(65534, Math.round(refNode.d16 - dv * 12294 * 5.89)));
       }
+    }
+    const nid = addNode(u, v, resolvedD16, 0, kind);
+    nodes[nid].isAnchor = true;
+    nodes[nid].anchorId = id;
+    const isFpJunctionPoi = footpathPoiIds.has(id);
+    if (nearRoad.nodeId >= 0) {
+      // If a POI is already on the footpath network and > 20m from the road (e.g. poi_kirche),
+      // only allow car/post on the direct road spur so walkers follow footpaths instead of cutting across roofs.
+      const roadModes = (isFpJunctionPoi && nearRoad.distM > 20)
+        ? (MODE_BITS.car | MODE_BITS.post)
+        : ALL_MODES;
+      addBidirectionalEdge(nid, nearRoad.nodeId, roadModes, null, 1.15, true);
+    }
+    if (nearFoot.nodeId >= 0 && (nearFoot.distM <= nearRoad.distM + 40 || isFpJunctionPoi)) {
+      addBidirectionalEdge(nid, nearFoot.nodeId, WALK_BIKE, null, 0.95, true);
     }
     const anchor = { id, u, v, d16: resolvedD16, nodeId: nid };
     anchorById.set(id, anchor);
@@ -702,8 +725,13 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
   }
 
   const allAnchorNodes = Array.from(anchorById.values()).map((a) => a.nodeId);
+  const backboneWalkNodes = [...roadNodes, ...footNodes];
+  ensureSingleComponent(MODE_BITS.car, roadNodes);
+  ensureSingleComponent(MODE_BITS.post, roadNodes);
+  ensureSingleComponent(MODE_BITS.walk, backboneWalkNodes);
+  ensureSingleComponent(MODE_BITS.bike, backboneWalkNodes);
   const carTargetNodes = [...roadNodes, ...allAnchorNodes];
-  const walkTargetNodes = [...roadNodes, ...footNodes, ...allAnchorNodes];
+  const walkTargetNodes = [...backboneWalkNodes, ...allAnchorNodes];
   ensureSingleComponent(MODE_BITS.car, carTargetNodes);
   ensureSingleComponent(MODE_BITS.post, carTargetNodes);
   ensureSingleComponent(MODE_BITS.walk, walkTargetNodes);
@@ -825,6 +853,13 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
         if ((edge.modes & modeBit) === 0) continue;
         const nxt = edge.to;
         if (closed[nxt]) continue;
+        // Never shortcut through off-network building/place/sport/residential anchors
+        if (nxt !== goalId && nodes[nxt].isAnchor && !footpathPoiIds.has(nodes[nxt].anchorId)) {
+          continue;
+        }
+        if (edge.isAnchorSpur && edge.distM > 20 && cur !== startId && nxt !== goalId) {
+          continue;
+        }
         const stepCost = edge.distM * (safeMode === 'walk' ? edge.costMul : 1.0);
         const tentG = curG + stepCost;
         if (tentG < gScore[nxt]) {
@@ -851,31 +886,47 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
       }
       edgeChain.reverse();
       fromChain.reverse();
-      // Trim off-road building centroid spurs so cars start/stop at the curb and
-      // walking/cycling citizens step out onto the roadside/footpath instead of walking through roofs.
+      // Trim off-road building/place/sport centroid spurs so cars start/stop at the curb and
+      // walking/cycling citizens step out onto the roadside/footpath instead of walking across roofs.
       let startEdgeIdx = 0;
       let endEdgeIdx = edgeChain.length;
-      if ((safeMode === 'car' || safeMode === 'post') && edgeChain.length >= 2) {
+      if ((safeMode === 'car' || safeMode === 'post') && edgeChain.length >= 1) {
         const sKind = nodes[startId] && nodes[startId].kind;
-        if (sKind !== 'road' && sKind !== 'feeder') {
+        if (sKind !== 'road' && sKind !== 'feeder' && edgeChain.length >= 2) {
           startEdgeIdx = 1;
         }
         const gKind = nodes[goalId] && nodes[goalId].kind;
         if (gKind !== 'road' && gKind !== 'feeder' && endEdgeIdx - startEdgeIdx >= 2) {
           endEdgeIdx -= 1;
         }
-      } else if ((safeMode === 'walk' || safeMode === 'bike') && edgeChain.length >= 2) {
+      } else if ((safeMode === 'walk' || safeMode === 'bike') && edgeChain.length >= 1) {
         const sKind = nodes[startId] && nodes[startId].kind;
-        if (sKind === 'building') {
+        const e0 = edgeChain[0];
+        if ((sKind === 'building' || (e0 && e0.isAnchorSpur && e0.distM > 14)) && edgeChain.length >= 2) {
           startEdgeIdx = 1;
         }
         const gKind = nodes[goalId] && nodes[goalId].kind;
-        if (gKind === 'building' && endEdgeIdx - startEdgeIdx >= 2) {
-          endEdgeIdx -= 1;
+        const eLast = edgeChain[endEdgeIdx - 1];
+        if (gKind === 'building' || (eLast && eLast.isAnchorSpur && eLast.distM > 14)) {
+          if (endEdgeIdx - startEdgeIdx >= 2) {
+            endEdgeIdx -= 1;
+          } else if (endEdgeIdx - startEdgeIdx === 1 && eLast && eLast.isAnchorSpur && eLast.distM > 14) {
+            // Single remaining edge is a long off-network spur across buildings: dwell at the curb endpoint
+            const curbNode = nodes[fromChain[startEdgeIdx]];
+            if (curbNode && (curbNode.kind === 'road' || curbNode.kind === 'feeder' || curbNode.kind === 'footpath')) {
+              endEdgeIdx = startEdgeIdx;
+            }
+          }
         }
       }
       pts = [];
       const sideList = [];
+      if (startEdgeIdx >= endEdgeIdx) {
+        const curbIdx = startEdgeIdx < fromChain.length ? fromChain[startEdgeIdx] : startId;
+        const cn = nodes[curbIdx] || nodes[startId];
+        pts.push([cn.u, cn.v, cn.flag, cn.d16], [cn.u + 0.00012, cn.v + 0.00008, cn.flag, cn.d16]);
+        sideList.push(0, 0);
+      }
       for (let i = startEdgeIdx; i < endEdgeIdx; i++) {
         const edge = edgeChain[i];
         const ePts = edge.pts;

@@ -522,6 +522,49 @@ export function createDepthManager() {
     }
   }
 
+  function isOccUV(u, v) {
+    if (!occMask || depthW <= 0 || depthH <= 0) return false;
+    const dx = Math.floor(u * depthW);
+    const dy = Math.floor(v * depthH);
+    if (dx < 0 || dx >= depthW || dy < 0 || dy >= depthH) return false;
+    return occMask[dy * depthW + dx] === 1;
+  }
+
+  function isElevatedWalkCorridorUV(u, v) {
+    // Dorfstrasse railway viaduct bridge span & Bendlikon pier wooden deck
+    if (u >= 0.460 && u <= 0.502 && v >= 0.481 && v <= 0.615) return true;
+    if (u >= 0.573 && u <= 0.592 && v >= 0.568 && v <= 0.585) return true;
+    return false;
+  }
+
+  /**
+   * Ensure ground walkers (!onElevatedDeck and outside bridge/pier decks) never render
+   * on top of foreground 3D building roofs or tree canopies when their interpolated
+   * polyline/sidewalk d16 slightly underestimates terrain depth.
+   */
+  function guardGroundWalkerD16(u, v, rawD16, onElevatedDeck = false) {
+    if (onElevatedDeck || !depthU16 || !occMask || depthW <= 0 || depthH <= 0 || !(rawD16 > 0)) {
+      return rawD16;
+    }
+    if (isElevatedWalkCorridorUV(u, v)) return rawD16;
+    const dx = Math.min(depthW - 1, Math.max(0, Math.floor(u * depthW)));
+    const dy = Math.min(depthH - 1, Math.max(0, Math.floor(v * depthH)));
+    let out = rawD16;
+    const idx0 = dy * depthW + dx;
+    if (occMask[idx0]) {
+      const sd0 = depthU16[idx0];
+      if (sd0 < 65000 && out <= sd0 + 36) out = sd0 + 42;
+    }
+    if (dy > 0) {
+      const idx1 = (dy - 1) * depthW + dx;
+      if (occMask[idx1]) {
+        const sd1 = depthU16[idx1];
+        if (sd1 < 65000 && out <= sd1 + 24) out = sd1 + 32;
+      }
+    }
+    return out;
+  }
+
   function isOccludedAt(wx, wy, d16, worldW, worldH) {
     if (!depthU16 || !occMask || depthW <= 0 || depthH <= 0 || !Number.isFinite(d16)) return false;
     const dx = Math.min(depthW - 1, Math.max(0, Math.floor((wx / Math.max(1, worldW)) * depthW)));
@@ -552,6 +595,9 @@ export function createDepthManager() {
     hasDepthMap,
     isWaterMaskReady,
     isWaterUV,
+    isOccUV,
+    isElevatedWalkCorridorUV,
+    guardGroundWalkerD16,
     getDepthConstants,
     evalWalkerD16,
     isOccludedAt,

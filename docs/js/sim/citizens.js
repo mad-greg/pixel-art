@@ -281,7 +281,7 @@ function isSeebadWeatherSuppressed(weather) {
   return weather.season === 'winter' || weather.condition === 'rain' || weather.condition === 'snow';
 }
 
-function applySidewalkOffsetIfRoad(st, pos, h) {
+function applySidewalkOffsetIfRoad(st, pos, h, depthMgr = null) {
   if (!pos || !pos.roadFlag) return;
   const hr = pos.headingRad || 0;
   const p0 = uvToMeters(st.u, st.v, _tmpM);
@@ -298,10 +298,37 @@ function applySidewalkOffsetIfRoad(st, pos, h) {
   const side = clamp(pos.roadFlag, -1, 1);
   const jitter = (((h & 7) / 7) - 0.5) * 0.45;
   const offsetM = (2.7 + jitter) * side;
+  const origU = st.u;
   const origV = st.v;
   const uv = metersToUv(p0.xM + rx * offsetM, p0.yM + ry * offsetM, _tmpUv);
-  st.u = clamp(uv.u, 0.002, 0.998);
-  st.v = clamp(uv.v, 0.002, 0.998);
+  let nextU = clamp(uv.u, 0.002, 0.998);
+  let nextV = clamp(uv.v, 0.002, 0.998);
+  if (depthMgr && typeof depthMgr.isOccUV === 'function') {
+    const elevatedCorridor = typeof depthMgr.isElevatedWalkCorridorUV === 'function'
+      && depthMgr.isElevatedWalkCorridorUV(nextU, nextV);
+    if (!elevatedCorridor && depthMgr.isOccUV(nextU, nextV) && !depthMgr.isOccUV(origU, origV)) {
+      // Narrow village street with house wall right at 2.7m: step tighter to curb or opposite sidewalk
+      const tightM = 1.35 * side;
+      const uvTight = metersToUv(p0.xM + rx * tightM, p0.yM + ry * tightM, _tmpUv);
+      const tu = clamp(uvTight.u, 0.002, 0.998);
+      const tv = clamp(uvTight.v, 0.002, 0.998);
+      if (!depthMgr.isOccUV(tu, tv)) {
+        nextU = tu;
+        nextV = tv;
+      } else {
+        const oppM = -2.35 * side;
+        const uvOpp = metersToUv(p0.xM + rx * oppM, p0.yM + ry * oppM, _tmpUv);
+        const ou = clamp(uvOpp.u, 0.002, 0.998);
+        const ov = clamp(uvOpp.v, 0.002, 0.998);
+        if (!depthMgr.isOccUV(ou, ov)) {
+          nextU = ou;
+          nextV = ov;
+        }
+      }
+    }
+  }
+  st.u = nextU;
+  st.v = nextV;
   // Keep d16 synchronized with the shifted sidewalk screen-Y (up-screen = further from camera = larger d16)
   if (st.d16 && st.d16 > 100 && st.d16 < 65000) {
     const dv = st.v - origV;
@@ -459,6 +486,7 @@ export function createCitizenSim(opts = {}) {
   let lastSeebadSuppressed = false;
   let lastClockSnap = null;
   let lastWeather = null;
+  let lastDepthMgr = null;
   let lastTSec = 0;
 
   // Per-frame telemetry & outputs
@@ -898,7 +926,7 @@ export function createCitizenSim(opts = {}) {
         st.renderKind = 'walker';
         st.state = 'walk_edge';
         st.stridePhase = (minOfDay * 60 * 3.1 + (h % 17));
-        applySidewalkOffsetIfRoad(st, pos, h);
+        applySidewalkOffsetIfRoad(st, pos, h, lastDepthMgr);
         return;
       }
 
@@ -969,7 +997,7 @@ export function createCitizenSim(opts = {}) {
       st.renderKind = 'walker';
       st.state = 'walk_edge';
       st.stridePhase = (minOfDay * 60 * 3.1 + (h % 17));
-      applySidewalkOffsetIfRoad(st, pos, h);
+      applySidewalkOffsetIfRoad(st, pos, h, lastDepthMgr);
       return;
     }
 
@@ -1192,18 +1220,22 @@ export function createCitizenSim(opts = {}) {
       if (slot.targetPoi === 'poi_sportplatz_hochweid') {
         placePitchSidelineSpectator(st, h, minOfDay);
       } else {
-        // Gentle deterministic stroll/activity loop around destination POI
+        // Gentle deterministic stroll/activity loop around destination POI (stay off building roofs)
         const patAng = (minOfDay * 0.55 + (h % 628) * 0.01);
         const rUv = isSports ? 0.00065 : 0.00045;
-        st.u = clamp(st.u + Math.cos(patAng) * rUv, 0.002, 0.998);
-        st.v = clamp(st.v + Math.sin(patAng) * rUv * 0.6, 0.002, 0.998);
+        const candU = clamp(st.u + Math.cos(patAng) * rUv, 0.002, 0.998);
+        const candV = clamp(st.v + Math.sin(patAng) * rUv * 0.6, 0.002, 0.998);
+        if (!lastDepthMgr || typeof lastDepthMgr.isOccUV !== 'function' || !lastDepthMgr.isOccUV(candU, candV)) {
+          st.u = candU;
+          st.v = candV;
+        }
         st.tx = -Math.sin(patAng);
         st.ty = Math.cos(patAng) * 0.6;
       }
       st.state = isSports ? 'sports_active' : 'walk_edge';
     } else {
       st.state = 'walk_edge';
-      applySidewalkOffsetIfRoad(st, pos, h);
+      applySidewalkOffsetIfRoad(st, pos, h, lastDepthMgr);
     }
 
     const strideRate = isSports ? 4.1 : (slot.activity === 'dog_walk' ? 2.8 : 3.2);
@@ -1352,6 +1384,7 @@ export function createCitizenSim(opts = {}) {
     }
 
     const spatialGrid = (updateOpts && updateOpts.spatialGrid) || null;
+    if (updateOpts && updateOpts.depthMgr) lastDepthMgr = updateOpts.depthMgr;
     const vehiclePositions = (updateOpts && updateOpts.transitSnapshot && Array.isArray(updateOpts.transitSnapshot.vehiclePositions))
       ? updateOpts.transitSnapshot.vehiclePositions
       : null;
@@ -1456,6 +1489,9 @@ export function createCitizenSim(opts = {}) {
       let d16 = st.d16 || 0;
       if (!(d16 > 0) && depthMgr && typeof depthMgr.evalWalkerD16 === 'function') {
         d16 = depthMgr.evalWalkerD16(wx, wy, 455.0, worldW, worldH, false);
+      }
+      if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
+        d16 = depthMgr.guardGroundWalkerD16(u, v, d16, false);
       }
 
       const hasDog = !!(app.dog && (st.activity === 'dog_walk' || st.activity === 'promenade_walk'));

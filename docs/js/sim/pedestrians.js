@@ -2724,6 +2724,9 @@ export function createPedestrianSim(animData) {
       if (ag.zGnd != null && depthMgr) {
         d16 = depthMgr.evalWalkerD16(wx, wy, ag.zGnd, worldW, worldH, !!ag.onElevatedDeck);
       }
+      if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
+        d16 = depthMgr.guardGroundWalkerD16(u, v, d16, !!ag.onElevatedDeck);
+      }
       const wide = ag.hasDog || ag.hasStroller || !!ag.partnerCoat;
       out.push({
         type: 'ped_sim',
