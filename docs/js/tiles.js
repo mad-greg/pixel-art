@@ -414,6 +414,8 @@ export function createTileManager(opts = {}) {
       const l2List = [];
       let anyMissing = false;
       let anySeasonPending = false;
+      let anyCrossfading = false;
+      const noFadeL2 = (fixedAnimTime !== null || CROSSFADE_MS <= 0);
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
           tilesVisible++;
@@ -431,6 +433,7 @@ export function createTileManager(opts = {}) {
           if (entry) {
             tilesLoaded++;
             l2List.push({ c, r, entry });
+            if (!noFadeL2 && (nowMs - entry.readyAtMs) < CROSSFADE_MS) anyCrossfading = true;
             // Decoded but its seasonal shade is still being computed off-thread: paint shaded z1 underneath
             if (isTileReady && !anySeasonPending && !isTileReady(key)) anySeasonPending = true;
           } else {
@@ -439,8 +442,8 @@ export function createTileManager(opts = {}) {
         }
       }
 
-      // Progressive fallback: if any L2 tile is still decoding/deferred, paint cached z1 tiles underneath
-      if ((anyMissing || anySeasonPending) && z1) {
+      // Progressive fallback: if any L2 tile is still decoding, deferred, or crossfading in, paint cached z1 tiles underneath
+      if ((anyMissing || anySeasonPending || anyCrossfading) && z1) {
         const z1ts = z1.tileSize || 1024;
         const scaleX = worldW / z1.width;
         const scaleY = worldH / z1.height;

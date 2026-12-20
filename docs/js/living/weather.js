@@ -98,6 +98,9 @@ export function computeSnowCover(season, condition, temperatureC) {
     if (typeof temperatureC === 'number' && Number.isFinite(temperatureC) && temperatureC <= 0.5) {
       return 0.34;
     }
+    if (condition === 'rain') {
+      return 0;
+    }
     return 0.12;
   }
   return 0;

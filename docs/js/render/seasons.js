@@ -67,7 +67,35 @@ const VINEYARD_POLYS = [
   [[0.0822, 0.5288], [0.0957, 0.6126], [0.1542, 0.5985], [0.1407, 0.5146]],
 ];
 
-// Exact UV polygons for Kilchberg's open meadows & pastures (for summer hay-mowing cycles)
+// Exact UV polygons for elevated road bridges / viaduct decks (occMask === 1 in depth map,
+// classified as SURF_ROAD so wet-asphalt & plowed-winter-road shading flow seamlessly across ramps)
+const ELEVATED_ROAD_POLYS = [
+  // Dorfstrasse curved horseshoe viaduct over SBB Seebahn (including north & SE approach ramps)
+  [
+    [0.4832, 0.5005], [0.4748, 0.5110], [0.4694, 0.5180], [0.4648, 0.5270], [0.4614, 0.5366],
+    [0.4592, 0.5468], [0.4594, 0.5566], [0.4622, 0.5656], [0.4676, 0.5712],
+    [0.4746, 0.5732], [0.4820, 0.5716], [0.4852, 0.5698], [0.4856, 0.5666],
+    [0.5038, 0.5632], [0.5036, 0.5584], [0.4852, 0.5624],
+    [0.4804, 0.5652], [0.4742, 0.5662], [0.4694, 0.5636], [0.4660, 0.5580],
+    [0.4654, 0.5496], [0.4668, 0.5402], [0.4698, 0.5302], [0.4742, 0.5198],
+    [0.4796, 0.5122], [0.4910, 0.5028],
+  ],
+  // Bahnhofstrasse / Weinbergstrasse railway overpass north of Bahnhof Kilchberg
+  [
+    [0.5626, 0.4808], [0.5654, 0.4800], [0.5706, 0.4998], [0.5674, 0.5010],
+  ],
+];
+
+function isInElevatedRoadDeck(u, v) {
+  if (v < 0.479 || v > 0.574) return false;
+  if (u >= 0.459 && u <= 0.504 && v >= 0.500) {
+    return pointInPoly(u, v, ELEVATED_ROAD_POLYS[0]);
+  }
+  if (u >= 0.562 && u <= 0.571 && v <= 0.502) {
+    return pointInPoly(u, v, ELEVATED_ROAD_POLYS[1]);
+  }
+  return false;
+}
 const MEADOW_POLYS = [
   // Stockengut hilltop pastures (east of Hochweid sports pitches)
   [[0.370, 0.140], [0.580, 0.060], [0.615, 0.145], [0.555, 0.215], [0.420, 0.235], [0.370, 0.185]],
@@ -738,7 +766,8 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
 
   // Reuse pre-allocated X-axis coordinate lookup tables (zero typed-array allocation per tile)
   const xlut = ensureXLutScratch(w);
-  const needUArr = (!om && m.hasOccMask) || (!wm && m.hasWaterMask);
+  const mayHaveElevatedRoad = u1 >= 0.459 && u0 <= 0.571 && v1 >= 0.479 && v0 <= 0.574;
+  const needUArr = mayHaveElevatedRoad || (!om && m.hasOccMask) || (!wm && m.hasWaterMask);
   const uArr = needUArr ? xlut.uArr : null;
   const wxWorldArr = xlut.wxWorldArr;
   const bxBitArr = xlut.bxBitArr;
@@ -890,6 +919,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       const luma = 0.299 * r + 0.587 * g + 0.114 * b;
 
       // Hybrid 1:1 active-tile surface classification
+      const onElevRoad = isOcc && mayHaveElevatedRoad && isInElevatedRoadDeck(uArr[x], v);
       let cls = SURF_OTHER;
       if (isDay) {
         if (!isOcc) {
@@ -915,6 +945,17 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             (r >= 224 && g >= 204 && b >= 208 && r > g + 2 && b >= g)
           ) {
             cls = SURF_BLOSSOM;
+          } else if (onElevRoad && chroma <= 46 && luma >= 30 && luma <= 224 && !(r > b + 12 && r > g + 4)) {
+            let isDeckSurf = luma <= 136;
+            if (!isDeckSurf && hasDepth) {
+              const dIdx = oRow + dx;
+              const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
+              const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
+              isDeckSurf = (dzDown >= -16 && dzDown <= 28) || (dzUp >= -16 && dzUp <= 28);
+            } else if (!hasDepth) {
+              isDeckSurf = true;
+            }
+            if (isDeckSurf) cls = SURF_ROAD;
           } else if (hasDepth) {
             if (luma >= 34 && luma <= 244) {
               const dIdx = oRow + dx;
@@ -952,6 +993,8 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             cls = SURF_BLOSSOM;
           } else if (surf === SURF_CANOPY || (g >= r + 2 && g >= b + 6 && luma >= 20)) {
             cls = SURF_CANOPY;
+          } else if (onElevRoad && surf === SURF_ROAD && luma >= 22) {
+            cls = SURF_ROAD;
           } else if (surf === SURF_ROOF_TERRA || (surf === SURF_ROOF_FLAT && chroma <= 54 && luma >= 28)) {
             if (hasDepth) {
               const dIdx = oRow + dx;
@@ -977,6 +1020,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
         } else {
           if (surf === SURF_CANOPY) cls = SURF_CANOPY;
           else if (surf === SURF_BLOSSOM) cls = SURF_BLOSSOM;
+          else if (onElevRoad && surf === SURF_ROAD) cls = SURF_ROAD;
           else if (surf === SURF_ROOF_TERRA || surf === SURF_ROOF_FLAT) {
             if (hasDepth) {
               const dIdx = oRow + dx;
@@ -1314,22 +1358,22 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
       // ------------------------------------------------------------------
       if (hasWet) {
         if (cls === SURF_ROAD) {
-          // Brightened cool wet-road sky reflection sheen + crisp Bayer specular highlights (#8)
-          const sheenBase = wetness * (isNight ? 0.14 : 0.22);
-          const skyR = 164 * modeMulR;
-          const skyG = 182 * modeMulG;
-          const skyB = 206 * modeMulB;
-          outR = outR * (1 - sheenBase * 0.35) + (skyR - outR) * sheenBase;
-          outG = outG * (1 - sheenBase * 0.30) + (skyG - outG) * sheenBase;
-          outB = outB * (1 - sheenBase * 0.22) + (skyB - outB) * (sheenBase * 1.18);
-          if (lumaRef > 0.42 && nFine > 0.46) {
-            const glintRamp = (nFine - 0.46) * 2.8;
-            const glintAlpha = fineDither ? (glintRamp > bayer ? 1 : 0) : clamp01(glintRamp * 0.72);
+          // Realistic dark damp Swiss asphalt + subtle overcast specular micro-glints
+          // (preserves crisp white lane markings & shaded contrast without milky pale-blue wash)
+          const markKeep = isDay ? smoothstep(155, 200, luma) : (isSunset ? smoothstep(130, 175, luma) : smoothstep(75, 110, luma));
+          const wetAmt = wetness * (1 - markKeep * 0.78);
+          const damp = 1 - wetAmt * (isNight ? 0.10 : 0.14);
+          outR = outR * damp;
+          outG = outG * (damp + wetAmt * 0.014);
+          outB = outB * (damp + wetAmt * 0.042);
+          if (lumaRef > 0.52 && nFine > 0.72) {
+            const glintRamp = (nFine - 0.72) * 4.2;
+            const glintAlpha = fineDither ? (glintRamp > bayer ? 1 : 0) : clamp01(glintRamp * 0.65);
             if (glintAlpha > 0) {
-              const glintMix = wetness * glintAlpha * (isNight ? 0.28 : 0.36);
-              outR += (196 * modeMulR - outR) * glintMix;
-              outG += (214 * modeMulG - outG) * glintMix;
-              outB += (236 * modeMulB - outB) * glintMix;
+              const glintMix = wetAmt * glintAlpha * (isNight ? 0.09 : 0.12);
+              outR += (150 * modeMulR - outR) * glintMix;
+              outG += (166 * modeMulG - outG) * glintMix;
+              outB += (188 * modeMulB - outB) * glintMix;
             }
           }
           modified = true;
@@ -1705,7 +1749,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') {
       return false;
     }
-    const url = opts.workerUrl || new URL('./season_worker.js?v=18.2', import.meta.url);
+    const url = opts.workerUrl || new URL('./season_worker.js?v=18.3', import.meta.url);
     const n = Math.max(1, Math.min(4, opts.workers || 2));
     try {
       for (let i = 0; i < n; i++) {
@@ -2125,6 +2169,17 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
           ) {
             surf[idx] = SURF_BLOSSOM;
             cCount++;
+          } else if (isInElevatedRoadDeck(u, v) && chroma <= 46 && luma >= 30 && luma <= 224 && !(r > b + 12 && r > g + 4)) {
+            let isDeckSurf = luma <= 136;
+            if (!isDeckSurf && hasDepth) {
+              const dIdx = dRow + dx;
+              const dzDown = (dy + 1 < dh && om[dIdx + dw] === 1) ? (d16[dIdx] - d16[dIdx + dw]) : -999;
+              const dzUp = (dy > 0 && om[dIdx - dw] === 1) ? (d16[dIdx - dw] - d16[dIdx]) : -999;
+              isDeckSurf = (dzDown >= -16 && dzDown <= 28) || (dzUp >= -16 && dzUp <= 28);
+            } else if (!hasDepth) {
+              isDeckSurf = true;
+            }
+            surf[idx] = isDeckSurf ? SURF_ROAD : SURF_OTHER;
           } else {
             // Use 16-bit vertical depth gradient dz to separate roofs from vertical facades
             let isRoofGeom = true;

@@ -19,9 +19,9 @@
  *   - Frustum-culled and LOD-gated (< 0.4 ms/frame target)
  */
 
-import { hashCoords } from '../../sim/rng.js?v=18.2';
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=18.2';
-import { blitGlow } from '../draw.js?v=18.2';
+import { hashCoords } from '../../sim/rng.js?v=18.3';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=18.3';
+import { blitGlow } from '../draw.js?v=18.3';
 
 const KILCHBERG_LAT_DEG = 47.324;
 const KILCHBERG_LON_DEG = 8.549;
@@ -535,6 +535,7 @@ export function createStreetLightingPlugin(opts = {}) {
   const visTrHy = new Float32Array(MAX_TRAINS);
   const visTrHtx = new Float32Array(MAX_TRAINS);
   const visTrHty = new Float32Array(MAX_TRAINS);
+  const visTrBeamFrac = new Float32Array(MAX_TRAINS);
   const visTrHasHead = new Uint8Array(MAX_TRAINS);
   const visTrTx = new Float32Array(MAX_TRAINS);
   const visTrTy = new Float32Array(MAX_TRAINS);
@@ -912,6 +913,10 @@ export function createStreetLightingPlugin(opts = {}) {
     const pRear = isArtic ? v.pRear : v.pos;
     if (!pFront || pFront.occ === 1 || pFront.occ === true) return;
     if (!Number.isFinite(pFront.wx) || !Number.isFinite(pFront.wy)) return;
+    const depthMgr = ctx.depthMgr;
+    if (depthMgr && typeof depthMgr.isOccludedAt === 'function' && Number.isFinite(pFront.d16)) {
+      if (depthMgr.isOccludedAt(pFront.wx, pFront.wy, pFront.d16, ctx.worldW, ctx.worldH)) return;
+    }
 
     const sig = v.signals || null;
     const isDwelling = Boolean(sig && sig.isDwelling);
@@ -1043,6 +1048,7 @@ export function createStreetLightingPlugin(opts = {}) {
         visTrHy[idx] = hy;
         visTrHtx[idx] = htx;
         visTrHty[idx] = hty;
+        visTrBeamFrac[idx] = 1.0;
         visTrHasHead[idx] = hasHead ? 1 : 0;
         visTrTx[idx] = tx;
         visTrTy[idx] = ty;
@@ -1060,7 +1066,10 @@ export function createStreetLightingPlugin(opts = {}) {
 
     const clockSnap = ctx.clock || null;
     const tSec = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
-    const hasDepth = !!(ctx.depthMgr && ctx.depthMgr.hasDepthMap && ctx.depthMgr.hasDepthMap());
+    const depthMgr = ctx.depthMgr;
+    const hasDepth = !!(depthMgr && depthMgr.hasDepthMap && depthMgr.hasDepthMap());
+    const canOccCheck = !!(hasDepth && typeof depthMgr.isOccludedAt === 'function');
+    const wScale = ctx.wScale || 2.2727;
     const occupiedFracsByRank = new Map();
 
     for (let i = 0; i < entries.length && visTrCount < MAX_TRAINS; i++) {
@@ -1094,17 +1103,33 @@ export function createStreetLightingPlugin(opts = {}) {
       let hy = 0;
       let htx = 1;
       let hty = 0;
+      let beamFrac = 1.0;
 
       // Match trains.js:396-402 carriage visibility window so no ghost headlights emit for half-off-track lead carriages
       if (headFrac - bodyLenFrac >= 0.004 && headFrac <= 0.996) {
         const hp = samplePathAt(track.pts, headFrac, ctx.worldW, ctx.worldH, 2);
         const hRear = samplePathAt(track.pts, headFrac - bodyLenFrac, ctx.worldW, ctx.worldH, 2);
-        if (hp && hRear && !hp.occ && (hasDepth || !hRear.occ) && Number.isFinite(hp.wx) && Number.isFinite(hp.wy)) {
+        const headOcc = canOccCheck && hp && Number.isFinite(hp.d16) && (
+          depthMgr.isOccludedAt(hp.wx, hp.wy, hp.d16, ctx.worldW, ctx.worldH)
+          || depthMgr.isOccludedAt(hp.wx, hp.wy - 2.4 * wScale, hp.d16, ctx.worldW, ctx.worldH)
+        );
+        if (hp && hRear && !hp.occ && !headOcc && (hasDepth || !hRear.occ) && Number.isFinite(hp.wx) && Number.isFinite(hp.wy)) {
           hx = hp.wx * cam.scale + cam.offsetX;
           hy = hp.wy * cam.scale + cam.offsetY;
           htx = Number.isFinite(hp.tx) ? hp.tx : 1;
           hty = Number.isFinite(hp.ty) ? hp.ty : 0;
           hasHead = ctx.inView(hx, hy, 64);
+          if (hasHead && canOccCheck) {
+            const beamSpanFrac = (22.0 * wScale * (ctx.mppMaster || 0.11)) / lenM;
+            for (let step = 1; step <= 4; step++) {
+              const fProbe = Math.min(0.999, headFrac + beamSpanFrac * (step * 0.25));
+              const bp = samplePathAt(track.pts, fProbe, ctx.worldW, ctx.worldH, 2);
+              if (bp && (bp.occ || (Number.isFinite(bp.d16) && depthMgr.isOccludedAt(bp.wx, bp.wy, bp.d16, ctx.worldW, ctx.worldH)))) {
+                beamFrac = (step - 1) * 0.25;
+                break;
+              }
+            }
+          }
         }
       }
 
@@ -1117,7 +1142,11 @@ export function createStreetLightingPlugin(opts = {}) {
       if (tailFrac >= 0.004 && tailFrac + bodyLenFrac <= 0.996) {
         const tp = samplePathAt(track.pts, tailFrac, ctx.worldW, ctx.worldH, 2);
         const tFront = samplePathAt(track.pts, tailFrac + bodyLenFrac, ctx.worldW, ctx.worldH, 2);
-        if (tp && tFront && !tp.occ && (hasDepth || !tFront.occ) && Number.isFinite(tp.wx) && Number.isFinite(tp.wy)) {
+        const tailOcc = canOccCheck && tp && Number.isFinite(tp.d16) && (
+          depthMgr.isOccludedAt(tp.wx, tp.wy, tp.d16, ctx.worldW, ctx.worldH)
+          || depthMgr.isOccludedAt(tp.wx, tp.wy - 1.8 * wScale, tp.d16, ctx.worldW, ctx.worldH)
+        );
+        if (tp && tFront && !tp.occ && !tailOcc && (hasDepth || !tFront.occ) && Number.isFinite(tp.wx) && Number.isFinite(tp.wy)) {
           tx = tp.wx * cam.scale + cam.offsetX;
           ty = tp.wy * cam.scale + cam.offsetY;
           ttx = Number.isFinite(tp.tx) ? tp.tx : htx;
@@ -1135,6 +1164,7 @@ export function createStreetLightingPlugin(opts = {}) {
       visTrHy[idx] = hy;
       visTrHtx[idx] = htx;
       visTrHty[idx] = hty;
+      visTrBeamFrac[idx] = beamFrac;
       visTrHasHead[idx] = hasHead ? 1 : 0;
       visTrTx[idx] = tx;
       visTrTy[idx] = ty;
@@ -1393,31 +1423,34 @@ export function createStreetLightingPlugin(opts = {}) {
             const hty = visTrHty[i];
             const pnx = -hty;
             const pny = htx;
-            const beamLen = 22.0 * s;
-            const spread = 4.6 * s;
+            const bFrac = visTrBeamFrac[i];
+            const beamLen = 22.0 * s * bFrac;
+            const spread = (1.4 + 3.2 * bFrac) * s;
 
-            // Soft track illumination pool ahead of locomotive
-            blitGlow(
-              targetCtx,
-              hx + htx * (beamLen * 0.42),
-              hy + hty * (beamLen * 0.42),
-              Math.max(4.0, 9.5 * s),
-              '255,244,214',
-              clamp(nightInt * 0.30, 0.05, 0.34),
-              Math.max(2.5, 4.8 * s),
-              Math.atan2(hty, htx),
-            );
+            if (bFrac > 0.1) {
+              // Soft track illumination pool ahead of locomotive
+              blitGlow(
+                targetCtx,
+                hx + htx * (beamLen * 0.42),
+                hy + hty * (beamLen * 0.42),
+                Math.max(3.0, 9.5 * s * bFrac),
+                '255,244,214',
+                clamp(nightInt * 0.30 * bFrac, 0.04, 0.34),
+                Math.max(2.0, 4.8 * s * bFrac),
+                Math.atan2(hty, htx),
+              );
 
-            // Directional train beam cone
-            targetCtx.globalAlpha = clamp(nightInt * 0.38, 0.06, 0.42);
-            targetCtx.fillStyle = '#fff7dc';
-            targetCtx.beginPath();
-            targetCtx.moveTo(hx - pnx * 1.4 * s, hy - pny * 1.4 * s);
-            targetCtx.lineTo(hx + pnx * 1.4 * s, hy + pny * 1.4 * s);
-            targetCtx.lineTo(hx + htx * beamLen + pnx * spread, hy + hty * beamLen + pny * spread);
-            targetCtx.lineTo(hx + htx * beamLen - pnx * spread, hy + hty * beamLen - pny * spread);
-            targetCtx.closePath();
-            targetCtx.fill();
+              // Directional train beam cone
+              targetCtx.globalAlpha = clamp(nightInt * 0.38, 0.06, 0.42);
+              targetCtx.fillStyle = '#fff7dc';
+              targetCtx.beginPath();
+              targetCtx.moveTo(hx - pnx * 1.4 * s, hy - pny * 1.4 * s);
+              targetCtx.lineTo(hx + pnx * 1.4 * s, hy + pny * 1.4 * s);
+              targetCtx.lineTo(hx + htx * beamLen + pnx * spread, hy + hty * beamLen + pny * spread);
+              targetCtx.lineTo(hx + htx * beamLen - pnx * spread, hy + hty * beamLen - pny * spread);
+              targetCtx.closePath();
+              targetCtx.fill();
+            }
 
             // Authentic SBB triple-lamp A-triangle warm-white headlights
             const bulbSz = Math.max(1, Math.round(1.3 * s));

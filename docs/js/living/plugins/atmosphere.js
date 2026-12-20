@@ -21,15 +21,15 @@
  * Counts reported under livingCounts (vineyardWorkers, fireflies, laundryLines), NEVER simStats.pedestrians.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=18.2';
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=18.2';
+import { hashCoords } from '../../sim/rng.js?v=18.3';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=18.3';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
   drawWaterRipples,
-} from '../draw.js?v=18.2';
+} from '../draw.js?v=18.3';
 
 function hash01(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -65,9 +65,11 @@ const BAYER4 = [
 
 function buildPixelCloudShadowVariants(isSunset) {
   if (typeof document === 'undefined') return null;
-  const W = 96;
-  const H = 48;
+  const W = 256;
+  const H = 128;
   const rgb = isSunset ? [38, 22, 56] : [22, 38, 68];
+  const sxScale = W / 96;
+  const syScale = H / 48;
   const lobeSets = [
     [
       [48, 25, 30, 14, 1.00],
@@ -99,42 +101,38 @@ function buildPixelCloudShadowVariants(isSunset) {
     const skew = v === 0 ? 0.28 : 0.22;
 
     for (let y = 0; y < H; y++) {
-      const cyOff = (y - H * 0.5) * skew;
+      const yRef = (y + 0.5) / syScale;
+      const cyOff = (yRef - 24) * skew;
       for (let x = 0; x < W; x++) {
-        const sx = x + cyOff;
+        const xRef = (x + 0.5) / sxScale;
+        const sx = xRef + cyOff;
         let d = 0;
         for (let li = 0; li < lobes.length; li++) {
           const [lx, ly, lrx, lry, lw] = lobes[li];
           const nx = (sx - lx) / lrx;
-          const ny = (y - ly) / lry;
+          const ny = (yRef - ly) / lry;
           const dist2 = nx * nx + ny * ny;
           if (dist2 < 1.0) {
-            const val = (1.0 - dist2) * lw;
+            const t = 1.0 - dist2;
+            const val = t * t * (3.0 - 2.0 * t) * lw;
             if (val > d) d = val;
           }
         }
-        if (d > 0.08) {
-          d += 0.045 * Math.sin(x * 0.45 + v * 2.1) * Math.cos(y * 0.55 - v * 1.3);
+        if (d > 0.04) {
+          d += 0.025 * Math.sin(xRef * 0.35 + v * 2.1) * Math.cos(yRef * 0.45 - v * 1.3);
         }
-        let a = 0;
-        if (d >= 0.18) {
-          const b = (BAYER4[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
-          if (d < 0.52) {
-            const frac = (d - 0.18) / 0.34;
-            a = frac > b ? 155 : 0;
-          } else if (d < 0.78) {
-            const frac = (d - 0.52) / 0.26;
-            a = frac > b ? 255 : 155;
-          } else {
-            a = 255;
+        if (d > 0.03) {
+          const norm = Math.max(0, Math.min(1, (d - 0.03) / 0.85));
+          const smooth = norm * norm * (3.0 - 2.0 * norm);
+          const bayer = ((BAYER4[((y & 3) << 2) | (x & 3)] + 0.5) / 16) - 0.5;
+          const a = Math.max(0, Math.min(255, Math.round(smooth * 255 + bayer * 3)));
+          if (a > 0) {
+            const idx = (y * W + x) * 4;
+            data[idx] = rgb[0];
+            data[idx + 1] = rgb[1];
+            data[idx + 2] = rgb[2];
+            data[idx + 3] = a;
           }
-        }
-        if (a > 0) {
-          const idx = (y * W + x) * 4;
-          data[idx] = rgb[0];
-          data[idx + 1] = rgb[1];
-          data[idx + 2] = rgb[2];
-          data[idx + 3] = a;
         }
       }
     }
@@ -578,39 +576,26 @@ export function createAtmospherePlugin() {
             targetCtx.globalAlpha = 1.0;
           }
 
-          // 4d. Crisp 90s Pixel-Art Bayer-Dithered Drifting Swiss Cloud Shadows (day & sunset, skipped in fog)
-          if (!isNight && wCond !== 'fog') {
+          // 4d. Soft Fair-Weather Drifting Cumulus Shadows (sunny day & sunset ONLY;
+          // suppressed in rain, cloudy, snow, and fog where overcast light is diffuse with no direct sun)
+          if (!isNight && (!weatherActive || wCond === 'sunny')) {
             const spriteKey = isSunset ? 'sunset' : 'day';
             if (!cachedCloudShadowSprites[spriteKey]) {
               cachedCloudShadowSprites[spriteKey] = buildPixelCloudShadowVariants(isSunset);
             }
             const cloudVariants = cachedCloudShadowSprites[spriteKey];
-            let cloudCount = 5;
-            let cloudAlpha = isSunset ? 0.10 : 0.085;
-            let scaleMul = 0.90;
-            if (weatherActive) {
-              if (wCond === 'cloudy') {
-                cloudCount = 11;
-                cloudAlpha = isSunset ? 0.21 : 0.19;
-                scaleMul = 1.18;
-              } else if (wCond === 'rain') {
-                cloudCount = 10;
-                cloudAlpha = isSunset ? 0.17 : 0.15;
-                scaleMul = 1.22;
-              } else if (wCond === 'snow') {
-                cloudCount = 8;
-                cloudAlpha = isSunset ? 0.13 : 0.11;
-                scaleMul = 1.10;
-              }
-              if (weather && weather.source === 'live' && Number.isFinite(weather.cloudCoverPct)) {
-                cloudCount = Math.max(4, Math.min(11, Math.round(4 + (weather.cloudCoverPct / 100) * 7)));
-              }
+            let cloudCount = 4;
+            const cloudAlpha = isSunset ? 0.085 : 0.070;
+            const scaleMul = 0.92;
+            if (weather && weather.source === 'live' && Number.isFinite(weather.cloudCoverPct)) {
+              cloudCount = Math.max(2, Math.min(6, Math.round(2 + (weather.cloudCoverPct / 100) * 5)));
             }
             const windSpeedMul = 0.85 + 0.15 * wind.strength;
             targetCtx.save();
-            targetCtx.imageSmoothingEnabled = false;
+            targetCtx.imageSmoothingEnabled = true;
+            if ('imageSmoothingQuality' in targetCtx) targetCtx.imageSmoothingQuality = 'high';
             for (let c = 0; c < cloudCount; c++) {
-              const cu = (((tSec * 0.0042 * windSpeedMul + c * 0.19 + hash01(c * 11.3) * 0.08) % 1.35) + 1.35) % 1.35 - 0.18;
+              const cu = (((tSec * 0.0042 * windSpeedMul + c * 0.23 + hash01(c * 11.3) * 0.08) % 1.35) + 1.35) % 1.35 - 0.18;
               const cv = 0.16 + (c % 3) * 0.24 + Math.sin(tSec * 0.05 + c) * 0.03 - cu * 0.24;
               const sx = ctx.toX(cu);
               const sy = ctx.toY(cv);
@@ -623,7 +608,7 @@ export function createAtmospherePlugin() {
               const dy = Math.round(sy - dh * 0.5);
               if (cloudVariants) {
                 const sprite = cloudVariants[c % cloudVariants.length];
-                targetCtx.globalAlpha = cloudAlpha * (0.80 + 0.32 * hash01(c * 3.7));
+                targetCtx.globalAlpha = cloudAlpha * (0.82 + 0.28 * hash01(c * 3.7));
                 targetCtx.drawImage(sprite, dx, dy, dw, dh);
               } else {
                 targetCtx.fillStyle = isSunset

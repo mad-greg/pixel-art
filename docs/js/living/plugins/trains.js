@@ -10,9 +10,9 @@
  *   - 'landmark': Dual-track SBB Typ L/N railway signals reacting to train proximity
  */
 
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=18.2';
-import { draw3DTrainUnit } from '../../render/vehicles.js?v=18.2';
-import { blitGlow, drawSwissClockDial } from '../draw.js?v=18.2';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=18.3';
+import { draw3DTrainUnit } from '../../render/vehicles.js?v=18.3';
+import { blitGlow, drawSwissClockDial } from '../draw.js?v=18.3';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -526,16 +526,28 @@ export function createTrainsPlugin() {
             const u = units[ui];
             inspectables.push({ ...trainMeta, wx: u.midWx, wy: u.midWy });
 
-            const hdx = Math.abs(u.pFront.wx - u.pRear.wx) * 0.5;
-            const hdy = Math.abs(u.pFront.wy - u.pRear.wy) * 0.5;
+            let hdx = Math.abs(u.pFront.wx - u.pRear.wx) * 0.5;
+            let hdyUp = Math.abs(u.pFront.wy - u.pRear.wy) * 0.5;
+            let hdyDn = hdyUp;
+            if (u.nextRear && u.nextFront) {
+              const dRearToFront = Math.hypot(u.pRear.wx - u.nextFront.wx, u.pRear.wy - u.nextFront.wy);
+              const dFrontToRear = Math.hypot(u.pFront.wx - u.nextRear.wx, u.pFront.wy - u.nextRear.wy);
+              const gwAnchor = dRearToFront <= dFrontToRear ? u.nextFront : u.nextRear;
+              const gDx = Math.abs(gwAnchor.wx - u.midWx);
+              const gDy = gwAnchor.wy - u.midWy;
+              if (gDx > hdx) hdx = gDx;
+              if (-gDy > hdyUp) hdyUp = -gDy;
+              if (gDy > hdyDn) hdyDn = gDy;
+            }
             const isLeadCar = u.variant === 0;
             const isTailCar = u.variant === 2;
-            const beamX = (isNight && isLeadCar) ? 54 * wScale : ((isNight && isTailCar) ? 20 * wScale : 0);
-            const beamY = (isNight && isLeadCar) ? 32 * wScale : ((isNight && isTailCar) ? 14 * wScale : 0);
+            const hasTailGlow = (isNight || isSunset) && isTailCar;
+            const beamX = (isNight && isLeadCar) ? 56 * wScale : (hasTailGlow ? 22 * wScale : 0);
+            const beamY = (isNight && isLeadCar) ? 34 * wScale : (hasTailGlow ? 16 * wScale : 0);
             const trainBounds = {
-              ex: hdx + 16 * wScale + beamX,
-              eyUp: hdy + 26 * wScale + beamY,
-              eyDn: hdy + 12 * wScale + beamY,
+              ex: hdx + 18 * wScale + beamX,
+              eyUp: hdyUp + 30 * wScale + beamY,
+              eyDn: hdyDn + 14 * wScale + beamY,
             };
 
             const drawable = {

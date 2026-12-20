@@ -1,14 +1,14 @@
-import { createAudioEngine } from './js/audio.js?v=18.2';
-import { createCameraController } from './js/camera.js?v=18.2';
-import { createTileManager } from './js/tiles.js?v=18.2';
-import { createDepthManager } from './js/render/depth.js?v=18.2';
-import { evalBellState } from './js/sim/schedule.js?v=18.2';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=18.2';
-import { createWeatherService } from './js/living/weather.js?v=18.2';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=18.2';
-import { createSeasonOverlay } from './js/render/seasons.js?v=18.2';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=18.2';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=18.2';
+import { createAudioEngine } from './js/audio.js?v=18.3';
+import { createCameraController } from './js/camera.js?v=18.3';
+import { createTileManager } from './js/tiles.js?v=18.3';
+import { createDepthManager } from './js/render/depth.js?v=18.3';
+import { evalBellState } from './js/sim/schedule.js?v=18.3';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=18.3';
+import { createWeatherService } from './js/living/weather.js?v=18.3';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=18.3';
+import { createSeasonOverlay } from './js/render/seasons.js?v=18.3';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=18.3';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=18.3';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -159,7 +159,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '18.2';
+  const ASSET_VER = '18.3';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -820,7 +820,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     const tileRes = tileMgr.drawTiles(ctx, tileView, {
       mode: currentMode,
       tileTransform: seasonalTileTransform,
-      isTileReady: (seasonAsync && tileBudget) ? isTileReadyFn : null,
+      isTileReady: isTileReadyFn,
     });
 
     // 2t. Continuous dual-mode twilight crossfade pass during directed 24h timelapse

@@ -135,7 +135,7 @@ export function createDepthManager() {
 
       try {
         const absUrl = new URL(relUrl, document.baseURI || (typeof location !== 'undefined' ? location.href : '')).href;
-        const workerUrl = new URL('./depth_worker.js?v=18.2', import.meta.url);
+        const workerUrl = new URL('./depth_worker.js?v=18.3', import.meta.url);
         worker = new Worker(workerUrl);
         timerId = setTimeout(fallback, 15000);
         worker.onmessage = (ev) => {
@@ -206,6 +206,57 @@ export function createDepthManager() {
           if (b > r + 10 && g > r + 6 && b > 66 && r < 126) {
             if (hasOcc && occMask[dRow + xToDx[x]]) continue;
             raw[rowBase + x] = 1;
+          }
+        }
+      }
+      // Keep only the true Lake Zurich connected water body when border lake seeds are present,
+      // eliminating false inland blue-grey asphalt road, viaduct-approach, motorway, and shadow pixels.
+      if (mw >= 64 && mh >= 64) {
+        const lake = new Uint8Array(mw * mh);
+        const queue = new Int32Array(mw * mh);
+        let qHead = 0;
+        let qTail = 0;
+        const yStart = mh >> 2;
+        const xStart = mw >> 2;
+        for (let y = yStart; y < mh; y++) {
+          const idx = y * mw + (mw - 1);
+          if (raw[idx] && !lake[idx]) {
+            lake[idx] = 1;
+            queue[qTail++] = idx;
+          }
+        }
+        const botRow = (mh - 1) * mw;
+        for (let x = xStart; x < mw; x++) {
+          const idx = botRow + x;
+          if (raw[idx] && !lake[idx]) {
+            lake[idx] = 1;
+            queue[qTail++] = idx;
+          }
+        }
+        if (qTail > 0) {
+          while (qHead < qTail) {
+            const cur = queue[qHead++];
+            const cx = cur % mw;
+            const cy = (cur - cx) / mw;
+            if (cx > 0) {
+              const n = cur - 1;
+              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
+            }
+            if (cx + 1 < mw) {
+              const n = cur + 1;
+              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
+            }
+            if (cy > 0) {
+              const n = cur - mw;
+              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
+            }
+            if (cy + 1 < mh) {
+              const n = cur + mw;
+              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
+            }
+          }
+          for (let i = 0; i < raw.length; i++) {
+            raw[i] = lake[i];
           }
         }
       }
@@ -312,13 +363,11 @@ export function createDepthManager() {
     const bh = y1 - y0;
     if (bw <= 0 || bh <= 0) return;
 
-    // Fast-path bypass of expensive getImageData/putImageData readbacks ONLY for sub-4x4px
-    // sprites or low CSS zoom (<0.22x where dpr=2 would otherwise inflate scale).
-    // Never bypass during cam.moving at >=0.22x so cars/bikes/peds stay cleanly occluded
-    // behind foreground trees & buildings during pan/zoom/inertia.
-    const dpr = (cam.dpr && cam.dpr > 0) ? cam.dpr : 1;
-    const cssScale = scale / dpr;
-    if (bw * bh < 16 || cssScale < 0.22) {
+    // Fast-path bypass of getImageData/putImageData readbacks ONLY for tiny sub-3x3px dots.
+    // Never bypass at low CSS zoom (0.10x..0.22x): the 3-way row pre-check below scans only
+    // a few depth pixels and returns direct/fullCull in ~98% of cases, while keeping SBB trains,
+    // buses, cars, and boats cleanly occluded under viaducts, bridges, trees & buildings at ALL zooms.
+    if (bw * bh < 9) {
       depthFrameStats.direct++;
       drawFn(ctx);
       return;
