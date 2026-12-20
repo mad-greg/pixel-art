@@ -448,6 +448,9 @@ export function createTrafficPlugin() {
         trafficSim.setExternalVehicles(extVehs);
       }
       const isLiveMode = !!(ctx.clock && ctx.clock.clockMode !== 'deterministic');
+      if (typeof trafficSim.setWeatherCondition === 'function') {
+        trafficSim.setWeatherCondition(ctx.weather ? ctx.weather.condition : null);
+      }
       ctx.shared.lastSimSnapshot = trafficSim.updateToTime(
         ctx.tSec,
         ctx.mode,

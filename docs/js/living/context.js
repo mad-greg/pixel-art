@@ -4,7 +4,7 @@
  */
 
 import { hashString, mulberry32 } from '../sim/rng.js?v=18.3';
-import { evalBellState, getWindVector } from '../sim/schedule.js?v=18.3';
+import { evalBellState, getWindVector, setBellClock } from '../sim/schedule.js?v=18.3';
 import { createSpatialGrid } from '../sim/spatial.js?v=18.3';
 import { createDefaultKilchbergRegistry } from '../specs/registry.js?v=18.3';
 import { getLivingDiurnalProfile } from './diurnal.js?v=18.3';
@@ -120,6 +120,7 @@ export function updateContextTime(ctx, tSec, dt, mode, clockSnapshot = undefined
   } else if (ctx._clockSource && typeof ctx._clockSource.sample === 'function') {
     ctx.clock = ctx._clockSource.sample(Date.now(), safeT);
   }
+  setBellClock(ctx.clock);
   if (weatherSnapshot !== undefined) {
     ctx.weather = weatherSnapshot;
     if (ctx.shared) ctx.shared.weather = weatherSnapshot;

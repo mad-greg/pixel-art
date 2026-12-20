@@ -42,6 +42,9 @@ const HAIR_PALETTE = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const DOG_COLORS = ['#9c6b3b', '#4a3728', '#d4b483', '#2d2d2d', '#b87a4b'];
 const PANTS_COLORS = ['#1e293b', '#263040', '#334155', '#1f2937', '#2b3a4a'];
 
+const RAIN_UMBRELLAS = ['#1e293b', '#dc2626', '#0284c7', '#059669', '#d97706', '#7c3aed', '#334155', '#be123c'];
+const WINTER_SCARVES = ['#dc2626', '#f59e0b', '#e2e8f0', '#0284c7', '#10b981', '#be185d'];
+
 const ROLE_COUNTS = {
   day: {
     rail_commuter: 19,
@@ -223,6 +226,22 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
     return;
   }
 
+  // Sledding kid: wooden Davoser sled pulled on a rope behind
+  if (item.sled) {
+    const slX = sx - ux * 3.0 * px;
+    const slY = sy - uy * 1.8 * px;
+    targetCtx.strokeStyle = isNight ? 'rgba(180,192,210,0.5)' : 'rgba(60,52,44,0.6)';
+    targetCtx.lineWidth = Math.max(0.6, 0.5 * px);
+    targetCtx.beginPath();
+    targetCtx.moveTo(sx - ux * 0.6 * px, sy - 2.2 * px);
+    targetCtx.lineTo(slX + ux * 1.1 * px, slY - 0.6 * px);
+    targetCtx.stroke();
+    targetCtx.fillStyle = shadeHex('#92400e', 1.0, mode);
+    targetCtx.fillRect(Math.round(slX - 1.3 * px), Math.round(slY - 1.0 * px), Math.max(2, Math.round(2.6 * px)), Math.max(1, Math.round(0.8 * px)));
+    targetCtx.fillStyle = shadeHex('#451a03', 1.0, mode);
+    targetCtx.fillRect(Math.round(slX - 1.3 * px), Math.round(slY - 0.2 * px), Math.max(2, Math.round(2.6 * px)), Math.max(1, Math.round(0.35 * px)));
+  }
+
   // Primary person
   drawMiniPersonV2(targetCtx, sx, sy, sBase, baseOpts);
 
@@ -378,6 +397,7 @@ export function computeAmbientDemand(minOfDay, dayOfWeek, condition, season, mon
   } else if (inWin(h, 9.5, 18)) {
     kid = sat ? 0.45 : 0.3;
   }
+  if (snow && !deadNight && inWin(h, 9.5, 17) && kid < 0.8 && !(weekday && dow !== 3 && inWin(h, 8.25, 15.45))) kid = 0.8;
   out.schoolkid = kid;
 
   // Seebad: summer season only
@@ -635,6 +655,8 @@ export function createPedestrianSim(animData) {
   const PROMENADE_POIS = ['poi_morfanlage', 'poi_bendlikon_pier', 'poi_bus_bendlikon', 'poi_lindt_plaza', 'poi_bus_lindt', 'poi_seebad', 'poi_bus_schooren']
     .filter((id) => fpNodes.has(id));
   const SCHOOL_POIS = ['poi_bahnhof', 'poi_schulhaus_dorf', 'poi_bus_schwelle', 'poi_schulhaus_brunnenmoos', 'poi_kirche']
+    .filter((id) => fpNodes.has(id));
+  const SLED_POIS = ['poi_kirche', 'poi_navillepark', 'poi_sulzergut', 'poi_fountain_kirche']
     .filter((id) => fpNodes.has(id));
   const DOG_POIS = ['poi_morfanlage', 'poi_bendlikon_pier', 'poi_bus_bendlikon', 'poi_lindt_plaza', 'poi_gemeindehaus', 'poi_sanatorium', 'poi_schulhaus_brunnenmoos', 'poi_kirche']
     .filter((id) => fpNodes.has(id));
@@ -2445,6 +2467,20 @@ export function createPedestrianSim(animData) {
             continue;
           }
 
+          // v18.4 contextual destinations: Sunday service at the Reformierte Kirche, sledding on the Kirchhügel
+          const ctxH = getCurrentMinOfDay() / 60;
+          const ctxDow = clockSnapshot && Number.isFinite(clockSnapshot.dayOfWeek) ? clockSnapshot.dayOfWeek : 3;
+          const isSnow = !!(weatherSnapshot && weatherSnapshot.condition === 'snow');
+          if (ag.role === 'schoolkid') {
+            const schoolLeg = ctxDow >= 1 && ctxDow <= 5 && roleDemand.schoolkid >= 1;
+            ag.sled = isSnow && !schoolLeg && ctxH >= 9 && ctxH < 17 && SLED_POIS.length >= 2;
+            if (ag.sled) { nextPool = SLED_POIS; prefix = 'Sledding · Kirchhügel'; }
+          }
+          if (ctxDow === 0 && ctxH >= 9.0 && ctxH < 9.95 && fpNodes.has('poi_kirche') && curPoi !== 'poi_kirche'
+            && (ag.role === 'village_walker' || ag.role === 'couple' || ag.role === 'stroller_parent') && rng.chance(0.7)) {
+            nextPool = ['poi_kirche'];
+            prefix = 'Sunday Service';
+          }
           const cands = nextPool.filter((id) => id !== curPoi);
           const nextDst = rng.pick(cands.length > 0 ? cands : fpNodeList.filter((id) => id !== curPoi));
           if (ag.role === 'bus_rider' && nextDst) ag.targetStopPoiId = nextDst;
@@ -2652,6 +2688,9 @@ export function createPedestrianSim(animData) {
     const visV1 = ((canvasH - offsetY) / Math.max(1, worldH * scale)) + padV;
 
     const alpha = PED_FIXED_DT > 0 ? clamp(subStepRem / PED_FIXED_DT, 0, 1) : 0;
+    const wCond = weatherSnapshot ? weatherSnapshot.condition : null;
+    const isRain = wCond === 'rain';
+    const isSnowW = wCond === 'snow';
     const out = [];
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
@@ -2693,7 +2732,11 @@ export function createPedestrianSim(animData) {
         pantsCol: ag.pantsCol,
         hairCol: ag.hairCol,
         bagCol: ag.bagCol,
-        hatCol: ag.hatCol || null,
+        hatCol: ag.hatCol || (isSnowW && ((ag.seedOffset * 100) | 0) % 3 === 0 ? '#7f1d1d' : null),
+        scarfCol: isSnowW && ((ag.seedOffset * 100) | 0) % 2 === 0 ? WINTER_SCARVES[((ag.seedOffset * 10) | 0) % WINTER_SCARVES.length] : null,
+        umbrellaCol: (isRain || (isSnowW && ag.role !== 'schoolkid')) && ag.role !== 'jogger' && ((ag.seedOffset * 100) | 0) % 5 < (isRain ? 3 : 1)
+          ? RAIN_UMBRELLAS[((ag.seedOffset * 10) | 0) % RAIN_UMBRELLAS.length] : null,
+        sled: !!ag.sled && isSnowW,
         hasDog: ag.hasDog,
         dogCol: ag.dogCol,
         hasStroller: ag.hasStroller,

@@ -116,8 +116,8 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
   const lindtTourism = {
     active: lindtActive,
     isWeekend,
-    busCount: lindtActive ? (isWeekend ? 2 : 1) : 0,
-    plazaCrowdCount: lindtActive ? (isWeekend ? 14 : 6) : 0,
+    busCount: lindtActive ? (isWeekend ? (month === 12 ? 3 : 2) : 1) : 0,
+    plazaCrowdCount: lindtActive ? (isWeekend ? 14 : (month === 12 ? 9 : 6)) : 0,
   };
 
   // 5. 1. August Swiss National Day Fireworks: Aug 1, 21:15–23:15 (or override)
@@ -147,6 +147,10 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
   }
   const adventLights = { active: adventActive, intensity: adventIntensity };
 
+  // 6b. Chlausmarkt / Advent market at the Dorfplatz: December weekends up to the 24th, 14:00–19:00
+  const chlausmarkt = (override === 'advent' && sec >= 10 * 3600 && sec < 20 * 3600)
+    || (month === 12 && dayOfMonth <= 24 && isWeekend && sec >= 14 * 3600 && sec < 19 * 3600);
+
   // 7. Weekend FC Kilchberg Football Match Day: Sat/Sun 10:00–18:00
   const fcKilchbergMatch = isWeekend && sec >= 10 * 3600 && sec < 18 * 3600;
 
@@ -157,6 +161,7 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
   if (lindtTourism.active) activeList.push('lindtTourism');
   if (august1Fireworks) activeList.push('august1Fireworks');
   if (adventLights.active) activeList.push('adventLights');
+  if (chlausmarkt) activeList.push('chlausmarkt');
   if (fcKilchbergMatch) activeList.push('fcKilchbergMatch');
 
   return {
@@ -166,6 +171,7 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
     lindtTourism,
     august1Fireworks,
     adventLights,
+    chlausmarkt,
     fcKilchbergMatch,
     eventOverride: override,
     activeList,
@@ -651,6 +657,12 @@ export function createMunicipalEventsPlugin() {
   let lindtVisitorSlots = [];
   let adventGarlands = [];
   let adventTreePos = { u: 0.4655, v: 0.4028, d16: 32914 };
+  let marketSlots = [];
+  const MARKET_STALLS = [
+    { du: -0.0030, dv: 0.0004, roof: '#b91c1c' },
+    { du: 0.0026, dv: 0.0006, roof: '#f8fafc' },
+    { du: -0.0004, dv: 0.0024, roof: '#b91c1c' },
+  ];
   let matchSpectatorSlots = [];
   let fireworkBarges = [];
   let initialized = false;
@@ -791,6 +803,25 @@ export function createMunicipalEventsPlugin() {
       v: sV + 0.0014,
       d16: (schwelle && schwelle.d16) ? schwelle.d16 : 32914,
     };
+    // Chlausmarkt visitors browsing the stalls around the village tree
+    const mRng = mulberry32(hashString('kilchberg_chlausmarkt_v18_4'));
+    marketSlots = [];
+    for (let i = 0; i < 16; i++) {
+      const st = MARKET_STALLS[i % MARKET_STALLS.length];
+      const ang = mRng() * Math.PI * 2;
+      marketSlots.push({
+        u: adventTreePos.u + st.du * 0.8 + Math.cos(ang) * (0.0008 + mRng() * 0.0016),
+        v: adventTreePos.v + st.dv * 0.8 + Math.sin(ang) * (0.0006 + mRng() * 0.0012) + 0.0006,
+        d16: adventTreePos.d16,
+        coat: TOURIST_COATS[Math.floor(mRng() * TOURIST_COATS.length)],
+        pants: TOURIST_PANTS[Math.floor(mRng() * TOURIST_PANTS.length)],
+        hair: TOURIST_HAIRS[Math.floor(mRng() * TOURIST_HAIRS.length)],
+        hat: mRng() < 0.45 ? '#7f1d1d' : null,
+        phaseOffset: mRng() * Math.PI * 2,
+        isChatting: i % 3 !== 0,
+        strollRadius: i % 3 === 0 ? 0.0007 : 0.0,
+      });
+    }
 
     // 4. Precompute FC Kilchberg weekend matchday touchline spectator slots (outside playing field & non-overlapping sports.js)
     const fanRng = mulberry32(hashString('kilchberg_fc_matchday_v15'));
@@ -1163,6 +1194,7 @@ export function createMunicipalEventsPlugin() {
       const useDetail = s >= 0.35;
       const vehicleBounds = { ex: 13 * wScale, eyUp: 11 * wScale, eyDn: 5 * wScale };
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
+      const stallBounds = { ex: 7.0 * wScale, eyUp: 14.0 * wScale, eyDn: 2.0 * wScale };
 
       // ---------------------------------------------------------------------
       // A. MUNICIPAL & LINDT TOURIST VEHICLES (ground_y)
@@ -1550,6 +1582,82 @@ export function createMunicipalEventsPlugin() {
               }
             },
           });
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // E0. CHLAUSMARKT: wooden stalls with warm glow + browsing crowd (ground_y, depth-masked)
+      // ---------------------------------------------------------------------
+      if (ev.chlausmarkt && marketSlots.length > 0) {
+        const mu = adventTreePos.u;
+        const mv = adventTreePos.v;
+        if (typeof ctx.boxInView !== 'function' || ctx.boxInView(mu - 0.008, mv - 0.008, mu + 0.008, mv + 0.008)) {
+          const glowMul = isNight ? 1.0 : (mode === 'sunset' ? 0.75 : 0.35);
+          for (let si = 0; si < MARKET_STALLS.length; si++) {
+            const st = MARKET_STALLS[si];
+            const su = mu + st.du;
+            const sv = mv + st.dv;
+            const swy = sv * worldH;
+            drawables.push({
+              layer: 'ground_y',
+              sortY: swy,
+              depthMasked: !!depthMgr,
+              wx: su * worldW,
+              wy: swy,
+              bounds: stallBounds,
+              d16: adventTreePos.d16,
+              extraVertPx: 4.0,
+              draw(targetCtx) {
+                const cx = ctx.toX(su);
+                const cy = ctx.toY(sv);
+                const w = Math.max(6, 9 * s);
+                const h = Math.max(4, 5.5 * s);
+                // Timber booth body & counter
+                targetCtx.fillStyle = shadeHex('#7c4a21', 1.0, mode);
+                targetCtx.fillRect(Math.round(cx - w * 0.5), Math.round(cy - h), Math.round(w), Math.round(h));
+                targetCtx.fillStyle = shadeHex('#a16207', 1.0, mode);
+                targetCtx.fillRect(Math.round(cx - w * 0.5), Math.round(cy - h * 0.45), Math.round(w), Math.max(1, Math.round(h * 0.16)));
+                // Warm lit interior
+                targetCtx.fillStyle = isNight ? '#fcd34d' : shadeHex('#fde68a', 0.9, mode);
+                targetCtx.fillRect(Math.round(cx - w * 0.38), Math.round(cy - h * 0.92), Math.round(w * 0.76), Math.max(1, Math.round(h * 0.42)));
+                // Pitched roof
+                fillPoly(targetCtx, [[cx - w * 0.62, cy - h], [cx + w * 0.62, cy - h], [cx, cy - h * 1.75]], shadeHex(st.roof, 1.0, mode));
+                blitGlow(targetCtx, cx, cy - h * 0.6, Math.max(8, 12 * s), 'warm', 0.5 * glowMul);
+              },
+            });
+          }
+          const nShow = isNight ? 10 : marketSlots.length;
+          for (let i = 0; i < nShow; i++) {
+            const sl = marketSlots[i];
+            const driftU = sl.strollRadius > 0 ? Math.cos(tSec * 0.3 + sl.phaseOffset) * sl.strollRadius : 0;
+            const driftV = sl.strollRadius > 0 ? Math.sin(tSec * 0.3 + sl.phaseOffset) * sl.strollRadius * 0.6 : 0;
+            const vu = sl.u + driftU;
+            const vv = sl.v + driftV;
+            const wy = vv * worldH;
+            drawables.push({
+              layer: 'ground_y',
+              sortY: wy,
+              depthMasked: !!depthMgr,
+              wx: vu * worldW,
+              wy,
+              bounds: walkerBounds,
+              d16: sl.d16 || 0,
+              extraVertPx: 2.0,
+              draw(targetCtx) {
+                drawMiniPersonV2(targetCtx, ctx.toX(vu), ctx.toY(vv), s * 0.88, {
+                  coatCol: shadeHex(sl.coat, 1.0, mode),
+                  pantsCol: sl.pants,
+                  hairCol: sl.hair,
+                  hatCol: sl.hat,
+                  isNight,
+                  phase: sl.strollRadius > 0 ? (tSec * 2.4 + sl.phaseOffset) : 0,
+                  isChatting: sl.isChatting,
+                  canvasW: camW,
+                  canvasH: camH,
+                });
+              },
+            });
+          }
         }
       }
 

@@ -363,7 +363,59 @@ export function getWindVector(tSec) {
  * Canonical Swiss church bell phase (Reformierte Kirche & St. Elisabeth).
  * 52 s cycle, ringing during [0, 20) s in day and sunset; silent at night.
  */
+let _bellClock = null;
+
+/**
+ * Feed the current live/manual clock to the bell model (called once per frame by
+ * the living context). Deterministic `?t=` clocks are ignored so the stylised
+ * 52 s baseline cycle stays bit-identical.
+ */
+export function setBellClock(clockSnap) {
+  _bellClock = (clockSnap && clockSnap.clockMode !== 'deterministic' && Number.isFinite(clockSnap.zurichSecOfDay))
+    ? clockSnap
+    : null;
+}
+
+/**
+ * Realistic Kilchberg ringing for live/manual clocks: quarter/hour strikes by day,
+ * Mittagsläuten 11:00, Abendläuten 18:00 (winter 17:00), full Sunday peal 09:45–10:00
+ * before the Reformierte Kirche service, silent 22:00–07:00 (Nachtruhe).
+ * Returns null when no live clock is set.
+ */
+function evalClockBell(clock) {
+  const sec = ((clock.zurichSecOfDay % 86400) + 86400) % 86400;
+  const h = sec / 3600;
+  const minSec = sec % 3600;
+  const dow = Number.isFinite(clock.dayOfWeek) ? clock.dayOfWeek : 3;
+  const winter = clock.season === 'winter';
+  const env = (t0, t1) => {
+    const x = minSec - t0;
+    if (x < 0 || minSec >= t1) return 0;
+    return Math.min(1, x / 2.2, (t1 - minSec) / 3.0);
+  };
+  let envelope = 0;
+  let cyc = 0;
+  if (h >= 7 && h < 22) {
+    const hourInt = Math.floor(h);
+    // Sunday full peal before the 10:00 service
+    if (dow === 0 && h >= 9.75 && h < 10) {
+      envelope = Math.min(1, (sec - 9.75 * 3600) / 4, (10 * 3600 - sec) / 4);
+      cyc = minSec;
+    } else if (hourInt === 11 || hourInt === (winter ? 17 : 18)) {
+      envelope = env(0, 180); // 3-minute Mittags-/Abendläuten
+      cyc = minSec;
+    } else {
+      const strikes = (hourInt % 12) || 12;
+      envelope = Math.max(env(0, 6 + strikes * 2.2), env(900, 905), env(1800, 1808), env(2700, 2711));
+      cyc = minSec % 900;
+    }
+  }
+  const ringing = envelope > 0;
+  return { bellPhase: (cyc % BELL_PERIOD_SEC) / BELL_PERIOD_SEC, cycle: ringing ? (cyc % BELL_RING_SEC) : BELL_RING_SEC + 1, ringing, envelope };
+}
+
 export function evalBellState(tSec, mode = 'day') {
+  if (_bellClock) return evalClockBell(_bellClock);
   const safeT = Number.isFinite(tSec) ? tSec : 0;
   const cycle = ((safeT % BELL_PERIOD_SEC) + BELL_PERIOD_SEC) % BELL_PERIOD_SEC;
   const bellPhase = cycle / BELL_PERIOD_SEC;

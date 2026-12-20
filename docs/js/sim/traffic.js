@@ -817,6 +817,12 @@ export function createTrafficSim(animData) {
   const citizenCarState = new Map(); // id -> { curFrac, v, lastWeekSec, roadLenM, routePts }
   const postalVehState = new Map(); // id -> { curDistM, v, lastSecOfDay, segIdx }
   let lastClockSnap = null;
+  // Weather-gated cycling: none on snow, −60 % in rain (class change triggers a reseed)
+  let weatherClass = 'dry';
+  let seededWeatherClass = 'dry';
+  function setWeatherCondition(cond) {
+    weatherClass = cond === 'snow' ? 'snow' : (cond === 'rain' ? 'rain' : 'dry');
+  }
   let lastClockJumpNonce = -1;
   let lastClockWeekSec = null;
   let seestrasseTransitInitialized = false;
@@ -1608,7 +1614,9 @@ export function createTrafficSim(animData) {
       for (let i = 0; i < assignedFeeders.length; i++) {
         const fIdx = assignedFeeders[i];
         const fd = feederDefs[fIdx];
-        const colorIdx = profile.deliveryActive
+        // No Swiss shop deliveries on Sundays (Ruhetag; live/manual clocks only)
+        const sundayRest = !!(lastClockSnap && lastClockSnap.clockMode !== 'deterministic' && lastClockSnap.dayOfWeek === 0);
+        const colorIdx = (profile.deliveryActive && !sundayRest)
           ? deliveryColors[i % deliveryColors.length]
           : nightColors[i % nightColors.length];
         const curbFrac = fRng.range(0.48, 0.80);
@@ -1671,7 +1679,8 @@ export function createTrafficSim(animData) {
     for (const lane of lanes) {
       if (lane.isMotorway) continue;
       const baseCount = lane.rd.kind === 'seestrasse' ? 7 : 6;
-      const targetCount = Math.max(1, Math.round(baseCount * profile.cyclistFactor));
+      const weatherMul = weatherClass === 'snow' ? 0 : (weatherClass === 'rain' ? 0.4 : 1);
+      const targetCount = weatherMul > 0 ? Math.max(1, Math.round(baseCount * profile.cyclistFactor * weatherMul)) : 0;
       let created = 0;
       let groupIdx = 0;
       while (created < targetCount) {
@@ -4522,6 +4531,7 @@ export function createTrafficSim(animData) {
     const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= simTime - 1e-6);
     const needReset = !initialized
       || normMode !== currentMode
+      || weatherClass !== seededWeatherClass
       || (!isRewinding && !isPaused && safeT < simTime - 1e-6)
       || (!canLiveCatchup && !isRewinding && !isPaused && (safeT - simTime) > 2.0);
 
@@ -4529,6 +4539,7 @@ export function createTrafficSim(animData) {
       const tStart = safeT <= 60 ? 0 : Math.floor(safeT - 60);
       const prevUseExternal = useExternalCrosswalks;
       seestrasseTransitInitialized = false;
+      seededWeatherClass = weatherClass;
       resetState(normMode, tStart);
       if (hasClock) {
         syncScheduledBuses(clockSnap, true);
@@ -5330,6 +5341,7 @@ export function createTrafficSim(animData) {
   }
 
   return {
+    setWeatherCondition,
     updateToTime,
     getStats,
     getTransitSnapshot,
