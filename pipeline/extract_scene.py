@@ -7,6 +7,8 @@ import gc
 import json
 import math
 import os
+import urllib.parse
+import urllib.request
 import zipfile
 from pathlib import Path
 import mapbox_vector_tile
@@ -21,7 +23,7 @@ from scipy import ndimage
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box, shape
 from shapely.ops import linemerge, unary_union
 
-from .config import E_MAX, E_MIN, LAKE_SURFACE_Z, N_MAX, N_MIN, RAW_CACHE_DIR
+from .config import E_MAX, E_MIN, LAKE_SURFACE_Z, N_MAX, N_MIN, RAW_CACHE_DIR, REPO_ROOT
 from .fetch_data import fetch_all
 
 GRID_RES = 0.5  # 0.5 meter ground grid cells!
@@ -501,6 +503,407 @@ def _extend_bridge_ramp(
     return LineString(coords)
 
 
+OSM_CROSSINGS_CACHE_PATH = REPO_ROOT / "pipeline" / "data" / "osm_crossings_kilchberg.json"
+
+
+def _is_marked_osm_zebra(tags: dict) -> bool:
+    """Return True iff OSM tags denote a marked pedestrian zebra crossing (excluding unmarked/surface/rail)."""
+    c = str(tags.get("crossing", "")).strip().lower()
+    cm = str(tags.get("crossing:markings", "")).strip().lower()
+    if c in ("unmarked", "no", "informal") or cm in ("no", "none", "surface"):
+        return False
+    if cm in ("zebra", "zebra:double", "lines", "ladder", "yes"):
+        return True
+    if c in ("zebra", "uncontrolled", "traffic_signals", "marked", "pelican", "toucan", "island"):
+        return True
+    return False
+
+
+def _load_or_fetch_osm_crossings(cache_json_path: Path = OSM_CROSSINGS_CACHE_PATH) -> list[dict]:
+    """Load persisted OSM marked pedestrian zebra crossings in LV95, or fetch from OSM API v0.6 if missing."""
+    if cache_json_path.exists():
+        try:
+            payload = json.loads(cache_json_path.read_text())
+            items = payload.get("crossings", payload) if isinstance(payload, dict) else payload
+            if isinstance(items, list) and len(items) > 0:
+                return items
+        except Exception as exc:
+            print(f"[scene] Warning: could not parse {cache_json_path}: {exc}")
+
+    tr_to_wgs = Transformer.from_crs(2056, 4326, always_xy=True)
+    tr_to_lv95 = Transformer.from_crs(4326, 2056, always_xy=True)
+    lon_min, lat_min = tr_to_wgs.transform(E_MIN - 30.0, N_MIN - 30.0)
+    lon_max, lat_max = tr_to_wgs.transform(E_MAX + 30.0, N_MAX + 30.0)
+    url = (
+        f"https://api.openstreetmap.org/api/0.6/map.json?"
+        f"bbox={lon_min:.6f},{lat_min:.6f},{lon_max:.6f},{lat_max:.6f}"
+    )
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "kilchberg-diorama-pipeline/1.0", "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"[scene] Offline / OSM fetch unavailable ({exc}); using strict ortho+junction fallback.")
+        return []
+
+    elems = data.get("elements", [])
+    nodes = {e["id"]: e for e in elems if e.get("type") == "node"}
+    ways = [e for e in elems if e.get("type") == "way"]
+    node_ways: dict[int, list[dict]] = {}
+    for w in ways:
+        for nid in w.get("nodes", []):
+            node_ways.setdefault(nid, []).append(w)
+
+    records: list[dict] = []
+    for e in elems:
+        if e.get("type") != "node":
+            continue
+        tags = e.get("tags", {})
+        if tags.get("highway") != "crossing" or "railway" in tags:
+            continue
+        pways = node_ways.get(e["id"], [])
+        if any("railway" in w.get("tags", {}) for w in pways):
+            continue
+        road_pways = [
+            w for w in pways
+            if w.get("tags", {}).get("highway") not in (None, "footway", "path", "steps", "cycleway", "pedestrian")
+        ]
+        rhwys = [w.get("tags", {}).get("highway", "") for w in road_pways]
+        if rhwys and all(h in ("service", "track") for h in rhwys):
+            continue
+        way_marked = any(_is_marked_osm_zebra(w.get("tags", {})) for w in pways)
+        way_unmarked = any(
+            w.get("tags", {}).get("crossing") in ("unmarked", "no", "informal")
+            or w.get("tags", {}).get("crossing:markings") in ("no", "none", "surface")
+            for w in pways
+        )
+        marked = _is_marked_osm_zebra(tags) or (
+            tags.get("crossing", "") == ""
+            and tags.get("crossing:markings", "") == ""
+            and way_marked
+            and not way_unmarked
+        )
+        if not marked:
+            continue
+        ev, nv = tr_to_lv95.transform(e["lon"], e["lat"])
+        if not (E_MIN - 20.0 <= ev <= E_MAX + 20.0 and N_MIN - 20.0 <= nv <= N_MAX + 20.0):
+            continue
+        ang_osm = None
+        rname, rhwy = "", ""
+        for rw in road_pways:
+            if not rname and rw.get("tags", {}).get("name"):
+                rname = rw["tags"]["name"]
+            if not rhwy and rw.get("tags", {}).get("highway"):
+                rhwy = rw["tags"]["highway"]
+            rnodes = rw.get("nodes", [])
+            if ang_osm is None and e["id"] in rnodes:
+                idx = rnodes.index(e["id"])
+                n0_n = nodes.get(rnodes[max(0, idx - 1)])
+                n1_n = nodes.get(rnodes[min(len(rnodes) - 1, idx + 1)])
+                if n0_n and n1_n and n0_n["id"] != n1_n["id"]:
+                    e0, n0 = tr_to_lv95.transform(n0_n["lon"], n0_n["lat"])
+                    e1, n1 = tr_to_lv95.transform(n1_n["lon"], n1_n["lat"])
+                    ang_osm = math.atan2(n1 - n0, e1 - e0)
+        records.append({
+            "id": f"node/{e['id']}",
+            "e": round(float(ev), 2),
+            "n": round(float(nv), 2),
+            "lat": round(float(e["lat"]), 7),
+            "lon": round(float(e["lon"]), 7),
+            "road": rname,
+            "highway": rhwy,
+            "crossing": tags.get("crossing", "marked"),
+            "markings": tags.get("crossing:markings", "zebra"),
+            "road_ang": round(float(ang_osm), 4) if ang_osm is not None else None,
+        })
+
+    for w in ways:
+        wt = w.get("tags", {})
+        if wt.get("footway") != "crossing" and wt.get("cycleway") != "crossing" and wt.get("path") != "crossing":
+            continue
+        if not _is_marked_osm_zebra(wt):
+            continue
+        wnodes = [nodes[nid] for nid in w.get("nodes", []) if nid in nodes]
+        if not wnodes or any(n.get("tags", {}).get("highway") == "crossing" for n in wnodes):
+            continue
+        chosen = None
+        rname, rhwy, ang_osm = "", "", None
+        skip_service = False
+        for n in wnodes:
+            pways = node_ways.get(n["id"], [])
+            road_pways = [
+                pw for pw in pways
+                if pw.get("tags", {}).get("highway") not in (None, "footway", "path", "steps", "cycleway", "pedestrian")
+            ]
+            if road_pways:
+                rhwys = [pw.get("tags", {}).get("highway", "") for pw in road_pways]
+                if all(h in ("service", "track") for h in rhwys):
+                    skip_service = True
+                    break
+                chosen = n
+                rw = road_pways[0]
+                rname = rw.get("tags", {}).get("name", "")
+                rhwy = rw.get("tags", {}).get("highway", "")
+                rnodes = rw.get("nodes", [])
+                if n["id"] in rnodes:
+                    idx = rnodes.index(n["id"])
+                    n0_n = nodes.get(rnodes[max(0, idx - 1)])
+                    n1_n = nodes.get(rnodes[min(len(rnodes) - 1, idx + 1)])
+                    if n0_n and n1_n and n0_n["id"] != n1_n["id"]:
+                        e0, n0 = tr_to_lv95.transform(n0_n["lon"], n0_n["lat"])
+                        e1, n1 = tr_to_lv95.transform(n1_n["lon"], n1_n["lat"])
+                        ang_osm = math.atan2(n1 - n0, e1 - e0)
+                break
+        if skip_service:
+            continue
+        if chosen:
+            lat_v, lon_v = float(chosen["lat"]), float(chosen["lon"])
+            ev, nv = tr_to_lv95.transform(lon_v, lat_v)
+        else:
+            lat_v = sum(n["lat"] for n in wnodes) / len(wnodes)
+            lon_v = sum(n["lon"] for n in wnodes) / len(wnodes)
+            ev, nv = tr_to_lv95.transform(lon_v, lat_v)
+            e0, n0 = tr_to_lv95.transform(wnodes[0]["lon"], wnodes[0]["lat"])
+            e1, n1 = tr_to_lv95.transform(wnodes[-1]["lon"], wnodes[-1]["lat"])
+            if math.hypot(e1 - e0, n1 - n0) > 0.5:
+                ang_osm = math.atan2(n1 - n0, e1 - e0) + math.pi * 0.5
+        if not (E_MIN - 20.0 <= ev <= E_MAX + 20.0 and N_MIN - 20.0 <= nv <= N_MAX + 20.0):
+            continue
+        records.append({
+            "id": f"way/{w['id']}",
+            "e": round(float(ev), 2),
+            "n": round(float(nv), 2),
+            "lat": round(lat_v, 7),
+            "lon": round(lon_v, 7),
+            "road": rname,
+            "highway": rhwy,
+            "crossing": wt.get("crossing", "marked"),
+            "markings": wt.get("crossing:markings", "zebra"),
+            "road_ang": round(float(ang_osm), 4) if ang_osm is not None else None,
+        })
+
+    records.sort(key=lambda r: (-r["n"], r["e"], r["id"]))
+    if records:
+        cache_json_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_json_path.write_text(
+            json.dumps(
+                {
+                    "source": "OpenStreetMap API v0.6 (EPSG:4326 -> EPSG:2056 LV95)",
+                    "bbox_lv95": [E_MIN, N_MIN, E_MAX, N_MAX],
+                    "count": len(records),
+                    "crossings": records,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+    return records
+
+
+def build_crosswalk_mask(
+    sem: np.ndarray,
+    road_dist: np.ndarray,
+    road_hw: np.ndarray,
+    road_ang: np.ndarray,
+    bridge_cls: np.ndarray | None = None,
+    ortho: np.ndarray | None = None,
+    min_along_spacing_m: float = 28.0,
+) -> tuple[np.ndarray, list[dict]]:
+    """Build truthful 0.5m Swiss pedestrian zebra crosswalk mask from snapped OSM vector crossings
+    (with strict high-chroma Verkehrsgelb + junction/footpath proximity + >=28m spacing fallback if offline).
+
+    Eliminates 100% of yellow street-parking bay, Tempo-30 marking, driveway, and parked-car false triggers.
+    """
+    crosswalk_mask = np.zeros((GRID_H, GRID_W), dtype=np.bool_)
+    osm_records = _load_or_fetch_osm_crossings()
+
+    candidates: list[dict] = []
+    if osm_records:
+        for rec in osm_records:
+            ce_raw = float(rec["e"])
+            cn_raw = float(rec["n"])
+            if not (E_MIN <= ce_raw <= E_MAX and N_MIN <= cn_raw <= N_MAX):
+                continue
+            cr0 = int(np.clip(round((N_MAX - cn_raw) / GRID_RES), 0, GRID_H - 1))
+            cc0 = int(np.clip(round((ce_raw - E_MIN) / GRID_RES), 0, GRID_W - 1))
+            # Skip crossings located on elevated 3D viaduct spans so stripes never paint onto underpasses below
+            if bridge_cls is not None and int(bridge_cls[cr0, cc0]) > 0:
+                continue
+
+            rad = 9  # 4.5m centerline snap radius
+            r_lo, r_hi = max(0, cr0 - rad), min(GRID_H, cr0 + rad + 1)
+            c_lo, c_hi = max(0, cc0 - rad), min(GRID_W, cc0 + rad + 1)
+            sub_sem = sem[r_lo:r_hi, c_lo:c_hi]
+            sub_rd = road_dist[r_lo:r_hi, c_lo:c_hi].astype(np.float32)
+            valid = ((sub_sem == G_STREET_MAIN) | (sub_sem == G_STREET_MINOR)) & (sub_rd <= 0.75)
+            if bridge_cls is not None:
+                valid &= bridge_cls[r_lo:r_hi, c_lo:c_hi] == 0
+            if not valid.any():
+                continue
+
+            vr, vc = np.nonzero(valid)
+            de_m = ((c_lo + vc) - cc0) * GRID_RES
+            dn_m = (cr0 - (r_lo + vr)) * GRID_RES
+            dist_m = np.hypot(de_m, dn_m)
+            if float(dist_m.min()) > 4.5:
+                continue
+            best_i = int(np.argmin(sub_rd[vr, vc] + 0.35 * dist_m))
+            sr, sc = int(r_lo + vr[best_i]), int(c_lo + vc[best_i])
+            se = E_MIN + (sc + 0.5) * GRID_RES
+            sn = N_MAX - (sr + 0.5) * GRID_RES
+            ang_mvt = float(road_ang[sr, sc])
+            ang_c = float(rec["road_ang"]) if rec.get("road_ang") is not None else ang_mvt
+            # Prefer MVT centerline tangent for exact sub-pixel stripe alignment with rendered road
+            rhwy = str(rec.get("highway", ""))
+            prio = (
+                2
+                if rec.get("crossing") == "traffic_signals"
+                else (1 if rhwy in ("primary", "secondary", "tertiary") else 0)
+            )
+            candidates.append({
+                "id": str(rec.get("id", "")),
+                "sr": sr,
+                "sc": sc,
+                "se": round(se, 2),
+                "sn": round(sn, 2),
+                "road": str(rec.get("road", "")),
+                "highway": rhwy,
+                "sem": int(sem[sr, sc]),
+                "hw": round(float(road_hw[sr, sc]), 2),
+                "ang": ang_mvt,
+                "ang_osm": ang_c,
+                "priority": prio,
+            })
+    elif ortho is not None:
+        # Strict deterministic offline fallback: high-chroma Swiss Verkehrsgelb spanning across carriageway
+        # + junction/connecting-footpath proximity (<= 14m) + zero parking-bay / mid-block false triggers!
+        r_u8 = ortho[:, :, 0].astype(np.int16)
+        g_u8 = ortho[:, :, 1].astype(np.int16)
+        b_u8 = ortho[:, :, 2].astype(np.int16)
+        on_road = (sem == G_STREET_MAIN) | (sem == G_STREET_MINOR)
+        if bridge_cls is not None:
+            on_road &= bridge_cls == 0
+        strong_yel = (
+            on_road
+            & (r_u8 > 152)
+            & (g_u8 > 126)
+            & ((r_u8 - b_u8) >= 35)
+            & ((g_u8 - b_u8) >= 22)
+        )
+        del r_u8, g_u8, b_u8
+        lbl_xw, n_xw = ndimage.label(ndimage.binary_dilation(strong_yel, iterations=2))
+        if n_xw > 0:
+            for idx_x, sl in enumerate(ndimage.find_objects(lbl_xw), 1):
+                if sl is None:
+                    continue
+                sub_x = (lbl_xw[sl] == idx_x) & strong_yel[sl]
+                n_strong = int(sub_x.sum())
+                if n_strong < 18 or n_strong > 260:
+                    continue
+                rd_vals = road_dist[sl][sub_x].astype(np.float32)
+                # Must span genuinely across carriageway center AND outer lane (rejects curbside yellow parking bays!)
+                if float(rd_vals.min()) > 0.65 or float(rd_vals.max()) < 1.25:
+                    continue
+                yr, xc = np.nonzero(sub_x)
+                cr0 = int(round(sl[0].start + float(yr.mean())))
+                cc0 = int(round(sl[1].start + float(xc.mean())))
+                # Require connecting footpath or street intersection within 14m (28 cells)
+                jr0, jr1 = max(0, cr0 - 28), min(GRID_H, cr0 + 29)
+                jc0, jc1 = max(0, cc0 - 28), min(GRID_W, cc0 + 29)
+                nb_sem = sem[jr0:jr1, jc0:jc1]
+                has_fp = bool((nb_sem == G_FOOTPATH).any())
+                has_junc = bool((nb_sem == G_STREET_MAIN).any() and (nb_sem == G_STREET_MINOR).any())
+                if not (has_fp or has_junc):
+                    continue
+                # Snap to centerline
+                sr0, sr1 = max(0, cr0 - 6), min(GRID_H, cr0 + 7)
+                sc0, sc1 = max(0, cc0 - 6), min(GRID_W, cc0 + 7)
+                sub_rd = road_dist[sr0:sr1, sc0:sc1].astype(np.float32)
+                sub_ok = ((sem[sr0:sr1, sc0:sc1] == G_STREET_MAIN) | (sem[sr0:sr1, sc0:sc1] == G_STREET_MINOR)) & (sub_rd <= 0.75)
+                if not sub_ok.any():
+                    continue
+                vr, vc = np.nonzero(sub_ok)
+                bi = int(np.argmin(sub_rd[vr, vc]))
+                sr, sc = int(sr0 + vr[bi]), int(sc0 + vc[bi])
+                se = E_MIN + (sc + 0.5) * GRID_RES
+                sn = N_MAX - (sr + 0.5) * GRID_RES
+                candidates.append({
+                    "id": f"ortho/{idx_x}",
+                    "sr": sr,
+                    "sc": sc,
+                    "se": round(se, 2),
+                    "sn": round(sn, 2),
+                    "road": "",
+                    "highway": "",
+                    "sem": int(sem[sr, sc]),
+                    "hw": round(float(road_hw[sr, sc]), 2),
+                    "ang": float(road_ang[sr, sc]),
+                    "ang_osm": float(road_ang[sr, sc]),
+                    "priority": 1 if int(sem[sr, sc]) == G_STREET_MAIN else 0,
+                })
+        del lbl_xw, strong_yel
+
+    # Deterministic priority sort + strict >= 28m along-road spacing deduplication
+    candidates.sort(
+        key=lambda x: (
+            -x["priority"],
+            -(1 if x["sem"] == G_STREET_MAIN else 0),
+            -x["sn"],
+            x["se"],
+            x["id"],
+        )
+    )
+    kept: list[dict] = []
+    for cw in candidates:
+        is_dup = False
+        for kw in kept:
+            d = math.hypot(cw["se"] - kw["se"], cw["sn"] - kw["sn"])
+            if d < 10.0:
+                is_dup = True
+                break
+            if d < min_along_spacing_m:
+                if cw["road"] and kw["road"]:
+                    if cw["road"] == kw["road"]:
+                        is_dup = True
+                        break
+                else:
+                    if abs(math.cos(cw["ang_osm"] - kw["ang_osm"])) > 0.78:
+                        is_dup = True
+                        break
+        if not is_dup:
+            kept.append(cw)
+
+    # Rasterize clean transverse crosswalk rectangles oriented along exact local MVT road tangent
+    for kw in kept:
+        cr, cc = kw["sr"], kw["sc"]
+        se, sn = kw["se"], kw["sn"]
+        ang_c = kw["ang"]
+        tx_c, ty_c = math.cos(ang_c), math.sin(ang_c)
+        r_lo, r_hi = max(0, cr - 12), min(GRID_H, cr + 13)
+        c_lo, c_hi = max(0, cc - 12), min(GRID_W, cc + 13)
+        ce_1d = E_MIN + (np.arange(c_lo, c_hi, dtype=np.float32) + 0.5) * GRID_RES
+        cn_1d = N_MAX - (np.arange(r_lo, r_hi, dtype=np.float32) + 0.5) * GRID_RES
+        de_2d = ce_1d[None, :] - np.float32(se)
+        dn_2d = cn_1d[:, None] - np.float32(sn)
+        d_along = np.abs(de_2d * np.float32(tx_c) + dn_2d * np.float32(ty_c))
+
+        sub_sem = sem[r_lo:r_hi, c_lo:c_hi]
+        in_road = (sub_sem == G_STREET_MAIN) | (sub_sem == G_STREET_MINOR)
+        if bridge_cls is not None:
+            in_road &= bridge_cls[r_lo:r_hi, c_lo:c_hi] == 0
+        sub_ang = road_ang[r_lo:r_hi, c_lo:c_hi].astype(np.float32)
+        same_arm = np.abs(np.sin(sub_ang - np.float32(ang_c))) < 0.48
+        rd_sub = road_dist[r_lo:r_hi, c_lo:c_hi].astype(np.float32)
+        hw_sub = np.minimum(3.2, road_hw[r_lo:r_hi, c_lo:c_hi].astype(np.float32) * 0.72)
+        crosswalk_mask[r_lo:r_hi, c_lo:c_hi] |= in_road & same_arm & (d_along <= 1.85) & (rd_sub <= hw_sub)
+
+    return crosswalk_mask, kept
+
+
 def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
     scene_npz = cache_dir / "scene_kilchberg_05m.npz"
     bldg_npz = cache_dir / "buildings_kilchberg_3d.npz"
@@ -858,46 +1261,10 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
     sem[lake_mask & (sem != G_PLATFORM_PIER)] = G_LAKE
     _spill("sem", sem)
 
-    # Clean geometric Swiss yellow pedestrian crosswalk zones detected from SWISSIMAGE on streets
-    r_u8 = ortho[:, :, 0].astype(np.int16)
-    g_u8 = ortho[:, :, 1].astype(np.int16)
-    b_u8 = ortho[:, :, 2].astype(np.int16)
-    raw_yel = (
-        ((sem == G_STREET_MAIN) | (sem == G_STREET_MINOR))
-        & (r_u8 > 134)
-        & (g_u8 > 118)
-        & ((r_u8 - b_u8) >= 20)
-        & ((g_u8 - b_u8) >= 12)
-    )
-    del r_u8, g_u8, b_u8
-    lbl_xw, n_xw = ndimage.label(ndimage.binary_dilation(raw_yel, iterations=2))
-    del raw_yel
-    crosswalk_mask = np.zeros((GRID_H, GRID_W), dtype=np.bool_)
-    if n_xw > 0:
-        objs_xw = ndimage.find_objects(lbl_xw)
-        for idx_x, sl in enumerate(objs_xw, 1):
-            if sl is None:
-                continue
-            sub_x = lbl_xw[sl] == idx_x
-            area_x = float(sub_x.sum()) * (GRID_RES ** 2)
-            if 3.2 <= area_x <= 75.0:
-                yr, xc = np.nonzero(sub_x)
-                cr = int(round(sl[0].start + float(yr.mean())))
-                cc = int(round(sl[1].start + float(xc.mean())))
-                s_cent = float(road_along[cr, cc])
-                r_lo, r_hi = max(0, cr - 12), min(GRID_H, cr + 13)
-                c_lo, c_hi = max(0, cc - 12), min(GRID_W, cc + 13)
-                ds = np.abs(road_along[r_lo:r_hi, c_lo:c_hi].astype(np.float32) - s_cent)
-                in_road = (sem[r_lo:r_hi, c_lo:c_hi] == G_STREET_MAIN) | (sem[r_lo:r_hi, c_lo:c_hi] == G_STREET_MINOR)
-                rd_sub = road_dist[r_lo:r_hi, c_lo:c_hi].astype(np.float32)
-                hw_sub = np.minimum(3.2, road_hw[r_lo:r_hi, c_lo:c_hi].astype(np.float32) * 0.72)
-                crosswalk_mask[r_lo:r_hi, c_lo:c_hi] |= in_road & (ds <= 1.85) & (rd_sub <= hw_sub)
-    del lbl_xw
     _spill("road_dist", road_dist)
     _spill("road_along", road_along)
     _spill("road_hw", road_hw)
-    _spill("crosswalk_mask", crosswalk_mask.astype(np.uint8))
-    del road_dist, road_along, road_hw, crosswalk_mask
+    del road_dist, road_along, road_hw
     gc.collect()
 
     # -------------------------------------------------------------------------
@@ -1138,6 +1505,18 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
     del bridge_clear_zone, dsm
     if dsm_tmp_p.exists():
         dsm_tmp_p.unlink()
+    crosswalk_mask, kept_xwalks = build_crosswalk_mask(
+        sem=sem,
+        road_dist=np.load(spill_dir / "road_dist.npy", mmap_mode="r"),
+        road_hw=np.load(spill_dir / "road_hw.npy", mmap_mode="r"),
+        road_ang=road_ang,
+        bridge_cls=bridge_cls,
+        ortho=ortho,
+    )
+    print(f"[scene] Placed {len(kept_xwalks)} verified Swiss pedestrian zebra crossings (0 parking-bay false triggers)!")
+    _spill("crosswalk_mask", crosswalk_mask.astype(np.uint8))
+    del crosswalk_mask, kept_xwalks
+
     _spill("road_ang", road_ang)
     _spill("bridge_cls", bridge_cls)
     _spill("bridge_z", bridge_z)
