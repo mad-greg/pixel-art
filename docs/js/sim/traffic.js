@@ -148,6 +148,20 @@ export function evalSeestrasseVolumeFactor(zurichSecOfDay, isWeekend = false, is
   return evalPeriodicCurve(hour, SEESTRASSE_WEEKDAY_KNOTS);
 }
 
+/**
+ * Weekday commute direction bias (~70/30): mornings towards Zürich (Seestrasse NB / A3 NB),
+ * evenings back out of the city. Returns a volume multiplier for one direction.
+ */
+export function evalCommuteDirectionBias(zurichSecOfDay, dayOfWeek, towardZurich) {
+  if (!(dayOfWeek >= 1 && dayOfWeek <= 5)) return 1;
+  const hour = wrapSecOfDay(zurichSecOfDay) / 3600;
+  const ramp = (a, b) => Math.max(0, Math.min(1, Math.min((hour - a) / 0.5, (b - hour) / 0.5)));
+  const am = ramp(6.25, 9.0);
+  const pm = ramp(16.25, 19.25);
+  const w = towardZurich ? (am - pm) : (pm - am);
+  return w >= 0 ? 1 + 0.4 * w : 1 + 0.45 * w;
+}
+
 // Deterministic 32-bit integer hash for analytical slot vehicle class & livery selection
 function transitHash32(a, b, c) {
   let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 2147483647)) | 0;
@@ -4050,7 +4064,9 @@ export function createTrafficSim(animData) {
           const isSundayAtEntry = entryDow === 0;
           const isWeekendAtEntry = entryDow === 0 || entryDow === 6;
 
-          const volAtEntry = evalA3VolumeFactor(entrySecOfDay, isWeekendAtEntry, isSundayAtEntry);
+          // a3_motorway_0 runs SW -> NE (towards Zürich)
+          const volAtEntry = evalA3VolumeFactor(entrySecOfDay, isWeekendAtEntry, isSundayAtEntry)
+            * evalCommuteDirectionBias(entrySecOfDay, entryDow, dirIdx === 0);
           const activeSlots = Math.max(1, Math.min(sl.slots, Math.round(volAtEntry * sl.volScale)));
           if (sl.ranks[k] >= activeSlots) continue;
 
@@ -4207,7 +4223,10 @@ export function createTrafficSim(animData) {
     const params = resolveTransitClockParams(clockSnap, lastTargetT, currentMode);
     const { secOfDay, isWeekend, isSunday, weekSec } = params;
     const seestrasseVol = evalSeestrasseVolumeFactor(secOfDay, isWeekend, isSunday);
-    const targetPerDir = Math.max(2, Math.min(16, Math.round(13 * seestrasseVol)));
+    const targetByDir = [
+      Math.max(2, Math.min(16, Math.round(13 * seestrasseVol * evalCommuteDirectionBias(secOfDay, params.dow, false)))),
+      Math.max(2, Math.min(16, Math.round(13 * seestrasseVol * evalCommuteDirectionBias(secOfDay, params.dow, true)))),
+    ];
     const profile = getDiurnalProfile(currentMode);
     const doAnalytical = !!forceAnalytical || !seestrasseTransitInitialized;
 
@@ -4242,6 +4261,7 @@ export function createTrafficSim(animData) {
       const rd = lane.rd;
       const L = Math.max(200, rd.length_m || 2432);
       const dirIdx = rd.id === 'seestrasse_nb' ? 1 : 0;
+      const targetPerDir = targetByDir[dirIdx];
 
       if (doAnalytical) {
         const vNominal = 10.6;
