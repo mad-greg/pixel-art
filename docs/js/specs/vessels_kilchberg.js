@@ -26,11 +26,12 @@ export const KILCHBERG_VESSELS = Object.freeze([
     closed: false,
     schedule: Object.freeze({
       mode: 'timetable',
-      minutesPastHour: Object.freeze([15, 45]),
-      firstHour: 7,
-      lastHour: 21,
-      // ZSG winter timetable (Nov–Mar): sparse midday Kursschiff calls at Kilchberg (See)/Bendlikon only, none at night
-      winterMinutesPastHour: Object.freeze([20]),
+      // Real ZSG Kleine Seerundfahrt (~26 min from Bürkliplatz :00/:30 departures -> :26/:56 at Kilchberg ZH See)
+      minutesPastHour: Object.freeze([24, 54]),
+      firstHour: 8,
+      lastHour: 20,
+      // ZSG winter timetable (Nov–Mar): sparse midday Kursschiff calls at Kilchberg ZH (See) (~11:15..16:15), none at night
+      winterMinutesPastHour: Object.freeze([13]),
       winterActiveHours: Object.freeze([11, 13, 15, 16]),
       stops: Object.freeze([
         Object.freeze({

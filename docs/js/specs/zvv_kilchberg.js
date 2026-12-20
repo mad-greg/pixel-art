@@ -11,7 +11,7 @@ export const ZVV_KILCHBERG_ROUTES = Object.freeze([
     id: 'zvv_161_sb',
     line: '161',
     operator: 'ZVV',
-    name: 'ZVV Bus 161 · Kilchberg, Schlimberg (Seestrasse SB)',
+    name: 'ZVV Bus 161 · Kilchberg ZH, Kirche / Neuweid (Seestrasse SB)',
     direction: 'southbound',
     vehicleType: 'bus_artic',
     corridorSegments: Object.freeze([
@@ -67,7 +67,7 @@ export const ZVV_KILCHBERG_ROUTES = Object.freeze([
     id: 'zvv_165_up',
     line: '165',
     operator: 'ZVV',
-    name: 'ZVV Bus 165 · Zürich, Bürkliplatz (via Dorfstrasse Viaduct)',
+    name: 'ZVV Bus 165 · Zürich, Bürkliplatz (via Lindt & Sprüngli)',
     direction: 'uphill',
     vehicleType: 'bus_artic',
     corridorSegments: Object.freeze([
@@ -147,9 +147,10 @@ export const ZVV_KILCHBERG_ROUTES = Object.freeze([
       peakExtraMinutes: Object.freeze([24, 54]),
       peakHeadwayMin: 15,
       offPeakHeadwayMin: 30,
-      firstHour: 5.5,
-      lastHour: 24,
+      firstHour: 6,
+      lastHour: 24.5,
       nightActive: false,
+      sundayHeadwayMin: 30,
     }),
   }),
 
@@ -175,9 +176,10 @@ export const ZVV_KILCHBERG_ROUTES = Object.freeze([
       peakExtraMinutes: Object.freeze([9, 39]),
       peakHeadwayMin: 15,
       offPeakHeadwayMin: 30,
-      firstHour: 5.5,
-      lastHour: 24,
+      firstHour: 6,
+      lastHour: 24.5,
       nightActive: false,
+      sundayHeadwayMin: 30,
     }),
   }),
 ]);

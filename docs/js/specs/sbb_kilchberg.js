@@ -71,7 +71,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     ]),
     timetable: Object.freeze({
       mode: 'clock_minutes',
-      minutesPastHour: Object.freeze([12, 42]),
+      minutesPastHour: Object.freeze([11, 41]),
       firstHour: 5,
       lastHour: 25,
     }),
@@ -107,7 +107,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
     ]),
     timetable: Object.freeze({
       mode: 'clock_minutes',
-      minutesPastHour: Object.freeze([4, 34]),
+      minutesPastHour: Object.freeze([3, 33]),
       firstHour: 5,
       lastHour: 25,
     }),
