@@ -401,10 +401,11 @@ def build_90s_palette_and_lut(preset_key: str = "day") -> tuple[np.ndarray, np.n
         add_ramp((26, 22, 22), (76, 58, 44), (138, 120, 96), 8)
 
         # 5. Lake Zurich Water, Shallows, Pebble Caustics, Foam & Pools — 46 colors
-        add_ramp((10, 24, 38), (24, 62, 86), (46, 104, 120), 14)
-        add_ramp((26, 52, 48), (58, 112, 98), (126, 182, 164), 14)
-        add_ramp((30, 104, 138), (72, 188, 218), (224, 246, 248), 12)
-        add_ramp((16, 24, 40), (28, 40, 62), (46, 62, 88), 6)
+        #    Aligned strictly to post-lighting Zürichsee mineral-aqua -> jade-teal -> deep alpine navy-teal (zero royal-blue/purple!)
+        add_ramp((10, 32, 46), (22, 72, 88), (44, 114, 122), 14)
+        add_ramp((28, 76, 76), (56, 128, 122), (122, 174, 158), 14)
+        add_ramp((32, 102, 134), (68, 182, 212), (222, 244, 246), 12)
+        add_ramp((14, 24, 38), (24, 42, 62), (38, 62, 86), 6)
 
         # 6. Accents: Swiss Crest Red, Lantern Gold & Harbor Wood — 20 colors
         add_ramp((96, 20, 20), (198, 38, 38), (248, 96, 88), 10)
@@ -518,14 +519,15 @@ class SceneData:
         self.lake_mask = _mm_raw("lake_mask")
         self.bathy_z = _mm_raw("bathy_z")
         self.rail_dist = _mm_raw("rail_dist")
-        self.road_dist = _mm_raw("road_dist")
-        self.road_hw = _mm_raw("road_hw")
         self.bridge_z = _mm_raw("bridge_z")
         self.bridge_sdist = _mm_raw("bridge_sdist")
         self.bridge_hw = _mm_raw("bridge_hw")
         self.bridge_ang = _mm_raw("bridge_ang")
-        self.steps_dist = _mm_raw("steps_dist") if (raw_dir / "steps_dist.npy").exists() else _mmap_store_npy(derived_dir, "steps_dist", np.zeros((GRID_H, GRID_W), dtype=np.float16))
-        self.steps_ang = _mm_raw("steps_ang") if (raw_dir / "steps_ang.npy").exists() else _mmap_store_npy(derived_dir, "steps_ang", np.zeros((GRID_H, GRID_W), dtype=np.float16))
+        self.steps_dist = (
+            _mm_raw("steps_dist")
+            if (raw_dir / "steps_dist.npy").exists()
+            else _mmap_store_npy(derived_dir, "steps_dist", np.zeros((GRID_H, GRID_W), dtype=np.float16))
+        )
         ortho_05m = _mm_raw("ortho")
 
         # Small 1D tree vectors (~350 KB total) stay in RAM
@@ -536,434 +538,56 @@ class SceneData:
         self.tree_rad = np.load(raw_dir / "tree_rad.npy").astype(np.float32)
         self.tree_species = np.load(raw_dir / "tree_species.npy").astype(np.uint8)
 
-        # Check whether derived 0.5m mmap cache is up-to-date
-        marker_p = derived_dir / ".complete_v1"
+        # v19.0e: Ensure unified structural town grids (.complete_v19e) exist in derived_dir
+        from .structural_town import STRUCTURAL_MARKER, build_structural_town_cache
+
+        marker_v19e = derived_dir / STRUCTURAL_MARKER
         src_mtime = scene_npz_p.stat().st_mtime if scene_npz_p.exists() else 0.0
-        _derived_names = (
-            "chm", "rail_along", "road_along", "bridge_along", "crosswalk_mask", "steps_mask",
-            "bridge_cls", "bridge_id", "bridge_near_flags_05m", "dist_shore_05m", "lake_sdf_05m",
-            "bldg_roof_mask", "sem", "dem", "terr_nx", "terr_ny", "terr_nz", "dem_smooth_05m",
+        _v19e_names = (
+            "chm", "rail_along", "road_dist", "road_hw", "road_along", "bridge_along",
+            "crosswalk_mask", "steps_mask", "steps_sdf_05m", "steps_ang_05m",
+            "bridge_cls", "bridge_id", "bridge_near_flags_05m", "bridge_sdf_05m",
+            "bridge_sdist_ext_05m", "bridge_along_ext_05m", "bridge_hw_ext_05m",
+            "bridge_z_ext_05m", "bridge_ang_ext_05m",
+            "dist_shore_05m", "lake_sdf_05m", "bldg_roof_mask", "bldg_near9m_05m",
+            "carr_sdf_05m", "sw_width_05m", "main_dist_05m", "main_along_05m",
+            "parcel_tone_05m", "garden_pond_sdf_05m",
+            "sem", "dem", "terr_nx", "terr_ny", "terr_nz", "dem_smooth_05m",
             "steep_cliff_05m", "ortho_roof_smooth_05m", "meadow_noise_05m",
             "yard_pave_mask_05m", "yard_pave_sdf_05m", "park_gravel_sdf_05m",
             "crosswalk_sdf_05m", "footpath_sdf_05m", "parking_sdf_05m", "platform_sdf_05m",
             "pool_rim_05m", "pv_clean_05m", "pier_only_mask_05m", "pier_sdf_05m",
             "pier_deck_h_05m", "hedge_mask", "hedge_edt_05m", "foam_ring1_05m", "foam_ring2_05m",
-            "dist_lake_05m",
+            "road_junction_05m", "dist_lake_05m",
         )
         cache_valid = (
-            marker_p.exists()
-            and marker_p.stat().st_mtime >= src_mtime
-            and all((derived_dir / f"{nm}.npy").exists() for nm in _derived_names)
+            marker_v19e.exists()
+            and marker_v19e.stat().st_mtime >= src_mtime
+            and all((derived_dir / f"{nm}.npy").exists() for nm in _v19e_names)
         )
-
         if not cache_valid:
-            print("[scene] Building mmap-backed 0.5m derived grids (one-time low-RAM pass)...")
-            # Cast float16/uint8 raw fields to float32/bool one-by-one and spill to mmap
-            self.chm = _mmap_store_npy(derived_dir, "chm", np.asarray(_mm_raw("chm"), dtype=np.float32))
-            self.rail_along = _mmap_store_npy(derived_dir, "rail_along", np.asarray(_mm_raw("rail_along"), dtype=np.float32))
-            self.road_along = _mmap_store_npy(derived_dir, "road_along", np.asarray(_mm_raw("road_along"), dtype=np.float32))
-            self.bridge_along = _mmap_store_npy(derived_dir, "bridge_along", np.asarray(_mm_raw("bridge_along"), dtype=np.float32))
-            self.crosswalk_mask = _mmap_store_npy(derived_dir, "crosswalk_mask", np.asarray(_mm_raw("crosswalk_mask")) > 0)
-            if (raw_dir / "steps_mask.npy").exists():
-                self.steps_mask = _mmap_store_npy(derived_dir, "steps_mask", np.asarray(_mm_raw("steps_mask")) > 0)
-            else:
-                self.steps_mask = _mmap_store_npy(derived_dir, "steps_mask", np.zeros((GRID_H, GRID_W), dtype=np.bool_))
-            gc.collect()
+            build_structural_town_cache(cache_dir=cache_dir, force=True)
+            cache_valid = True
 
-            # v13.1 Fix 1: Filter detached <20-cell stray bridge fragments
-            _bcls = np.array(_mm_raw("bridge_cls"), copy=True)
-            _bid = np.array(_mm_raw("bridge_id"), copy=True)
-            _br_lbl, _br_n = ndimage.label(_bcls > 0, structure=np.ones((3, 3), dtype=np.int32))
-            if _br_n > 0:
-                _br_counts = np.bincount(_br_lbl.ravel())
-                _small_ids = np.nonzero(_br_counts < 20)[0]
-                _small_ids = _small_ids[_small_ids > 0]
-                if len(_small_ids) > 0:
-                    _drop_br = np.isin(_br_lbl, _small_ids)
-                    _bcls[_drop_br] = 0
-                    _bid[_drop_br] = 0
-                    del _drop_br
-            del _br_lbl
-            self.bridge_cls = _mmap_store_npy(derived_dir, "bridge_cls", _bcls)
-            self.bridge_id = _mmap_store_npy(derived_dir, "bridge_id", _bid)
-            del _bcls, _bid
-
-            # v13.1 Fixes 2 & 3: Global 0.5m bridge-proximity flags
-            _br_any = np.asarray(self.bridge_cls) > 0
-            _br_mw = np.asarray(self.bridge_cls) == BR_MOTORWAY
-            _br_flags = np.zeros((GRID_H, GRID_W), dtype=np.uint8)
-            if _br_any.any():
-                _near3 = ndimage.binary_dilation(_br_any, iterations=6)
-                _near4 = ndimage.binary_dilation(_near3, iterations=2)
-                _br_flags[_near3] |= np.uint8(1)
-                _br_flags[_near4] |= np.uint8(2)
-                del _near3, _near4
-            if _br_mw.any():
-                _near_mw = ndimage.binary_dilation(_br_mw, iterations=14)
-                _br_flags[_near_mw] |= np.uint8(4)
-                del _near_mw
-            self.bridge_near_flags_05m = _mmap_store_npy(derived_dir, "bridge_near_flags_05m", _br_flags)
-            del _br_any, _br_mw, _br_flags
-            gc.collect()
-
-            # Shoreline distances & smooth shoreline SDF
-            _dist_lake = ndimage.distance_transform_edt(~np.asarray(self.lake_mask)).astype(np.float32) * GRID_RES
-            _mmap_store_npy(derived_dir, "dist_lake_05m", _dist_lake)
-            del _dist_lake
-            _dist_shore = (ndimage.distance_transform_edt(np.asarray(self.lake_mask)).astype(np.float32) * GRID_RES).astype(np.float16)
-            self.dist_shore_05m = _mmap_store_npy(derived_dir, "dist_shore_05m", _dist_shore)
-            del _dist_shore
-            _lake_sdf = ndimage.gaussian_filter(np.asarray(self.lake_mask, dtype=np.float32), sigma=0.95).astype(np.float16)
-            self.lake_sdf_05m = _mmap_store_npy(derived_dir, "lake_sdf_05m", _lake_sdf)
-            del _lake_sdf
-            gc.collect()
-
-            # Building roof mask (dilated by 2 cells)
-            raw_rmask = np.load(cache_dir / "bldg_roof_mask_05m.npy")
-            _brm = ndimage.binary_dilation(raw_rmask, iterations=2)
-            self.bldg_roof_mask = _mmap_store_npy(derived_dir, "bldg_roof_mask", _brm)
-            del _brm
-
-            # v13 M1B Iter2: Bendlikon Pier shore abutment -> G_FOOTPATH
-            _sem = np.array(_mm_raw("sem"), copy=True)
-            _e05_row = E_MIN + (np.arange(GRID_W, dtype=np.float32) + 0.5) * GRID_RES
-            _n05_col = N_MAX - (np.arange(GRID_H, dtype=np.float32) + 0.5) * GRID_RES
-            _bend_gang_r = (_n05_col >= 1242064.0) & (_n05_col <= 1242076.0)
-            _bend_gang_c = (_e05_row >= 2684034.0) & (_e05_row <= 2684056.5)
-            _bend_gang_box = np.outer(_bend_gang_r, _bend_gang_c)
-            _sem[_bend_gang_box & (~np.asarray(self.lake_mask)) & (_sem == G_PLATFORM_PIER)] = G_FOOTPATH
-            self.sem = _mmap_store_npy(derived_dir, "sem", _sem)
-            del _sem, _e05_row, _n05_col, _bend_gang_r, _bend_gang_c
-            gc.collect()
-
-            # v12-M1C Fix 2: Smooth residential lawn/park/forest DEM with C1 distance feathering
-            _prot_dem = (
-                np.isin(
-                    np.asarray(self.sem),
-                    [
-                        G_STREET_MAIN, G_STREET_MINOR, G_MOTORWAY,
-                        G_FOOTPATH, G_PARKING, G_RAILWAY, G_PLATFORM_PIER,
-                        G_STREAM, G_POOL, G_PITCH, G_VINEYARD,
-                    ],
-                )
-                | (np.asarray(self.road_dist) <= (np.asarray(self.road_hw) + np.float16(0.5)))
-                | (np.asarray(self.bridge_cls) > 0)
-                | np.asarray(self.steps_mask)
-                | ndimage.binary_dilation(np.asarray(self.lake_mask), iterations=5)
-            )
-            _dist_prot = ndimage.distance_transform_edt(~_prot_dem).astype(np.float32) * GRID_RES
-            del _prot_dem
-            _w_sm = np.clip((_dist_prot - 0.5) / 3.5, 0.0, 1.0)
-            del _dist_prot
-            _w_sm *= _w_sm * (3.0 - 2.0 * _w_sm)
-            _dem = np.array(_mm_raw("dem"), dtype=np.float32, copy=True)
-            _dem_g = ndimage.gaussian_filter(_dem, sigma=3.5)
-            _dem += _w_sm * np.clip(_dem_g - _dem, -1.5, 1.5)
-            del _w_sm, _dem_g
-            self.dem = _mmap_store_npy(derived_dir, "dem", _dem)
-
-            # Precompute 0.5m bare-earth terrain normals & smoothed road DEM
-            dem_sm = ndimage.gaussian_filter(_dem, sigma=2.2)
-            dz_drow, dz_dcol = np.gradient(dem_sm, GRID_RES)
-            del dem_sm
-            nlen = np.sqrt(dz_dcol * dz_dcol + dz_drow * dz_drow + 1.0)
-            self.terr_nx = _mmap_store_npy(derived_dir, "terr_nx", (-dz_dcol / nlen).astype(np.float16))
-            self.terr_ny = _mmap_store_npy(derived_dir, "terr_ny", (dz_drow / nlen).astype(np.float16))
-            _tnz = (1.0 / nlen).astype(np.float16)
-            self.terr_nz = _mmap_store_npy(derived_dir, "terr_nz", _tnz)
-            del dz_drow, dz_dcol, nlen
-
-            _dem_sm16 = ndimage.gaussian_filter(_dem, sigma=1.6).astype(np.float32)
-            del _dem
-            self.dem_smooth_05m = _mmap_store_npy(derived_dir, "dem_smooth_05m", _dem_sm16)
-            del _dem_sm16
-
-            raw_cliff = (_tnz < 0.64) & (~np.asarray(self.lake_mask))
-            del _tnz
-            _cliff = ndimage.binary_opening(raw_cliff, structure=np.ones((3, 3), dtype=bool))
-            del raw_cliff
-            self.steep_cliff_05m = _mmap_store_npy(derived_dir, "steep_cliff_05m", _cliff)
-            del _cliff
-            gc.collect()
-
-            # v12: Pre-smoothed 0.5m ortho for denoised non-HoC building roofs
-            _ors = np.empty((GRID_H, GRID_W, 3), dtype=np.uint8)
-            for _ch in range(3):
-                _sm_c = ndimage.gaussian_filter(ortho_05m[:, :, _ch].astype(np.float32), sigma=1.6)
-                _ors[:, :, _ch] = np.clip(np.round(_sm_c), 0.0, 255.0).astype(np.uint8)
-                del _sm_c
-            self.ortho_roof_smooth_05m = _mmap_store_npy(derived_dir, "ortho_roof_smooth_05m", _ors)
-            del _ors
-            gc.collect()
-
-            # V6.0/v12: Multi-scale smooth organic alpine meadow variation field
-            rng_m = np.random.default_rng(1350135)
-            raw_n = rng_m.standard_normal((GRID_H // 4 + 2, GRID_W // 4 + 2)).astype(np.float32)
-            coarse_n = ndimage.gaussian_filter(raw_n, sigma=6.5)
-            med_n = ndimage.gaussian_filter(raw_n, sigma=2.0)
-            comb_n = 0.65 * coarse_n + 0.35 * med_n
-            comb_n = (comb_n - comb_n.mean()) / max(1e-5, comb_n.std())
-            _mnoise = ndimage.zoom(comb_n, 4.0, order=1)[:GRID_H, :GRID_W].astype(np.float16)
-            del raw_n, coarse_n, med_n, comb_n
-            self.meadow_noise_05m = _mmap_store_npy(derived_dir, "meadow_noise_05m", _mnoise)
-            del _mnoise
-            gc.collect()
-
-            # V6.0/v12: Clean impervious residential courtyard / patio / driveway mask (0.5m) + SDF smoothing
-            o_r = ortho_05m[:, :, 0].astype(np.int16)
-            o_g = ortho_05m[:, :, 1].astype(np.int16)
-            o_b = ortho_05m[:, :, 2].astype(np.int16)
-            lum05 = (0.299 * o_r + 0.587 * o_g + 0.114 * o_b).astype(np.float32)
-            chroma05 = (np.maximum(np.maximum(o_r, o_g), o_b) - np.minimum(np.minimum(o_r, o_g), o_b)).astype(np.int16)
-            green_excess05 = (o_g - 0.5 * (o_r + o_b)).astype(np.float32)
-            near_urban = ndimage.binary_dilation(
-                raw_rmask | np.isin(np.asarray(self.sem), [G_STREET_MAIN, G_STREET_MINOR, G_PARKING, G_PLATFORM_PIER]),
-                iterations=14,
-            )
-            raw_pave = (
-                near_urban
-                & (np.asarray(self.sem) == G_TERRAIN)
-                & (~np.asarray(self.lake_mask))
-                & (lum05 > 142.0)
-                & (chroma05 < 20)
-                & (green_excess05 < 2.5)
-            )
-            del near_urban, green_excess05
-            _ypm = ndimage.binary_closing(
-                ndimage.binary_opening(raw_pave, structure=np.ones((2, 2), dtype=bool)),
-                structure=np.ones((3, 3), dtype=bool),
-            )
-            del raw_pave
-            self.yard_pave_mask_05m = _mmap_store_npy(derived_dir, "yard_pave_mask_05m", _ypm)
-            _yps = ndimage.gaussian_filter(_ypm.astype(np.float32), sigma=1.2).astype(np.float16)
-            del _ypm
-            self.yard_pave_sdf_05m = _mmap_store_npy(derived_dir, "yard_pave_sdf_05m", _yps)
-            del _yps
-
-            # Park gravel SDF
-            raw_pg = (
-                (np.asarray(self.sem) == G_PARK_CEMETERY)
-                & (~np.asarray(self.lake_mask))
-                & (lum05 > 128.0)
-                & ((o_g - o_b) < 9)
-                & (chroma05 < 20)
-            )
-            clean_pg = ndimage.binary_closing(
-                ndimage.binary_opening(raw_pg, structure=np.ones((2, 2), dtype=bool)),
-                structure=np.ones((3, 3), dtype=bool),
-            )
-            del raw_pg
-            _pgs = ndimage.gaussian_filter(clean_pg.astype(np.float32), sigma=1.1).astype(np.float16)
-            del clean_pg
-            self.park_gravel_sdf_05m = _mmap_store_npy(derived_dir, "park_gravel_sdf_05m", _pgs)
-            del _pgs
-
-            # World-space SDF masks for crosswalks, footpaths, parking, platforms
-            self.crosswalk_sdf_05m = _mmap_store_npy(derived_dir, "crosswalk_sdf_05m", ndimage.gaussian_filter(np.asarray(self.crosswalk_mask, dtype=np.float32), sigma=0.85).astype(np.float16))
-            self.footpath_sdf_05m = _mmap_store_npy(derived_dir, "footpath_sdf_05m", ndimage.gaussian_filter((np.asarray(self.sem) == G_FOOTPATH).astype(np.float32), sigma=1.1).astype(np.float16))
-            self.parking_sdf_05m = _mmap_store_npy(derived_dir, "parking_sdf_05m", ndimage.gaussian_filter((np.asarray(self.sem) == G_PARKING).astype(np.float32), sigma=1.2).astype(np.float16))
-            self.platform_sdf_05m = _mmap_store_npy(derived_dir, "platform_sdf_05m", ndimage.gaussian_filter(((np.asarray(self.sem) == G_PLATFORM_PIER) & (~np.asarray(self.lake_mask))).astype(np.float32), sigma=1.0).astype(np.float16))
-
-            is_pool_m = np.asarray(self.sem) == G_POOL
-            _prim = ndimage.binary_dilation(is_pool_m, iterations=1) & (~is_pool_m) & (~np.asarray(self.lake_mask))
-            del is_pool_m
-            self.pool_rim_05m = _mmap_store_npy(derived_dir, "pool_rim_05m", _prim)
-            del _prim
-
-            # V6.0: Glitch-free 0.5m rooftop Solar PV mask
-            raw_pv05 = (
-                raw_rmask
-                & (o_b > (o_r + 19))
-                & (o_b > (o_g + 8))
-                & (lum05 >= 38.0)
-                & (lum05 <= 108.0)
-            )
-            opened_pv = ndimage.binary_opening(raw_pv05, structure=np.ones((3, 3), dtype=bool))
-            del raw_pv05
-            lbl_pv, n_pv = ndimage.label(opened_pv)
-            del opened_pv
-            if n_pv > 0:
-                pv_counts = np.bincount(lbl_pv.ravel())
-                keep_pv = pv_counts >= 14
-                keep_pv[0] = False
-                _pvc = ndimage.binary_closing(keep_pv[lbl_pv], structure=np.ones((2, 2), dtype=bool))
-            else:
-                _pvc = np.zeros((GRID_H, GRID_W), dtype=np.bool_)
-            del raw_rmask, lbl_pv
-            self.pv_clean_05m = _mmap_store_npy(derived_dir, "pv_clean_05m", _pvc)
-            del _pvc
-            gc.collect()
-
-            # Clean 0.5m mask of REAL piers & Seebad jetties
-            near_shore = ndimage.binary_dilation(~np.asarray(self.lake_mask), iterations=190)
-            open_water = ndimage.binary_erosion(np.asarray(self.lake_mask), iterations=1, border_value=0)
-            is_pier = (np.asarray(self.sem) == G_PLATFORM_PIER) & np.asarray(self.lake_mask)
-            is_lidar_pier = (
-                open_water
-                & near_shore
-                & (~np.asarray(self.bldg_roof_mask))
-                & (np.asarray(self.bathy_z) <= (LAKE_SURFACE_Z - 0.50))
-                & (np.asarray(self.chm) >= 0.45)
-                & (np.asarray(self.chm) <= 1.38)
-                & (lum05 > 112.0)
-                & (chroma05 < 16)
-                & ((o_r - o_b) <= 10)
-                & ((o_g - o_r) < 6)
-            )
-            del o_r, o_g, o_b, lum05, chroma05, near_shore, open_water
-            clean_pier = np.zeros_like(is_lidar_pier)
-            lbl_p, n_p = ndimage.label(is_lidar_pier & (~is_pier))
-            del is_lidar_pier
-            if n_p > 0:
-                cnt_p = np.bincount(lbl_p.ravel())
-                keep_p = (cnt_p >= 24) & (cnt_p <= 1200)
-                keep_p[0] = False
-                clean_pier = ndimage.binary_closing(
-                    keep_p[lbl_p], structure=np.ones((3, 3), dtype=bool)
-                ) & np.asarray(self.lake_mask) & (~np.asarray(self.bldg_roof_mask))
-            del lbl_p
-            _pom = (is_pier | clean_pier) & (~_bend_gang_box)
-            del is_pier, clean_pier, _bend_gang_box
-            self.pier_only_mask_05m = _mmap_store_npy(derived_dir, "pier_only_mask_05m", _pom)
-            del _pom
-            gc.collect()
-
-            # v13 M1B Iter2: Systemic bush/hedge clearance from paved paths, roads, plazas, parking & pier approaches
-            _paved_clear_base = (
-                np.isin(
-                    np.asarray(self.sem),
-                    [
-                        G_FOOTPATH, G_STREET_MINOR, G_STREET_MAIN, G_MOTORWAY,
-                        G_PARKING, G_PLATFORM_PIER, G_RAILWAY, G_POOL, G_PITCH,
-                    ],
-                )
-                | (np.asarray(self.road_dist) <= (np.asarray(self.road_hw) + np.float16(0.5)))
-                | np.asarray(self.lake_mask)
-                | np.asarray(self.pier_only_mask_05m)
-            )
-            _paved_buf_05m = ndimage.binary_dilation(_paved_clear_base, iterations=1)
-            del _paved_clear_base
-            _path_pier_buf = ndimage.binary_dilation(
-                np.isin(np.asarray(self.sem), [G_FOOTPATH, G_PLATFORM_PIER]) | np.asarray(self.pier_only_mask_05m),
-                iterations=2,
-            )
-            _pier_entry_buf = ndimage.binary_dilation(
-                (np.asarray(self.sem) == G_PLATFORM_PIER) | np.asarray(self.pier_only_mask_05m),
-                iterations=3,
-            )
-            _hm = (
-                (np.asarray(_mm_raw("hedge_mask")) > 0)
-                & (~_paved_buf_05m)
-                & (~_path_pier_buf)
-                & (~_pier_entry_buf)
-                & (~np.asarray(self.yard_pave_mask_05m))
-            )
-            del _paved_buf_05m, _path_pier_buf, _pier_entry_buf
-            _lbl_h, _n_h = ndimage.label(_hm)
-            if _n_h > 0:
-                _cnt_h = np.bincount(_lbl_h.ravel())
-                _keep_h = _cnt_h >= 4
-                _keep_h[0] = False
-                _hm = _keep_h[_lbl_h]
-            del _lbl_h
-            self.hedge_mask = _mmap_store_npy(derived_dir, "hedge_mask", _hm)
-            _hedt = (ndimage.distance_transform_edt(_hm).astype(np.float32) * GRID_RES).astype(np.float16)
-            del _hm
-            self.hedge_edt_05m = _mmap_store_npy(derived_dir, "hedge_edt_05m", _hedt)
-            del _hedt
-            gc.collect()
-
-            # World-space smooth pier SDF & flat per-pier deck height
-            _psdf = ndimage.gaussian_filter(np.asarray(self.pier_only_mask_05m, dtype=np.float32), sigma=0.75).astype(np.float16)
-            self.pier_sdf_05m = _mmap_store_npy(derived_dir, "pier_sdf_05m", _psdf)
-            pier_h = np.full((GRID_H, GRID_W), 0.88, dtype=np.float32)
-            _pom_arr = np.asarray(self.pier_only_mask_05m)
-            lbl_ph, n_ph = ndimage.label(_pom_arr)
-            if n_ph > 0:
-                for k_ph in range(1, n_ph + 1):
-                    mk_ph = lbl_ph == k_ph
-                    med_h = float(np.clip(np.median(self.chm[mk_ph]), 0.78, 1.12))
-                    pier_h[mk_ph] = med_h
-            del lbl_ph
-            pier_h_dil = ndimage.maximum_filter(np.where(_pom_arr, pier_h, 0.0), size=3)
-            fringe_ph = (~_pom_arr) & (_psdf >= 0.35) & (pier_h_dil > 0.1)
-            pier_h[fringe_ph] = pier_h_dil[fringe_ph]
-            del _pom_arr, _psdf, pier_h_dil, fringe_ph
-            self.pier_deck_h_05m = _mmap_store_npy(derived_dir, "pier_deck_h_05m", pier_h.astype(np.float16))
-            del pier_h
-
-            # F9: Crisp 1-2px organic shore & pier foam rings
-            foam_base = (~np.asarray(self.lake_mask)) | np.asarray(self.pier_only_mask_05m)
-            _fr1 = np.asarray(self.lake_mask) & (~np.asarray(self.pier_only_mask_05m)) & ndimage.binary_dilation(foam_base, iterations=1)
-            _fr2 = (
-                np.asarray(self.lake_mask)
-                & (~np.asarray(self.pier_only_mask_05m))
-                & (~_fr1)
-                & ndimage.binary_dilation(foam_base, iterations=3)
-            )
-            del foam_base
-            self.foam_ring1_05m = _mmap_store_npy(derived_dir, "foam_ring1_05m", _fr1)
-            self.foam_ring2_05m = _mmap_store_npy(derived_dir, "foam_ring2_05m", _fr2)
-            del _fr1, _fr2
-            marker_p.write_text("v1\n")
-            gc.collect()
-        else:
-            # Fast path: open all precomputed derived 0.5m grids directly as read-only mmaps!
-            for _nm in _derived_names:
-                if _nm != "dist_lake_05m":
-                    setattr(self, _nm, _mm_der(_nm))
-
-        # v17.5 (#152): Precompute 0.5m T-junction & driveway apron mask (bit 1 = minor-meets-main, bit 2 = driveway-meets-road)
-        rj_p = derived_dir / "road_junction_05m.npy"
-        if not (cache_valid and rj_p.exists()):
-            _sem_a = np.asarray(self.sem)
-            _is_main_05 = _sem_a == G_STREET_MAIN
-            _is_min_05 = _sem_a == G_STREET_MINOR
-            _min_dil = ndimage.binary_dilation(_is_min_05, iterations=3)
-            _t_junc = _min_dil & ndimage.binary_dilation(_is_main_05, iterations=2)
-            del _min_dil
-            _any_rd = _is_main_05 | _is_min_05
-            _drv_apr = ndimage.binary_dilation(np.asarray(self.yard_pave_mask_05m), iterations=2) & _any_rd
-            _rj = np.zeros((GRID_H, GRID_W), dtype=np.uint8)
-            _rj[_t_junc] |= np.uint8(1)
-            _rj[_drv_apr] |= np.uint8(2)
-            del _sem_a, _is_main_05, _is_min_05, _t_junc, _any_rd, _drv_apr
-            self.road_junction_05m = _mmap_store_npy(derived_dir, "road_junction_05m", _rj)
-            del _rj
-            gc.collect()
-        else:
-            self.road_junction_05m = _mm_der("road_junction_05m")
-
-        # v17.5 (#154): Clear stray bushes/hedges inside Kilchberg vineyards (Schlimberg/Stockengut/Boendler/Gmeindsrebberg)
-        _vin_hedge_marker = derived_dir / ".hedge_vin_v1"
-        if not (cache_valid and _vin_hedge_marker.exists()):
-            _e05_v = E_MIN + (np.arange(GRID_W, dtype=np.float32) + 0.5) * GRID_RES
-            _n05_v = N_MAX - (np.arange(GRID_H, dtype=np.float32) + 0.5) * GRID_RES
-            _sem_v = np.asarray(self.sem)
-            _vin_05 = (_sem_v == G_VINEYARD)
-            _vin_05 |= (_sem_v == G_PARK_CEMETERY) & np.outer((_n05_v >= 1241951.0) & (_n05_v <= 1242118.0), (_e05_v >= 2683417.0) & (_e05_v <= 2683508.0))
-            _vin_05 |= (_sem_v == G_PARK_CEMETERY) & np.outer((_n05_v >= 1240562.0) & (_n05_v <= 1240746.0), (_e05_v >= 2683753.0) & (_e05_v <= 2683954.0))
-            _vin_05 |= (_sem_v == G_TERRAIN) & np.outer((_n05_v >= 1242232.0) & (_n05_v <= 1242290.0), (_e05_v >= 2683630.0) & (_e05_v <= 2683662.0))
-            _hm_clean = np.asarray(self.hedge_mask) & (~_vin_05)
-            del _vin_05, _sem_v, _e05_v, _n05_v
-            self.hedge_mask = _mmap_store_npy(derived_dir, "hedge_mask", _hm_clean)
-            _hedt_c = (ndimage.distance_transform_edt(_hm_clean).astype(np.float32) * GRID_RES).astype(np.float16)
-            del _hm_clean
-            self.hedge_edt_05m = _mmap_store_npy(derived_dir, "hedge_edt_05m", _hedt_c)
-            del _hedt_c
-            _vin_hedge_marker.write_text("v1\n")
-            gc.collect()
+        for _nm in _v19e_names:
+            if _nm != "dist_lake_05m":
+                setattr(self, _nm, _mm_der(_nm))
+        self.steps_ang = self.steps_ang_05m
 
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
             self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
             self.rail_dist, self.road_dist, self.road_hw,
             self.bridge_z, self.bridge_sdist, self.bridge_hw, self.bridge_ang,
-            self.steps_dist, self.steps_ang,
+            self.bridge_sdf_05m, self.bridge_sdist_ext_05m, self.bridge_along_ext_05m,
+            self.bridge_hw_ext_05m, self.bridge_z_ext_05m, self.bridge_ang_ext_05m,
+            self.steps_dist, self.steps_ang_05m,
             self.chm, self.rail_along, self.road_along, self.bridge_along,
-            self.crosswalk_mask, self.steps_mask,
+            self.crosswalk_mask, self.steps_mask, self.steps_sdf_05m,
             self.bridge_cls, self.bridge_id, self.bridge_near_flags_05m,
-            self.dist_shore_05m, self.lake_sdf_05m, self.bldg_roof_mask,
+            self.dist_shore_05m, self.lake_sdf_05m, self.bldg_roof_mask, self.bldg_near9m_05m,
+            self.carr_sdf_05m, self.sw_width_05m, self.main_dist_05m, self.main_along_05m,
+            self.parcel_tone_05m, self.garden_pond_sdf_05m,
             self.sem, self.dem, self.terr_nx, self.terr_ny, self.terr_nz,
             self.dem_smooth_05m, self.steep_cliff_05m, self.ortho_roof_smooth_05m,
             self.meadow_noise_05m, self.yard_pave_mask_05m, self.yard_pave_sdf_05m,
@@ -1297,10 +921,83 @@ class SceneData:
         n_wkeys = nb * 36
         self.wall_u_min = np.full(n_wkeys, 1e6, dtype=np.float32)
         self.wall_u_max = np.full(n_wkeys, -1e6, dtype=np.float32)
+        self.wall_z_max = np.full(n_wkeys, -1e6, dtype=np.float32)
         wm_all = self.surf_type == 0
         w_keys_all = self.bldg_idx[wm_all] * 36 + self.tri_dir_bin[wm_all]
         np.minimum.at(self.wall_u_min, w_keys_all, self.tri_u_verts[wm_all].min(axis=1))
         np.maximum.at(self.wall_u_max, w_keys_all, self.tri_u_verts[wm_all].max(axis=1))
+        np.maximum.at(self.wall_z_max, w_keys_all, self.verts[wm_all, :, 2].max(axis=1))
+
+        # v19.0e: 16-bin local top roof/wall ceiling profile per (building, dir_bin) so mono-pitch, stepped & gabled
+        # walls (e.g. bldg[1584] in Patch 3) gate every window & balcony against the EXACT local roof height above that bay!
+        self.wall_top_profile = np.full((n_wkeys, 16), -1e6, dtype=np.float32)
+        w_u_tr = self.tri_u_verts[wm_all]
+        w_z_tr = self.verts[wm_all, :, 2]
+        w_umin_k = self.wall_u_min[w_keys_all]
+        w_span_k = np.maximum(0.25, self.wall_u_max[w_keys_all] - w_umin_k)
+        for _ea, _eb in ((0, 1), (1, 2), (2, 0)):
+            for _ts in (0.0, 0.25, 0.5, 0.75, 1.0):
+                _us = (1.0 - _ts) * w_u_tr[:, _ea] + _ts * w_u_tr[:, _eb]
+                _zs = (1.0 - _ts) * w_z_tr[:, _ea] + _ts * w_z_tr[:, _eb]
+                _bs = np.clip(np.floor(((_us - w_umin_k) / w_span_k) * 16.0).astype(np.int32), 0, 15)
+                np.maximum.at(self.wall_top_profile, (w_keys_all, _bs), _zs)
+        del w_u_tr, w_z_tr, w_umin_k, w_span_k
+        # Fill any empty bins along active walls from nearest populated neighbor along the 16 bins
+        act_wk = np.nonzero(self.wall_z_max > -1e5)[0]
+        for _wk in act_wk:
+            _row = self.wall_top_profile[_wk]
+            _val = _row > -1e5
+            if not _val.all():
+                if _val.any():
+                    _vi = np.nonzero(_val)[0]
+                    _bi_all = np.arange(16)
+                    _near = _vi[np.argmin(np.abs(_bi_all[:, None] - _vi[None, :]), axis=1)]
+                    self.wall_top_profile[_wk] = _row[_near]
+                else:
+                    self.wall_top_profile[_wk] = self.wall_z_max[_wk]
+
+        # v19.0e: Unify floor datum z0 across touching/connected swissBUILDINGS3D wings (<=0.45m 2D vertex adjacency & |dz0| <= 1.85m)
+        self.bldg_floor_z0 = np.array([float(b_item["z_ground"]) for b_item in self.buildings], dtype=np.float32)
+        _qcell: dict[tuple[int, int], set[int]] = {}
+        for _bi_q in np.unique(self.bldg_idx):
+            _bi_i = int(_bi_q)
+            if self.buildings[_bi_i]["objektart"] in ("Hochkamin", "Lagertank", "Sakraler Turm", "Mauer gross", "Flugdach"):
+                continue
+            _v2 = self.verts[self.bldg_idx == _bi_i, :, :2].reshape(-1, 2)
+            _qx = np.round(_v2[:, 0] * 2.0).astype(np.int32)
+            _qy = np.round(_v2[:, 1] * 2.0).astype(np.int32)
+            for _cx, _cy in set(zip(_qx.tolist(), _qy.tolist())):
+                _qcell.setdefault((_cx, _cy), set()).add(_bi_i)
+        _uf_p = list(range(nb))
+
+        def _uf_find(x: int) -> int:
+            while _uf_p[x] != x:
+                _uf_p[x] = _uf_p[_uf_p[x]]
+                x = _uf_p[x]
+            return x
+
+        for (_cx, _cy), _bids in _qcell.items():
+            _all_n = set(_bids)
+            for _dx, _dy in ((1, 0), (0, 1), (1, 1), (-1, 1)):
+                _all_n |= _qcell.get((_cx + _dx, _cy + _dy), set())
+            if len(_all_n) >= 2:
+                _bl = sorted(_all_n)
+                for _i1 in range(len(_bl)):
+                    for _i2 in range(_i1 + 1, len(_bl)):
+                        _ba, _bb = _bl[_i1], _bl[_i2]
+                        if abs(float(self.bldg_floor_z0[_ba]) - float(self.bldg_floor_z0[_bb])) <= 1.85:
+                            _ra, _rb = _uf_find(_ba), _uf_find(_bb)
+                            if _ra != _rb:
+                                _uf_p[_rb] = _ra
+        del _qcell
+        _wing_groups: dict[int, list[int]] = {}
+        for _bi_g in range(nb):
+            _wing_groups.setdefault(_uf_find(_bi_g), []).append(_bi_g)
+        for _grp in _wing_groups.values():
+            if len(_grp) >= 2:
+                _z_med = float(np.percentile(self.bldg_floor_z0[_grp], 25))
+                self.bldg_floor_z0[_grp] = round(_z_med * 20.0) / 20.0
+        del _wing_groups
 
         # F4 + F7: Cache deterministic parked cars & streetlamps alongside derived 0.5m mmaps (< 30 KB JSON, avoids scanning 10x 0.5m mmaps!)
         ent_cache_p = derived_dir / "precomputed_entities.json"
@@ -1331,8 +1028,173 @@ class SceneData:
             self.bldg_is_shopfront,
             self.bldg_is_riegelhaus,
         ) = _compute_building_facade_styles(self)
+        self._precompute_roof_facets_dormers_and_doors()
         # Evict all read-only mmap pages touched during SceneData init to keep RSS < 450 MB
         self.evict_mmaps()
+
+    def _precompute_roof_facets_dormers_and_doors(self) -> None:
+        """Precompute:
+        1) Smoothed area-weighted coplanar roof facet normals (tri_smooth_norm) + outer boundary 2D edge distance equations.
+        2) At most 1 primary camera-facing street entrance wall direction per substantial building (area >= 34 m², height >= 4.2m)."""
+        nb = len(self.buildings)
+        n_tri = len(self.verts)
+        self.tri_bound_edge = np.zeros((n_tri, 6, 3), dtype=np.float32)
+        self.tri_bound_edge[:, :, 2] = 99.0
+        self.tri_smooth_norm = self.normals.copy()
+        self.bldg_dormer_spec: dict[int, tuple[float, float, float, float, float, float, float, float]] = {}
+        self.bldg_best_door_dbin = np.full(nb, -1, dtype=np.int16)
+
+        cam_th = math.radians(102.0)
+        cam_vx, cam_vy = math.sin(cam_th), math.cos(cam_th)
+
+        # 1. Primary camera-facing street door wall per building (never on tiny <34 m² sheds/garages or narrow side walls!)
+        for bi in range(nb):
+            b = self.buildings[bi]
+            fw_b, fl_b, h_b = float(b["footprint_w"]), float(b["footprint_l"]), float(b["height"])
+            if (fw_b * fl_b) < 34.0 or min(fw_b, fl_b) < 4.2 or h_b < 4.2:
+                continue
+            be0, bn0 = float(b["e"]), float(b["n"])
+            best_db = -1
+            best_score = 1e9
+            base_k = bi * 36
+            for db in range(36):
+                wk = base_k + db
+                umin = float(self.wall_u_min[wk])
+                umax = float(self.wall_u_max[wk])
+                wlen = umax - umin
+                if wlen < 4.5:
+                    continue
+                ang_w = db * (2.0 * math.pi / 36.0)
+                nx_w, ny_w = math.cos(ang_w), math.sin(ang_w)
+                cam_vis = nx_w * cam_vx + ny_w * cam_vy
+                if cam_vis < 0.50:
+                    continue
+                twx, twy = -math.sin(ang_w), math.cos(ang_w)
+                umid = 0.5 * (umin + umax)
+                me = be0 + umid * twx + 3.0 * nx_w
+                mn = bn0 + umid * twy + 3.0 * ny_w
+                rc = int(np.clip((N_MAX - mn) / GRID_RES, 0, GRID_H - 1))
+                cc = int(np.clip((me - E_MIN) / GRID_RES, 0, GRID_W - 1))
+                rd_m = float(self.carr_sdf_05m[rc, cc])
+                if rd_m > 16.5 and cam_vis < 0.72:
+                    continue
+                sc = max(0.0, rd_m) - 0.20 * min(wlen, 18.0) - 3.5 * cam_vis
+                if sc < best_score:
+                    best_score = sc
+                    best_db = db
+            self.bldg_best_door_dbin[bi] = best_db
+
+        # 2. Group pitched & flat roof triangles into coplanar facets per building & average normals so planes/ridges/hips read crisp!
+        pit_ids = np.nonzero((self.surf_type == 1) & (self.normals[:, 2] >= 0.45))[0]
+        if len(pit_ids) == 0:
+            return
+        by_bldg: dict[int, list[int]] = {}
+        for ti in pit_ids:
+            by_bldg.setdefault(int(self.bldg_idx[ti]), []).append(int(ti))
+
+        for bi, tids in by_bldg.items():
+            emap: dict[tuple[tuple[int, int], tuple[int, int]], list[tuple[int, int]]] = {}
+            q_verts: dict[int, list[tuple[int, int]]] = {}
+            for ti in tids:
+                v = self.verts[ti]
+                qv = [(int(round(float(v[k, 0]) * 20.0)), int(round(float(v[k, 1]) * 20.0))) for k in range(3)]
+                q_verts[ti] = qv
+                for k in range(3):
+                    qa, qb = qv[k], qv[(k + 1) % 3]
+                    if qa == qb:
+                        continue
+                    ekey = (qa, qb) if qa < qb else (qb, qa)
+                    emap.setdefault(ekey, []).append((ti, k))
+
+            adj: dict[int, list[int]] = {ti: [] for ti in tids}
+            coplanar_ekeys: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+            for ekey, items in emap.items():
+                if len(items) >= 2:
+                    for i_a in range(len(items)):
+                        ta = items[i_a][0]
+                        na = self.normals[ta]
+                        for i_b in range(i_a + 1, len(items)):
+                            tb = items[i_b][0]
+                            nb_v = self.normals[tb]
+                            if float(na[0] * nb_v[0] + na[1] * nb_v[1] + na[2] * nb_v[2]) >= 0.94:
+                                adj[ta].append(tb)
+                                adj[tb].append(ta)
+                                coplanar_ekeys.add(ekey)
+
+            visited: set[int] = set()
+            facets: list[list[int]] = []
+            for ti in tids:
+                if ti in visited:
+                    continue
+                comp = []
+                stack = [ti]
+                visited.add(ti)
+                while stack:
+                    cur = stack.pop()
+                    comp.append(cur)
+                    for nxt in adj[cur]:
+                        if nxt not in visited:
+                            visited.add(nxt)
+                            stack.append(nxt)
+                facets.append(comp)
+
+            for f_tris in facets:
+                # Area-weighted average normal across coplanar roof facet triangles
+                if len(f_tris) >= 2:
+                    v_ft = self.verts[f_tris]
+                    cr = np.cross(v_ft[:, 1] - v_ft[:, 0], v_ft[:, 2] - v_ft[:, 0])
+                    areas = np.maximum(1e-4, 0.5 * np.linalg.norm(cr, axis=1))[:, None]
+                    n_avg = (self.normals[f_tris] * areas).sum(axis=0)
+                    n_norm = float(np.linalg.norm(n_avg))
+                    if n_norm > 1e-4:
+                        self.tri_smooth_norm[f_tris] = (n_avg / n_norm).astype(np.float32)
+
+                f_cents = np.array([self.verts[t, :, :2].mean(axis=0) for t in f_tris], dtype=np.float64)
+                fc_x, fc_y = float(f_cents[:, 0].mean()), float(f_cents[:, 1].mean())
+                raw_edges: list[tuple[float, float, float, float]] = []
+                for t in f_tris:
+                    v = self.verts[t]
+                    qv = q_verts[t]
+                    for k in range(3):
+                        qa, qb = qv[k], qv[(k + 1) % 3]
+                        if qa == qb:
+                            continue
+                        ekey = (qa, qb) if qa < qb else (qb, qa)
+                        if ekey in coplanar_ekeys:
+                            continue
+                        ax_e, ay_e = float(v[k, 0]), float(v[k, 1])
+                        bx_e, by_e = float(v[(k + 1) % 3, 0]), float(v[(k + 1) % 3, 1])
+                        dx_e, dy_e = bx_e - ax_e, by_e - ay_e
+                        elen = math.hypot(dx_e, dy_e)
+                        if elen < 0.05:
+                            continue
+                        nxe, nye = -dy_e / elen, dx_e / elen
+                        ce_v = -(nxe * ax_e + nye * ay_e)
+                        opp_x, opp_y = float(v[(k + 2) % 3, 0]), float(v[(k + 2) % 3, 1])
+                        if (nxe * opp_x + nye * opp_y + ce_v) < 0.0:
+                            nxe, nye, ce_v = -nxe, -nye, -ce_v
+                        if (nxe * fc_x + nye * fc_y + ce_v) < -0.25:
+                            nxe, nye, ce_v = -nxe, -nye, -ce_v
+                        raw_edges.append((elen, nxe, nye, ce_v))
+
+                raw_edges.sort(key=lambda x: -x[0])
+                dedup_edges: list[tuple[float, float, float]] = []
+                for _, nxe, nye, ce_v in raw_edges:
+                    is_dup = False
+                    for onx, ony, oce in dedup_edges:
+                        if (nxe * onx + nye * ony) > 0.97 and abs(ce_v - oce) < 0.25:
+                            is_dup = True
+                            break
+                    if not is_dup:
+                        dedup_edges.append((nxe, nye, ce_v))
+                        if len(dedup_edges) == 6:
+                            break
+
+                for idx_e, (nxe, nye, ce_v) in enumerate(dedup_edges):
+                    for t in f_tris:
+                        self.tri_bound_edge[t, idx_e, 0] = nxe
+                        self.tri_bound_edge[t, idx_e, 1] = nye
+                        self.tri_bound_edge[t, idx_e, 2] = ce_v
 
     def _precompute_parked_cars(self) -> list[tuple[float, float, float, int, float]]:
         """Precompute valid parked cars strictly inside diorama_mask & G_PARKING (all 5 points verified)."""
@@ -1413,30 +1275,31 @@ class SceneData:
             lamps.append((e_v, n_v, z_v, kind))
             return True
 
-        # Source 1: Main Streets outer sidewalk band (strictly off roadway centerlines!)
-        eff_hw = np.maximum(3.8, self.road_hw)
+        # Source 1: Main Streets exterior sidewalk band (strictly on unified exterior Trottoir, NEVER in carriageway or pruned stubs!)
         sw_band = (
             self.diorama_mask
-            & (self.sem == G_STREET_MAIN)
             & (~self.bldg_roof_mask)
             & (~self.lake_mask)
             & (self.bridge_cls == 0)
-            & (self.road_dist >= (eff_hw - 1.25))
-            & (self.road_dist <= (eff_hw - 0.15))
+            & (self.sw_width_05m >= 0.85)
+            & (self.carr_sdf_05m >= 0.20)
+            & (self.carr_sdf_05m <= (self.sw_width_05m - 0.08))
+            & (self.main_dist_05m <= 5.4)
         )
         sr, sc = np.nonzero(sw_band)
         for r, c in zip(sr[::2], sc[::2]):
             _try_add(E_MIN + (c + 0.5) * GRID_RES, N_MAX - (r + 0.5) * GRID_RES, float(self.dem[r, c]), 0, 19.0)
 
-        # Source 1b: Quartierstrassen / Alte Landstrasse village lanes (G_STREET_MINOR) get sparser lantern posts on the verge
+        # Source 1b: Quartierstrassen / Alte Landstrasse village lanes get sparser lantern posts on the exterior sidewalk/verge
         minor_band = (
             self.diorama_mask
-            & (self.sem == G_STREET_MINOR)
             & (~self.bldg_roof_mask)
             & (~self.lake_mask)
             & (self.bridge_cls == 0)
-            & (self.road_dist >= 1.35)
-            & (self.road_dist <= 2.6)
+            & (self.main_dist_05m > 5.4)
+            & (self.sw_width_05m >= 0.40)
+            & (self.carr_sdf_05m >= 0.15)
+            & (self.carr_sdf_05m <= (self.sw_width_05m + 0.20))
         )
         mr, mc = np.nonzero(minor_band)
         for r, c in zip(mr[::2], mc[::2]):
@@ -2110,21 +1973,68 @@ def _shade_drawn_ground_90s(
         xw_sdf = scene.crosswalk_sdf_05m[r05, c05].astype(np.float32)
     is_pool_rim = scene.pool_rim_05m[r05, c05]
 
-    # 1. v17.5 (#154) Natural 3-Band Swiss Turf Meadows & Garden Lawns (narrow tonal step, zero camo contours!)
+    # 1. v19.0c Cohesive 90s Pixel-Art Swiss Turf Meadows & Garden Lawns
+    #    gz-aware isometric screen coordinates (0.38m x 0.38m = ~3.4x3.4px true squares even on steep SE hillsides!)
+    de_iso = ge - E_MIN
+    dn_iso = gn - N_MIN
+    u_iso = de_iso * 0.207912 + dn_iso * 0.978148
+    d_iso = -de_iso * 0.978148 + dn_iso * 0.207912
+    y_iso = -(0.5 * d_iso + 0.866025 * (gz - PLINTH_BASE_Z) * 1.16)
+    tx3 = np.floor(u_iso / 0.85).astype(np.int32)
+    ty3 = np.floor(y_iso / 0.70).astype(np.int32)
+    tuft_h = ((tx3 * 73856093) ^ (ty3 * 19349663)) & 31
+    m_dith = m_noise
     lawn_col = np.where(
-        (m_noise > 0.55)[:, None],
-        [92.0, 140.0, 58.0],
-        np.where((m_noise > -0.35)[:, None], [76.0, 124.0, 50.0], [64.0, 110.0, 46.0]),
+        (m_dith > 0.52)[:, None],
+        [88.0, 136.0, 55.0],
+        np.where((m_dith > -0.34)[:, None], [74.0, 122.0, 49.0], [64.0, 110.0, 45.0]),
     ).astype(np.float32)
 
-    # Occasional tiny alpine wildflowers (golden buttercups & white daisies) in open meadows!
-    open_meadow = (gsem == G_TERRAIN) & (~is_pave) & (rd_dist > 5.5)
-    daisy = open_meadow & (wf_hash == 17)
-    buttercup = open_meadow & (wf_hash == 53)
-    if daisy.any():
-        lawn_col[daisy] = [238.0, 240.0, 230.0]
-    if buttercup.any():
-        lawn_col[buttercup] = [240.0, 212.0, 86.0]
+    # v19.0e: Subtle road-bounded residential Voronoi parcel turf variation (strictly SURF_GRASS G >= R+40!)
+    ptone = scene.parcel_tone_05m[r05, c05].astype(np.float32)
+    has_ptone = (gsem == G_TERRAIN) & (~is_pave) & (ptone != 0.0)
+    if has_ptone.any():
+        pt_v = ptone[has_ptone]
+        lawn_col[has_ptone, 0] += 0.35 * pt_v
+        lawn_col[has_ptone, 1] += 0.55 * pt_v
+        lawn_col[has_ptone, 2] += 0.20 * pt_v
+    pt_r1 = scene.parcel_tone_05m[np.minimum(r05 + 1, GRID_H - 1), c05]
+    pt_c1 = scene.parcel_tone_05m[r05, np.minimum(c05 + 1, GRID_W - 1)]
+    parcel_seam = (
+        (gsem == G_TERRAIN)
+        & (~is_pave)
+        & scene.bldg_near9m_05m[r05, c05]
+        & ((scene.parcel_tone_05m[r05, c05] != pt_r1) | (scene.parcel_tone_05m[r05, c05] != pt_c1))
+    )
+    if parcel_seam.any():
+        lawn_col[parcel_seam] *= 0.955
+
+    # Subtle SURF_GRASS-compliant meadow clover/herb clusters (strictly >=9m from buildings & >8.5m from roads,
+    # G >= R+46 & G >= B+80 & luma <= 145 so they snow over 100% cleanly in Winter and leave ZERO white/night blobs!)
+    open_meadow = (gsem == G_TERRAIN) & (~is_pave) & (rd_dist > 8.5) & (~scene.bldg_near9m_05m[r05, c05])
+    if open_meadow.any():
+        omi = np.nonzero(open_meadow)[0]
+        wx_f = np.floor(u_iso[omi] / 4.2).astype(np.int32)
+        wy_f = np.floor(y_iso[omi] / 4.2).astype(np.int32)
+        fh_m = ((wx_f * 73856093) ^ (wy_f * 19349663) ^ 0x5A3C) & 0xFF
+        has_fl_cell = fh_m < 18
+        if has_fl_cell.any():
+            fci = omi[has_fl_cell]
+            fh_c = fh_m[has_fl_cell]
+            jx_c = 0.24 + 0.52 * (((fh_c * 37) & 63).astype(np.float32) / 63.0)
+            jy_c = 0.24 + 0.52 * (((fh_c * 73) & 63).astype(np.float32) / 63.0)
+            cu_fl = (wx_f[has_fl_cell].astype(np.float32) + jx_c) * 4.2
+            cy_fl = (wy_f[has_fl_cell].astype(np.float32) + jy_c) * 4.2
+            rad_fl = np.hypot(u_iso[fci] - cu_fl, y_iso[fci] - cy_fl)
+            in_calyx = (rad_fl > 0.14) & (rad_fl <= 0.23)
+            in_petal = rad_fl <= 0.14
+            if in_calyx.any():
+                lawn_col[fci[in_calyx]] = [94.0, 144.0, 58.0]
+            if in_petal.any():
+                is_clov = (fh_c[in_petal] & 1) == 1
+                lawn_col[fci[in_petal]] = np.where(
+                    is_clov[:, None], [114.0, 162.0, 68.0], [106.0, 156.0, 74.0]
+                ).astype(np.float32)
 
     # Deep mossy woodland floor under forests (G_FOREST) — smooth 2-band cel tone
     is_for = gsem == G_FOREST
@@ -2133,14 +2043,20 @@ def _shade_drawn_ground_90s(
 
     # Manicured park, orchard & cemetery emerald turf with smooth SDF warm limestone gravel walkways + Ref. Kirche headstones
     is_park = gsem == G_PARK_CEMETERY
+    in_cem = np.zeros(n_pts, dtype=np.bool_)
+    park_gravel = np.zeros(n_pts, dtype=np.bool_)
     if is_park.any():
         if mpp <= 0.18:
             pg_sdf = _sample_bilinear_05m(scene.park_gravel_sdf_05m, ge, gn)
             park_gravel = is_park & (pg_sdf >= 0.50)
+            pg_edge = is_park & (pg_sdf >= 0.50) & (pg_sdf < 0.64)
         else:
             park_gravel = is_park & (scene.park_gravel_sdf_05m[r05, c05] >= 0.50)
-        lawn_col[is_park] = np.where((m_noise[is_park] > 0.15)[:, None], [74.0, 142.0, 58.0], [60.0, 124.0, 50.0]).astype(np.float32)
+            pg_edge = np.zeros(n_pts, dtype=np.bool_)
+        lawn_col[is_park] = np.where((m_dith[is_park] > 0.15)[:, None], [74.0, 142.0, 58.0], [60.0, 124.0, 50.0]).astype(np.float32)
         lawn_col[park_gravel] = [188.0, 178.0, 158.0]
+        if pg_edge.any():
+            lawn_col[pg_edge] = [154.0, 146.0, 132.0]
 
         # F14c: Reformierte Kirche Cemetery (-10.5 deg aligned 1px limestone headstone rows!)
         in_cem = (
@@ -2172,23 +2088,43 @@ def _shade_drawn_ground_90s(
             lawn_col[ci_c[is_stone]] = [214.0, 210.0, 200.0]
             gz[ci_c[is_stone]] += 0.65
 
-    # v17.5 (#152): Swiss Jura/concrete residential driveways & courtyards (staggered 1.0m slabs + granite edging!)
-    slab_x = np.floor((ge - E_MIN) * 1.0).astype(np.int32)
-    slab_y = np.floor((gn - N_MIN) * 1.0).astype(np.int32)
-    slab_u = ((ge - E_MIN) + (slab_y & 1) * 0.5) % 1.0
-    slab_v = (gn - N_MIN) % 1.0
-    pave_joint = (slab_u < 0.10) | (slab_v < 0.10)
-    slab_h = ((slab_x * 73856093) ^ (slab_y * 19349663)) & 7
+    # v19.0e: Clean architectural 1.8m x 1.2m courtyard/schoolyard slabs + natural Swiss granite kerbs (zero per-brick noise!)
+    slab_y = np.floor((gn - N_MIN) / 1.20).astype(np.int32)
+    slab_u = (((ge - E_MIN) + (slab_y & 1) * 0.90) % 1.80) / 1.80
+    slab_v = ((gn - N_MIN) % 1.20) / 1.20
+    pave_joint = (slab_u < 0.065) | (slab_v < 0.085)
     is_warm_yard = (ro_sm[:, 0] - ro_sm[:, 2]) > 10.0
-    yard_col = np.where(is_warm_yard[:, None], [184.0, 180.0, 172.0], [172.0, 170.0, 166.0]).astype(np.float32)
-    yard_col[slab_h < 2] -= 4.0
-    yard_col[slab_h >= 6] += 4.0
-    yard_col[pave_joint] *= 0.92
-    yard_edge = is_pave & (yp_sdf < 0.62)
-    yard_col[yard_edge] = [142.0, 138.0, 132.0]
+    yard_col = np.where(is_warm_yard[:, None], [164.0, 160.0, 152.0], [156.0, 156.0, 152.0]).astype(np.float32)
+    yard_col[pave_joint] *= 0.94
+    yard_inner_sh = is_pave & (yp_sdf >= 0.64) & (yp_sdf < 0.73)
+    yard_col[yard_inner_sh] *= 0.94
+    yard_kerb = is_pave & (yp_sdf < 0.64)
+    if yard_kerb.any():
+        yk_joint = (((ge[yard_kerb] + gn[yard_kerb]) % 1.15) < 0.13)
+        yard_col[yard_kerb] = np.where(yk_joint[:, None], [148.0, 146.0, 140.0], [164.0, 162.0, 156.0]).astype(np.float32)
 
-    is_lawn = (~is_pave) | is_for | is_park
+    is_lawn = (~is_pave) | is_for | in_cem | park_gravel
+    yard_turf_ao = (~is_pave) & (~is_for) & (~in_cem) & (~park_gravel) & (yp_sdf >= 0.32) & (yp_sdf < 0.50)
+    if yard_turf_ao.any():
+        lawn_col[yard_turf_ao] *= 0.91
+    if yard_kerb.any():
+        gz[yard_kerb & (~is_lawn)] += 0.04
     gcol[:] = np.where(is_lawn[:, None], lawn_col, yard_col)
+
+    # v19.0e: Natural irregular dark-olive garden ponds (filtered from G_POOL so they never glow neon cyan!)
+    if mpp <= 0.18:
+        gp_sdf = _sample_bilinear_05m(scene.garden_pond_sdf_05m, ge, gn)
+    else:
+        gp_sdf = scene.garden_pond_sdf_05m[r05, c05].astype(np.float32)
+    is_gpond = (gp_sdf >= 0.50) & (~glake)
+    is_gpond_rim = (gp_sdf >= 0.34) & (gp_sdf < 0.50) & (~glake)
+    if is_gpond_rim.any():
+        gcol[is_gpond_rim] = [132.0, 128.0, 118.0]
+    if is_gpond.any():
+        gpi = np.nonzero(is_gpond)[0]
+        gp_sh = ((ix25[gpi] + iy25[gpi]) & 3) == 0
+        gcol[gpi] = np.where(gp_sh[:, None], [52.0, 82.0, 74.0], [42.0, 68.0, 62.0]).astype(np.float32)
+        gnx[gpi], gny[gpi], gnz[gpi] = 0.0, 0.0, 1.0
 
     # 1b. v11/v17.5 Landmark Plazas & Formal Gardens (Enea dark charcoal Schokoladenplatz + historic granite cobble plazas!)
     in_lindt_plaza = (
@@ -2565,16 +2501,25 @@ def _shade_drawn_ground_90s(
         is_pk = gsem == G_PARKING
         is_pl = (gsem == G_PLATFORM_PIER) & (~glake)
 
-    # 5. Footpaths & Garden Walkways (G_FOOTPATH): warm-neutral Swiss Mergel/limestone + crisp edge trim (distinct from grey Trottoirs!)
+    # 5. Footpaths & Garden Walkways (G_FOOTPATH): warm-neutral Swiss Mergel/limestone + stone edging + subtle aggregate!
     if is_fp.any():
         fi = np.nonzero(is_fp)[0]
         if gz_smooth is not None:
             gz[fi] = gz_smooth[fi]
         fcol = np.full((len(fi), 3), [186.0, 178.0, 162.0], dtype=np.float32)
+        fp_h3 = tuft_h[fi]
+        fcol[fp_h3 < 6] -= 3.5
+        fcol[fp_h3 >= 26] += 3.5
         if fp_sdf is not None:
-            fp_edge = fp_sdf[fi] < 0.62
-            fcol[fp_edge] = [144.0, 138.0, 126.0]
+            fp_stone = (fp_sdf[fi] >= 0.54) & (fp_sdf[fi] < 0.66)
+            fp_edge = fp_sdf[fi] < 0.54
+            fcol[fp_stone] = [198.0, 192.0, 180.0]
+            fcol[fp_edge] = [148.0, 142.0, 130.0]
         gcol[fi] = fcol
+    if fp_sdf is not None:
+        fp_verge = (~is_fp) & (~glake) & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY)) & (fp_sdf >= 0.30) & (fp_sdf < 0.50)
+        if fp_verge.any():
+            gcol[fp_verge] *= 0.90
 
     # 5a. v11 Morfanlage Weathered Jura-Stone Embankment & Fine-Gravel Promenade (strictly N=1242334..1242402)
     in_morf = (
@@ -2609,21 +2554,31 @@ def _shade_drawn_ground_90s(
             pi_m = mfi[near_l2]
             gcol[pi_m] = [182.0, 174.0, 158.0]
 
-    # 5b. F14c: Hillside Stone Staircases (M1 steps_mask strictly on smooth footpath & ~glake)
-    is_st = scene.steps_mask[r05, c05] & is_fp & (~glake)
+    # 5b. F14c + v19.0e: Straightened Architectural Hillside Stone Staircases (eliminates lumpy caterpillar steps!)
+    if mpp <= 0.18:
+        st_sdf = _sample_bilinear_05m(scene.steps_sdf_05m, ge, gn)
+        is_st = (st_sdf >= 0.48) & is_fp & (~glake)
+    else:
+        st_sdf = None
+        is_st = scene.steps_mask[r05, c05] & is_fp & (~glake)
     if is_st.any():
         sti = np.nonzero(is_st)[0]
-        ang_s = scene.steps_ang[r05[sti], c05[sti]].astype(np.float32)
-        dist_s = scene.steps_dist[r05[sti], c05[sti]].astype(np.float32)
-        tread_pitch = 0.64
+        if gz_smooth is not None:
+            gz[sti] = gz_smooth[sti]
+        ang_s = scene.steps_ang_05m[r05[sti], c05[sti]].astype(np.float32)
+        tread_pitch = 0.62
         phase = (ge[sti] * np.cos(ang_s) + gn[sti] * np.sin(ang_s)) % tread_pitch
-        on_tread = phase < (tread_pitch * 0.58)
-        on_curb = dist_s >= 0.72
-        st_col = np.where(on_tread[:, None], [204.0, 196.0, 182.0], [118.0, 112.0, 104.0]).astype(np.float32)
-        st_col[on_curb] = [158.0, 152.0, 142.0]
+        on_tread = phase < (tread_pitch * 0.64)
+        if st_sdf is not None:
+            on_curb = st_sdf[sti] < 0.62
+        else:
+            dist_s = scene.steps_dist[r05[sti], c05[sti]].astype(np.float32)
+            on_curb = dist_s >= 0.68
+        st_col = np.where(on_tread[:, None], [190.0, 184.0, 174.0], [124.0, 120.0, 112.0]).astype(np.float32)
+        st_col[on_curb] = [158.0, 154.0, 146.0]
         gcol[sti] = st_col
-        gz[sti[on_tread & (~on_curb)]] += 0.10
-        gz[sti[on_curb]] += 0.24
+        gz[sti[on_tread & (~on_curb)]] += 0.06
+        gz[sti[on_curb]] += 0.14
 
     # 6. Parking Lots (G_PARKING): Swiss Walzasphalt + crisp white bays + subtle granite curb!
     if is_pk.any():
@@ -2650,111 +2605,176 @@ def _shade_drawn_ground_90s(
             kcol[pk_curb] = [146.0, 144.0, 138.0]
         gcol[ki] = kcol
 
-    # v12: Sub-pixel smooth road boundary using exact continuous rd_dist <= rd_hw (eliminates 4x4 px stair-stepping!)
+    # v19.0e: Unified Filleted Asphalt Carriageway & Exterior Swiss Granite Trottoir Sidewalks!
+    # Curbs and sidewalks are placed strictly by exterior Euclidean distance carr_sdf >= 0 outside the unified
+    # filleted carriageway polygon — NEVER bisecting intersections, Y-junctions, or main arterials!
     can_road = (~glake) & (gsem != G_RAILWAY) & (~is_pl) & (gsem != G_POOL) & (~is_pk) & (gsem != G_STREAM) & (gsem != G_PITCH)
     is_mw_smooth = ((gsem == G_MOTORWAY) & (rd_dist <= (rd_hw + 0.25))) | (can_road & (rd_hw >= 4.85) & (rd_dist <= rd_hw))
-    is_main_smooth = can_road & (~is_mw_smooth) & (rd_hw >= 3.85) & (rd_hw < 4.85) & (rd_dist <= rd_hw)
-    is_min_smooth = can_road & (~is_mw_smooth) & (~is_main_smooth) & (rd_hw >= 1.50) & (rd_hw < 3.85) & (rd_dist <= rd_hw)
-    # v13.1 Fix 3 + v17.5 (#152): Bridge abutment & T-junction / driveway apron masks
+    if mpp <= 0.18:
+        carr_sdf = _sample_bilinear_05m(scene.carr_sdf_05m, ge, gn)
+        sw_w_val = _sample_bilinear_05m(scene.sw_width_05m, ge, gn)
+        main_d_val = _sample_bilinear_05m(scene.main_dist_05m, ge, gn, max_jump=5.0)
+        main_s_val = _sample_bilinear_05m(scene.main_along_05m, ge, gn, max_jump=4.0)
+    else:
+        carr_sdf = scene.carr_sdf_05m[r05, c05].astype(np.float32)
+        sw_w_val = scene.sw_width_05m[r05, c05].astype(np.float32)
+        main_d_val = scene.main_dist_05m[r05, c05].astype(np.float32)
+        main_s_val = scene.main_along_05m[r05, c05].astype(np.float32)
+
     br_flags_g = scene.bridge_near_flags_05m[r05, c05]
     near_br_road = (br_flags_g & 1) != 0
     near_br_mw = (br_flags_g & 4) != 0
     rj_flags_g = scene.road_junction_05m[r05, c05]
     xwalk_clear = xw_sdf >= 0.25
 
-    # 7. Minor Village Streets (G_STREET_MINOR): Swiss Walzasphalt + neutral granite Trottoir + Granitrandsteine curb pair!
-    if is_min_smooth.any():
-        mi = np.nonzero(is_min_smooth)[0]
+    can_street = can_road & (~is_mw_smooth) & (~scene.bldg_roof_mask[r05, c05])
+    in_carr = can_street & (carr_sdf < 0.0)
+    ext_reach = np.where(sw_w_val >= 0.38, sw_w_val, 0.18)
+    in_ext_sw = can_street & (carr_sdf >= 0.0) & (carr_sdf < ext_reach) & (~near_br_road)
+
+    # 7. Unified Asphalt Carriageway (carr_sdf < 0.0): seamless main arterials, village streets, Y/T-junctions & cul-de-sacs!
+    if in_carr.any():
+        ci_r = np.nonzero(in_carr)[0]
         if gz_smooth is not None:
-            gz[mi] = gz_smooth[mi]
-        m_d = rd_dist[mi]
-        m_s = rd_along[mi]
-        m_hw = np.maximum(1.85, rd_hw[mi])
-        mcol = np.full((len(mi), 3), [98.0, 104.0, 112.0], dtype=np.float32)
-        # Fine aggregate micro-dither (±3 RGB on 25cm cells)
-        m_ph = p_hash[mi]
-        mcol[m_ph < 76] -= 3.0
-        mcol[m_ph > 179] += 3.0
+            gz[ci_r] = gz_smooth[ci_r]
+        c_sdf = carr_sdf[ci_r]
+        c_sw = sw_w_val[ci_r]
+        c_md = main_d_val[ci_r]
+        c_ms = main_s_val[ci_r]
+        c_rs = rd_along[ci_r]
+        c_rd = rd_dist[ci_r]
+        no_br_c = ~near_br_road[ci_r]
+        is_apr_c = (rj_flags_g[ci_r] & 2) != 0
 
-        has_sw_m = m_hw >= 2.25
-        no_br_cap_m = ~near_br_road[mi]
-        is_apr_m = (rj_flags_g[mi] & 2) != 0
-        curb_outer = (m_d >= (m_hw - 0.18)) & no_br_cap_m
-        on_sw_m = has_sw_m & (m_d >= (m_hw - 0.56)) & (m_d < (m_hw - 0.18)) & no_br_cap_m
-        on_curb_stone_m = np.where(
-            has_sw_m,
-            (m_d >= (m_hw - 0.72)) & (m_d < (m_hw - 0.56)),
-            (m_d >= (m_hw - 0.34)) & (m_d < (m_hw - 0.18)),
-        ) & no_br_cap_m
-        on_gutter_m = np.where(
-            has_sw_m,
-            (m_d >= (m_hw - 0.86)) & (m_d < (m_hw - 0.72)),
-            (m_d >= (m_hw - 0.46)) & (m_d < (m_hw - 0.34)),
-        ) & no_br_cap_m & (~is_apr_m)
+        # Smooth transition between main-road Walzasphalt [90,96,106] and residential lane asphalt [96,102,110]
+        w_minor = np.clip((c_md - 3.60) / 0.90, 0.0, 1.0)[:, None]
+        ccol = (1.0 - w_minor) * np.array([90.0, 96.0, 106.0], dtype=np.float32) + w_minor * np.array([96.0, 102.0, 110.0], dtype=np.float32)
 
-        mcol[on_gutter_m] = [68.0, 72.0, 80.0]
-        mcol[on_curb_stone_m & (~is_apr_m)] = [194.0, 192.0, 186.0]
-        mcol[on_curb_stone_m & is_apr_m] = [158.0, 156.0, 150.0]
-        sw_joint_m = on_sw_m & ((m_s % 2.2) < 0.16)
-        mcol[on_sw_m] = [174.0, 170.0, 164.0]
-        mcol[sw_joint_m] = [156.0, 152.0, 146.0]
-        mcol[curb_outer] = [146.0, 144.0, 138.0]
-        gz[mi[on_sw_m | (on_curb_stone_m & (~is_apr_m))]] += 0.14
-        gcol[mi] = mcol
+        # Subtle tire-lane wear (-4.5 RGB)
+        on_main_corr = c_md <= 3.70
+        tire_c = np.where(on_main_corr, (c_md >= 0.85) & (c_md <= 1.85), ((-c_sdf) >= 0.45) & ((-c_sdf) <= 1.15))
+        ccol[tire_c] -= 4.5
 
-    # 8. Main Roads (G_STREET_MAIN): Swiss Walzasphalt + tire wear + crisp lane dashes + granite Trottoir + T-junction openings!
-    if is_main_smooth.any():
-        ai = np.nonzero(is_main_smooth)[0]
+        # Subtle flush granite cobble threshold apron ONLY across minor-street mouths (never slicing main road!)
+        in_mouth_c = (
+            ((rj_flags_g[ci_r] & 1) != 0)
+            & no_br_c
+            & (~xwalk[ci_r])
+            & (c_md > 3.55)
+            & (c_md <= 5.25)
+            & (c_sdf < -0.25)
+        )
+        if in_mouth_c.any():
+            mci = np.nonzero(in_mouth_c)[0]
+            cb_row_m = np.floor(c_rs[mci] / 0.36).astype(np.int32)
+            cb_col_m = np.floor((c_rd[mci] + (cb_row_m & 1) * 0.18) / 0.36).astype(np.int32)
+            cb_u_m = (c_rs[mci] % 0.36) / 0.36
+            cb_v_m = ((c_rd[mci] + (cb_row_m & 1) * 0.18) % 0.36) / 0.36
+            cb_mort_m = (cb_u_m < 0.16) | (cb_v_m < 0.17)
+            cb_hm = ((cb_row_m * 73856093) ^ (cb_col_m * 19349663)) & 1
+            cb_c_m = np.where(cb_hm[:, None] == 0, [128.0, 130.0, 132.0], [138.0, 138.0, 138.0]).astype(np.float32)
+            cb_c_m[cb_mort_m] = [108.0, 112.0, 118.0]
+            ccol[mci] = cb_c_m
+
+        # Occasional flush circular cast-iron manholes strictly well inside main carriageway
+        mh_idx_a = np.floor(c_ms / 38.0).astype(np.int32)
+        mh_s_off = c_ms - (mh_idx_a.astype(np.float32) + 0.5) * 38.0
+        mh_rad = np.hypot(mh_s_off, c_md - 1.35)
+        in_mh = on_main_corr & (c_sdf < -1.10) & no_br_c & ((mh_idx_a & 1) == 0) & (mh_rad <= 0.32)
+        if in_mh.any():
+            ccol[in_mh] = [74.0, 78.0, 86.0]
+            ccol[in_mh & (mh_rad > 0.24)] = [102.0, 106.0, 114.0]
+
+        # Structured cast-iron storm-drain grates tucked directly inside curbed exterior edges
+        s_along_g = np.where(on_main_corr, c_ms, c_rs)
+        grate_c = (c_sw >= 0.45) & no_br_c & (~is_apr_c) & (~in_mouth_c) & (c_sdf >= -0.44) & (c_sdf < -0.13) & ((s_along_g % 24.0) < 0.50)
+        if grate_c.any():
+            gi_c = np.nonzero(grate_c)[0]
+            gs_v = s_along_g[gi_c] % 24.0
+            g_rim = (gs_v < 0.08) | (gs_v > 0.42) | (c_sdf[gi_c] < -0.38)
+            g_bar = ((s_along_g[gi_c] % 0.16) < 0.06) & (~g_rim)
+            ccol[gi_c] = [38.0, 42.0, 50.0]
+            ccol[gi_c[g_bar]] = [104.0, 110.0, 118.0]
+            ccol[gi_c[g_rim]] = [82.0, 86.0, 94.0]
+
+        # Uninterrupted Swiss main-road white center dashes (luma > 224 -> SURF_OTHER) & outer edge guideline!
+        # Because main_d_val & main_s_val come exclusively from main-road centerlines, Seestrasse & Dorfstrasse
+        # dashes stay 100% straight and continuous past every side street and footpath!
+        not_xw_c = ~xwalk_clear[ci_r]
+        dash_c = (c_md < 0.14) & ((c_ms % 6.0) < 3.0) & (c_sdf < -1.45) & not_xw_c
+        edge_line_c = (c_md <= 3.65) & (c_sw >= 0.85) & (c_sdf >= -0.48) & (c_sdf <= -0.35) & no_br_c & not_xw_c
+        ccol[edge_line_c] = [206.0, 208.0, 212.0]
+        ccol[dash_c] = [226.0, 228.0, 230.0]
+
+        # Subtle 1px dark Wasserrinne gutter shadow ONLY along curbed exterior edges (never harsh black!)
+        on_gutter_c = (c_sw >= 0.38) & (c_sdf >= -0.13) & no_br_c & (~is_apr_c)
+        ccol[on_gutter_c] = [76.0, 80.0, 88.0]
+        gcol[ci_r] = ccol
+
+    # 8. Unified Exterior Swiss Granite Curbstone & Trottoir Sidewalks (carr_sdf >= 0.0, toned down from slot-car white!)
+    if in_ext_sw.any():
+        si_r = np.nonzero(in_ext_sw)[0]
         if gz_smooth is not None:
-            gz[ai] = gz_smooth[ai]
-        a_d = rd_dist[ai]
-        a_s = rd_along[ai]
-        a_hw = np.maximum(3.85, rd_hw[ai])
-        sw_start = a_hw - 1.32
-        no_br_cap_a = ~near_br_road[ai]
-        is_junc_a = (rj_flags_g[ai] & 1) != 0
-        is_apr_a = ((rj_flags_g[ai] & 2) != 0) & (~is_junc_a)
-        open_curb_a = no_br_cap_a & (~is_junc_a)
+            gz[si_r] = gz_smooth[si_r]
+        s_sdf = carr_sdf[si_r]
+        s_sw = sw_w_val[si_r]
+        s_al = np.where(main_d_val[si_r] <= 4.6, main_s_val[si_r], rd_along[si_r])
+        is_apr_s = (rj_flags_g[si_r] & 2) != 0
+        has_curb_s = s_sw >= 0.38
 
-        acol = np.full((len(ai), 3), [90.0, 96.0, 106.0], dtype=np.float32)
-        # Subtle tire-track wear (-6 RGB) + fine aggregate dither (±3 RGB) + recessed gutter drainage grate
-        tire_wear = (a_d >= 0.85) & (a_d <= 1.85)
-        acol[tire_wear] -= 6.0
-        a_ph = p_hash[ai]
-        acol[a_ph < 76] -= 3.0
-        acol[a_ph > 179] += 3.0
-        grate = open_curb_a & (a_d >= (sw_start - 0.40)) & (a_d < (sw_start - 0.16)) & ((a_s % 24.0) < 0.45)
-        acol[grate] = [58.0, 62.0, 70.0]
+        # Default subtle flush granite/Mergel rim for narrow <2.1m residential lanes (no double-band outline!)
+        scol = np.full((len(si_r), 3), [132.0, 132.0, 128.0], dtype=np.float32)
+        if has_curb_s.any():
+            on_curb_st = has_curb_s & (s_sdf < 0.18)
+            on_sw_deck = has_curb_s & (s_sdf >= 0.18) & (s_sdf < np.maximum(0.24, s_sw - 0.14))
+            on_sw_out = has_curb_s & (s_sdf >= np.maximum(0.24, s_sw - 0.14))
 
-        # Crisp Swiss white lane dashes (luma > 224 -> SURF_OTHER in seasons.js) & edge lines, masked cleanly at crosswalks!
-        not_xw_a = ~xwalk_clear[ai]
-        edge_line = (np.abs(a_d - (sw_start - 0.44)) < 0.12) & open_curb_a & not_xw_a
-        dash_c = (a_d < 0.15) & ((a_s % 6.0) < 3.0) & not_xw_a
-        acol[edge_line] = [210.0, 212.0, 216.0]
-        acol[dash_c] = [226.0, 228.0, 230.0]
+            # Natural Swiss granite curbstone [158, 156, 150] next to [148, 146, 140] Trottoir (harmonious, never glowing white!)
+            curb_j = on_curb_st & (~is_apr_s) & ((s_al % 1.20) < 0.11)
+            scol[on_curb_st & (~is_apr_s)] = [158.0, 156.0, 150.0]
+            scol[curb_j] = [142.0, 140.0, 134.0]
+            scol[on_curb_st & is_apr_s] = [148.0, 146.0, 140.0]
 
-        # Inner curb pair: 0.14m dark Wasserrinne gutter + 0.16m raised Swiss granite curbstone + granite Trottoir deck
-        on_gutter = (a_d >= (sw_start - 0.14)) & (a_d < sw_start) & open_curb_a & (~is_apr_a)
-        on_curb_stone = (a_d >= sw_start) & (a_d < (sw_start + 0.16)) & open_curb_a
-        on_sw = (a_d >= (sw_start + 0.16)) & (a_d < (a_hw - 0.18)) & open_curb_a
-        sw_outer = (a_d >= (a_hw - 0.18)) & open_curb_a
+            sw_j = on_sw_deck & (~is_apr_s) & ((s_al % 2.0) < 0.14)
+            scol[on_sw_deck & (~is_apr_s)] = [148.0, 146.0, 140.0]
+            scol[sw_j] = [136.0, 134.0, 128.0]
+            scol[on_sw_deck & is_apr_s] = [144.0, 142.0, 136.0]
+            scol[on_sw_out] = [134.0, 132.0, 126.0]
 
-        acol[on_gutter] = [68.0, 72.0, 80.0]
-        acol[on_curb_stone & (~is_apr_a)] = [194.0, 192.0, 186.0]
-        acol[on_curb_stone & is_apr_a] = [158.0, 156.0, 150.0]
-        sw_joint = on_sw & ((a_s % 2.2) < 0.16)
-        acol[on_sw] = [174.0, 170.0, 164.0]
-        acol[sw_joint] = [156.0, 152.0, 146.0]
-        acol[sw_outer] = [146.0, 144.0, 138.0]
-        gz[ai[on_sw | (on_curb_stone & (~is_apr_a))]] += 0.16
-        gcol[ai] = acol
+            gz[si_r[has_curb_s & (~is_apr_s)]] += 0.13
+            gz[si_r[has_curb_s & is_apr_s]] += 0.03
+        gz[si_r[~has_curb_s]] += 0.02
+        gcol[si_r] = scol
 
-    # 8b. Crisp Geometric Swiss Yellow Zebra Crosswalks (Verkehrsgelb, main + village streets, uniform 0.48m bars!)
-    is_xw = xwalk & (is_main_smooth | is_min_smooth)
+    # 8a. v19.0e Natural 0.65m Roadside Verge Transition outside unified exterior sidewalk/lane edge!
+    in_verge = (
+        can_street
+        & (~in_carr)
+        & (~in_ext_sw)
+        & (~is_fp)
+        & (~is_pave)
+        & (~park_gravel)
+        & (~in_cem)
+        & (~in_lindt_plaza)
+        & (~in_cobble_plaza)
+        & (~in_seebad_beach)
+        & (~is_gpond)
+        & (~is_gpond_rim)
+        & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY))
+        & (carr_sdf >= ext_reach)
+        & (carr_sdf <= (ext_reach + 0.65))
+    )
+    if in_verge.any():
+        vi_g = np.nonzero(in_verge)[0]
+        v_off = carr_sdf[vi_g] - ext_reach[vi_g]
+        gcol[vi_g] *= (0.90 + 0.10 * np.clip(v_off / 0.65, 0.0, 1.0))[:, None]
+
+    # 8b. Crisp Geometric Swiss Yellow Zebra Crosswalks (Verkehrsgelb, strictly inside unified asphalt carriageway!)
+    is_xw = xwalk & in_carr & (carr_sdf <= -0.25)
     if is_xw.any():
         xi = np.nonzero(is_xw)[0]
-        xw_margin = np.where(is_main_smooth[xi], 1.45, 0.90)
-        bar = (((rd_dist[xi] + 0.24) % 0.95) < 0.48) & (rd_dist[xi] <= np.maximum(1.5, rd_hw[xi] - xw_margin))
+        xw_d = np.where(main_d_val[xi] <= 4.2, main_d_val[xi], rd_dist[xi])
+        bar = ((xw_d + 0.24) % 0.95) < 0.48
         gcol[xi[bar]] = [244.0, 198.0, 48.0]
 
     # 9. A3 Motorway (G_MOTORWAY): smooth highway Walzasphalt, crisp lane dashes, white shoulders & steel barriers
@@ -2775,44 +2795,52 @@ def _shade_drawn_ground_90s(
         gz[wi[w_guard]] += 0.72
         gcol[wi] = wcol
 
-    # 10. SBB Seebahn Railway (G_RAILWAY): smooth granite ballast, crisp sleepers & twin steel rails (ZERO speckle!)
+    # 10. SBB Seebahn Railway (G_RAILWAY): engineered granite ballast, concrete cable trough, sleepers & crisp 1px steel rails!
     is_rl = gsem == G_RAILWAY
     if is_rl.any():
         ri = np.nonzero(is_rl)[0]
         r_d = rl_dist[ri]
         r_s = rl_along[ri]
-        rcol = np.full((len(ri), 3), [118.0, 112.0, 104.0], dtype=np.float32)
-        rcol[r_d > 2.05] = [94.0, 88.0, 80.0]
-        sleeper = (r_d <= 1.22) & ((r_s % 0.85) < 0.30)
+        rcol = np.full((len(ri), 3), [116.0, 110.0, 102.0], dtype=np.float32)
+        rcol[(r_d > 1.82) & (r_d <= 2.10)] = [96.0, 90.0, 82.0]
+        rcol[r_d > 2.10] = [80.0, 76.0, 70.0]  # Dark crushed-stone drainage cess
+        in_trough = np.abs(r_d - 2.34) <= 0.13
+        if in_trough.any():
+            tr_j = in_trough & ((r_s % 1.50) < 0.11)
+            rcol[in_trough] = [144.0, 142.0, 136.0]  # Precast SBB concrete cable duct
+            rcol[tr_j] = [122.0, 120.0, 114.0]
+        sleeper = (r_d <= 1.24) & ((r_s % 0.68) < 0.25)
         rcol[sleeper] = [66.0, 54.0, 46.0]
-        rail_steel = np.abs(r_d - 0.72) <= 0.22
-        rcol[rail_steel] = [206.0, 212.0, 220.0]
-        gz[ri[rail_steel]] += 0.14
+        rail_sh = np.abs(r_d - 0.62) <= 0.045
+        rcol[rail_sh] = [44.0, 40.0, 38.0]
+        rail_steel = np.abs(r_d - 0.72) <= 0.085
+        rcol[rail_steel] = [178.0, 184.0, 194.0]
+        gz[ri[rail_steel]] += 0.11
         gcol[ri] = rcol
         gmat[ri] = M_RAIL
 
-    # 11. SBB Station Platforms & Lakeside Stone Piers (G_PLATFORM_PIER): smooth raised concrete + coping + tactile safety edge!
+    # 11. SBB Station Platforms & Lakeside Stone Piers (G_PLATFORM_PIER): track-aligned concrete slabs + tactile line!
     if is_pl.any():
         pli = np.nonzero(is_pl)[0]
         if gz_smooth is not None:
             gz[pli] = gz_smooth[pli]
-        pcol = np.full((len(pli), 3), [178.0, 176.0, 170.0], dtype=np.float32)
-        slab = ((ix50[pli] % 3) == 0) | ((iy50[pli] % 3) == 0)
-        pcol[slab] = [158.0, 156.0, 150.0]
-        tactile = (rl_dist[pli] >= 1.55) & (rl_dist[pli] <= 2.05)
-        pcol[tactile] = [236.0, 236.0, 232.0]
+        pcol = np.full((len(pli), 3), [168.0, 166.0, 160.0], dtype=np.float32)
+        is_bhf_pl = rl_dist[pli] < 6.5
+        slab_pl = np.where(is_bhf_pl, (rl_along[pli] % 2.50) < 0.11, ((ge[pli] % 2.0) < 0.11))
+        pcol[slab_pl] = [150.0, 148.0, 142.0]
+        tactile = is_bhf_pl & (rl_dist[pli] >= 1.72) & (rl_dist[pli] <= 1.94)
+        pcol[tactile] = [234.0, 234.0, 230.0]
+        track_coping = is_bhf_pl & (rl_dist[pli] < 1.72)
+        pcol[track_coping] = [114.0, 112.0, 108.0]
         if pl_sdf is not None:
-            pl_coping = pl_sdf[pli] < 0.65
-            pcol[pl_coping] = [128.0, 126.0, 122.0]
+            pl_coping = (~track_coping) & (pl_sdf[pli] < 0.58)
+            pcol[pl_coping] = [132.0, 130.0, 126.0]
         gcol[pli] = pcol
-        gz[pli] += 0.58
+        gz[pli] += 0.56
 
     # 12. Crisp Swimming Pools (G_POOL) with white Jura-stone coping rim & Seebad swimming lanes!
     if is_pool_rim.any():
-        gcol[is_pool_rim] = [220.0, 218.0, 212.0]
-        sb_rim = is_pool_rim & (ge >= 2684235.0) & (ge <= 2684310.0) & (gn >= 1241435.0) & (gn <= 1241525.0)
-        if sb_rim.any():
-            gz[sb_rim] = np.minimum(gz[sb_rim], 405.85)
+        gcol[is_pool_rim] = [212.0, 210.0, 204.0]
         gz[is_pool_rim] += 0.04
         gnx[is_pool_rim], gny[is_pool_rim], gnz[is_pool_rim] = 0.0, 0.0, 1.0
     is_pool = gsem == G_POOL
@@ -2843,7 +2871,27 @@ def _shade_drawn_ground_90s(
         gcol[p_i] = pcol
         gnx[p_i], gny[p_i], gnz[p_i] = 0.0, 0.0, 1.0
 
-    # 13. v13 M1B: Silky-Smooth 4-Band Lake Zurich Bathymetry + Crisp Solid Stone/Timber Pier Decks!
+    # 12b. v19.0e: Dressed Swiss Granite/Limestone Lakefront Ufermauer / Quaimauer Coping Rim!
+    if lake_sdf is not None:
+        on_quai_cap = (
+            (~glake)
+            & (~in_seebad_beach)
+            & (~is_pool)
+            & (~is_pool_rim)
+            & (~scene.bldg_roof_mask[r05, c05])
+            & (lake_sdf >= 0.14)
+            & (lake_sdf < 0.50)
+        )
+        if on_quai_cap.any():
+            qci = np.nonzero(on_quai_cap)[0]
+            q_joint = (((ge[qci] * 0.45 + gn[qci] * 0.89) % 1.35) < 0.12)
+            q_inner = lake_sdf[qci] < 0.21
+            q_col = np.where(q_joint[:, None], [146.0, 142.0, 134.0], [168.0, 164.0, 156.0]).astype(np.float32)
+            q_col[q_inner] = [138.0, 134.0, 126.0]
+            gcol[qci] = q_col
+            gz[qci] = np.maximum(gz[qci], LAKE_SURFACE_Z + 0.55)
+
+    # 13. v19.0e: Monotonic Zürichsee Mineral-Aqua -> Slate-Teal -> Deep Alpine Navy-Teal Bathymetry + Solid Pier Decks!
     if glake.any():
         li = np.nonzero(glake)[0]
         is_real_harbor_obj = gharbor[li]
@@ -2853,32 +2901,37 @@ def _shade_drawn_ground_90s(
             depth_m = np.clip(LAKE_SURFACE_Z - gbathy[wi], 0.0, 65.0)
             d_dith = depth_m
             if preset_key == "day":
-                c_b0 = np.array([68.0, 136.0, 118.0], dtype=np.float32)  # Sunlit turquoise-emerald shallows
-                c_b1 = np.array([46.0, 112.0, 116.0], dtype=np.float32)  # Jade mid-shelf
-                c_b2 = np.array([36.0, 92.0, 112.0], dtype=np.float32)   # Alpine teal
-                c_b3 = np.array([28.0, 76.0, 108.0], dtype=np.float32)   # Deep sapphire
+                c_b0 = np.array([82.0, 146.0, 132.0], dtype=np.float32)  # Clear mineral-aqua Zürichsee shallows
+                c_b1 = np.array([44.0, 116.0, 118.0], dtype=np.float32)  # Calm jade-teal shelf
+                c_b2 = np.array([26.0, 88.0, 102.0], dtype=np.float32)   # Zürichsee slate-teal
+                c_b3 = np.array([16.0, 60.0, 80.0], dtype=np.float32)    # Deep dark alpine navy-teal (zero purple!)
             elif preset_key == "sunset":
-                c_b0 = np.array([62.0, 118.0, 106.0], dtype=np.float32)
-                c_b1 = np.array([40.0, 96.0, 104.0], dtype=np.float32)
-                c_b2 = np.array([32.0, 88.0, 108.0], dtype=np.float32)
-                c_b3 = np.array([20.0, 72.0, 102.0], dtype=np.float32)
+                c_b0 = np.array([60.0, 118.0, 106.0], dtype=np.float32)
+                c_b1 = np.array([38.0, 96.0, 104.0], dtype=np.float32)
+                c_b2 = np.array([26.0, 78.0, 98.0], dtype=np.float32)
+                c_b3 = np.array([16.0, 58.0, 84.0], dtype=np.float32)
             else:
-                c_b0 = np.array([46.0, 96.0, 94.0], dtype=np.float32)
-                c_b1 = np.array([30.0, 74.0, 90.0], dtype=np.float32)
-                c_b2 = np.array([20.0, 56.0, 80.0], dtype=np.float32)
-                c_b3 = np.array([14.0, 42.0, 68.0], dtype=np.float32)
-            t01 = np.clip(d_dith / 3.0, 0.0, 1.0)[:, None]
-            t12 = np.clip((d_dith - 3.0) / 7.5, 0.0, 1.0)[:, None]
-            t23 = np.clip((d_dith - 10.5) / 26.0, 0.0, 1.0)[:, None]
+                c_b0 = np.array([42.0, 92.0, 90.0], dtype=np.float32)
+                c_b1 = np.array([26.0, 70.0, 84.0], dtype=np.float32)
+                c_b2 = np.array([18.0, 52.0, 72.0], dtype=np.float32)
+                c_b3 = np.array([12.0, 38.0, 60.0], dtype=np.float32)
+            t01 = np.clip(d_dith / 3.5, 0.0, 1.0)[:, None]
+            t12 = np.clip((d_dith - 3.5) / 8.5, 0.0, 1.0)[:, None]
+            t23 = np.clip((d_dith - 12.0) / 28.0, 0.0, 1.0)[:, None]
             w_col = np.where(
-                d_dith[:, None] < 3.0,
+                d_dith[:, None] < 3.5,
                 (1.0 - t01) * c_b0 + t01 * c_b1,
                 np.where(
-                    d_dith[:, None] < 10.5,
+                    d_dith[:, None] < 12.0,
                     (1.0 - t12) * c_b1 + t12 * c_b2,
                     (1.0 - t23) * c_b2 + t23 * c_b3,
                 ),
             )
+            # Subtle warm pebble bottom hint strictly in 0..1.1m shallows
+            in_pebble = d_dith < 1.1
+            if in_pebble.any() and preset_key == "day":
+                pw = (0.24 * (1.0 - d_dith[in_pebble] / 1.1))[:, None]
+                w_col[in_pebble] = (1.0 - pw) * w_col[in_pebble] + pw * np.array([116.0, 138.0, 120.0], dtype=np.float32)
 
             we_w = ge[wi]
             wn_w = gn[wi]
@@ -3205,11 +3258,12 @@ def _render_elevated_bridges_and_rail_portals(
     A3 overpasses, spiral stairs, rail bridges), concrete support piers, SBB catenary portals & overhead
     wires, and Bahnhof Kilchberg platform canopies, signs & Swiss railway clock!"""
     sub_bcls = scene.bridge_cls[r0:r1, c0:c1]
-    sub_bz = scene.bridge_z[r0:r1, c0:c1]
-    sub_bsdist = scene.bridge_sdist[r0:r1, c0:c1].astype(np.float32)
-    sub_balong = scene.bridge_along[r0:r1, c0:c1]
-    sub_bhw = scene.bridge_hw[r0:r1, c0:c1].astype(np.float32)
-    sub_bang = scene.bridge_ang[r0:r1, c0:c1].astype(np.float32)
+    sub_bsdf = scene.bridge_sdf_05m[r0:r1, c0:c1]
+    sub_bz = scene.bridge_z_ext_05m[r0:r1, c0:c1]
+    sub_bsdist = scene.bridge_sdist_ext_05m[r0:r1, c0:c1].astype(np.float32)
+    sub_balong = scene.bridge_along_ext_05m[r0:r1, c0:c1]
+    sub_bhw = scene.bridge_hw_ext_05m[r0:r1, c0:c1].astype(np.float32)
+    sub_bang = scene.bridge_ang_ext_05m[r0:r1, c0:c1].astype(np.float32)
     sub_bid = scene.bridge_id[r0:r1, c0:c1]
     amask = active_mask if active_mask is not None else scene.diorama_mask
 
@@ -3236,24 +3290,41 @@ def _render_elevated_bridges_and_rail_portals(
             )
 
     # 2. 3D Elevated Bridge Decks, Concrete Box-Girder Fascia & Safety Parapets/Railings!
+    #    v19.0e: Outward-extrapolated bridge_*_ext_05m + smooth bridge_sdf_05m >= 0.48 eliminates 0.5m accordion parapets!
     bmask = sub_mask & (sub_bcls > 0)
+    bmask_cand = sub_mask & ((sub_bcls > 0) | (sub_bsdf >= 0.16))
     if bmask.any():
-        br05, bc05 = np.nonzero(bmask)
+        # Nearest non-zero bridge_cls / bridge_id for sub-pixel fringe cells where bridge_sdf >= 0.48
+        if (bmask_cand & (~bmask)).any():
+            _, (_nr_b, _nc_b) = ndimage.distance_transform_edt(sub_bcls == 0, return_indices=True)
+            sub_bcls_ext = sub_bcls[_nr_b, _nc_b]
+            sub_bid_ext = sub_bid[_nr_b, _nc_b]
+        else:
+            sub_bcls_ext = sub_bcls
+            sub_bid_ext = sub_bid
+        br05, bc05 = np.nonzero(bmask_cand)
         be05 = E_MIN + (bc05 + c0 + 0.5) * GRID_RES
         bn05 = N_MAX - (br05 + r0 + 0.5) * GRID_RES
 
-        # Sub-sample to 0.125m (4x4) at <=0.16 m/px or 0.25m (2x2) at <=0.36 m/px for silky-smooth viaduct curves!
+        # Sub-sample to 0.125m (4x4) at <=0.16 m/px or 0.25m (2x2) at <=0.36 m/px for silky-smooth viaduct curves & diagonal bridges!
         if camera.mpp <= 0.16:
             offs_b = (-0.1875, -0.0625, 0.0625, 0.1875)
             br = np.tile(br05, 16)
             bc = np.tile(bc05, 16)
             be = np.concatenate([be05 + de for de in offs_b for _ in offs_b])
             bn = np.concatenate([bn05 + dn for _ in offs_b for dn in offs_b])
+            bsdf_v = _sample_bilinear_05m(sub_bsdf, be, bn, r0=r0, c0=c0)
+            bsdist_all = _sample_bilinear_05m(sub_bsdist, be, bn, r0=r0, c0=c0, max_jump=3.5)
+            bhw_all = _sample_bilinear_05m(sub_bhw, be, bn, r0=r0, c0=c0, max_jump=2.0)
+            keep_bs = (bsdf_v >= 0.20) & (np.abs(bsdist_all) <= bhw_all)
+            br, bc, be, bn = br[keep_bs], bc[keep_bs], be[keep_bs], bn[keep_bs]
+            bsdist, bhw = bsdist_all[keep_bs], bhw_all[keep_bs]
             bz = _sample_bilinear_05m(sub_bz, be, bn, r0=r0, c0=c0, max_jump=2.5)
-            bsdist = _sample_bilinear_05m(sub_bsdist, be, bn, r0=r0, c0=c0, max_jump=3.0)
             balong = _sample_bilinear_05m(sub_balong, be, bn, r0=r0, c0=c0, max_jump=3.0)
-            bhw = _sample_bilinear_05m(sub_bhw, be, bn, r0=r0, c0=c0, max_jump=2.0)
         elif camera.mpp <= 0.36:
+            br05, bc05 = np.nonzero(bmask)
+            be05 = E_MIN + (bc05 + c0 + 0.5) * GRID_RES
+            bn05 = N_MAX - (br05 + r0 + 0.5) * GRID_RES
             br = np.tile(br05, 4)
             bc = np.tile(bc05, 4)
             be = np.concatenate([be05 - 0.125, be05 + 0.125, be05 - 0.125, be05 + 0.125])
@@ -3263,15 +3334,18 @@ def _render_elevated_bridges_and_rail_portals(
             balong = sub_balong[br, bc]
             bhw = sub_bhw[br, bc]
         else:
+            br05, bc05 = np.nonzero(bmask)
+            be05 = E_MIN + (bc05 + c0 + 0.5) * GRID_RES
+            bn05 = N_MAX - (br05 + r0 + 0.5) * GRID_RES
             br, bc, be, bn = br05, bc05, be05, bn05
             bz = sub_bz[br, bc].copy()
             bsdist = sub_bsdist[br, bc]
             balong = sub_balong[br, bc]
             bhw = sub_bhw[br, bc]
 
-        bcls = sub_bcls[br, bc]
+        bcls = sub_bcls_ext[br, bc]
         bang = sub_bang[br, bc]
-        bid = sub_bid[br, bc].astype(np.int32)
+        bid = sub_bid_ext[br, bc].astype(np.int32)
         bsh = sub_shadow[br, bc]
 
         # v13.1 Fix 4: Smooth abutment clearance factor & twin-span/underpass suppression
@@ -3327,12 +3401,12 @@ def _render_elevated_bridges_and_rail_portals(
             col_r[dash] = [226.0, 228.0, 230.0]
             col_r[edge_l] = [210.0, 212.0, 216.0]
 
-            # Raised granite-grey sidewalks with expansion joints every 2.2m (matches surface Trottoirs!)
+            # Raised granite-grey sidewalks with expansion joints every 2.2m (matches toned-down surface Trottoirs!)
             on_sw = (~is_mw_r) & (sd_r >= sw_in) & (sd_r < rail_in) & (clr_r >= 0.15)
             sw_j = on_sw & ((al_r % 2.2) < 0.16)
-            col_r[on_sw] = [174.0, 170.0, 164.0]
-            col_r[sw_j] = [156.0, 152.0, 146.0]
-            bz[ri[on_sw]] += 0.16 * clr_r[on_sw]
+            col_r[on_sw] = [152.0, 150.0, 144.0]
+            col_r[sw_j] = [138.0, 136.0, 130.0]
+            bz[ri[on_sw]] += 0.14 * clr_r[on_sw]
 
             # Clean TinyRJ-grade smooth concrete parapet (tapered at abutments, suppressed on twin-span inner edges & low motorway underpasses)
             cand_rail_r = (sd_r >= rail_in) & (clr_r >= 0.15) & (~(is_mw_r & (raw_h_r < 1.20)))
@@ -3343,9 +3417,9 @@ def _render_elevated_bridges_and_rail_portals(
                 inner_cr = _is_twin_span_inner(be[g_cr], bn[g_cr], bsdist[g_cr], bang[g_cr], bcls[g_cr], bid[g_cr])
                 on_rail[cr_idx[~inner_cr]] = True
             joint_r = on_rail & ((al_r % 2.4) < 0.18)
-            col_r[on_rail] = [182.0, 184.0, 186.0]
-            col_r[joint_r] = [164.0, 166.0, 170.0]
-            bz[ri[on_rail]] += 0.58 * clr_r[on_rail]
+            col_r[on_rail] = [172.0, 174.0, 176.0]
+            col_r[joint_r] = [152.0, 154.0, 158.0]
+            bz[ri[on_rail]] += 0.54 * clr_r[on_rail]
             bcol[ri] = col_r
 
         # Footbridges & Spiral Viaduct Stairs (BR_FOOTBRIDGE, BR_STEPS)
@@ -3373,10 +3447,10 @@ def _render_elevated_bridges_and_rail_portals(
             hw_rb = bhw[rbi]
             clr_rb = br_clear[rbi]
             col_rb = np.where((ph[rbi] < 110)[:, None], [116.0, 108.0, 98.0], [96.0, 88.0, 80.0]).astype(np.float32)
-            slp = (sd_rb <= 1.25) & ((al_rb % 0.85) < 0.30)
+            slp = (sd_rb <= 1.24) & ((al_rb % 0.68) < 0.25)
             col_rb[slp] = [64.0, 52.0, 44.0]
-            steel_r = np.abs(sd_rb - 0.72) <= 0.22
-            col_rb[steel_r] = [196.0, 202.0, 210.0]
+            steel_r = np.abs(sd_rb - 0.72) <= 0.085
+            col_rb[steel_r] = [178.0, 184.0, 194.0]
             cand_g = (sd_rb >= (hw_rb - 0.50)) & (clr_rb >= 0.15)
             girder_r = np.zeros(len(rbi), dtype=np.bool_)
             if cand_g.any():
@@ -3443,16 +3517,19 @@ def _render_elevated_bridges_and_rail_portals(
             _cos_sm = ndimage.uniform_filter(np.cos(sub_bang) * _bm_f, size=3) / _w_ang
             _sin_sm = ndimage.uniform_filter(np.sin(sub_bang) * _bm_f, size=3) / _w_ang
             f_ang_sm = np.arctan2(_sin_sm[er_b, ec_b], _cos_sm[er_b, ec_b])
-            f_ang0 = sub_bang[er_b, ec_b]
-            ftx0 = np.cos(f_ang0)
-            fty0 = np.sin(f_ang0)
+            ftx0 = np.cos(f_ang_sm)
+            fty0 = np.sin(f_ang_sm)
             fnx_b0 = (np.sin(f_ang_sm) * sgn_sd0).astype(np.float32)
             fny_b0 = (-np.cos(f_ang_sm) * sgn_sd0).astype(np.float32)
+            # Project 0.5m cell centers radially onto exact continuous outer bridge edge |bsdist| == bhw - 0.05 (zero 0.5m accordion steps!)
+            rad_shift0 = (sub_bhw[er_b, ec_b] - np.abs(sub_bsdist[er_b, ec_b])) - 0.05
+            fe_edge0 = fe_b0 + rad_shift0 * fnx_b0
+            fn_edge0 = fn_b0 + rad_shift0 * fny_b0
 
-            n_sub_f = max(2, int(math.ceil(GRID_RES / max(0.06, camera.mpp * 0.70))))
-            sub_offs = np.linspace(-0.25, 0.25, n_sub_f, dtype=np.float64)
-            fe_b = (fe_b0[:, None] + ftx0[:, None] * sub_offs[None, :]).ravel()
-            fn_b = (fn_b0[:, None] + fty0[:, None] * sub_offs[None, :]).ravel()
+            n_sub_f = max(4, int(math.ceil(0.72 / max(0.06, camera.mpp * 0.65))))
+            sub_offs = np.linspace(-0.36, 0.36, n_sub_f, dtype=np.float64)
+            fe_b = (fe_edge0[:, None] + ftx0[:, None] * sub_offs[None, :]).ravel()
+            fn_b = (fn_edge0[:, None] + fty0[:, None] * sub_offs[None, :]).ravel()
             fz_top = np.repeat(fz_top0, n_sub_f)
             girder_d = np.repeat(girder_d0, n_sub_f)
             fz_bot = np.repeat(fz_bot0, n_sub_f)
@@ -4762,7 +4839,7 @@ def _render_3d_sports_details(
     if _prop_ok(2683436.0, 1241298.0, inset=2.0, allow_sidewalk=True):
         zdb = _sample_dem(2683436.0, 1241298.0)
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb, zdb + 0.85, 0.95, (178.0, 172.0, 162.0), 237730, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb + 0.72, zdb + 0.88, 0.72, (66.0, 152.0, 176.0), 237730, M_BRIDGE)
+        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb + 0.72, zdb + 0.88, 0.72, (52.0, 88.0, 98.0), 237730, M_BRIDGE)
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb + 0.85, zdb + 2.15, 0.22, (194.0, 188.0, 176.0), 237730, M_BRIDGE)
     if _prop_ok(2683434.0, 1241222.0, inset=2.0):
         zmm = _sample_dem(2683434.0, 1241222.0)
@@ -4784,7 +4861,7 @@ def _render_3d_sports_details(
     if _prop_ok(2684242.0, 1241428.0, inset=2.0):
         znf = _sample_dem(2684242.0, 1241428.0)
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2684242.0, 1241428.0, znf, znf + 0.72, 0.85, (186.0, 180.0, 168.0), 237741, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2684242.0, 1241428.0, znf + 0.62, znf + 0.76, 0.62, (66.0, 154.0, 178.0), 237741, M_BRIDGE)
+        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2684242.0, 1241428.0, znf + 0.62, znf + 0.76, 0.62, (52.0, 88.0, 98.0), 237741, M_BRIDGE)
     if _prop_ok(2683546.0, 1242455.0, inset=2.0) and _prop_ok(2683552.0, 1242486.0, inset=2.0):
         zsn = 0.5 * (_sample_dem(2683546.0, 1242455.0) + _sample_dem(2683552.0, 1242486.0))
         _draw_3d_panel(2683546.0, 1242455.0, 2683552.0, 1242486.0, zsn, zsn + 1.05, np.array([186.0, 180.0, 168.0], dtype=np.float32), np.array([224.0, 220.0, 210.0], dtype=np.float32), oid=237746)
@@ -4839,7 +4916,7 @@ def _render_3d_sports_details(
     if _prop_ok(2683720.0, 1241434.0, inset=2.0):
         zcf = _sample_dem(2683720.0, 1241434.0)
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683720.0, 1241434.0, zcf, zcf + 0.72, 0.78, (186.0, 180.0, 168.0), 237764, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683720.0, 1241434.0, zcf + 0.62, zcf + 0.76, 0.54, (68.0, 152.0, 178.0), 237764, M_BRIDGE)
+        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683720.0, 1241434.0, zcf + 0.62, zcf + 0.76, 0.54, (52.0, 88.0, 98.0), 237764, M_BRIDGE)
         # M3.5 Auf Brunnen carved stone spring spout column
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683719.6, 1241434.0, zcf + 0.72, zcf + 1.55, 0.18, (204.0, 198.0, 186.0), 237764, M_BRIDGE)
 
@@ -4892,7 +4969,7 @@ def _render_3d_sports_details(
     if _prop_ok(2683770.0, 1241223.0, inset=1.5):
         zbf = _sample_dem(2683770.0, 1241223.0)
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683770.0, 1241223.0, zbf, zbf + 0.45, 1.35, (192.0, 188.0, 178.0), 237800, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683770.0, 1241223.0, zbf + 0.36, zbf + 0.48, 1.05, (86.0, 132.0, 152.0), 237800, M_BRIDGE)
+        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683770.0, 1241223.0, zbf + 0.36, zbf + 0.48, 1.05, (52.0, 88.0, 98.0), 237800, M_BRIDGE)
     if _prop_ok(2683775.5, 1241196.6, inset=1.5):
         zbp = _sample_dem(2683775.5, 1241196.6)
         _draw_3d_panel(2683773.2, 1241193.8, 2683777.8, 1241199.4, zbp, zbp + 1.20, np.array([168.0, 162.0, 150.0], dtype=np.float32), np.array([186.0, 182.0, 172.0], dtype=np.float32), oid=237802)
@@ -4932,6 +5009,33 @@ def _render_3d_sports_details(
             oid_tfl = 244947 + tfl_i
             _draw_3d_seg(tfle, tfln, ztfl, tfle, tfln, ztfl + 8.5, [76.0, 82.0, 90.0], oid=oid_tfl)
             _draw_3d_seg(tfle - 0.55, tfln, ztfl + 8.5, tfle + 0.55, tfln, ztfl + 8.5, [252.0, 248.0, 226.0], mat_c=M_WINDOW_LIT if (is_night or preset_key == "sunset") else M_BRIDGE, oid=oid_tfl, thick=True)
+
+    # 10. v19.0 Swiss Anthracite-Steel Pedestrian Plaza Bollards (oid=244850..244865 excluded from occ_m & building outlines!)
+    _bollard_coords = (
+        (2683631.2, 1242110.2), (2683632.2, 1242104.8),  # Gemeindehaus Alte Landstrasse forecourt edge
+        (2683404.8, 1241317.2), (2683406.5, 1241313.5),  # Reformierte Kirche Dorfplatz cobble threshold
+        (2684137.8, 1241424.8), (2684140.8, 1241419.2),  # Lindt Schokoladenplatz pedestrian border
+    )
+    for bl_i, (ble, bln) in enumerate(_bollard_coords):
+        if _prop_ok(ble, bln, inset=1.5):
+            r_bl = int(np.clip((N_MAX - bln) / GRID_RES, 0, GRID_H - 1))
+            c_bl = int(np.clip((ble - E_MIN) / GRID_RES, 0, GRID_W - 1))
+            if (
+                (float(scene.road_dist[r_bl, c_bl]) - float(scene.road_hw[r_bl, c_bl])) >= 0.30
+                and not scene.bldg_roof_mask[r_bl, c_bl]
+                and not scene.hedge_mask[r_bl, c_bl]
+                and not scene.lake_mask[r_bl, c_bl]
+            ):
+                zbl = _sample_dem(ble, bln)
+                oid_bl = 244850 + bl_i
+                _draw_3d_box_column(
+                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                    ble, bln, zbl, zbl + 0.66, 0.11, (52.0, 58.0, 68.0), oid_bl, M_BRIDGE,
+                )
+                _draw_3d_box_column(
+                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                    ble, bln, zbl + 0.66, zbl + 0.78, 0.11, (226.0, 230.0, 236.0), oid_bl, M_BRIDGE,
+                )
 
 
 def _render_3d_harbor_and_boats(
@@ -5008,19 +5112,21 @@ def _render_3d_harbor_and_boats(
     sub_lake = scene.lake_mask[r0:r1, c0:c1]
     sub_pier = sub_mask & scene.pier_only_mask_05m[r0:r1, c0:c1] & sub_lake
     if sub_pier.any():
-        # 3D Timber Pilings & Mooring Bollards spaced every 3.0m along pier edges (excluding Bendlikon handcrafted pier box)
+        # 3D Timber Pilings & Mooring Bollards spaced cleanly every ~3.4m along rectilinear pier edges
         pier_edge = sub_pier & (~ndimage.binary_erosion(sub_pier, structure=np.ones((3, 3), dtype=bool)))
         er_p, ec_p = np.nonzero(pier_edge)
         if len(er_p) > 0:
             gr_e = er_p + r0
             gc_e = ec_p + c0
-            keep_pil = ((gr_e % 6) == 0) & ((gc_e % 2) == 0)
-            keep_pil |= ((gc_e % 6) == 0) & ((gr_e % 2) == 0)
-            for rr_p, cc_p in zip(gr_e[keep_pil], gc_e[keep_pil]):
+            placed_pil: list[tuple[float, float]] = []
+            for rr_p, cc_p in zip(gr_e.tolist(), gc_e.tolist()):
                 ep = E_MIN + (cc_p + 0.5) * GRID_RES
                 np_ = N_MAX - (rr_p + 0.5) * GRID_RES
                 if 2684035.0 <= ep <= 2684072.0 and 1242060.0 <= np_ <= 1242090.0:
                     continue
+                if any((ep - oe) * (ep - oe) + (np_ - on) * (np_ - on) < (3.35 * 3.35) for oe, on in placed_pil):
+                    continue
+                placed_pil.append((ep, np_))
                 if crop_box_lv95 is not None and not (
                     crop_box_lv95[0] + 1.5 <= ep <= crop_box_lv95[2] - 1.5
                     and crop_box_lv95[1] + 1.5 <= np_ <= crop_box_lv95[3] - 1.5
@@ -5029,7 +5135,7 @@ def _render_3d_harbor_and_boats(
                 z_deck = LAKE_SURFACE_Z + float(scene.pier_deck_h_05m[rr_p, cc_p])
                 _draw_3d_box_column(
                     camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    ep, np_, LAKE_SURFACE_Z - 0.15, z_deck + 0.35, 0.16, (88.0, 70.0, 52.0), 255000, M_HARBOR_OBJ,
+                    ep, np_, LAKE_SURFACE_Z - 0.12, z_deck + 0.30, 0.13, (88.0, 70.0, 52.0), 255000, M_HARBOR_OBJ,
                 )
 
     # Bendlikon ZSG Steamer Pier (Badweg 1.1) handcrafted fenders, solid planked gangway, railings & corner lantern!
@@ -5635,6 +5741,60 @@ def _render_sculpted_pixel_art_trees_and_hedges(
                 h_top_col[idx_fs[on_bloom]] = fl_col[on_bloom]
 
         h_oid = np.full(len(hr), 190000, dtype=np.int32)
+
+        # v19.0c: Continuous Sandstone Plinth Skirt (Gartenmaeuerchen) ONLY on >=28-cell linear level street-front hedges
+        # (uses identical hz_base as hedge_slices, 3px overlap ox_g in (-1,0,1), muted [160,154,144] cap -> ZERO white lawn dots!)
+        gw_cand_05 = (
+            sub_hedge
+            & (scene.terr_nz[r0:r1, c0:c1] >= 0.95)
+            & (scene.road_hw[r0:r1, c0:c1] >= 2.25)
+            & (scene.road_dist[r0:r1, c0:c1] > (scene.road_hw[r0:r1, c0:c1] + np.float16(0.15)))
+            & (scene.road_dist[r0:r1, c0:c1] <= (scene.road_hw[r0:r1, c0:c1] + np.float16(0.95)))
+            & (scene.bridge_near_flags_05m[r0:r1, c0:c1] == 0)
+        )
+        if gw_cand_05.any():
+            _gwl, _gwn = ndimage.label(gw_cand_05)
+            if _gwn > 0:
+                _gwc = np.bincount(_gwl.ravel())
+                _gwk = _gwc >= 28
+                _gwk[0] = False
+                gw_lin_05 = _gwk[_gwl]
+            else:
+                gw_lin_05 = np.zeros_like(gw_cand_05)
+        else:
+            gw_lin_05 = np.zeros_like(gw_cand_05)
+
+        has_gwall = is_boxwood & (~in_morf_h) & gw_lin_05[hr, hc]
+        if has_gwall.any():
+            gwi = np.nonzero(has_gwall)[0]
+            px_gw, py_gw, pd_gw = camera.project(he[gwi], hn[gwi], hz_base[gwi] + 0.14)
+            ix_gw = np.round(px_gw + shift_x).astype(np.int32)
+            iy_gw = np.round(py_gw + shift_y).astype(np.int32)
+            vgw = (ix_gw >= 1) & (ix_gw < W - 2) & (iy_gw >= 0) & (iy_gw < H - 4)
+            if vgw.any():
+                ix_gw, iy_gw, pd_gw = ix_gw[vgw], iy_gw[vgw], pd_gw[vgw]
+                sh_gwu = sub_shadow[hr[gwi[vgw]], hc[gwi[vgw]]]
+                gw_j = ((np.floor((he[gwi[vgw]] + hn[gwi[vgw]]) * 1.4).astype(np.int32)) & 3) == 0
+                ord_gw = np.argsort(pd_gw)[::-1]
+                ix_gw, iy_gw, pd_gw = ix_gw[ord_gw], iy_gw[ord_gw], pd_gw[ord_gw]
+                sh_gwu, gw_j = sh_gwu[ord_gw], gw_j[ord_gw]
+                c_cap_g = np.where(gw_j[:, None], [142.0, 136.0, 128.0], [160.0, 154.0, 144.0]).astype(np.float32)
+                c_bod_g = np.where(gw_j[:, None], [122.0, 116.0, 108.0], [140.0, 134.0, 124.0]).astype(np.float32)
+                for oy_g in (1, 2, 3):
+                    cgw_u = c_cap_g if oy_g == 1 else c_bod_g
+                    for ox_g in (-1, 0, 1):
+                        tx_g, ty_g = ix_gw + ox_g, iy_gw + oy_g
+                        db_g = pd_gw + 0.06 + 0.02 * oy_g
+                        win_g = db_g < zbuf[ty_g, tx_g]
+                        if win_g.any():
+                            zbuf[ty_g[win_g], tx_g[win_g]] = db_g[win_g]
+                            rgb_buf[ty_g[win_g], tx_g[win_g]] = cgw_u[win_g]
+                            mat_buf[ty_g[win_g], tx_g[win_g]] = M_GROUND
+                            obj_buf[ty_g[win_g], tx_g[win_g]] = 0
+                            shadow_buf[ty_g[win_g], tx_g[win_g]] = sh_gwu[win_g]
+                            norm_buf[ty_g[win_g], tx_g[win_g], 0] = 0.22
+                            norm_buf[ty_g[win_g], tx_g[win_g], 1] = -0.22
+                            norm_buf[ty_g[win_g], tx_g[win_g], 2] = 0.66
 
         if camera.mpp <= 0.16:
             hedge_slices = (
@@ -6865,10 +7025,22 @@ def render_diorama(
                     pier_sdf_v = None
                     pier_h_v = None
 
+                carr_sdf_g = (
+                    _sample_bilinear_05m(scene.carr_sdf_05m[r0:r1, c0:c1], ge, gn, r0=r0, c0=c0)
+                    if ground_sub_res == 0.125
+                    else scene.carr_sdf_05m[r0:r1, c0:c1][gr, gc].astype(np.float32)
+                )
+                sw_w_g = (
+                    _sample_bilinear_05m(scene.sw_width_05m[r0:r1, c0:c1], ge, gn, r0=r0, c0=c0)
+                    if ground_sub_res == 0.125
+                    else scene.sw_width_05m[r0:r1, c0:c1][gr, gc].astype(np.float32)
+                )
                 g_paved_road = (
                     (~glake)
-                    & (rd_hw >= 1.50)
-                    & (rd_dist <= (rd_hw + 0.25))
+                    & (
+                        (carr_sdf_g <= (sw_w_g + 0.25))
+                        | ((rd_hw >= 4.85) & (rd_dist <= (rd_hw + 0.25)))
+                    )
                     & (gsem != G_POOL)
                     & (gsem != G_STREAM)
                     & (gsem != G_PITCH)
@@ -6982,9 +7154,12 @@ def render_diorama(
                                     norm_buf[wy_sk, wx_sk, 1] = -0.40
                                     norm_buf[wy_sk, wx_sk, 2] = 0.82
 
-                    # v13 M1B Iter2: Systemic Continuous Shoreline Bank Skirt (kills 100% of dark 0.5m M_BG shoreline holes!)
+                    ge_v = ge[gv][order]
+                    gn_v = gn[gv][order]
+                    g_bldg_rm_v = scene.bldg_roof_mask[r0:r1, c0:c1][gr, gc][gv][order]
+                    # v19.0e: Dressed Swiss Granite/Limestone Lakefront Ufermauer / Quaimauer Seawall + Wet-Stone Waterline!
                     if lake_sdf_gv is not None:
-                        is_shore_lip = (~glake_v) & (lake_sdf_gv >= 0.08) & (gz_v > (LAKE_SURFACE_Z + 0.05))
+                        is_shore_lip = (~glake_v) & (~g_bldg_rm_v) & (lake_sdf_gv >= 0.08) & (gz_v > (LAKE_SURFACE_Z + 0.04))
                     else:
                         is_shore_lip = np.zeros(len(gix), dtype=np.bool_)
                     if is_shore_lip.any():
@@ -6993,18 +7168,20 @@ def render_diorama(
                         sh_iy = giy[sh_i]
                         sh_d = gdepth[sh_i]
                         sh_sh = gsh[sh_i]
-                        sh_paved = np.isin(
-                            gsem_v[sh_i],
-                            [G_FOOTPATH, G_PLATFORM_PIER, G_STREET_MAIN, G_STREET_MINOR, G_PARKING],
+                        sh_beach = (
+                            (ge_v[sh_i] >= 2684290.0)
+                            & (ge_v[sh_i] <= 2684326.0)
+                            & (gn_v[sh_i] >= 1241448.0)
+                            & (gn_v[sh_i] <= 1241515.0)
                         )
-                        sh_base_col = (gcol[sh_i] * 0.80).astype(np.float32)
                         max_sh_px = max(14, int(round(2.6 / max(0.08, camera.mpp))))
                         drop_px = np.clip(
                             np.ceil((gz_v[sh_i] - LAKE_SURFACE_Z) * 0.90 / max(0.08, camera.mpp)).astype(np.int32) + 2,
                             2,
                             max_sh_px,
                         )
-                        earth_olive = np.array([74.0, 96.0, 58.0], dtype=np.float32)
+                        pebble_bank = np.array([152.0, 146.0, 134.0], dtype=np.float32)
+                        wet_line = np.array([68.0, 78.0, 82.0], dtype=np.float32)
                         for oy_sk in range(1, max_sh_px + 1):
                             act_sh = drop_px >= oy_sk
                             if not act_sh.any():
@@ -7017,10 +7194,16 @@ def render_diorama(
                             ai_sh = ai_sh[v_sk]
                             ty_sk = ty_sk[v_sk]
                             d_sk = sh_d[ai_sh] + 0.03 + 0.015 * oy_sk
-                            t_blend = min(0.55, 0.08 * oy_sk)
-                            nat_col = (1.0 - t_blend) * sh_base_col[ai_sh] + t_blend * earth_olive
-                            stone_c = np.array([166.0, 162.0, 152.0] if oy_sk <= 2 else [138.0, 134.0, 124.0], dtype=np.float32)
-                            col_sk = np.where(sh_paved[ai_sh][:, None], stone_c, nat_col).astype(np.float32)
+                            is_wet = oy_sk >= (drop_px[ai_sh] - 1)
+                            is_course = ((oy_sk - 1) % 3) == 2
+                            stone_c = np.array(
+                                [164.0, 160.0, 152.0]
+                                if oy_sk <= 2
+                                else ([124.0, 120.0, 112.0] if is_course else [140.0, 136.0, 128.0]),
+                                dtype=np.float32,
+                            )
+                            col_sk = np.where(sh_beach[ai_sh][:, None], pebble_bank, stone_c).astype(np.float32)
+                            col_sk[is_wet] = wet_line
                             for ox_sk in (0, 1):
                                 tx_sk = np.clip(sh_ix[ai_sh] + ox_sk, 0, W - 1)
                                 win_sk = d_sk < zbuf[ty_sk, tx_sk]
@@ -7031,13 +7214,13 @@ def render_diorama(
                                     mat_buf[wy_sk, wx_sk] = M_GROUND
                                     obj_buf[wy_sk, wx_sk] = 0
                                     shadow_buf[wy_sk, wx_sk] = sh_sh[ai_sh][win_sk]
-                                    norm_buf[wy_sk, wx_sk, 0] = 0.0
-                                    norm_buf[wy_sk, wx_sk, 1] = 0.0
-                                    norm_buf[wy_sk, wx_sk, 2] = 0.92
+                                    norm_buf[wy_sk, wx_sk, 0] = 0.25
+                                    norm_buf[wy_sk, wx_sk, 1] = -0.25
+                                    norm_buf[wy_sk, wx_sk, 2] = 0.93
 
-                    # F14c + v12 + v13.1: Ashlar Jura-Stone Retaining Walls ONLY on sustained cliffs (gcliff_v & s_nz < 0.64),
-                    # excluding all paved roads, footpaths & railways!
-                    steep = (gnz < 0.88) & (~glake_v) & (~is_shore_lip) & (~is_paved_corr)
+                    # F14c + v12 + v13.1 + v19.0: Ashlar Jura-Stone & Hillside Roadside Natursteinmauern Retaining Walls
+                    # excluding all paved roads, footpaths, bridge approaches & railways!
+                    steep = (gnz < 0.85) & (~glake_v) & (~is_shore_lip) & (~is_paved_corr) & (~g_near_br3_v)
                     if steep.any():
                         si = np.nonzero(steep)[0]
                         s_ix = gix[si]
@@ -7045,11 +7228,12 @@ def render_diorama(
                         s_d = gdepth[si]
                         s_sh = gsh[si]
                         s_nx, s_ny, s_nz = gnx[si], gny[si], gnz[si]
-                        is_rwall = gcliff_v[si] & (s_nz < 0.64)
-                        s_col = np.where(is_rwall[:, None], [164.0, 158.0, 146.0], gcol[si] * 0.90).astype(np.float32)
+                        is_rwall = gcliff_v[si] & (s_nz < 0.71)
+                        s_col = np.where(is_rwall[:, None], [162.0, 156.0, 144.0], gcol[si] * 0.90).astype(np.float32)
                         rw_scale = 0.25 / max(0.08, camera.mpp)
                         rw_max_oy = max(10, int(round(10 * rw_scale)))
-                        max_drop = np.clip(np.round((1.0 - s_nz) * 24.0 * rw_scale).astype(np.int32), 2, rw_max_oy)
+                        drop_raw = np.where(is_rwall, np.maximum(4.0, (1.0 - s_nz) * 26.0), (1.0 - s_nz) * 24.0)
+                        max_drop = np.clip(np.round(drop_raw * rw_scale).astype(np.int32), 2, rw_max_oy)
                         c_step = max(3, int(round(3 * rw_scale)))
                         for oy in range(2, rw_max_oy + 1):
                             act = max_drop >= oy
@@ -7074,21 +7258,22 @@ def render_diorama(
                                         gwx = wx[rw_w] + vx0
                                         gwy = wy[rw_w] + vy0
                                         if oy == 2:
-                                            c_out[rw_w] = [188.0, 182.0, 170.0]  # Sunlit dressed Jura-limestone coping slab
+                                            cop_j = ((gwx // 8) & 7) == 0
+                                            c_out[rw_w] = np.where(cop_j[:, None], [166.0, 160.0, 150.0], [192.0, 186.0, 174.0])
                                         else:
                                             blk_x = gwx + (course_id & 1) * 3
                                             is_v_mortar = (blk_x % 6) == 0
                                             bhash = (((blk_x // 6) * 73856093) ^ (course_id * 19349663) ^ (gwy // 12)) & 31
                                             c_rw = c_out[rw_w] + ((bhash.astype(np.float32) - 16.0) * 0.65)[:, None]
                                             if is_h_mortar:
-                                                c_rw *= 0.78
+                                                c_rw *= 0.76
                                             else:
-                                                c_rw[is_v_mortar] *= 0.78
+                                                c_rw[is_v_mortar] *= 0.76
                                             c_out[rw_w] = np.clip(c_rw, 24.0, 235.0)
                                         # Sparse trailing green ivy clusters draping from top coping cap (oy in 2..5)
                                         if oy <= 5:
                                             ivy_h = (((wx + vx0) >> 1) * 83492791 ^ ((s_iy[w_ai] + vy0) >> 2) * 19349663) & 255
-                                            is_ivy = rw_w & (ivy_h < 16) & (oy <= (2 + (ivy_h & 3)))
+                                            is_ivy = rw_w & (ivy_h < 22) & (oy <= (2 + (ivy_h & 3)))
                                             if is_ivy.any():
                                                 c_out[is_ivy] = [68.0, 122.0, 52.0] if oy == 2 else ([44.0, 86.0, 38.0] if oy >= 4 else [52.0, 98.0, 44.0])
                                     rgb_buf[wy, wx] = c_out
@@ -7149,10 +7334,12 @@ def render_diorama(
     orig_tri_idx = np.arange(len(verts), dtype=np.int32)
 
     bldg_z0 = np.array([b["z_ground"] for b in scene.buildings], dtype=np.float32)
+    bldg_floor_z0 = scene.bldg_floor_z0
     bldg_z1 = np.array([b["z_roof"] for b in scene.buildings], dtype=np.float32)
     bldg_e0 = np.array([b["e"] for b in scene.buildings], dtype=np.float32)
     bldg_n0 = np.array([b["n"] for b in scene.buildings], dtype=np.float32)
     bldg_fw = np.array([b["footprint_w"] for b in scene.buildings], dtype=np.float32)
+    bldg_fl = np.array([b["footprint_l"] for b in scene.buildings], dtype=np.float32)
     bldg_wall_rgb = scene.bldg_wall_rgb
     bldg_style = scene.bldg_style
     bldg_is_shopfront = scene.bldg_is_shopfront
@@ -7375,36 +7562,84 @@ def render_diorama(
             fu = np.concatenate(frag_u)
             del frag_x, frag_y, frag_d, frag_t, frag_e, frag_n, frag_z, frag_u
 
-            order = np.argsort(fd)[::-1]
-            fx, fy, fd, ft = fx[order], fy[order], fd[order], ft[order]
-            fe, fn, fz, fu = fe[order], fn[order], fz[order], fu[order]
+            # v19.0e: Crisp horizontal waterline cut at LAKE_SURFACE_Z (406.0m) for over-water boathouses (17_6.webp fix!)
+            fr05 = np.clip(((N_MAX - fn) * (1.0 / GRID_RES)).astype(np.int32), 0, GRID_H - 1)
+            fc05 = np.clip(((fe - E_MIN) * (1.0 / GRID_RES)).astype(np.int32), 0, GRID_W - 1)
+            submerged = (fz < (LAKE_SURFACE_Z - 0.02)) & scene.lake_mask[fr05, fc05]
+            if submerged.any():
+                abv = ~submerged
+                fx, fy, fd, ft = fx[abv], fy[abv], fd[abv], ft[abv]
+                fe, fn, fz, fu = fe[abv], fn[abv], fz[abv], fu[abv]
+            del fr05, fc05, submerged
 
-            win = fd < zbuf[fy, fx]
-            fx, fy, fd, ft = fx[win], fy[win], fd[win], ft[win]
+            # v19.0e: -0.06m roof-over-wall eave priority offset so roof eaves & flat-roof parapets ALWAYS win over
+            # same-building facade/balcony pixels (eliminates saw-tooth wall spikes poking through roof eaves!)
+            is_steep_dormer_f = (
+                (stype_v[ft] == 1)
+                & (np.abs(norms_v[ft, 2]) < 0.45)
+                & (bidx_v[ft] != id_lindt_hoc)
+                & (bidx_v[ft] != id_st_el_nave)
+                & (bidx_v[ft] != id_st_el_twr)
+            )
+            is_true_roof_f = (stype_v[ft] == 1) & (~is_steep_dormer_f)
+            fd_eff = np.where(is_true_roof_f, fd - 0.06, fd)
+
+            order = np.argsort(fd_eff)[::-1]
+            fx, fy, fd_eff, ft = fx[order], fy[order], fd_eff[order], ft[order]
+            fe, fn, fz, fu = fe[order], fn[order], fz[order], fu[order]
+            is_steep_dormer_f = is_steep_dormer_f[order]
+            is_true_roof_f = is_true_roof_f[order]
+
+            win = fd_eff < zbuf[fy, fx]
+            fx, fy, fd, ft = fx[win], fy[win], fd_eff[win], ft[win]
             fe, fn, fz, fu = fe[win], fn[win], fz[win], fu[win]
+            is_steep_dormer_f = is_steep_dormer_f[win]
+            is_true_roof_f = is_true_roof_f[win]
 
             bi = bidx_v[ft]
             st_f = stype_v[ft]
             f_col = np.empty((len(fx), 3), dtype=np.float32)
-            f_mat = np.where(st_f == 1, M_ROOF, M_WALL).astype(np.uint8)
+            f_mat = np.where(is_true_roof_f, M_ROOF, M_WALL).astype(np.uint8)
             f_norm = norms_v[ft].copy()
+            if is_true_roof_f.any():
+                f_norm[is_true_roof_f] = scene.tri_smooth_norm[orig_tri_v[ft[is_true_roof_f]]]
             f_no_parapet = np.zeros(len(fx), dtype=bool)
 
             # -----------------------------------------------------------------
-            # A. ROOF PIXELS (F11 + F12): De-Biased 25cm SWISSIMAGE Roofs, Intact Lindt HoC & PV,
-            #    Glare Clamping, Domed Aluminum Silo Caps & Translucent Glass Greenhouses!
+            # A. ROOF PIXELS (v19.0e): Coplanar-Smoothed Roof Planes, 100% Clean Architectural Flat Roofs & Annexes,
+            #    Intact Lindt HoC & PV, Zero Muddy Clay Stains or Criss-Cross Gravel Grids!
             # -----------------------------------------------------------------
-            rm = st_f == 1
+            rm = is_true_roof_f
             if rm.any():
+                rm_idx = np.nonzero(rm)[0]
                 r_ft = ft[rm]
                 r_bi = bi[rm]
-                r_norms = norms_v[r_ft]
+                r_orig = orig_tri_v[r_ft]
+                r_norms = scene.tri_smooth_norm[r_orig]
                 r_sty = bldg_style[r_bi]
                 re_r, rn_r, rz_r, ru_r = fe[rm], fn[rm], fz[rm], fu[rm]
 
                 r_clean = scene.bldg_clean_roof_rgb[r_bi].copy()
-                r_kind = scene.bldg_roof_kind[r_bi]
-                pitched = r_norms[:, 2] < 0.93
+                r_kind = scene.bldg_roof_kind[r_bi].copy()
+                flat_facet = r_norms[:, 2] >= 0.965
+                pitched = ~flat_facet
+
+                # v19.0e: 1-story flat annexes attached to pitched CityGML buildings (e.g. bldg[1002] in Patch 4 & 15_6.webp)
+                # must render as 100% clean slate-grey architectural flat roofs, NEVER muddy red-brown clay stains!
+                is_seebad_pav_r = np.isin(r_bi, seebad_ids_arr)
+                if is_seebad_pav_r.any():
+                    r_clean[is_seebad_pav_r] = [142.0, 106.0, 78.0]  # Warm weathered cedar/copper-bronze Seebad pavilion roof
+                flat_annex_on_pit = (
+                    flat_facet
+                    & ((r_kind == 0) | (r_kind == 1))
+                    & (r_bi != id_lindt_hoc)
+                    & (~is_seebad_pav_r)
+                    & (r_sty != 7)
+                    & (r_sty != 8)
+                )
+                if flat_annex_on_pit.any():
+                    r_clean[flat_annex_on_pit] = [122.0, 126.0, 132.0]
+                    r_kind[flat_annex_on_pit] = 2
 
                 # Verified rooftop Solar PV mask (SACRED GUARDRAIL — untouched!)
                 pv_c05 = np.clip(((re_r - E_MIN) * 2.0).astype(np.int32), 0, GRID_W - 1)
@@ -7418,13 +7653,11 @@ def render_diorama(
                     raw_r25[keep_hr_roof] = sample_ortho_25cm(scene, re_r[keep_hr_roof], rn_r[keep_hr_roof]).astype(np.float32)
                 sat_r = condition_90s_albedo(raw_r25, shadow_knee=66.0, vibrancy=1.18)
 
-                # F11: Per-triangle pitched-roof aerial shadow de-biasing (preserves 100% of 25cm dormers/Velux/tiles;
-                # Lindt HoC & green roofs have tri_roof_lum_gain == 1.0!)
-                r_orig = orig_tri_v[r_ft]
+                # F11: Per-triangle pitched-roof aerial shadow de-biasing (Lindt HoC & green roofs have gain == 1.0)
                 r_gain = scene.tri_roof_lum_gain[r_orig]
                 r_warm = scene.tri_roof_warm_shift[r_orig]
                 sat_r = np.clip(sat_r * r_gain[:, None], 0.0, 248.0)
-                has_warm = r_warm > 0.005
+                has_warm = (r_warm > 0.005) & (~flat_facet)
                 if has_warm.any():
                     ww = r_warm[has_warm]
                     sat_r[has_warm, 0] = np.minimum(248.0, sat_r[has_warm, 0] * (1.0 + 0.45 * ww))
@@ -7443,16 +7676,17 @@ def render_diorama(
                     sat_r[glare] *= g_scale[:, None]
                     sat_lum[glare] = 228.0 + 0.22 * (g_lum - 228.0)
 
-                # Guard ONLY against overhanging green tree canopies on non-green roofs & true pitch-black shadows
                 is_overhang_leaf = (r_kind != 3) & (r_bi != id_lindt_hoc) & ((sat_r[:, 1] - sat_r[:, 0]) > 10.0) & ((sat_r[:, 1] - sat_r[:, 2]) > 8.0)
                 is_deep_aerial_sh = (sat_lum < (0.40 * ref_lum)) & (~is_pv) & (r_bi != id_lindt_hoc)
 
-                # v17.5: Clean denoised non-HoC flat roofs (base_w=0.14 flat, 0.18 pitched), keeping Lindt HoC strictly at 0.95!
-                base_w = np.where(r_bi == id_lindt_hoc, 0.95, np.where(pitched, 0.18, 0.14)).astype(np.float32)
-                sat_w = np.where(is_overhang_leaf, 0.0, np.where(is_deep_aerial_sh, 0.15, base_w))[:, None]
+                # v19.0e: 100% uniform architectural flat roofs (base_w=0.0 on flat_facet so zero aerial stains ever bleed in!),
+                # subtle 0.04 on pitched roofs, and Lindt HoC strictly preserved at 0.95!
+                base_w = np.where(r_bi == id_lindt_hoc, 0.95, np.where(pitched, 0.04, 0.0)).astype(np.float32)
+                sat_w = np.where(is_overhang_leaf, 0.0, np.where(is_deep_aerial_sh, 0.02, base_w))[:, None]
                 r_alb = sat_w * sat_r + (1.0 - sat_w) * r_clean
 
-                # 1. Pitched Roofs: Clean crisp parallel terracotta/slate tile-ridge grooves & dark eave trim!
+                # 1. v19.0 Pitched Roofs: Staggered interlocking clay/slate pan-tile shingle courses, per-tile weathering,
+                #    segmented half-round Firstziegel apex ridge caps & Velux roof skylights!
                 #    v11: Exempt St. Elisabeth nave (standing-seam copper) & bell tower (white board-formed concrete legs/crown!)
                 pitched_tiled = pitched & (r_bi != id_st_el_nave) & (r_bi != id_st_el_twr)
                 if pitched_tiled.any():
@@ -7460,24 +7694,53 @@ def render_diorama(
                     rz_p = rz_r[pi_r]
                     ru_p = ru_r[pi_r]
                     rb_p = r_bi[pi_r]
-                    course_f = rz_p * 1.80
+                    rk_p = r_kind[pi_r]
+                    course_f = rz_p * 1.48
                     course_idx = np.floor(course_f).astype(np.int32)
                     in_course = course_f - course_idx
-                    u_f = ru_p * 2.05 + (course_idx & 1) * 0.5
-                    u_tile = u_f - np.floor(u_f)
+                    u_f = ru_p * 1.50 + (course_idx & 1) * 0.5
+                    tile_col = np.floor(u_f).astype(np.int32)
+                    u_tile = u_f - tile_col
+
+                    # Subtle per-tile weathered tonal variation (keeps SVGA CLUT cohesive without blotches!)
+                    t_hash = ((course_idx * 73856093) ^ (tile_col * 19349663) ^ rb_p) & 15
+                    r_alb[pi_r] *= (0.97 + 0.0038 * t_hash.astype(np.float32))[:, None]
+                    warm_tile = (rk_p == 0) & (t_hash < 3)
+                    if warm_tile.any():
+                        r_alb[pi_r[warm_tile]] = np.clip(
+                            r_alb[pi_r[warm_tile]] + np.array([3.0, -1.0, -1.5], dtype=np.float32), 20.0, 244.0
+                        )
 
                     hi_res_rf = camera.mpp <= 0.16
-                    r_alb[pi_r[in_course < (0.22 if hi_res_rf else 0.24)]] *= (0.78 if hi_res_rf else 0.85)
-                    r_alb[pi_r[(in_course >= 0.76) & (in_course < 0.94)]] = np.minimum(
-                        246.0, r_alb[pi_r[(in_course >= 0.76) & (in_course < 0.94)]] * (1.08 if hi_res_rf else 1.05)
+                    r_alb[pi_r[in_course < (0.19 if hi_res_rf else 0.22)]] *= (0.74 if hi_res_rf else 0.84)
+                    r_alb[pi_r[(in_course >= 0.74) & (in_course < 0.92)]] = np.minimum(
+                        244.0, r_alb[pi_r[(in_course >= 0.74) & (in_course < 0.92)]] * (1.10 if hi_res_rf else 1.05)
                     )
-                    r_alb[pi_r[u_tile < (0.11 if hi_res_rf else 0.12)]] *= (0.90 if hi_res_rf else 0.94)
+                    r_alb[pi_r[u_tile < (0.13 if hi_res_rf else 0.12)]] *= (0.86 if hi_res_rf else 0.93)
+                    if hi_res_rf:
+                        pan_crown = (u_tile >= 0.13) & (u_tile < 0.25)
+                        r_alb[pi_r[pan_crown]] = np.minimum(244.0, r_alb[pi_r[pan_crown]] * 1.04)
                     eave_d = rz_p - scene.bldg_eave_z[rb_p]
-                    r_alb[pi_r[(eave_d >= -0.25) & (eave_d < (0.44 if hi_res_rf else 0.36))]] *= (0.70 if hi_res_rf else 0.78)
+                    r_alb[pi_r[(eave_d >= -0.25) & (eave_d < (0.38 if hi_res_rf else 0.34))]] *= (0.72 if hi_res_rf else 0.78)
 
-                # 2. Flat Roofs: Keep Lindt HoC subtle parapet coping untouched; non-HoC flat roofs
-                #    receive pixel-exact screen-space parapets right after Stage 3 (zero 25cm staircase gaps!).
-                flat = ~pitched
+                    # Segmented raised apex ridge cap (Firstziegel)
+                    apex_d = bldg_z1[rb_p] - rz_p
+                    no_pv_p = ~is_pv[pi_r]
+                    on_apex_sh = (apex_d >= 0.32) & (apex_d < 0.42) & no_pv_p & (rb_p != id_ref_kirche)
+                    if on_apex_sh.any():
+                        r_alb[pi_r[on_apex_sh]] *= 0.78
+                    on_apex = (apex_d >= -0.05) & (apex_d < 0.32) & no_pv_p & (rb_p != id_ref_kirche)
+                    if on_apex.any():
+                        ap_sub = pi_r[on_apex]
+                        ap_add = np.where((rk_p[on_apex] == 0)[:, None], [10.0, 5.0, 3.0], [8.0, 10.0, 12.0]).astype(np.float32)
+                        ap_c = np.minimum(242.0, r_clean[ap_sub] * 1.15 + ap_add)
+                        ap_j = ((ru_p[on_apex] * 2.38) % 1.0) < 0.16
+                        ap_c[ap_j] *= 0.80
+                        r_alb[ap_sub] = ap_c
+
+                # 2. v19.0e Flat Roofs: Clean uniform architectural rolled-gravel/membrane & standing-seam metal roofs
+                #    (removed noisy Velux clutter & 2.4m criss-cross paver_j grid lines; Lindt HoC parapet coping preserved!)
+                flat = flat_facet
                 if flat.any():
                     fi_r = np.nonzero(flat)[0]
                     is_lhoc_f = r_bi[fi_r] == id_lindt_hoc
@@ -7489,6 +7752,19 @@ def render_diorama(
                             r_alb[lh_idx[lhoc_c]] = np.clip(
                                 r_alb[lh_idx[lhoc_c]] * 0.45 + np.array([124.0, 122.0, 118.0]), 140.0, 232.0
                             )
+                    fi_tex_m = (~is_lhoc_f) & (~is_pv[fi_r]) & (r_sty[fi_r] != 7) & (r_sty[fi_r] != 8) & (r_bi[fi_r] != id_st_el_twr)
+                    if fi_tex_m.any():
+                        ft_i = fi_r[fi_tex_m]
+                        fk_t = r_kind[ft_i]
+                        is_met_f = fk_t == 4
+                        if is_met_f.any():
+                            mi_f = ft_i[is_met_f]
+                            seam_m = (ru_r[mi_f] % 2.2)
+                            r_alb[mi_f[seam_m < 0.13]] *= 0.92
+                            r_alb[mi_f[(seam_m >= 0.13) & (seam_m < 0.24)]] = np.minimum(
+                                236.0, r_alb[mi_f[(seam_m >= 0.13) & (seam_m < 0.24)]] * 1.035
+                            )
+                        r_alb[ft_i] = np.clip(r_alb[ft_i], 28.0, 238.0)
 
                 # 3. Crisp Rooftop Solar PV Grid Overlay strictly on morphologically verified PV arrays (SACRED!)
                 if is_pv.any():
@@ -7574,11 +7850,13 @@ def render_diorama(
                 f_no_parapet[rm] = is_pv | r_is_silo | r_is_gh | (r_bi == id_lindt_hoc)
 
             # -----------------------------------------------------------------
-            # B. WALL PIXELS (F7 + F12 + F13): Rich Swiss Vernacular Facades, Silos, Greenhouses & Landmarks!
+            # B. WALL PIXELS (v19.0e): Connected-Wing Floor Datums, Local Sloped-Roof Ceiling Profiles,
+            #    LOD2 Dormer Cheek Walls (is_steep_dormer_f), Full Ground/Eave Clearances & Landmarks!
             # -----------------------------------------------------------------
-            wm = st_f == 0
+            wm = (st_f == 0) | is_steep_dormer_f
             if wm.any():
                 wi = np.nonzero(wm)[0]
+                w_is_dormer_cheek = is_steep_dormer_f[wi]
                 w_ft = ft[wi]
                 w_bi = bi[wi]
                 w_sty = bldg_style[w_bi]
@@ -7587,36 +7865,47 @@ def render_diorama(
                 w_n = fn[wi]
                 w_z = fz[wi]
                 w_u = fu[wi]
-                h_rel = w_z - bldg_z0[w_bi]
+                h_rel = w_z - bldg_floor_z0[w_bi]
                 top_dist = bldg_z1[w_bi] - w_z
                 eave_z = scene.bldg_eave_z[w_bi]
 
                 # v12-M1C Fix 1: Exact local smoothed terrain elevation at every wall fragment
                 w_local_dem = _sample_bilinear_05m(scene.dem, w_e, w_n)
                 h_above_gnd = w_z - w_local_dem
-                PLINTH_H = 0.80  # Clean Swiss Sockel height above local ground (m)
+                PLINTH_H = 0.88  # Clean Swiss Sockelgeschoss height above local ground (~0.94m with drip cap)
+                in_door_portal_all = np.zeros(len(wi), dtype=np.bool_)
+
+                # Subtle wet-stone/timber waterline band on over-water boathouses (406.0 .. 406.28m)
+                wr05 = np.clip(((N_MAX - w_n) * (1.0 / GRID_RES)).astype(np.int32), 0, GRID_H - 1)
+                wc05 = np.clip(((w_e - E_MIN) * (1.0 / GRID_RES)).astype(np.int32), 0, GRID_W - 1)
+                on_waterline_w = scene.lake_mask[wr05, wc05] & (w_z < (LAKE_SURFACE_Z + 0.28))
+                if on_waterline_w.any():
+                    w_base[on_waterline_w] *= 0.74
+                del wr05, wc05, on_waterline_w
 
                 w_dbin = dir_bin_v[w_ft]
                 w_key = w_bi * 36 + w_dbin
                 u_min_w = scene.wall_u_min[w_key]
                 u_max_w = scene.wall_u_max[w_key]
-                wall_len = np.maximum(0.5, u_max_w - u_min_w)
-                u_local = w_u - u_min_w
-                d_center = w_u - 0.5 * (u_min_w + u_max_w)
-                edge_dist = np.minimum(u_local, wall_len - u_local)
+                w_zmax_all = scene.wall_z_max[w_key]
+                wall_len = np.where(w_is_dormer_cheek, 1.5, np.maximum(0.5, u_max_w - u_min_w)).astype(np.float32)
+                u_local = np.where(w_is_dormer_cheek, 0.75, w_u - u_min_w).astype(np.float32)
+                d_center = np.where(w_is_dormer_cheek, 0.0, w_u - 0.5 * (u_min_w + u_max_w)).astype(np.float32)
+                edge_dist = np.where(w_is_dormer_cheek, 0.75, np.minimum(u_local, wall_len - u_local)).astype(np.float32)
 
-                # v12: Clean smooth cel-shaded plaster facades (removed wh_tex per-pixel static!)
+                # v19.0: Crisp cel-shaded plaster facades (zero random cell blotches so SVGA CLUT bands stay clean & architectural!)
 
                 # Crisp ashlar stone foundation plinth + water-table bevel, deep roof eave shadow, heritage corner quoins!
-                w_base[h_rel < 0.75] *= 0.78
-                w_base[(h_rel >= 0.72) & (h_rel < 0.85)] = np.minimum(246.0, w_base[(h_rel >= 0.72) & (h_rel < 0.85)] * 1.07)
-                w_base[(top_dist > 0.0) & (top_dist < 0.62)] *= 0.74
-                w_base[(edge_dist < 0.28) & (wall_len > 3.2)] *= 0.92
+                not_dc = ~w_is_dormer_cheek
+                w_base[not_dc & (h_rel < 0.75)] *= 0.78
+                w_base[not_dc & (h_rel >= 0.72) & (h_rel < 0.85)] = np.minimum(246.0, w_base[not_dc & (h_rel >= 0.72) & (h_rel < 0.85)] * 1.07)
+                w_base[not_dc & (top_dist > 0.0) & (top_dist < 0.62)] *= 0.74
+                w_base[not_dc & (edge_dist < 0.28) & (wall_len > 3.2)] *= 0.92
                 if camera.mpp <= 0.16:
                     # Dressed stone corner quoins on traditional heritage buildings (w_sty == 0)
                     q_course = np.floor(h_rel * 1.65).astype(np.int32)
                     q_w = np.where((q_course & 1) == 0, 0.44, 0.26)
-                    is_quoin = (w_sty == 0) & (wall_len > 4.8) & (h_above_gnd >= (PLINTH_H + 0.04)) & (top_dist >= 0.62) & (edge_dist < q_w)
+                    is_quoin = not_dc & (w_sty == 0) & (wall_len > 4.8) & (h_above_gnd >= (PLINTH_H + 0.04)) & (top_dist >= 0.62) & (edge_dist < q_w)
                     if is_quoin.any():
                         q_joint = ((h_rel[is_quoin] * 1.65) % 1.0) < 0.14
                         q_c = np.clip(w_base[is_quoin] * 0.72 + np.array([62.0, 58.0, 52.0], dtype=np.float32), 90.0, 236.0)
@@ -8720,24 +9009,27 @@ def render_diorama(
                             w_base[lbi[lb_loft]] = [255.0, 216.0, 124.0] if preset.is_night else [52.0, 72.0, 94.0]
                             f_mat[wi[lbi[lb_loft]]] = M_WINDOW_LIT if preset.is_night else M_WINDOW_DAY
 
-                    reg_outb = (o_bi != id_bend_pav) & (~is_lboat)
+                    reg_outb = (o_bi != id_bend_pav) & (~is_lboat) & (~w_is_dormer_cheek[oi])
                     o_hgnd = h_above_gnd[oi]
-                    is_door_face = reg_outb & (((o_bi + odb) % 3) == 0) & (owlen >= 3.2)
-                    gdoor = is_door_face & (np.abs(odc) <= 1.05) & (oh >= 0.08) & (oh <= 2.25) & (o_hgnd >= 0.0)
+                    o_area = bldg_fw[o_bi] * bldg_fl[o_bi]
+                    is_door_face = reg_outb & (o_area >= 34.0) & (odb == scene.bldg_best_door_dbin[o_bi]) & (owlen >= 4.2)
+                    gdoor = is_door_face & (np.abs(odc) <= 1.05) & (oh >= 0.08) & (oh <= 2.25) & (o_hgnd >= 0.04) & ((oz + 0.45) <= w_zmax_all[oi])
                     tiny_w = (
                         reg_outb
                         & (~is_door_face)
-                        & (owlen >= 3.6)
-                        & (np.abs(odc) <= 0.45)
-                        & (oh >= 1.15)
-                        & (oh <= 2.05)
-                        & ((bldg_z0[o_bi] + 1.15) >= (w_local_dem[oi] + PLINTH_H + 0.05))
+                        & (o_area >= 24.0)
+                        & (owlen >= 3.8)
+                        & (np.abs(odc) <= 0.42)
+                        & (oh >= 1.20)
+                        & (oh <= 2.00)
+                        & ((bldg_floor_z0[o_bi] + 1.20) >= (w_local_dem[oi] + 1.05))
+                        & ((bldg_floor_z0[o_bi] + 2.00) <= (w_zmax_all[oi] - 0.65))
                     )
                     w_base[oi[gdoor]] = [92.0, 64.0, 44.0]
                     w_base[oi[tiny_w]] = [52.0, 68.0, 88.0]
 
                 # B4. Residential Houses (0), Modern Villas (1) & Lindt Campus Wings (3) — F7 + F12 Vernacular Craft!
-                is_res = (w_sty == 0) | (w_sty == 1) | (w_sty == 3)
+                is_res = ((w_sty == 0) | (w_sty == 1) | (w_sty == 3)) & (~w_is_dormer_cheek)
                 if is_res.any():
                     ri_l = np.nonzero(is_res)[0]
                     r_sty = w_sty[ri_l]
@@ -8748,6 +9040,7 @@ def render_diorama(
                     r_n = w_n[ri_l]
                     r_e = w_e[ri_l]
                     r_eave = eave_z[ri_l]
+                    r_wzmax = w_zmax_all[ri_l]
                     r_wlen = wall_len[ri_l]
                     r_uloc = u_local[ri_l]
                     r_dc = d_center[ri_l]
@@ -8756,6 +9049,67 @@ def render_diorama(
                     r_twx = tw_x_v[w_ft[ri_l]]
                     r_twy = tw_y_v[w_ft[ri_l]]
                     is_barn = (r_bi_w == id_barn_1490) | (r_bi_w == id_barn_1726)
+
+                    # v19.0e: Exact 16-bin local top roof profile per wall key — prevents gutters on sloped mono-pitch gables
+                    # and prevents windows/balconies from EVER being diagonally sliced by sloped/stepped roof edges (bldg[1584]!)
+                    r_wkey = w_key[ri_l]
+                    r_prof = scene.wall_top_profile[r_wkey]
+                    r_prof_flat = (r_prof.max(axis=1) - r_prof.min(axis=1)) <= 0.48
+                    u_bin_f = np.clip((r_uloc / np.maximum(0.5, r_wlen)) * 16.0, 0.0, 15.999)
+                    r_local_top = r_prof[np.arange(len(ri_l)), u_bin_f.astype(np.int32)]
+
+                    if camera.mpp <= 0.18:
+                        is_eave_wall = (
+                            scene.bldg_is_pitched[r_bi_w]
+                            & (r_sty <= 1)
+                            & (~is_barn)
+                            & (r_wlen >= 3.2)
+                            & r_prof_flat
+                            & (r_wzmax <= (r_eave + 0.65))
+                        )
+                        if is_eave_wall.any():
+                            d_top_w = r_wzmax - r_z
+                            in_soffit = is_eave_wall & (d_top_w > 0.17) & (d_top_w <= 0.56)
+                            if in_soffit.any():
+                                w_base[ri_l[in_soffit]] *= 0.68
+                            in_gutter = is_eave_wall & (d_top_w >= 0.0) & (d_top_w <= 0.17)
+                            if in_gutter.any():
+                                gi_w = np.nonzero(in_gutter)[0]
+                                g_col_w = np.where(
+                                    (r_sty[gi_w] == 0)[:, None],
+                                    [106.0, 82.0, 64.0],   # Oxidized copper-bronze (G < R -> zero SURF_CANOPY trigger!)
+                                    [136.0, 142.0, 150.0], # Brushed titanium-zinc (chroma 14 -> zero SURF_CANOPY trigger!)
+                                ).astype(np.float32)
+                                g_rim_w = d_top_w[gi_w] <= 0.06
+                                g_col_w[g_rim_w] = np.minimum(236.0, g_col_w[g_rim_w] * 1.18)
+                                g_brk_w = (r_uloc[gi_w] % 0.95) < 0.08
+                                g_col_w[g_brk_w] *= 0.84
+                                w_base[ri_l[gi_w]] = g_col_w
+
+                        wall_h_ds = ((r_bi_w.astype(np.int64) * 2654435761) ^ (r_db.astype(np.int64) * 40503)) & 0xFF
+                        ds_pos = np.where((wall_h_ds & 1) == 0, r_uloc, r_wlen - r_uloc)
+                        can_ds = (
+                            (r_sty <= 1)
+                            & (~is_barn)
+                            & (r_bi_w != id_lindt_chim)
+                            & (r_wlen >= 4.8)
+                            & (r_h_gnd >= 0.06)
+                            & (r_z <= np.minimum(r_wzmax - 0.05, r_eave + 0.10))
+                        )
+                        in_ds_sh = can_ds & (ds_pos > 0.49) & (ds_pos <= 0.58)
+                        if in_ds_sh.any():
+                            w_base[ri_l[in_ds_sh]] *= 0.83
+                        in_ds_pipe = can_ds & (ds_pos >= 0.34) & (ds_pos <= 0.49)
+                        if in_ds_pipe.any():
+                            dsi = np.nonzero(in_ds_pipe)[0]
+                            ds_c = np.where(
+                                (r_sty[dsi] == 0)[:, None], [96.0, 74.0, 58.0], [124.0, 130.0, 138.0]
+                            ).astype(np.float32)
+                            ds_hi = ds_pos[dsi] < 0.40
+                            ds_c[ds_hi] = np.minimum(224.0, ds_c[ds_hi] * 1.11)
+                            ds_clamp = (r_z[dsi] % 1.85) < 0.11
+                            ds_c[ds_clamp] *= 0.76
+                            w_base[ri_l[dsi]] = ds_c
 
                     slab_line = (r_sty == 1) & (r_wlen >= 9.0) & (r_h >= 2.8) & (r_h_gnd >= (PLINTH_H + 0.15)) & (((r_h % 3.15) < 0.24))
                     w_base[ri_l[slab_line]] *= 0.85
@@ -8819,14 +9173,15 @@ def render_diorama(
                     if is_lvilla.any():
                         w_base[ri_l[is_lvilla & (r_h >= 2.8) & ((r_h % 3.05) < 0.20)]] = [226.0, 222.0, 212.0]
 
-                    # v17.5: Removed fake diagonal on_barge slash lines (3D roof-to-wall eave outlines already rendered by eave_d + top_dist!)
-                    z_ceil = np.where(
+                    # v19.0e: Exact per-column & per-bay local ceiling clearance below actual sloped/stepped roof edge!
+                    z_ceil_global = np.where(
                         r_sty == 0,
                         np.minimum(np.maximum(r_eave - 0.35, bldg_z1[r_bi_w] - 3.6), bldg_z1[r_bi_w] - 0.75),
                         bldg_z1[r_bi_w] - 0.75,
                     )
+                    z_ceil = np.minimum(z_ceil_global, r_local_top - 0.72)
                     in_grid_bounds = (
-                        (r_wlen >= 3.5)
+                        (r_wlen >= 3.6)
                         & (r_edg >= 1.15)
                         & (bay_idx >= 0)
                         & (bay_idx < n_bays)
@@ -8853,21 +9208,6 @@ def render_diorama(
 
                     is_shop_gf = bldg_is_shopfront[r_bi_w] & (fl_idx == 0) & (r_wlen >= 6.5) & (r_edg >= 0.90)
 
-                    is_door_bay = (r_sty == 0) & (fl_idx == 0) & (~is_shop_gf) & (bay_idx == (n_bays // 2)) & ((wall_hash % 2) == 0)
-                    front_door = (
-                        in_grid_bounds
-                        & (~blank_narrow_wall)
-                        & is_door_bay
-                        & (np.abs(bay_center_offset) <= 0.56)
-                        & (r_h >= 0.12)
-                        & (r_h <= 2.22)
-                        & (r_h_gnd >= 0.0)
-                    )
-                    if front_door.any():
-                        w_base[ri_l[front_door]] = [92.0, 62.0, 42.0]
-
-                    skip_gf_win = (r_sty == 0) & (fl_idx == 0) & (~is_shop_gf) & (((bay_hash >> 3) % 3) == 0)
-
                     half_w = np.where(
                         r_sty == 0,
                         0.56,
@@ -8880,16 +9220,126 @@ def render_diorama(
                     z_lo = np.where((r_sty == 1) & ((bay_hash & 1) == 0), 0.16, np.where(r_sty == 3, 0.36, 0.32))
                     z_hi = np.where(r_sty == 3, 0.82, 0.76)
 
-                    # v12-M1C Fix 1: Whole-bay local-DEM clearance (zero stubby half-windows or vertically sliced windows!)
+                    # v12-M1C + v19.0e: Whole-bay local-DEM ground clearance (>=1.10m) AND whole-bay local-roof top clearance (>=0.75m)!
                     bay_ce = r_e - bay_center_offset * r_twx
                     bay_cn = r_n - bay_center_offset * r_twy
-                    bay_span = np.where(r_sty == 0, half_w + 0.46, half_w + 0.18)
+                    bay_span = np.where(r_sty == 0, half_w + 0.48, np.where(r_sty == 1, np.maximum(half_w + 0.20, np.minimum(1.48, 0.43 * bay_w)), half_w + 0.18))
                     dem_bay_c = _sample_bilinear_05m(scene.dem, bay_ce, bay_cn)
                     dem_bay_l = _sample_bilinear_05m(scene.dem, bay_ce - bay_span * r_twx, bay_cn - bay_span * r_twy)
                     dem_bay_r = _sample_bilinear_05m(scene.dem, bay_ce + bay_span * r_twx, bay_cn + bay_span * r_twy)
                     bay_dem_max = np.maximum(dem_bay_c, np.maximum(dem_bay_l, dem_bay_r))
-                    win_sill_z = bldg_z0[r_bi_w] + (fl_idx.astype(np.float32) + z_lo) * fl_h
-                    above_plinth_win = (r_sty == 3) | (win_sill_z >= (bay_dem_max + PLINTH_H + 0.05))
+
+                    bay_uc = u_start + (bay_idx.astype(np.float32) + 0.5) * bay_w
+                    ar_ri = np.arange(len(ri_l))
+                    b_bin_c = np.clip(((bay_uc / np.maximum(0.5, r_wlen)) * 16.0).astype(np.int32), 0, 15)
+                    b_bin_l = np.clip((((bay_uc - bay_span) / np.maximum(0.5, r_wlen)) * 16.0).astype(np.int32), 0, 15)
+                    b_bin_r = np.clip((((bay_uc + bay_span) / np.maximum(0.5, r_wlen)) * 16.0).astype(np.int32), 0, 15)
+                    bay_top_min = np.minimum(r_prof[ar_ri, b_bin_c], np.minimum(r_prof[ar_ri, b_bin_l], r_prof[ar_ri, b_bin_r]))
+                    bay_ceil_lim = np.minimum(z_ceil_global, bay_top_min - 0.75)
+
+                    win_sill_z = bldg_floor_z0[r_bi_w] + (fl_idx.astype(np.float32) + z_lo) * fl_h
+                    win_head_z = bldg_floor_z0[r_bi_w] + (fl_idx.astype(np.float32) + z_hi) * fl_h
+                    above_plinth_win = ((r_sty == 3) | (win_sill_z >= (bay_dem_max + 1.10))) & (win_head_z <= bay_ceil_lim)
+
+                    # v19.0c: Ground-anchored street-facing Swiss entrance portals (strictly <=1 camera-facing level-ground primary wall per building!)
+                    ed_wx, ed_wy = camera.basis[1]
+                    cam_vis_w = -(norms_v[w_ft[ri_l], 0] * ed_wx + norms_v[w_ft[ri_l], 1] * ed_wy)
+                    has_wall_door = (
+                        (r_sty <= 1)
+                        & (~is_shop_gf)
+                        & (~is_barn)
+                        & (~blank_narrow_wall)
+                        & (r_wlen >= 4.2)
+                        & (r_edg >= 1.05)
+                        & (bay_idx == (n_bays // 2))
+                        & (r_db == scene.bldg_best_door_dbin[r_bi_w])
+                        & (cam_vis_w >= 0.45)
+                        & (np.abs(dem_bay_l - dem_bay_r) < 0.32)
+                        & ((dem_bay_c + 2.48) <= (z_ceil + 0.35))
+                    )
+                    door_h = r_z - dem_bay_c
+                    is_door_bay = has_wall_door & (win_sill_z < (dem_bay_c + 2.48))
+                    in_door_portal = (
+                        has_wall_door
+                        & (door_h >= -0.02)
+                        & (door_h <= 2.50)
+                        & (np.abs(bay_center_offset) <= 0.90)
+                    )
+                    if in_door_portal.any():
+                        dpi = np.nonzero(in_door_portal)[0]
+                        dp_loc = ri_l[dpi]
+                        in_door_portal_all[dp_loc] = True
+                        dh_p = door_h[dpi]
+                        dbco_p = bay_center_offset[dpi]
+                        abco_p = np.abs(dbco_p)
+                        dsty_p = r_sty[dpi]
+                        dwh_p = wall_hash[dpi]
+                        dp_col = w_base[dp_loc].copy()
+
+                        # Granite entrance step (0.0 .. 0.20m)
+                        in_step = (dh_p < 0.20) & (abco_p <= 0.82)
+                        dp_col[in_step] = np.where((dh_p[in_step] >= 0.13)[:, None], [198.0, 194.0, 186.0], [162.0, 158.0, 150.0])
+
+                        # Dressed stone / concrete portal surround (0.20 .. 2.30m)
+                        in_surr = (dh_p >= 0.20) & (dh_p <= 2.30) & (abco_p <= 0.72)
+                        dp_col[in_surr] = np.where((dsty_p[in_surr] == 0)[:, None], [218.0, 212.0, 200.0], [196.0, 198.0, 202.0])
+                        in_rev_d = (dh_p >= 0.20) & (dh_p <= 2.26) & (abco_p <= 0.56) & (abco_p > 0.51)
+                        dp_col[in_rev_d] *= 0.66
+
+                        # Recessed paneled wooden / modern glazed entrance door leaf (0.20 .. 2.02m)
+                        in_leaf = (dh_p >= 0.20) & (dh_p <= 2.02) & (abco_p <= 0.51)
+                        if in_leaf.any():
+                            lf_sub = np.nonzero(in_leaf)[0]
+                            lf_m = dwh_p[lf_sub] % 3
+                            lf_trad = np.where(
+                                (lf_m == 0)[:, None],
+                                [96.0, 62.0, 40.0],
+                                np.where((lf_m == 1)[:, None], [48.0, 84.0, 66.0], [108.0, 52.0, 46.0]),
+                            ).astype(np.float32)
+                            lf_c = np.where((dsty_p[lf_sub] == 0)[:, None], lf_trad, [58.0, 64.0, 74.0]).astype(np.float32)
+                            lf_dh = dh_p[lf_sub]
+                            lf_ab = abco_p[lf_sub]
+                            lf_panel = (lf_ab >= 0.08) & (lf_ab <= 0.41) & (
+                                ((lf_dh >= 0.34) & (lf_dh <= 0.96)) | ((lf_dh >= 1.14) & (lf_dh <= 1.82))
+                            )
+                            lf_c[lf_panel & (dsty_p[lf_sub] == 0)] *= 0.80
+                            # Modern glazed sidelight insert on style 1 doors
+                            lf_mod_gl = (dsty_p[lf_sub] == 1) & (lf_ab <= 0.20) & (lf_dh >= 0.45) & (lf_dh <= 1.86)
+                            if lf_mod_gl.any():
+                                if preset.is_night or preset_key == "sunset":
+                                    lf_c[lf_mod_gl] = [246.0, 206.0, 124.0]
+                                    f_mat[wi[dp_loc[lf_sub[lf_mod_gl]]]] = M_WINDOW_LIT
+                                else:
+                                    lf_c[lf_mod_gl] = [42.0, 68.0, 92.0]
+                                    f_mat[wi[dp_loc[lf_sub[lf_mod_gl]]]] = M_WINDOW_DAY
+                            # Brass / steel door handle
+                            lf_hdl = (dbco_p[lf_sub] >= 0.28) & (dbco_p[lf_sub] <= 0.42) & (lf_dh >= 0.96) & (lf_dh <= 1.10)
+                            lf_c[lf_hdl] = [226.0, 192.0, 88.0]
+                            dp_col[lf_sub] = lf_c
+
+                        # Glazed fanlight transom (Oberlicht, 2.06 .. 2.24m)
+                        in_fan = (dh_p >= 2.06) & (dh_p <= 2.24) & (abco_p <= 0.50)
+                        if in_fan.any():
+                            if preset.is_night or preset_key == "sunset":
+                                dp_col[in_fan] = [250.0, 212.0, 126.0]
+                                f_mat[wi[dp_loc[in_fan]]] = M_WINDOW_LIT
+                            else:
+                                dp_col[in_fan] = [42.0, 68.0, 92.0]
+                                f_mat[wi[dp_loc[in_fan]]] = M_WINDOW_DAY
+
+                        # Under-canopy cast shadow & cantilevered zinc/copper entrance canopy (Vordach, 2.32 .. 2.48m)
+                        in_can_sh = (dh_p > 2.24) & (dh_p < 2.32) & (abco_p <= 0.84)
+                        dp_col[in_can_sh] *= 0.62
+                        in_can = (dh_p >= 2.32) & (dh_p <= 2.48) & (abco_p <= 0.90)
+                        if in_can.any():
+                            can_c = np.where((dsty_p[in_can] == 0)[:, None], [114.0, 88.0, 68.0], [134.0, 140.0, 148.0]).astype(np.float32)
+                            can_top = dh_p[in_can] >= 2.41
+                            can_c[can_top] = np.minimum(234.0, can_c[can_top] * 1.16)
+                            dp_col[in_can] = can_c
+
+                        w_base[dp_loc] = dp_col
+
+                    skip_gf_win = (r_sty == 0) & (fl_idx == 0) & (~is_shop_gf) & (((bay_hash >> 3) % 3) == 0)
 
                     active_bay = (
                         in_grid_bounds
@@ -8903,15 +9353,17 @@ def render_diorama(
                         & above_plinth_win
                     )
 
-                    # F12/v17.5: Modern Swiss Apartments (style 1) — Cantilevered White-Slab Lake-View Balconies with Laminated Glass Balustrades!
-                    balc_bot_z = bldg_z0[r_bi_w] + (fl_idx.astype(np.float32) + 0.04) * fl_h
+                    # F12/v17.5 + v19.0e: Modern Swiss Apartments (style 1) — Cantilevered White-Slab Balconies (strictly below bay_top_min - 0.75!)
+                    balc_bot_z = bldg_floor_z0[r_bi_w] + (fl_idx.astype(np.float32) + 0.04) * fl_h
+                    balc_top_z = bldg_floor_z0[r_bi_w] + (fl_idx.astype(np.float32) + 0.82) * fl_h
                     is_balc_bay = (
                         (r_sty == 1)
                         & (r_wlen >= 7.5)
                         & (fl_idx >= 1)
                         & active_bay
                         & (((bay_hash >> 2) % 5) < 3)
-                        & (balc_bot_z >= (bay_dem_max + PLINTH_H + 0.10))
+                        & (balc_bot_z >= (bay_dem_max + 1.15))
+                        & (balc_top_z <= (bay_top_min - 0.75))
                     )
                     in_balc = is_balc_bay & (np.abs(bay_center_offset) <= np.minimum(1.48, 0.43 * bay_w)) & (in_z >= 0.02) & (in_z <= 0.82)
                     if in_balc.any():
@@ -8923,31 +9375,31 @@ def render_diorama(
                         is_loggia = bz_bl >= 0.42
                         bl_c = np.full((len(bi_bl), 3), [74.0, 78.0, 86.0], dtype=np.float32)
                         bl_c[bz_bl > 0.74] = [48.0, 52.0, 60.0]
-                        # Translucent light-blue laminated glass balustrade + crisp steel handrail & posts
+                        # Translucent light-blue laminated glass balustrade + sky-glint band + crisp steel handrail & intermediate posts
                         is_glass_bal = (bz_bl >= 0.13) & (~is_loggia)
                         bl_c[is_glass_bal] = np.where(((bh_bl[is_glass_bal] & 3) != 3)[:, None], [142.0, 174.0, 198.0], [118.0, 128.0, 136.0])
-                        bl_c[is_glass_bal & ((bco_bl > 1.32) | (bco_bl < 0.07))] = [176.0, 182.0, 188.0]
+                        glint_bal = is_glass_bal & ((bz_bl - bay_center_offset[in_balc] * 0.12) > 0.25)
+                        bl_c[glint_bal] = np.minimum(236.0, bl_c[glint_bal] + np.array([14.0, 18.0, 22.0], dtype=np.float32))
+                        int_posts = ((bay_center_offset[in_balc] + 1.50) % 0.92) < 0.08
+                        bl_c[is_glass_bal & ((bco_bl > 1.32) | (bco_bl < 0.07) | int_posts)] = [176.0, 182.0, 188.0]
                         bl_c[(bz_bl >= 0.38) & (bz_bl <= 0.43)] = [218.0, 222.0, 226.0]
-                        # Crisp cantilevered white concrete slab rim + under-slab cast shadow
+                        # Crisp cantilevered white concrete slab rim + deeper under-slab cast shadow
                         bl_c[(bz_bl >= 0.06) & (bz_bl < 0.13)] = [234.0, 232.0, 226.0]
-                        bl_c[bz_bl < 0.06] = [104.0, 106.0, 112.0]
+                        bl_c[bz_bl < 0.06] = [86.0, 90.0, 98.0]
+                        # ~20% Swiss Geranium balcony-rail planter boxes on modern apartments!
+                        balc_fbox = ((bh_bl % 5) == 0) & (bz_bl >= 0.36) & (bz_bl <= 0.46) & (bco_bl <= 0.96)
+                        if balc_fbox.any():
+                            bf_h = ((np.floor(r_uloc[in_balc][balc_fbox] * 4.1).astype(np.int32) * 73856093) ^ (np.floor(r_z[in_balc][balc_fbox] * 4.2).astype(np.int32) * 19349663)) & 15
+                            bf_c = np.full((int(balc_fbox.sum()), 3), [50.0, 108.0, 46.0], dtype=np.float32)
+                            bf_c[bf_h < 5] = [216.0, 46.0, 50.0]
+                            bf_c[(bf_h >= 5) & (bf_h < 8)] = [228.0, 98.0, 126.0]
+                            bf_c[bz_bl[balc_fbox] < 0.39] = [118.0, 74.0, 50.0]
+                            bl_c[balc_fbox] = bf_c
                         w_base[bi_bl] = bl_c
 
                     is_pane = (active_bay & (~is_balc_bay) & (in_z >= z_lo) & (in_z <= z_hi) & (np.abs(bay_center_offset) <= half_w)) | (
                         is_balc_bay & (in_z >= 0.42) & (in_z <= 0.74) & (np.abs(bay_center_offset) <= 0.75)
                     )
-
-                    in_gable_peak = (
-                        (r_sty == 0)
-                        & (r_wlen >= 6.4)
-                        & (r_z > (r_eave + 0.65))
-                        & (r_z < (bldg_z1[r_bi_w] - 1.15))
-                        & ((bldg_z1[r_bi_w] - r_eave) >= 2.6)
-                        & (np.abs(r_dc) <= 0.50)
-                        & (np.abs(r_z - (0.52 * r_eave + 0.48 * bldg_z1[r_bi_w])) <= 0.55)
-                        & (r_h_gnd >= (PLINTH_H + 0.40))
-                    )
-                    is_pane |= in_gable_peak
 
                     # F12: Stone/White Gewande Window Surrounds on Traditional Swiss Houses (BEFORE shutters/panes!)
                     is_gewaende = (
@@ -8962,14 +9414,14 @@ def render_diorama(
                     if is_gewaende.any():
                         w_base[ri_l[is_gewaende]] = [238.0, 234.0, 224.0]
 
-                    # Horizontal floor stringcourses / belt-courses on multi-story Swiss villas & apartments
+                    # Horizontal floor stringcourses (Gurtgesimse) on multi-story Swiss villas & apartments
                     if camera.mpp <= 0.16:
-                        is_string = (r_sty <= 1) & (fl_idx >= 1) & (r_wlen >= 5.0) & (~is_barn) & (~is_balc_bay) & (r_z <= z_ceil) & (r_h_gnd >= (PLINTH_H + 0.15)) & (in_z < 0.055)
+                        is_string = (r_sty <= 1) & (fl_idx >= 1) & (r_wlen >= 4.8) & (~is_barn) & (~is_balc_bay) & (r_z <= z_ceil) & (r_h_gnd >= (PLINTH_H + 0.15)) & (in_z < 0.065)
                         if is_string.any():
-                            str_top = is_string & (in_z >= 0.025)
-                            str_sh = is_string & (in_z < 0.025)
-                            w_base[ri_l[str_top]] = np.minimum(244.0, w_base[ri_l[str_top]] * 1.07)
-                            w_base[ri_l[str_sh]] *= 0.86
+                            str_top = is_string & (in_z >= 0.030)
+                            str_sh = is_string & (in_z < 0.030)
+                            w_base[ri_l[str_top]] = np.minimum(246.0, w_base[ri_l[str_top]] * 1.09 + np.array([5.0, 4.0, 2.0], dtype=np.float32))
+                            w_base[ri_l[str_sh]] *= 0.80
 
                     is_shutter = (
                         (r_sty == 0)
@@ -9008,29 +9460,55 @@ def render_diorama(
                         )
                         sh_rgb = np.stack([sh_col, sh_col_g, sh_col_b], axis=1)
                         if camera.mpp <= 0.16:
-                            louver = ((r_z[is_shutter] * 4.6) % 1.0) < 0.34
-                            sh_rgb[louver] *= 0.80
+                            bco_sh = np.abs(bay_center_offset[is_shutter])
+                            hw_sh = half_w[is_shutter]
+                            inz_sh = in_z[is_shutter]
+                            zlo_sh = z_lo[is_shutter]
+                            zhi_sh = z_hi[is_shutter]
+                            sh_frame = (
+                                (bco_sh <= (hw_sh + 0.09))
+                                | (bco_sh >= (hw_sh + 0.40))
+                                | (inz_sh <= (zlo_sh + 0.045))
+                                | (inz_sh >= (zhi_sh - 0.045))
+                            )
+                            louver = (~sh_frame) & (((r_z[is_shutter] * 4.8) % 1.0) < 0.36)
+                            sh_rgb[sh_frame] = np.minimum(242.0, sh_rgb[sh_frame] * 1.09)
+                            sh_rgb[louver] *= 0.78
+                            sh_dog = (bco_sh >= (hw_sh + 0.36)) & (inz_sh <= (zlo_sh + 0.06))
+                            sh_rgb[sh_dog] = [40.0, 42.0, 48.0]
                         w_base[sh_g] = sh_rgb
 
-                    # Projecting sunlit windowsill + crisp cast shadow beneath sill + top head lintel shadow
-                    is_sill = active_bay & (~is_balc_bay) & (in_z >= (z_lo - 0.08)) & (in_z < z_lo) & (np.abs(bay_center_offset) <= (half_w + 0.14))
-                    w_base[ri_l[is_sill]] = np.minimum(248.0, w_base[ri_l[is_sill]] * 1.15)
+                    # v19.0: Projecting limestone windowsill (Fensterbank), deep under-sill shadow, stone head lintel & keystone!
+                    is_sill = active_bay & (~is_balc_bay) & (in_z >= (z_lo - 0.075)) & (in_z < z_lo) & (np.abs(bay_center_offset) <= (half_w + 0.16))
+                    if is_sill.any():
+                        w_base[ri_l[is_sill]] = np.where(
+                            (r_sty[is_sill] == 0)[:, None], [228.0, 222.0, 210.0], [218.0, 220.0, 224.0]
+                        ).astype(np.float32)
                     if camera.mpp <= 0.16:
-                        is_sill_sh = active_bay & (~is_balc_bay) & (in_z >= (z_lo - 0.13)) & (in_z < (z_lo - 0.08)) & (np.abs(bay_center_offset) <= (half_w + 0.12))
-                        w_base[ri_l[is_sill_sh]] *= 0.68
-                    is_head_drop = active_bay & (~is_balc_bay) & (in_z > z_hi) & (in_z <= (z_hi + 0.06)) & (np.abs(bay_center_offset) <= (half_w + 0.06))
-                    w_base[ri_l[is_head_drop]] *= 0.70
+                        is_sill_sh = active_bay & (~is_balc_bay) & (in_z >= (z_lo - 0.13)) & (in_z < (z_lo - 0.075)) & (np.abs(bay_center_offset) <= (half_w + 0.13))
+                        w_base[ri_l[is_sill_sh]] *= 0.64
+                        is_lintel = (r_sty == 0) & active_bay & (~is_balc_bay) & (~is_barn) & (in_z > (z_hi + 0.045)) & (in_z <= (z_hi + 0.115)) & (np.abs(bay_center_offset) <= (half_w + 0.16))
+                        if is_lintel.any():
+                            li_sub = ri_l[is_lintel]
+                            key_m = np.abs(bay_center_offset[is_lintel]) <= 0.12
+                            w_base[li_sub] = np.where(key_m[:, None], [242.0, 238.0, 228.0], [230.0, 224.0, 212.0]).astype(np.float32)
+                    is_head_drop = active_bay & (~is_balc_bay) & (in_z > z_hi) & (in_z <= (z_hi + 0.045)) & (np.abs(bay_center_offset) <= (half_w + 0.08))
+                    w_base[ri_l[is_head_drop]] *= 0.64
 
-                    # F12: ~25% Swiss Red & Pink Geranium Window Boxes on Traditional Village Windowsills!
-                    has_flowerbox = (r_sty == 0) & active_bay & (~is_barn) & ((bay_hash & 3) == 0) & (fl_idx >= 0)
-                    in_fbox = has_flowerbox & (in_z >= (z_lo - 0.10)) & (in_z <= (z_lo + 0.04)) & (np.abs(bay_center_offset) <= (half_w * 0.88))
+                    # F12 + v19.0: ~40% Swiss Red/Pink/White Geranium Window Boxes (>=2.2px coherent clusters, zero 1px speckle!)
+                    has_flowerbox = (r_sty == 0) & active_bay & (~is_barn) & ((bay_hash % 5) < 2) & (fl_idx >= 0)
+                    in_fbox = has_flowerbox & (in_z >= (z_lo - 0.12)) & (in_z <= (z_lo + 0.045)) & (np.abs(bay_center_offset) <= (half_w * 0.90))
                     if in_fbox.any():
                         fi_b = ri_l[in_fbox]
-                        f_hash = ((np.floor(r_uloc[in_fbox] * 5.0).astype(np.int32) * 73856093) ^ (np.floor(r_z[in_fbox] * 6.0).astype(np.int32) * 19349663)) & 15
-                        fb_col = np.full((len(fi_b), 3), [52.0, 110.0, 48.0], dtype=np.float32)
-                        fb_col[f_hash < 5] = [214.0, 48.0, 52.0]
-                        fb_col[(f_hash >= 5) & (f_hash < 8)] = [226.0, 96.0, 122.0]
-                        fb_col[in_z[in_fbox] < (z_lo[in_fbox] - 0.05)] = [124.0, 72.0, 46.0]
+                        f_hash = ((np.floor(r_uloc[in_fbox] * 4.1).astype(np.int32) * 73856093) ^ (np.floor(r_z[in_fbox] * 4.2).astype(np.int32) * 19349663)) & 15
+                        fb_col = np.full((len(fi_b), 3), [48.0, 108.0, 44.0], dtype=np.float32)
+                        fb_col[f_hash < 5] = [216.0, 46.0, 50.0]
+                        fb_col[(f_hash >= 5) & (f_hash < 8)] = [228.0, 98.0, 126.0]
+                        fb_col[f_hash == 8] = [238.0, 236.0, 226.0]
+                        inz_fb = in_z[in_fbox]
+                        zlo_fb = z_lo[in_fbox]
+                        is_box_pot = (inz_fb < (zlo_fb - 0.055)) & (~((f_hash >= 13) & (inz_fb >= (zlo_fb - 0.10))))
+                        fb_col[is_box_pot] = [128.0, 74.0, 48.0]
                         w_base[fi_b] = fb_col
 
                     if is_pane.any():
@@ -9094,10 +9572,46 @@ def render_diorama(
                             w_base[p_local] = pane_c
                             f_mat[p_global] = M_WINDOW_DAY
 
-                    # v11 Lakeside Villa wrought-iron balcony balustrades (Villa Naville has no dark iron balconies; Chez Fritz 1598 awning removed)
+                    # v11 + v19.0 Lakeside & Larger Multi-Story Villa Stone-Corbel Wrought-Iron Balconies
                     is_balc_v = is_lvilla & (fl_idx >= 1) & active_bay & (in_z >= 0.08) & (in_z <= 0.32) & (np.abs(bay_center_offset) <= 0.92)
                     if is_balc_v.any():
                         w_base[ri_l[is_balc_v]] = [56.0, 60.0, 68.0]
+                    is_trad_balc = (
+                        (r_sty == 0)
+                        & (~is_lvilla)
+                        & (~is_nav_w)
+                        & (~is_barn)
+                        & (~is_rieg)
+                        & (r_wlen >= 8.5)
+                        & (fl_idx == 1)
+                        & active_bay
+                        & (bay_idx == (n_bays // 2))
+                        & ((wall_hash % 3) == 0)
+                    )
+                    if is_trad_balc.any():
+                        ab_tb = np.abs(bay_center_offset)
+                        tb_slab = is_trad_balc & (in_z >= 0.04) & (in_z < 0.13) & (ab_tb <= 0.96)
+                        tb_sh = is_trad_balc & (in_z >= -0.02) & (in_z < 0.04) & (ab_tb <= 0.92)
+                        tb_corb = is_trad_balc & (in_z >= -0.06) & (in_z < 0.04) & (ab_tb >= 0.56) & (ab_tb <= 0.78)
+                        tb_rail = (
+                            is_trad_balc
+                            & (in_z >= 0.13)
+                            & (in_z <= 0.38)
+                            & (ab_tb <= 0.92)
+                            & (((ab_tb % 0.18) < 0.065) | (in_z >= 0.335))
+                        )
+                        if tb_sh.any():
+                            w_base[ri_l[tb_sh]] *= 0.70
+                            f_mat[wi[ri_l[tb_sh]]] = M_WALL
+                        if tb_corb.any():
+                            w_base[ri_l[tb_corb]] = [156.0, 150.0, 140.0]
+                            f_mat[wi[ri_l[tb_corb]]] = M_WALL
+                        if tb_slab.any():
+                            w_base[ri_l[tb_slab]] = [212.0, 206.0, 194.0]
+                            f_mat[wi[ri_l[tb_slab]]] = M_WALL
+                        if tb_rail.any():
+                            w_base[ri_l[tb_rail]] = [42.0, 46.0, 54.0]
+                            f_mat[wi[ri_l[tb_rail]]] = M_WALL
                     # v11 Hafenbeiz (id=243) above-DEM ground-floor east-facing glass Wintergarten conservatory (strictly AFTER is_pane!)
                     r_nx_w = norms_v[w_ft[ri_l], 0]
                     is_hbz_wg = (r_bi_w == id_hafenbeiz_243) & (r_nx_w > 0.35) & (r_h >= 3.05) & (r_h <= 5.75) & (r_edg >= 0.85)
@@ -9184,29 +9698,49 @@ def render_diorama(
                     & (w_bi != id_barn_1726)
                     & (~bldg_is_shopfront[w_bi])
                 )
-                in_plinth_zone = is_plinth_bldg & (h_above_gnd < (PLINTH_H + 0.06))
+                in_plinth_zone = is_plinth_bldg & (~w_is_dormer_cheek) & (~in_door_portal_all) & (h_above_gnd < (PLINTH_H + 0.06))
                 if in_plinth_zone.any():
                     pl_i = np.nonzero(in_plinth_zone)[0]
                     pl_h = h_above_gnd[pl_i]
+                    pl_u = u_local[pl_i]
+                    pl_bi = w_bi[pl_i]
                     pl_sty = w_sty[pl_i]
-                    # Clean cel-shaded Swiss Jura limestone (sty 0) / architectural concrete (sty 1, 6) plinth
+                    # v19.0: Coursed ashlar Jura-limestone blocks (sty 0) & formwork Sichtbeton (sty 1, 6) plinths!
                     pl_col = np.where(
                         (pl_sty == 0)[:, None],
                         np.array([158.0, 152.0, 142.0], dtype=np.float32),
                         np.array([152.0, 154.0, 158.0], dtype=np.float32),
                     )
-                    # Subtle 1-2 px horizontal water-table trim (Sockelgesims) at top of plinth
-                    is_cap = pl_h >= (PLINTH_H - 0.04)  # [0.76, 0.86] m (~1 px sunlit drip-ledge)
-                    is_cap_sh = (pl_h >= (PLINTH_H - 0.14)) & (~is_cap)  # [0.66, 0.76] m (~1 px under-ledge shadow)
+                    if camera.mpp <= 0.18:
+                        is_ashlar_p = pl_sty == 0
+                        if is_ashlar_p.any():
+                            ap_i = np.nonzero(is_ashlar_p)[0]
+                            ap_h = np.maximum(0.0, pl_h[ap_i])
+                            ap_row = np.floor(ap_h / 0.34).astype(np.int32)
+                            ap_ushift = pl_u[ap_i] + (ap_row & 1).astype(np.float32) * 0.41
+                            ap_col = np.floor(ap_ushift / 0.82).astype(np.int32)
+                            ap_u = ap_ushift - ap_col.astype(np.float32) * 0.82
+                            ap_bh = (((ap_col * 73856093) ^ (ap_row * 19349663) ^ pl_bi[ap_i]) & 15).astype(np.float32)
+                            pl_col[ap_i] += ((ap_bh - 7.5) * 0.75)[:, None]
+                            ap_mort = ((ap_h % 0.34) < 0.055) | (ap_u < 0.065)
+                            pl_col[ap_i[ap_mort]] *= 0.84
+                        is_beton_p = ~is_ashlar_p
+                        if is_beton_p.any():
+                            bp_i = np.nonzero(is_beton_p)[0]
+                            bp_joint = (pl_u[bp_i] % 2.4) < 0.075
+                            pl_col[bp_i[bp_joint]] *= 0.88
+                    # Chamfered horizontal water-table drip cap (Sockelgesims) at top of plinth
+                    is_cap = pl_h >= (PLINTH_H - 0.04)
+                    is_cap_sh = (pl_h >= (PLINTH_H - 0.14)) & (~is_cap)
                     cap_col = np.where(
                         (pl_sty == 0)[:, None],
-                        np.array([204.0, 198.0, 188.0], dtype=np.float32),
-                        np.array([196.0, 198.0, 200.0], dtype=np.float32),
+                        np.array([210.0, 204.0, 192.0], dtype=np.float32),
+                        np.array([198.0, 200.0, 204.0], dtype=np.float32),
                     )
                     pl_col[is_cap] = cap_col[is_cap]
-                    pl_col[is_cap_sh] *= 0.86
-                    # Subtle ground-contact AO band right at local_dem ([0.0, 0.18] m, ~1.5 px)
-                    pl_col[pl_h < 0.18] *= 0.82
+                    pl_col[is_cap_sh] *= 0.82
+                    # Ground-contact AO band right at local_dem
+                    pl_col[pl_h < 0.16] *= 0.80
                     w_base[pl_i] = pl_col
                     f_mat[wi[pl_i]] = M_WALL
 
@@ -9237,11 +9771,11 @@ def render_diorama(
             # ground/roads/lawns retain 100% of crisp sh_ground_05m cast shadows.
             shadow_buf[fy, fx] = False
 
-            # v12-M1B: Pixel-exact, gap-free, same-building screen-space flat-roof parapet coping & inner shadow
-            # (replaces noisy 25 cm nearest-neighbor roof_edge_25cm speckles; immune to ortho_roof_smooth_05m grass bleed!)
+            # v12-M1B + v19.0: Pixel-exact screen-space 2-tone metallic flat-roof parapet coping (Attikablech),
+            # directional inner parapet wall shadow, pitched-roof hip/ridge caps & gable bargeboards (Ortgangbrett)!
             no_parapet_buf = np.zeros((H, W), dtype=bool)
             no_parapet_buf[fy, fx] = f_no_parapet
-            flat_rf_geom = (mat_buf == M_ROOF) & (norm_buf[:, :, 2] >= 0.93) & (obj_buf > 0) & (obj_buf < 100000)
+            flat_rf_geom = (mat_buf == M_ROOF) & (norm_buf[:, :, 2] >= 0.965) & (obj_buf > 0) & (obj_buf < 100000)
             if flat_rf_geom.any():
                 def _erode_same_bldg(mask: np.ndarray) -> np.ndarray:
                     same_h = mask[:, :-1] & mask[:, 1:] & (obj_buf[:, :-1] == obj_buf[:, 1:])
@@ -9257,20 +9791,28 @@ def render_diorama(
                 inner2 = _erode_same_bldg(inner1)
                 if camera.mpp <= 0.16:
                     inner3 = _erode_same_bldg(inner2)
-                    coping_px = flat_rf_geom & (~inner2) & (~no_parapet_buf)
-                    parapet_sh = inner2 & (~inner3) & (~no_parapet_buf)
-                    del inner3
+                    inner4 = _erode_same_bldg(inner3)
+                    inner5 = _erode_same_bldg(inner4)
+                    coping_outer = flat_rf_geom & (~inner1) & (~no_parapet_buf)
+                    coping_mid = inner1 & (~inner3) & (~no_parapet_buf)
+                    coping_px = coping_outer | coping_mid
+                    parapet_sh = inner3 & (~inner5) & (~no_parapet_buf)
+                    del inner3, inner4, inner5
                 else:
-                    coping_px = flat_rf_geom & (~inner1) & (~no_parapet_buf)
+                    coping_outer = np.zeros_like(flat_rf_geom)
+                    coping_mid = flat_rf_geom & (~inner1) & (~no_parapet_buf)
+                    coping_px = coping_mid
                     parapet_sh = inner1 & (~inner2) & (~no_parapet_buf)
 
-                if coping_px.any():
-                    c_base = scene.bldg_clean_roof_rgb[obj_buf[coping_px] - 1]
-                    rgb_buf[coping_px] = np.clip(
-                        c_base * 0.25 + np.array([156.0, 154.0, 148.0], dtype=np.float32),
-                        174.0,
-                        232.0,
+                if coping_mid.any():
+                    rgb_buf[coping_mid] = np.clip(
+                        rgb_buf[coping_mid] * 0.22 + np.array([154.0, 158.0, 164.0], dtype=np.float32),
+                        168.0,
+                        214.0,
                     )
+                if coping_outer.any():
+                    rgb_buf[coping_outer] = [202.0, 206.0, 212.0]
+                if coping_px.any():
                     if id_hb_main >= 0:
                         hb_c = coping_px & (obj_buf == (id_hb_main + 1))
                         if hb_c.any():
@@ -9283,8 +9825,89 @@ def render_diorama(
                         if sh_c.any():
                             rgb_buf[sh_c] = [174.0, 176.0, 174.0]
                 if parapet_sh.any():
-                    rgb_buf[parapet_sh] *= 0.80
-                del inner1, inner2, coping_px, parapet_sh
+                    if camera.mpp <= 0.16:
+                        sun_side_sh = np.zeros_like(parapet_sh)
+                        sun_side_sh[2:, 2:] = coping_px[:-2, :-2]
+                        sun_side_sh[1:, 1:] |= coping_px[:-1, :-1]
+                        rgb_buf[parapet_sh & sun_side_sh] *= 0.72
+                        rgb_buf[parapet_sh & (~sun_side_sh)] *= 0.86
+                    else:
+                        rgb_buf[parapet_sh] *= 0.80
+                del inner1, inner2, coping_outer, coping_mid, coping_px, parapet_sh
+
+            # v19.0: Screen-space Pitched-Roof Hip/Ridge Caps (Gratziegel), Zinc Valleys & Gable Bargeboards (Ortgangbrett)
+            if camera.mpp <= 0.18:
+                pit_rf_g = (
+                    (mat_buf == M_ROOF)
+                    & (norm_buf[:, :, 2] < 0.965)
+                    & (obj_buf > 0)
+                    & (obj_buf < 100000)
+                    & (~no_parapet_buf)
+                    & (obj_buf != (id_st_el_nave + 1))
+                    & (obj_buf != (id_st_el_twr + 1))
+                )
+                if pit_rf_g.any():
+                    er_x, er_y = camera.basis[0]
+                    ed_x, ed_y = camera.basis[1]
+                    n_sx = norm_buf[:, :, 0] * er_x + norm_buf[:, :, 1] * er_y
+                    n_sy = -norm_buf[:, :, 0] * ed_x - norm_buf[:, :, 1] * ed_y
+
+                    same_rf_r = pit_rf_g[:, :-1] & pit_rf_g[:, 1:] & (obj_buf[:, :-1] == obj_buf[:, 1:]) & (np.abs(zbuf[:, 1:] - zbuf[:, :-1]) < 1.5)
+                    same_rf_d = pit_rf_g[:-1, :] & pit_rf_g[1:, :] & (obj_buf[:-1, :] == obj_buf[1:, :]) & (np.abs(zbuf[1:, :] - zbuf[:-1, :]) < 1.5)
+                    nd_r = (
+                        norm_buf[:, :-1, 0] * norm_buf[:, 1:, 0]
+                        + norm_buf[:, :-1, 1] * norm_buf[:, 1:, 1]
+                        + norm_buf[:, :-1, 2] * norm_buf[:, 1:, 2]
+                    )
+                    nd_d = (
+                        norm_buf[:-1, :, 0] * norm_buf[1:, :, 0]
+                        + norm_buf[:-1, :, 1] * norm_buf[1:, :, 1]
+                        + norm_buf[:-1, :, 2] * norm_buf[1:, :, 2]
+                    )
+                    hip_conv_r = same_rf_r & (nd_r < 0.88) & ((n_sx[:, 1:] - n_sx[:, :-1]) > 0.06)
+                    hip_conv_d = same_rf_d & (nd_d < 0.88) & ((n_sy[1:, :] - n_sy[:-1, :]) > 0.06)
+                    val_conc_r = same_rf_r & (nd_r < 0.88) & ((n_sx[:, 1:] - n_sx[:, :-1]) < -0.08)
+                    val_conc_d = same_rf_d & (nd_d < 0.88) & ((n_sy[1:, :] - n_sy[:-1, :]) < -0.08)
+
+                    hip_cap = np.zeros((H, W), dtype=np.bool_)
+                    hip_cap[:, :-1] |= hip_conv_r
+                    hip_cap[:, 1:] |= hip_conv_r
+                    hip_cap[:-1, :] |= hip_conv_d
+                    hip_joint = np.zeros((H, W), dtype=np.bool_)
+                    hip_joint[1:, :] |= hip_conv_d
+                    hip_joint[1:, :-1] |= hip_conv_r[:-1, :]
+                    hip_joint &= pit_rf_g & (~hip_cap)
+
+                    val_px = np.zeros((H, W), dtype=np.bool_)
+                    val_px[:, :-1] |= val_conc_r
+                    val_px[:-1, :] |= val_conc_d
+
+                    if hip_cap.any():
+                        hc_kind = scene.bldg_roof_kind[obj_buf[hip_cap] - 1]
+                        hc_add = np.where((hc_kind == 0)[:, None], [12.0, 6.0, 3.0], [8.0, 10.0, 14.0]).astype(np.float32)
+                        rgb_buf[hip_cap] = np.minimum(240.0, rgb_buf[hip_cap] * 1.14 + hc_add)
+                    if hip_joint.any():
+                        rgb_buf[hip_joint] *= 0.78
+                    if val_px.any():
+                        rgb_buf[val_px] = 0.35 * rgb_buf[val_px] + 0.65 * np.array([86.0, 92.0, 100.0], dtype=np.float32)
+
+                    # Gable Bargeboard (Ortgangbrett) where pitched M_ROOF meets M_WALL laterally on the same building
+                    wall_g = mat_buf == M_WALL
+                    barge_l = pit_rf_g[:, :-1] & wall_g[:, 1:] & (obj_buf[:, :-1] == obj_buf[:, 1:]) & (np.abs(zbuf[:, 1:] - zbuf[:, :-1]) < 1.4)
+                    barge_r = pit_rf_g[:, 1:] & wall_g[:, :-1] & (obj_buf[:, :-1] == obj_buf[:, 1:]) & (np.abs(zbuf[:, 1:] - zbuf[:, :-1]) < 1.4)
+                    barge_px = np.zeros((H, W), dtype=np.bool_)
+                    barge_px[:, :-1] |= barge_l
+                    barge_px[:, :-2] |= barge_l[:, 1:] & pit_rf_g[:, :-2]
+                    barge_px[:, 1:] |= barge_r
+                    barge_px[:, 2:] |= barge_r[:, :-1] & pit_rf_g[:, 2:]
+                    if barge_px.any():
+                        bg_kind = scene.bldg_roof_kind[obj_buf[barge_px] - 1]
+                        rgb_buf[barge_px] = np.where((bg_kind == 0)[:, None], [116.0, 76.0, 52.0], [90.0, 96.0, 104.0]).astype(np.float32)
+                    verge_sh = np.zeros((H, W), dtype=np.bool_)
+                    verge_sh[1:, :] |= barge_px[:-1, :] & wall_g[1:, :] & (obj_buf[1:, :] == obj_buf[:-1, :])
+                    verge_sh[2:, :] |= barge_px[:-2, :] & wall_g[2:, :] & (obj_buf[2:, :] == obj_buf[:-2, :])
+                    if verge_sh.any():
+                        rgb_buf[verge_sh] *= 0.68
             del no_parapet_buf, flat_rf_geom
 
     # Slender 1px corner pillars for open Flugdach canopies (strictly active_mask clipped!)
@@ -9302,7 +9925,11 @@ def render_diorama(
             hl = b["footprint_l"] * 0.38
             for sx_o in (-hw, hw):
                 for sy_o in (-hl, hl):
-                    zs = np.arange(b["z_ground"], b["z_roof"] - 0.2, max(0.06, camera.mpp * 0.55))
+                    pe_fl, pn_fl = be_c + sx_o, bn_c + sy_o
+                    r_fl_p = int(np.clip((N_MAX - pn_fl) / GRID_RES, 0, GRID_H - 1))
+                    c_fl_p = int(np.clip((pe_fl - E_MIN) / GRID_RES, 0, GRID_W - 1))
+                    z0_fl = max(b["z_ground"], LAKE_SURFACE_Z) if scene.lake_mask[r_fl_p, c_fl_p] else b["z_ground"]
+                    zs = np.arange(z0_fl, b["z_roof"] - 0.2, max(0.06, camera.mpp * 0.55))
                     if len(zs) == 0:
                         continue
                     px, py, pd = camera.project(np.full_like(zs, be_c + sx_o), np.full_like(zs, bn_c + sy_o), zs)
@@ -9389,54 +10016,66 @@ def render_diorama(
             continue
 
         b_seed = ((bi_r * 73856093) ^ 0x5A3C) & 0xFF
-        if scene.bldg_is_pitched[bi_r] and (b_seed % 5) < 2 and obj_r != "Sakrales Gebaeude":
-            off_e = (((b_seed & 7) / 7.0) - 0.5) * min(2.4, fw * 0.24)
-            off_n = ((((b_seed >> 3) & 7) / 7.0) - 0.5) * min(2.4, fl * 0.24)
-            ch_e, ch_n = be_c + off_e, bn_c + off_n
-            if crop_box_lv95 is not None:
-                if not (crop_box_lv95[0] + 2.0 <= ch_e <= crop_box_lv95[2] - 2.0 and crop_box_lv95[1] + 2.0 <= ch_n <= crop_box_lv95[3] - 2.0):
-                    continue
-            r_ch = int(np.floor((N_MAX - ch_n) / GRID_RES))
-            c_ch = int(np.floor((ch_e - E_MIN) / GRID_RES))
-            if not (2 <= r_ch < GRID_H - 2 and 2 <= c_ch < GRID_W - 2):
-                continue
-            # Strictly require >= 1.0 m interior containment inside both real roof footprint and active mask!
-            if not (
-                scene.bldg_roof_mask[r_ch - 2 : r_ch + 3, c_ch - 2 : c_ch + 3].all()
-                and active_mask[r_ch - 2 : r_ch + 3, c_ch - 2 : c_ch + 3].all()
-            ):
-                continue
-            z_lidar_ch = float(scene.dem[r_ch, c_ch] + scene.chm[r_ch, c_ch])
-            if z_lidar_ch < b["z_ground"] + 2.2:
-                continue
-            z_top_ch = min(b["z_roof"] + 0.95, z_lidar_ch + 1.35)
-            z_bot_ch = max(
-                b["z_ground"] + 1.5,
-                min(z_lidar_ch - 1.5, b["z_ground"] + 0.50 * (b["z_roof"] - b["z_ground"])),
-            )
-            ch_col = (152.0, 96.0, 76.0) if (b_seed & 1) == 0 else (168.0, 162.0, 152.0)
-            _draw_3d_box_column(
-                camera, shift_x, shift_y, W, H,
-                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                ch_e, ch_n, z_bot_ch, z_top_ch,
-                0.38, ch_col, bi_r + 1, M_WALL,
-            )
-            _draw_3d_box_column(
-                camera, shift_x, shift_y, W, H,
-                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                ch_e, ch_n, z_top_ch - 0.15, z_top_ch + 0.14,
-                0.45, (74.0, 74.0, 78.0), bi_r + 1, M_WALL,
-            )
-            # Twin terracotta chimney pots atop the dark slate cap!
-            for pe_o, pn_o in ((-0.18, -0.10), (0.18, 0.10)):
-                _draw_3d_box_column(
-                    camera, shift_x, shift_y, W, H,
-                    zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    ch_e + pe_o, ch_n + pn_o, z_top_ch + 0.10, z_top_ch + 0.46,
-                    0.11, (176.0, 96.0, 64.0), bi_r + 1, M_WALL,
-                )
-        elif (not scene.bldg_is_pitched[bi_r]) and fw >= 12.0 and fl >= 12.0:
-            # F11: LiDAR-verified flat-roof HVAC / elevator penthouse superstructures (NEVER covering PV or skylights!)
+        if scene.bldg_is_pitched[bi_r] and obj_r != "Sakrales Gebaeude":
+            if (b_seed % 5) < 3:
+                off_e = (((b_seed & 7) / 7.0) - 0.5) * min(2.4, fw * 0.24)
+                off_n = ((((b_seed >> 3) & 7) / 7.0) - 0.5) * min(2.4, fl * 0.24)
+                ch_e, ch_n = be_c + off_e, bn_c + off_n
+                ch_ok = True
+                if crop_box_lv95 is not None:
+                    if not (crop_box_lv95[0] + 2.0 <= ch_e <= crop_box_lv95[2] - 2.0 and crop_box_lv95[1] + 2.0 <= ch_n <= crop_box_lv95[3] - 2.0):
+                        ch_ok = False
+                r_ch = int(np.floor((N_MAX - ch_n) / GRID_RES))
+                c_ch = int(np.floor((ch_e - E_MIN) / GRID_RES))
+                if ch_ok and (2 <= r_ch < GRID_H - 2 and 2 <= c_ch < GRID_W - 2):
+                    if (
+                        scene.bldg_roof_mask[r_ch - 2 : r_ch + 3, c_ch - 2 : c_ch + 3].all()
+                        and active_mask[r_ch - 2 : r_ch + 3, c_ch - 2 : c_ch + 3].all()
+                        and not scene.pv_clean_05m[r_ch - 1 : r_ch + 2, c_ch - 1 : c_ch + 2].any()
+                    ):
+                        z_lidar_ch = float(scene.dem[r_ch, c_ch] + scene.chm[r_ch, c_ch])
+                        if z_lidar_ch >= b["z_ground"] + 2.2:
+                            z_top_ch = min(b["z_roof"] + 0.95, z_lidar_ch + 1.35)
+                            z_bot_ch = max(
+                                b["z_ground"] + 1.5,
+                                min(z_lidar_ch - 1.5, b["z_ground"] + 0.50 * (b["z_roof"] - b["z_ground"])),
+                            )
+                            ch_col = (156.0, 94.0, 72.0) if (b_seed & 1) == 0 else (180.0, 174.0, 162.0)
+                            # Dark lead base flashing collar
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ch_e, ch_n, z_bot_ch, min(z_top_ch - 0.25, z_bot_ch + 0.35),
+                                0.44, (66.0, 70.0, 76.0), bi_r + 1, M_WALL,
+                            )
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ch_e, ch_n, z_bot_ch + 0.12, z_top_ch,
+                                0.38, ch_col, bi_r + 1, M_WALL,
+                            )
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ch_e, ch_n, z_top_ch - 0.14, z_top_ch + 0.14,
+                                0.46, (68.0, 72.0, 78.0), bi_r + 1, M_WALL,
+                            )
+                            # Twin terracotta chimney pots with dark flue openings!
+                            for pe_o, pn_o in ((-0.18, -0.10), (0.18, 0.10)):
+                                _draw_3d_box_column(
+                                    camera, shift_x, shift_y, W, H,
+                                    zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                    ch_e + pe_o, ch_n + pn_o, z_top_ch + 0.10, z_top_ch + 0.46,
+                                    0.11, (184.0, 98.0, 64.0), bi_r + 1, M_WALL,
+                                )
+                                _draw_3d_box_column(
+                                    camera, shift_x, shift_y, W, H,
+                                    zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                    ch_e + pe_o, ch_n + pn_o, z_top_ch + 0.43, z_top_ch + 0.49,
+                                    0.08, (36.0, 30.0, 28.0), bi_r + 1, M_WALL,
+                                )
+        elif (not scene.bldg_is_pitched[bi_r]) and fw >= 8.5 and fl >= 8.5:
+            # F11 + v19.0: LiDAR-verified flat-roof HVAC / elevator superstructures + tasteful skylight domes / compact units!
             rc_b = int(np.clip((N_MAX - bn_c) / GRID_RES, 0, GRID_H - 1))
             cc_b = int(np.clip((be_c - E_MIN) / GRID_RES, 0, GRID_W - 1))
             rad = max(2, int(min(fw, fl) * 0.34 / GRID_RES))
@@ -9447,53 +10086,106 @@ def render_diorama(
             z_rf = float(b["z_roof"])
             diff = (scene.dem[r_lo:r_hi, c_lo:c_hi] + scene.chm[r_lo:r_hi, c_lo:c_hi]) - z_rf
             n_bump = int((diff >= 0.75).sum())
-            if n_bump < 3 or float(diff.max()) > 6.5:
-                continue
-            diff_sm = ndimage.uniform_filter(diff, size=3)
-            pk_flat = int(np.argmax(diff_sm))
-            rp_l, cp_l = divmod(pk_flat, diff_sm.shape[1])
-            rp, cp = r_lo + rp_l, c_lo + cp_l
-            diff_pk = float(diff[rp_l, cp_l])
-            if diff_pk < 0.75:
-                continue
-            if not (1 <= rp < GRID_H - 1 and 1 <= cp < GRID_W - 1):
-                continue
-            if not (
-                scene.bldg_roof_mask[rp - 1 : rp + 2, cp - 1 : cp + 2].all()
-                and active_mask[rp - 1 : rp + 2, cp - 1 : cp + 2].all()
+            drew_lidar_unit = False
+            if n_bump >= 3 and float(diff.max()) <= 6.5:
+                diff_sm = ndimage.uniform_filter(diff, size=3)
+                pk_flat = int(np.argmax(diff_sm))
+                rp_l, cp_l = divmod(pk_flat, diff_sm.shape[1])
+                rp, cp = r_lo + rp_l, c_lo + cp_l
+                diff_pk = float(diff[rp_l, cp_l])
+                if (
+                    diff_pk >= 0.75
+                    and (1 <= rp < GRID_H - 1 and 1 <= cp < GRID_W - 1)
+                    and scene.bldg_roof_mask[rp - 1 : rp + 2, cp - 1 : cp + 2].all()
+                    and active_mask[rp - 1 : rp + 2, cp - 1 : cp + 2].all()
+                    and not scene.pv_clean_05m[max(0, rp - 1) : min(GRID_H, rp + 2), max(0, cp - 1) : min(GRID_W, cp + 2)].any()
+                ):
+                    ep = E_MIN + (cp + 0.5) * GRID_RES
+                    np_c = N_MAX - (rp + 0.5) * GRID_RES
+                    box_ok = True
+                    if crop_box_lv95 is not None:
+                        if not (crop_box_lv95[0] + 2.0 <= ep <= crop_box_lv95[2] - 2.0 and crop_box_lv95[1] + 2.0 <= np_c <= crop_box_lv95[3] - 2.0):
+                            box_ok = False
+                    if box_ok:
+                        c_hr = int(np.clip((ep - E_MIN) / scene.ortho_res, 1, scene.ortho_w - 2))
+                        r_hr = int(np.clip((N_MAX - np_c) / scene.ortho_res, 1, scene.ortho_h - 2))
+                        patch25 = np.asarray(scene.ortho_hr[r_hr - 1 : r_hr + 2, c_hr - 1 : c_hr + 2], dtype=np.float32)
+                        mean_rgb = patch25.mean(axis=(0, 1))
+                        mean_lum = float(0.299 * mean_rgb[0] + 0.587 * mean_rgb[1] + 0.114 * mean_rgb[2])
+                        if mean_lum <= 186.0 and (float(mean_rgb[2]) - float(mean_rgb[0])) <= 10.0:
+                            h_box = float(np.clip(diff_pk, 0.85, 2.25))
+                            hw_box = float(np.clip(0.65 + 0.18 * math.sqrt(n_bump), 0.85, 1.55))
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ep, np_c, z_rf - 0.15, z_rf + h_box,
+                                hw_box, (164.0, 168.0, 174.0), bi_r + 1, M_WALL,
+                            )
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ep, np_c, z_rf + h_box - 0.05, z_rf + h_box + 0.16,
+                                hw_box * 0.55, (108.0, 114.0, 122.0), bi_r + 1, M_WALL,
+                            )
+                            drew_lidar_unit = True
+            if (
+                not drew_lidar_unit
+                and ((b_seed % 3) == 0)
+                and fw >= 9.0
+                and bi_r not in (id_hb_main, id_hb_pool, id_hb_entry)
             ):
-                continue
-            # Suppress over verified solar PV arrays!
-            if scene.pv_clean_05m[max(0, rp - 1) : min(GRID_H, rp + 2), max(0, cp - 1) : min(GRID_W, cp + 2)].any():
-                continue
-            ep = E_MIN + (cp + 0.5) * GRID_RES
-            np_c = N_MAX - (rp + 0.5) * GRID_RES
-            if crop_box_lv95 is not None:
-                if not (crop_box_lv95[0] + 2.0 <= ep <= crop_box_lv95[2] - 2.0 and crop_box_lv95[1] + 2.0 <= np_c <= crop_box_lv95[3] - 2.0):
-                    continue
-            # Suppress over bright white or blue-tinted DOP10 skylights/atriums!
-            c_hr = int(np.clip((ep - E_MIN) / scene.ortho_res, 1, scene.ortho_w - 2))
-            r_hr = int(np.clip((N_MAX - np_c) / scene.ortho_res, 1, scene.ortho_h - 2))
-            patch25 = np.asarray(scene.ortho_hr[r_hr - 1 : r_hr + 2, c_hr - 1 : c_hr + 2], dtype=np.float32)
-            mean_rgb = patch25.mean(axis=(0, 1))
-            mean_lum = float(0.299 * mean_rgb[0] + 0.587 * mean_rgb[1] + 0.114 * mean_rgb[2])
-            if mean_lum > 186.0 or (float(mean_rgb[2]) - float(mean_rgb[0])) > 10.0:
-                continue
-            h_box = float(np.clip(diff_pk, 0.85, 2.25))
-            hw_box = float(np.clip(0.65 + 0.18 * math.sqrt(n_bump), 0.85, 1.55))
-            _draw_3d_box_column(
-                camera, shift_x, shift_y, W, H,
-                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                ep, np_c, z_rf - 0.15, z_rf + h_box,
-                hw_box, (164.0, 168.0, 174.0), bi_r + 1, M_WALL,
-            )
-            # Subtle mechanical top fan square
-            _draw_3d_box_column(
-                camera, shift_x, shift_y, W, H,
-                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                ep, np_c, z_rf + h_box - 0.05, z_rf + h_box + 0.16,
-                hw_box * 0.55, (122.0, 126.0, 134.0), bi_r + 1, M_WALL,
-            )
+                off_u_e = (((b_seed & 3) - 1.5) * 0.11) * fw
+                off_u_n = ((((b_seed >> 2) & 3) - 1.5) * 0.11) * fl
+                ep = be_c + off_u_e
+                np_c = bn_c + off_u_n
+                rp = int(np.floor((N_MAX - np_c) / GRID_RES))
+                cp = int(np.floor((ep - E_MIN) / GRID_RES))
+                u_ok = (2 <= rp < GRID_H - 2 and 2 <= cp < GRID_W - 2)
+                if crop_box_lv95 is not None:
+                    if not (crop_box_lv95[0] + 2.0 <= ep <= crop_box_lv95[2] - 2.0 and crop_box_lv95[1] + 2.0 <= np_c <= crop_box_lv95[3] - 2.0):
+                        u_ok = False
+                if (
+                    u_ok
+                    and scene.bldg_roof_mask[rp - 2 : rp + 3, cp - 2 : cp + 3].all()
+                    and active_mask[rp - 2 : rp + 3, cp - 2 : cp + 3].all()
+                    and not scene.pv_clean_05m[rp - 1 : rp + 2, cp - 1 : cp + 2].any()
+                ):
+                    c_hr = int(np.clip((ep - E_MIN) / scene.ortho_res, 1, scene.ortho_w - 2))
+                    r_hr = int(np.clip((N_MAX - np_c) / scene.ortho_res, 1, scene.ortho_h - 2))
+                    patch25 = np.asarray(scene.ortho_hr[r_hr - 1 : r_hr + 2, c_hr - 1 : c_hr + 2], dtype=np.float32)
+                    mean_rgb = patch25.mean(axis=(0, 1))
+                    mean_lum = float(0.299 * mean_rgb[0] + 0.587 * mean_rgb[1] + 0.114 * mean_rgb[2])
+                    if mean_lum <= 186.0 and (float(mean_rgb[2]) - float(mean_rgb[0])) <= 10.0:
+                        if (b_seed & 1) == 0:
+                            # Low-profile glazed roof-access skylight dome (Lichtkuppel)
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ep, np_c, z_rf - 0.10, z_rf + 0.24,
+                                0.62, (186.0, 190.0, 196.0), bi_r + 1, M_WALL,
+                            )
+                            dome_lit = preset.is_night and ((b_seed & 4) == 0)
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ep, np_c, z_rf + 0.22, z_rf + 0.44,
+                                0.50, (238.0, 196.0, 112.0) if dome_lit else (92.0, 126.0, 156.0),
+                                bi_r + 1, M_WINDOW_LIT if dome_lit else M_WALL,
+                            )
+                        else:
+                            # Compact anodized HVAC ventilation unit
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ep, np_c, z_rf - 0.10, z_rf + 0.66,
+                                0.72, (158.0, 164.0, 172.0), bi_r + 1, M_WALL,
+                            )
+                            _draw_3d_box_column(
+                                camera, shift_x, shift_y, W, H,
+                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                                ep, np_c, z_rf + 0.63, z_rf + 0.75,
+                                0.46, (66.0, 72.0, 80.0), bi_r + 1, M_WALL,
+                            )
 
     # v9.0 Landmark 3D Rooftop Finials & Heimatstil Roof-Ridge Bell Cupolas (strictly crop_box_lv95 inset >= 2.0m + active_mask!)
     def _draw_finial_seg(fe0, fn0, fz0, fe1, fn1, fz1, fcol, fmat=M_WALL, foid=244950, thick=False):
@@ -10002,10 +10694,16 @@ def _apply_pixel_art_outlines_float(
         + norm_buf[:-1, :, 1] * norm_buf[1:, :, 1]
         + norm_buf[:-1, :, 2] * norm_buf[1:, :, 2]
     )
+    both_roof_r = (mat_buf[:, :-1] == M_ROOF) & (mat_buf[:, 1:] == M_ROOF)
+    both_roof_d = (mat_buf[:-1, :] == M_ROOF) & (mat_buf[1:, :] == M_ROOF)
     bldg_crease = np.zeros(zbuf.shape, dtype=np.bool_)
-    bldg_crease[:, :-1] |= same_b_r & (ndot_r < 0.72) & (np.abs(dz_r) < 1.8)
-    bldg_crease[:-1, :] |= same_b_d & (ndot_d < 0.72) & (np.abs(dz_d) < 1.8)
+    bldg_crease[:, :-1] |= same_b_r & (~both_roof_r) & (ndot_r < 0.72) & (np.abs(dz_r) < 1.8)
+    bldg_crease[:-1, :] |= same_b_d & (~both_roof_d) & (ndot_d < 0.72) & (np.abs(dz_d) < 1.8)
     bldg_crease &= ~bldg_edge
+    roof_crease = np.zeros(zbuf.shape, dtype=np.bool_)
+    roof_crease[:, :-1] |= same_b_r & both_roof_r & (ndot_r < 0.72) & (np.abs(dz_r) < 1.8)
+    roof_crease[:-1, :] |= same_b_d & both_roof_d & (ndot_d < 0.72) & (np.abs(dz_d) < 1.8)
+    roof_crease &= (~bldg_edge) & (~bldg_crease)
 
     # Split tree outlines: interior forest canopy overlap (obj >= 100000 on both sides) vs world silhouette!
     both_trees_r = (obj_buf[:, :-1] >= 100000) & (obj_buf[:, 1:] >= 100000) & (obj_buf[:, :-1] < 200000) & (obj_buf[:, 1:] < 200000)
@@ -10044,6 +10742,9 @@ def _apply_pixel_art_outlines_float(
             rgb_buf[cy_b, cx_b] *= 0.60
         else:
             rgb_buf[cy_b, cx_b] *= np.array([0.46, 0.48, 0.56], dtype=np.float32)
+    if roof_crease.any():
+        ry_c, rx_c = np.nonzero(roof_crease)
+        rgb_buf[ry_c, rx_c] *= 0.80 if is_night else np.array([0.78, 0.78, 0.82], dtype=np.float32)
     # v17.5 (#154): Soft botanical sel-out so woodland canopies merge naturally instead of stamped stickers
     if tree_world_sh.any():
         ty, tx = np.nonzero(tree_world_sh)
@@ -10439,6 +11140,7 @@ def render_diorama_tiled_hires(
     streaming 2-level WebP tile pyramid (L1 0.22 m/px + L2 0.11 m/px), streaming 0.44 m/px overview,
     and DEPTH_DS=4 (0.44 m/px) 16-bit depth map."""
     import gc
+    import time
 
     preset = PRESETS[preset_key]
     cam = IsometricCamera(mpp=mpp)
@@ -10497,7 +11199,7 @@ def render_diorama_tiled_hires(
                 depth_rgb[:, :, 2] = 0
 
     if mpp <= 0.18:
-        nx_macro, ny_macro = 16, 8
+        nx_macro, ny_macro = 24, 12
         guard_x, guard_y = 56, 128
     else:
         nx_macro, ny_macro = 6, 3
@@ -10522,6 +11224,8 @@ def render_diorama_tiled_hires(
         occ_thresh = (DEPTH_DS * DEPTH_DS) // 2
 
         for my in range(r_start, r_end):
+            t_mrow = time.time()
+            n_geo_row = 0
             y0 = (my * H_full) // ny_macro
             y1 = ((my + 1) * H_full) // ny_macro
             for mx in range(nx_macro):
@@ -10626,6 +11330,12 @@ def render_diorama_tiled_hires(
                 if depth_rgb is not None:
                     depth_rgb.flush()
                     _evict_mmap_rss(depth_rgb)
+                n_geo_row += 1
+            print(
+                f"[macro:{preset_key}] row {my + 1:2d}/{ny_macro} done in {time.time() - t_mrow:.1f}s "
+                f"({n_geo_row}/{nx_macro} active macro-tiles)",
+                flush=True,
+            )
         del sun_sh, all_px, all_py
         gc.collect()
 
@@ -10747,6 +11457,13 @@ def render_diorama_tiled_hires(
 
     del full_rgb
     gc.collect()
+    try:
+        if full_mmap_p.exists():
+            full_mmap_p.unlink()
+        if save_depth and depth_mmap_p.exists():
+            depth_mmap_p.unlink()
+    except Exception:
+        pass
     return hit_data
 
 

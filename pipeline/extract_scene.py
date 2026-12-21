@@ -2007,6 +2007,9 @@ def extract_scene(cache_dir: Path = RAW_CACHE_DIR, force: bool = False) -> Path:
         )
     )
     print(f"[scene] Saved extracted scene -> {scene_npz.name}, {bldg_npz.name}, {meta_json.name}")
+    from .structural_town import build_structural_town_cache
+
+    build_structural_town_cache(cache_dir=cache_dir, force=True)
     return scene_npz
 
 
