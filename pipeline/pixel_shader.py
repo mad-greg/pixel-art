@@ -558,7 +558,7 @@ class SceneData:
             "crosswalk_sdf_05m", "footpath_sdf_05m", "parking_sdf_05m", "platform_sdf_05m",
             "pool_rim_05m", "pv_clean_05m", "pier_only_mask_05m", "pier_sdf_05m",
             "pier_deck_h_05m", "hedge_mask", "hedge_edt_05m", "foam_ring1_05m", "foam_ring2_05m",
-            "road_junction_05m", "dist_lake_05m",
+            "road_junction_05m", "dist_lake_05m", "rail_surf_dist_05m",
         )
         cache_valid = (
             marker_v19e.exists()
@@ -596,6 +596,7 @@ class SceneData:
             self.pv_clean_05m, self.pier_only_mask_05m, self.pier_sdf_05m,
             self.pier_deck_h_05m, self.hedge_mask, self.hedge_edt_05m,
             self.foam_ring1_05m, self.foam_ring2_05m, self.road_junction_05m,
+            self.rail_surf_dist_05m,
         ]
 
         # F14a + v10 + v13 M1B Iter2: Per-tree lake distance & strict dry-land guardrail
@@ -1240,7 +1241,7 @@ class SceneData:
                         if (
                             not self.diorama_mask[rc_t, cc_t]
                             or self.sem[rc_t, cc_t] != G_PARKING
-                            or float(self.parking_sdf_05m[rc_t, cc_t]) < 0.56
+                            or float(self.parking_sdf_05m[rc_t, cc_t]) > -0.35
                             or self.bldg_roof_mask[rc_t, cc_t]
                             or self.hedge_mask[rc_t, cc_t]
                         ):
@@ -1962,13 +1963,13 @@ def _shade_drawn_ground_90s(
     if mpp <= 0.18:
         m_noise = _sample_bilinear_05m(scene.meadow_noise_05m, ge, gn)
         yp_sdf = _sample_bilinear_05m(scene.yard_pave_sdf_05m, ge, gn)
-        is_pave = yp_sdf >= 0.50
+        is_pave = (yp_sdf <= 0.0) & (~glake)
         ro_sm = _sample_bilinear_rgb_05m(scene.ortho_roof_smooth_05m, ge, gn)
         xw_sdf = _sample_bilinear_05m(scene.crosswalk_sdf_05m, ge, gn)
     else:
         m_noise = scene.meadow_noise_05m[r05, c05].astype(np.float32)
         yp_sdf = scene.yard_pave_sdf_05m[r05, c05].astype(np.float32)
-        is_pave = scene.yard_pave_mask_05m[r05, c05]
+        is_pave = (yp_sdf <= 0.0) & (~glake)
         ro_sm = scene.ortho_roof_smooth_05m[r05, c05].astype(np.float32)
         xw_sdf = scene.crosswalk_sdf_05m[r05, c05].astype(np.float32)
     is_pool_rim = scene.pool_rim_05m[r05, c05]
@@ -2096,15 +2097,15 @@ def _shade_drawn_ground_90s(
     is_warm_yard = (ro_sm[:, 0] - ro_sm[:, 2]) > 10.0
     yard_col = np.where(is_warm_yard[:, None], [164.0, 160.0, 152.0], [156.0, 156.0, 152.0]).astype(np.float32)
     yard_col[pave_joint] *= 0.94
-    yard_inner_sh = is_pave & (yp_sdf >= 0.64) & (yp_sdf < 0.73)
+    yard_inner_sh = is_pave & (yp_sdf <= -0.22) & (yp_sdf > -0.42)
     yard_col[yard_inner_sh] *= 0.94
-    yard_kerb = is_pave & (yp_sdf < 0.64)
+    yard_kerb = is_pave & (yp_sdf > -0.22)
     if yard_kerb.any():
         yk_joint = (((ge[yard_kerb] + gn[yard_kerb]) % 1.15) < 0.13)
         yard_col[yard_kerb] = np.where(yk_joint[:, None], [148.0, 146.0, 140.0], [164.0, 162.0, 156.0]).astype(np.float32)
 
     is_lawn = (~is_pave) | is_for | in_cem | park_gravel
-    yard_turf_ao = (~is_pave) & (~is_for) & (~in_cem) & (~park_gravel) & (yp_sdf >= 0.32) & (yp_sdf < 0.50)
+    yard_turf_ao = (~is_pave) & (~is_for) & (~in_cem) & (~park_gravel) & (yp_sdf > 0.0) & (yp_sdf <= 0.35)
     if yard_turf_ao.any():
         lawn_col[yard_turf_ao] *= 0.91
     if yard_kerb.any():
@@ -2487,21 +2488,26 @@ def _shade_drawn_ground_90s(
         gcol[si] = scol
         gz[si] -= 0.25
 
-    # v12 Iter2: Sub-pixel smooth SDF masks for footpaths, parking lots & station platforms (ZERO 0.5m staircases!)
+    # v19.2: Exact continuous sub-pixel vector SDFs (meters; <=0 inside) for platforms, railways, footpaths, stairs & parking!
     if mpp <= 0.18:
+        rl_surf_d = _sample_bilinear_05m(scene.rail_surf_dist_05m, ge, gn, max_jump=4.0)
+        pl_sdf = _sample_bilinear_05m(scene.platform_sdf_05m, ge, gn)
         fp_sdf = _sample_bilinear_05m(scene.footpath_sdf_05m, ge, gn)
         pk_sdf = _sample_bilinear_05m(scene.parking_sdf_05m, ge, gn)
-        pl_sdf = _sample_bilinear_05m(scene.platform_sdf_05m, ge, gn)
-        is_fp = (fp_sdf >= 0.50) & (~glake) & (gsem != G_RAILWAY) & (gsem != G_POOL)
-        is_pk = (pk_sdf >= 0.50) & (~glake) & (gsem != G_RAILWAY) & (gsem != G_POOL)
-        is_pl = (pl_sdf >= 0.50) & (~glake)
+        br_sdf_g = _sample_bilinear_05m(scene.bridge_sdf_05m, ge, gn)
     else:
-        fp_sdf = pk_sdf = pl_sdf = None
-        is_fp = gsem == G_FOOTPATH
-        is_pk = gsem == G_PARKING
-        is_pl = (gsem == G_PLATFORM_PIER) & (~glake)
+        rl_surf_d = scene.rail_surf_dist_05m[r05, c05].astype(np.float32)
+        pl_sdf = scene.platform_sdf_05m[r05, c05].astype(np.float32)
+        fp_sdf = scene.footpath_sdf_05m[r05, c05].astype(np.float32)
+        pk_sdf = scene.parking_sdf_05m[r05, c05].astype(np.float32)
+        br_sdf_g = scene.bridge_sdf_05m[r05, c05].astype(np.float32)
 
-    # 5. Footpaths & Garden Walkways (G_FOOTPATH): warm-neutral Swiss Mergel/limestone + stone edging + subtle aggregate!
+    is_pl = (pl_sdf <= 0.0) & (~glake)
+    is_rl = (rl_surf_d <= 2.95) & (~glake) & (~is_pl)
+    is_fp = (fp_sdf <= 0.0) & (~glake) & (~is_rl) & (~is_pl) & (gsem != G_POOL)
+    is_pk = (pk_sdf <= 0.0) & (~glake) & (~is_rl) & (~is_pl) & (gsem != G_POOL)
+
+    # 5. Footpaths & Garden Walkways (footpath_sdf_05m <= 0): warm-neutral Swiss Mergel/limestone + crisp 0..0.18m stone border!
     if is_fp.any():
         fi = np.nonzero(is_fp)[0]
         if gz_smooth is not None:
@@ -2510,16 +2516,14 @@ def _shade_drawn_ground_90s(
         fp_h3 = tuft_h[fi]
         fcol[fp_h3 < 6] -= 3.5
         fcol[fp_h3 >= 26] += 3.5
-        if fp_sdf is not None:
-            fp_stone = (fp_sdf[fi] >= 0.54) & (fp_sdf[fi] < 0.66)
-            fp_edge = fp_sdf[fi] < 0.54
-            fcol[fp_stone] = [198.0, 192.0, 180.0]
-            fcol[fp_edge] = [148.0, 142.0, 130.0]
+        fp_stone = (fp_sdf[fi] <= -0.18) & (fp_sdf[fi] > -0.36)
+        fp_edge = fp_sdf[fi] > -0.18
+        fcol[fp_stone] = [198.0, 192.0, 180.0]
+        fcol[fp_edge] = [148.0, 142.0, 130.0]
         gcol[fi] = fcol
-    if fp_sdf is not None:
-        fp_verge = (~is_fp) & (~glake) & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY)) & (fp_sdf >= 0.30) & (fp_sdf < 0.50)
-        if fp_verge.any():
-            gcol[fp_verge] *= 0.90
+    fp_verge = (~is_fp) & (~glake) & (~is_rl) & (~is_pl) & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY)) & (fp_sdf > 0.0) & (fp_sdf <= 0.35)
+    if fp_verge.any():
+        gcol[fp_verge] *= 0.90
 
     # 5a. v11 Morfanlage Weathered Jura-Stone Embankment & Fine-Gravel Promenade (strictly N=1242334..1242402)
     in_morf = (
@@ -2554,13 +2558,12 @@ def _shade_drawn_ground_90s(
             pi_m = mfi[near_l2]
             gcol[pi_m] = [182.0, 174.0, 158.0]
 
-    # 5b. F14c + v19.0e: Straightened Architectural Hillside Stone Staircases (eliminates lumpy caterpillar steps!)
+    # 5b. F14c + v19.2: Straightened Architectural Hillside Stone Staircases (exact vector SDF <= 0!)
     if mpp <= 0.18:
         st_sdf = _sample_bilinear_05m(scene.steps_sdf_05m, ge, gn)
-        is_st = (st_sdf >= 0.48) & is_fp & (~glake)
     else:
-        st_sdf = None
-        is_st = scene.steps_mask[r05, c05] & is_fp & (~glake)
+        st_sdf = scene.steps_sdf_05m[r05, c05].astype(np.float32)
+    is_st = (st_sdf <= 0.0) & (~glake) & (~is_rl) & (~is_pl) & (gsem != G_POOL)
     if is_st.any():
         sti = np.nonzero(is_st)[0]
         if gz_smooth is not None:
@@ -2569,11 +2572,7 @@ def _shade_drawn_ground_90s(
         tread_pitch = 0.62
         phase = (ge[sti] * np.cos(ang_s) + gn[sti] * np.sin(ang_s)) % tread_pitch
         on_tread = phase < (tread_pitch * 0.64)
-        if st_sdf is not None:
-            on_curb = st_sdf[sti] < 0.62
-        else:
-            dist_s = scene.steps_dist[r05[sti], c05[sti]].astype(np.float32)
-            on_curb = dist_s >= 0.68
+        on_curb = st_sdf[sti] > -0.22
         st_col = np.where(on_tread[:, None], [190.0, 184.0, 174.0], [124.0, 120.0, 112.0]).astype(np.float32)
         st_col[on_curb] = [158.0, 154.0, 146.0]
         gcol[sti] = st_col
@@ -2600,15 +2599,14 @@ def _shade_drawn_ground_90s(
         kcol[end_tick & ((ku % 2.65) < 0.55)] = [210.0, 212.0, 216.0]
         aisle_mid = (kv_m >= 11.4) & (kv_m <= 13.8)
         kcol[aisle_mid] *= 0.96
-        if pk_sdf is not None:
-            pk_curb = pk_sdf[ki] < 0.64
-            kcol[pk_curb] = [146.0, 144.0, 138.0]
+        pk_curb = pk_sdf[ki] > -0.24
+        kcol[pk_curb] = [146.0, 144.0, 138.0]
         gcol[ki] = kcol
 
-    # v19.0e: Unified Filleted Asphalt Carriageway & Exterior Swiss Granite Trottoir Sidewalks!
+    # v19.2: Unified Filleted Asphalt Carriageway & Exterior Swiss Granite Trottoir Sidewalks (exact vector SDF!)
     # Curbs and sidewalks are placed strictly by exterior Euclidean distance carr_sdf >= 0 outside the unified
     # filleted carriageway polygon — NEVER bisecting intersections, Y-junctions, or main arterials!
-    can_road = (~glake) & (gsem != G_RAILWAY) & (~is_pl) & (gsem != G_POOL) & (~is_pk) & (gsem != G_STREAM) & (gsem != G_PITCH)
+    can_road = (~glake) & (~is_rl) & (~is_pl) & (gsem != G_POOL) & (~is_pk) & (gsem != G_STREAM) & (gsem != G_PITCH)
     is_mw_smooth = ((gsem == G_MOTORWAY) & (rd_dist <= (rd_hw + 0.25))) | (can_road & (rd_hw >= 4.85) & (rd_dist <= rd_hw))
     if mpp <= 0.18:
         carr_sdf = _sample_bilinear_05m(scene.carr_sdf_05m, ge, gn)
@@ -2623,14 +2621,15 @@ def _shade_drawn_ground_90s(
 
     br_flags_g = scene.bridge_near_flags_05m[r05, c05]
     near_br_road = (br_flags_g & 1) != 0
+    on_br_ramp = br_sdf_g >= 0.35
     near_br_mw = (br_flags_g & 4) != 0
     rj_flags_g = scene.road_junction_05m[r05, c05]
     xwalk_clear = xw_sdf >= 0.25
 
-    can_street = can_road & (~is_mw_smooth) & (~scene.bldg_roof_mask[r05, c05])
+    can_street = can_road & (~is_mw_smooth)
     in_carr = can_street & (carr_sdf < 0.0)
     ext_reach = np.where(sw_w_val >= 0.38, sw_w_val, 0.18)
-    in_ext_sw = can_street & (carr_sdf >= 0.0) & (carr_sdf < ext_reach) & (~near_br_road)
+    in_ext_sw = can_street & (carr_sdf >= 0.0) & (carr_sdf < ext_reach) & (~on_br_ramp)
 
     # 7. Unified Asphalt Carriageway (carr_sdf < 0.0): seamless main arterials, village streets, Y/T-junctions & cul-de-sacs!
     if in_carr.any():
@@ -2707,7 +2706,7 @@ def _shade_drawn_ground_90s(
         ccol[dash_c] = [226.0, 228.0, 230.0]
 
         # Subtle 1px dark Wasserrinne gutter shadow ONLY along curbed exterior edges (never harsh black!)
-        on_gutter_c = (c_sw >= 0.38) & (c_sdf >= -0.13) & no_br_c & (~is_apr_c)
+        on_gutter_c = (c_sw >= 0.38) & (c_sdf >= -0.13) & (~on_br_ramp[ci_r]) & (~is_apr_c)
         ccol[on_gutter_c] = [76.0, 80.0, 88.0]
         gcol[ci_r] = ccol
 
@@ -2795,21 +2794,24 @@ def _shade_drawn_ground_90s(
         gz[wi[w_guard]] += 0.72
         gcol[wi] = wcol
 
-    # 10. SBB Seebahn Railway (G_RAILWAY): engineered granite ballast, concrete cable trough, sleepers & crisp 1px steel rails!
-    is_rl = gsem == G_RAILWAY
+    # 10. SBB Seebahn Railway (v19.2: 100% continuous rail_surf_dist_05m <= 2.95m — ZERO 0.5m ballast staircase!)
+    rl_verge = (~is_rl) & (~glake) & (~is_pl) & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY)) & (rl_surf_d > 2.95) & (rl_surf_d <= 3.35)
+    if rl_verge.any():
+        rv_t = np.clip((rl_surf_d[rl_verge] - 2.95) / 0.40, 0.0, 1.0)
+        gcol[rl_verge] *= (0.88 + 0.12 * rv_t)[:, None]
     if is_rl.any():
         ri = np.nonzero(is_rl)[0]
-        r_d = rl_dist[ri]
+        r_d = rl_surf_d[ri]
         r_s = rl_along[ri]
         rcol = np.full((len(ri), 3), [116.0, 110.0, 102.0], dtype=np.float32)
-        rcol[(r_d > 1.82) & (r_d <= 2.10)] = [96.0, 90.0, 82.0]
-        rcol[r_d > 2.10] = [80.0, 76.0, 70.0]  # Dark crushed-stone drainage cess
+        rcol[(r_d > 1.82) & (r_d <= 2.15)] = [96.0, 90.0, 82.0]
+        rcol[r_d > 2.15] = [80.0, 76.0, 70.0]  # Dark crushed-stone drainage cess
         in_trough = np.abs(r_d - 2.34) <= 0.13
         if in_trough.any():
             tr_j = in_trough & ((r_s % 1.50) < 0.11)
             rcol[in_trough] = [144.0, 142.0, 136.0]  # Precast SBB concrete cable duct
             rcol[tr_j] = [122.0, 120.0, 114.0]
-        sleeper = (r_d <= 1.24) & ((r_s % 0.68) < 0.25)
+        sleeper = (r_d <= 1.26) & ((r_s % 0.68) < 0.25)
         rcol[sleeper] = [66.0, 54.0, 46.0]
         rail_sh = np.abs(r_d - 0.62) <= 0.045
         rcol[rail_sh] = [44.0, 40.0, 38.0]
@@ -2819,22 +2821,21 @@ def _shade_drawn_ground_90s(
         gcol[ri] = rcol
         gmat[ri] = M_RAIL
 
-    # 11. SBB Station Platforms & Lakeside Stone Piers (G_PLATFORM_PIER): track-aligned concrete slabs + tactile line!
+    # 11. SBB Station Platforms & Lakeside Stone Piers (v19.2: exact straight-edged vector platform_sdf_05m <= 0!)
     if is_pl.any():
         pli = np.nonzero(is_pl)[0]
         if gz_smooth is not None:
             gz[pli] = gz_smooth[pli]
         pcol = np.full((len(pli), 3), [168.0, 166.0, 160.0], dtype=np.float32)
-        is_bhf_pl = rl_dist[pli] < 6.5
+        is_bhf_pl = rl_surf_d[pli] < 6.5
         slab_pl = np.where(is_bhf_pl, (rl_along[pli] % 2.50) < 0.11, ((ge[pli] % 2.0) < 0.11))
         pcol[slab_pl] = [150.0, 148.0, 142.0]
-        tactile = is_bhf_pl & (rl_dist[pli] >= 1.72) & (rl_dist[pli] <= 1.94)
+        tactile = is_bhf_pl & (rl_surf_d[pli] >= 1.72) & (rl_surf_d[pli] <= 1.94)
         pcol[tactile] = [234.0, 234.0, 230.0]
-        track_coping = is_bhf_pl & (rl_dist[pli] < 1.72)
+        track_coping = is_bhf_pl & (rl_surf_d[pli] < 1.72)
         pcol[track_coping] = [114.0, 112.0, 108.0]
-        if pl_sdf is not None:
-            pl_coping = (~track_coping) & (pl_sdf[pli] < 0.58)
-            pcol[pl_coping] = [132.0, 130.0, 126.0]
+        pl_coping = (~track_coping) & (~tactile) & (pl_sdf[pli] > -0.26)
+        pcol[pl_coping] = [132.0, 130.0, 126.0]
         gcol[pli] = pcol
         gz[pli] += 0.56
 
@@ -7035,11 +7036,23 @@ def render_diorama(
                     if ground_sub_res == 0.125
                     else scene.sw_width_05m[r0:r1, c0:c1][gr, gc].astype(np.float32)
                 )
+                pl_sdf_g = (
+                    _sample_bilinear_05m(scene.platform_sdf_05m[r0:r1, c0:c1], ge, gn, r0=r0, c0=c0)
+                    if ground_sub_res == 0.125
+                    else scene.platform_sdf_05m[r0:r1, c0:c1][gr, gc].astype(np.float32)
+                )
+                rl_surf_g = (
+                    _sample_bilinear_05m(scene.rail_surf_dist_05m[r0:r1, c0:c1], ge, gn, r0=r0, c0=c0, max_jump=4.0)
+                    if ground_sub_res == 0.125
+                    else scene.rail_surf_dist_05m[r0:r1, c0:c1][gr, gc].astype(np.float32)
+                )
                 g_paved_road = (
                     (~glake)
                     & (
                         (carr_sdf_g <= (sw_w_g + 0.25))
                         | ((rd_hw >= 4.85) & (rd_dist <= (rd_hw + 0.25)))
+                        | (rl_surf_g <= 3.10)
+                        | (pl_sdf_g <= 0.0)
                     )
                     & (gsem != G_POOL)
                     & (gsem != G_STREAM)
@@ -7080,6 +7093,7 @@ def render_diorama(
                     gnx, gny, gnz = gnx[gv], gny[gv], gnz[gv]
                     gz_v = gz[gv]
                     gsem_v = gsem[gv]
+                    pl_sdf_gv = pl_sdf_g[gv]
                     lake_sdf_gv = lake_sdf_v[gv] if lake_sdf_v is not None else None
 
                     order = np.argsort(gdepth)[::-1]
@@ -7092,6 +7106,7 @@ def render_diorama(
                     gnx, gny, gnz = gnx[order], gny[order], gnz[order]
                     gz_v = gz_v[order]
                     gsem_v = gsem_v[order]
+                    pl_sdf_gv = pl_sdf_gv[order]
                     if lake_sdf_gv is not None:
                         lake_sdf_gv = lake_sdf_gv[order]
 
@@ -7124,6 +7139,34 @@ def render_diorama(
                         norm_buf[ty[win], tx[win], 0] = gnx[win]
                         norm_buf[ty[win], tx[win], 1] = gny[win]
                         norm_buf[ty[win], tx[win], 2] = gnz[win]
+
+                    # v19.2: Clean vertical concrete platform drop-wall skirt facing tracks (foreshortened ~3px, never overwrites M_RAIL!)
+                    is_plat_edge = (~glake_v) & (pl_sdf_gv <= 0.0) & (pl_sdf_gv > -0.18)
+                    if is_plat_edge.any():
+                        pl_s = np.nonzero(is_plat_edge)[0]
+                        pl_ix = gix[pl_s]
+                        pl_iy = giy[pl_s]
+                        pl_d = gdepth[pl_s]
+                        pl_wall_col = np.array([78.0, 76.0, 72.0], dtype=np.float32)
+                        pl_sk_px = max(2, int(round(0.56 * 0.50 / max(0.08, camera.mpp))))
+                        for oy_pl in range(1, pl_sk_px + 1):
+                            ty_pl = pl_iy + oy_pl
+                            v_pl = ty_pl < H
+                            if not v_pl.any():
+                                continue
+                            d_pl = pl_d[v_pl] + 0.02 * oy_pl
+                            for ox_pl in (0, 1):
+                                tx_pl = np.clip(pl_ix[v_pl] + ox_pl, 0, W - 1)
+                                win_pl = (d_pl < zbuf[ty_pl[v_pl], tx_pl]) & (mat_buf[ty_pl[v_pl], tx_pl] != M_RAIL)
+                                if win_pl.any():
+                                    wy_pl, wx_pl = ty_pl[v_pl][win_pl], tx_pl[win_pl]
+                                    zbuf[wy_pl, wx_pl] = d_pl[win_pl]
+                                    rgb_buf[wy_pl, wx_pl] = pl_wall_col
+                                    mat_buf[wy_pl, wx_pl] = M_GROUND
+                                    shadow_buf[wy_pl, wx_pl] = gsh[pl_s][v_pl][win_pl]
+                                    norm_buf[wy_pl, wx_pl, 0] = 0.70
+                                    norm_buf[wy_pl, wx_pl, 1] = -0.55
+                                    norm_buf[wy_pl, wx_pl, 2] = 0.45
 
                     # v13 M1B: Solid vertical pier skirt extrusion down to waterline (gives all Seebad jetties & piers crisp 3D thickness!)
                     is_pier_px = gmat == M_HARBOR_OBJ

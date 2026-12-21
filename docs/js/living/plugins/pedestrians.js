@@ -10,10 +10,10 @@
  *   - Rich click inspection and Follow mode for both ambient pedestrians and named citizens.
  */
 
-import { createPedestrianSim, drawPedestrianEntity } from '../../sim/pedestrians.js?v=19.1';
-import { computeRailPlatformStates } from './trains.js?v=19.1';
-import { createMultimodalRouter } from '../../sim/router.js?v=19.1';
-import { createCitizenSim } from '../../sim/citizens.js?v=19.1';
+import { createPedestrianSim, drawPedestrianEntity } from '../../sim/pedestrians.js?v=19.2';
+import { computeRailPlatformStates } from './trains.js?v=19.2';
+import { createMultimodalRouter } from '../../sim/router.js?v=19.2';
+import { createCitizenSim } from '../../sim/citizens.js?v=19.2';
 
 function isCitizenDataset(list) {
   if (!Array.isArray(list) || list.length === 0) return false;

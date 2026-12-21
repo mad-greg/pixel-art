@@ -100,7 +100,7 @@ export function createDepthManager() {
     });
   }
 
-  function loadDepthMap(assetVer = '19.1') {
+  function loadDepthMap(assetVer = '19.2') {
     const relUrl = `assets/kilchberg_depth.png?v=${assetVer}`;
     const canWorker = (
       typeof Worker === 'function'
@@ -135,7 +135,7 @@ export function createDepthManager() {
 
       try {
         const absUrl = new URL(relUrl, document.baseURI || (typeof location !== 'undefined' ? location.href : '')).href;
-        const workerUrl = new URL('./depth_worker.js?v=19.1', import.meta.url);
+        const workerUrl = new URL('./depth_worker.js?v=19.2', import.meta.url);
         worker = new Worker(workerUrl);
         timerId = setTimeout(fallback, 15000);
         worker.onmessage = (ev) => {

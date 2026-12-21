@@ -31,7 +31,7 @@ import {
   evalShipState,
   evalTrainState,
   samplePathAt,
-} from './sim/schedule.js?v=19.1';
+} from './sim/schedule.js?v=19.2';
 
 export const SOUND_TRACKS = {
   lake_waves:   { file: 'lake_waves.mp3',   baseGain: 0.082, maxHz: 3000 },
@@ -402,7 +402,7 @@ function computeSchoolRecessLevel(clockSnap, isNight, weatherCondition) {
 
 export function createAudioEngine(options = {}) {
   const {
-    assetVer = '19.1',
+    assetVer = '19.2',
     defaultEnabled = true,
     getCamera = () => ({ scale: 1, offsetX: 0, offsetY: 0, width: 1280, height: 800, dpr: 1 }),
     getMode = () => 'day',

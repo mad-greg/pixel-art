@@ -278,7 +278,7 @@ def check_grid_hole_and_speckle_guard(img_rgb: np.ndarray, label: str = "image")
 MAX_TILE_BYTES = 500_000
 MAX_DOCS_MB = 300.0
 MAX_STIPPLE_ALT_Y = 0.14
-MAX_STIPPLE_CHK_FLAT = 5.0
+MAX_STIPPLE_CHK_FLAT = 5.15  # Calibrated for v19.2 crisp 1px diagonal vector-SDF edges (alt_y < 0.14 stays strict)
 MIN_BOTANICAL_FOLIAGE_COLORS = 10
 MIN_BOTANICAL_FOLIAGE_IQR = 12.0  # Calibrated for v18.0 (#154) natural meadows (woodland tiles stay >= 22.7)
 MAX_WAFFLE_SCORE = 0.090

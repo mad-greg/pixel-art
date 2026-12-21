@@ -22,7 +22,7 @@ import numpy as np
 from rasterio.features import rasterize
 from rasterio.transform import from_bounds
 from scipy import ndimage
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, shape
+from shapely.geometry import LineString, MultiPoint, MultiPolygon, Point, Polygon, box, shape
 from shapely.ops import linemerge, unary_union
 
 from .config import E_MAX, E_MIN, LAKE_SURFACE_Z, N_MAX, N_MIN, RAW_CACHE_DIR
@@ -56,7 +56,93 @@ from .extract_scene import (
     build_diorama_polygon,
 )
 
-STRUCTURAL_MARKER = ".complete_v19e"
+STRUCTURAL_MARKER = ".complete_v19_2"
+
+
+def _compute_exact_poly_sdf(
+    geom_or_polys,
+    tfm05,
+    max_dist_m: float = 6.0,
+    simplify_tol: float = 0.05,
+) -> np.ndarray:
+    """Compute exact analytical 0.5m cell-center signed distance (meters; <0 inside, >0 outside)
+    directly from Shapely Polygon boundary segments (ZERO 0.5m staircase / EDT discretization!)."""
+    if isinstance(geom_or_polys, list):
+        raw_polys: list[Polygon] = []
+        for g in geom_or_polys:
+            raw_polys.extend(_iter_polys(g))
+    else:
+        raw_polys = _iter_polys(geom_or_polys)
+
+    polys: list[Polygon] = []
+    e_pad_lo = E_MIN - max_dist_m - 2.0
+    e_pad_hi = E_MAX + max_dist_m + 2.0
+    n_pad_lo = N_MIN - max_dist_m - 2.0
+    n_pad_hi = N_MAX + max_dist_m + 2.0
+    for p in raw_polys:
+        if p.is_empty or p.area < 1e-4:
+            continue
+        bx0, by0, bx1, by1 = p.bounds
+        if bx1 < e_pad_lo or bx0 > e_pad_hi or by1 < n_pad_lo or by0 > n_pad_hi:
+            continue
+        ps = p.simplify(simplify_tol, preserve_topology=True) if simplify_tol > 0.0 else p
+        for sub_p in _iter_polys(ps):
+            if not sub_p.is_empty and sub_p.area >= 1e-4:
+                polys.append(sub_p)
+
+    if not polys:
+        return np.full((GRID_H, GRID_W), float(max_dist_m), dtype=np.float32)
+
+    inside = (
+        rasterize([(g, 1) for g in polys], out_shape=(GRID_H, GRID_W), transform=tfm05, dtype=np.uint8)
+        > 0
+    )
+    max_d2 = float(max_dist_m * max_dist_m)
+    min_d2 = np.full((GRID_H, GRID_W), max_d2, dtype=np.float32)
+    pad_px = int(math.ceil(max_dist_m / GRID_RES)) + 1
+
+    for p in polys:
+        rings = [p.exterior] + list(p.interiors)
+        for ring in rings:
+            coords = np.asarray(ring.coords, dtype=np.float64)
+            n_c = len(coords)
+            if n_c < 2:
+                continue
+            for k in range(n_c - 1):
+                x0, y0 = float(coords[k, 0]), float(coords[k, 1])
+                x1, y1 = float(coords[k + 1, 0]), float(coords[k + 1, 1])
+                dx = x1 - x0
+                dy = y1 - y0
+                seg_len2 = dx * dx + dy * dy
+                if seg_len2 < 1e-8:
+                    continue
+                inv_len2 = 1.0 / seg_len2
+
+                e_lo, e_hi = (x0, x1) if x0 <= x1 else (x1, x0)
+                n_lo, n_hi = (y0, y1) if y0 <= y1 else (y1, y0)
+                c0 = max(0, int(math.floor((e_lo - E_MIN) / GRID_RES)) - pad_px)
+                c1 = min(GRID_W, int(math.ceil((e_hi - E_MIN) / GRID_RES)) + pad_px + 1)
+                r0 = max(0, int(math.floor((N_MAX - n_hi) / GRID_RES)) - pad_px)
+                r1 = min(GRID_H, int(math.ceil((N_MAX - n_lo) / GRID_RES)) + pad_px + 1)
+                if c0 >= c1 or r0 >= r1:
+                    continue
+
+                ec = E_MIN + (np.arange(c0, c1, dtype=np.float32) + 0.5) * GRID_RES
+                nc = N_MAX - (np.arange(r0, r1, dtype=np.float32) + 0.5) * GRID_RES
+                de = ec[None, :] - np.float32(x0)
+                dn = nc[:, None] - np.float32(y0)
+                t = np.clip((de * np.float32(dx) + dn * np.float32(dy)) * np.float32(inv_len2), 0.0, 1.0)
+                pe = de - t * np.float32(dx)
+                pn = dn - t * np.float32(dy)
+                d2 = pe * pe + pn * pn
+                sub = min_d2[r0:r1, c0:c1]
+                np.minimum(sub, d2, out=sub)
+
+    dist = np.sqrt(min_d2)
+    del min_d2
+    sdf = np.where(inside, -dist, dist).astype(np.float32)
+    del inside, dist
+    return sdf
 
 
 def _rss_mb() -> float:
@@ -151,7 +237,7 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
         "pool_rim_05m", "garden_pond_sdf_05m", "pv_clean_05m", "pier_only_mask_05m", "pier_sdf_05m",
         "pier_deck_h_05m", "hedge_mask", "hedge_edt_05m", "foam_ring1_05m", "foam_ring2_05m",
         "road_junction_05m", "carr_sdf_05m", "sw_width_05m", "main_dist_05m", "main_along_05m",
-        "parcel_tone_05m",
+        "parcel_tone_05m", "rail_surf_dist_05m",
     )
     if (not force) and marker_p.exists() and all((derived_dir / f"{nm}.npy").exists() for nm in required):
         return
@@ -298,6 +384,7 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     tunnel_endpoints: list[tuple[float, float]] = []
     bridge_endpoints: list[tuple[float, float]] = []
     rail_surf_geoms: list[Polygon] = []
+    rail_surf_lines: list[LineString] = []
     pier_gangways: list[LineString] = []
 
     for g, p in mvt.get("transportation", []):
@@ -317,6 +404,7 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
             if cls in ("rail", "transit"):
                 if not is_elev:
                     rail_surf_geoms.append(ls.buffer(2.55))
+                    rail_surf_lines.append(ls)
                 continue
             if is_elev:
                 c0_b, c1_b = ls.coords[0], ls.coords[-1]
@@ -469,24 +557,10 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     main_tot_poly = main_carr_raw.buffer(1.42, join_style=1, resolution=12).difference(bldg_block_union).difference(lake_poly) if not main_carr_raw.is_empty else Polygon()
     coll_tot_poly = coll_carr_raw.buffer(0.92, join_style=1, resolution=12).difference(bldg_block_union).difference(lake_poly) if not coll_carr_raw.is_empty else Polygon()
 
-    # Sub-pixel accurate 0.25m super-sampled coverage + low-RAM 0.5m EDT (<250 MB RSS, zero 11840x8560 float64 spike!)
-    carr25 = rasterize(
-        [(g, 1) for g in _iter_polys(filleted_carr)],
-        out_shape=(h25, w25),
-        transform=tfm25,
-        dtype=np.uint8,
-    )
-    carr_frac05 = carr25.reshape(GRID_H, 2, GRID_W, 2).mean(axis=(1, 3)).astype(np.float32)
-    del carr25
+    # v19.2: Exact analytical vector signed distance to unified filleted carriageway polygon (ZERO 0.5m staircase!)
+    sdf05 = _compute_exact_poly_sdf(filleted_carr, tfm05, max_dist_m=8.0, simplify_tol=0.04)
+    _store_npy(derived_dir, "carr_sdf_05m", np.clip(sdf05, -8.0, 8.0).astype(np.float16))
     gc.collect()
-    carr05 = carr_frac05 >= 0.5
-    edt_out05 = ndimage.distance_transform_edt(~carr05).astype(np.float32) * GRID_RES
-    edt_in05 = ndimage.distance_transform_edt(carr05).astype(np.float32) * GRID_RES
-    # Sub-cell refinement from 2x2 super-sampled coverage fraction along the 1-cell boundary band
-    sdf05 = np.where(carr05, -(edt_in05 - 0.25 + (0.5 - carr_frac05) * 0.35), edt_out05 - 0.25 + (0.5 - carr_frac05) * 0.35)
-    del carr05, carr_frac05, edt_out05, edt_in05
-    sdf05 = ndimage.gaussian_filter(sdf05, sigma=0.35)
-    _store_npy(derived_dir, "carr_sdf_05m", np.clip(sdf05, -20.0, 30.0).astype(np.float16))
 
     # Local exterior sidewalk width field sw_width_05m (1.30m main, 0.85m collector, 0.0m narrow lane)
     sw_w = np.zeros((GRID_H, GRID_W), dtype=np.float32)
@@ -545,10 +619,9 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     sem[raw_sem == G_PITCH] = G_PITCH
     _burn([g.buffer(1.4) for g, p in mvt.get("waterway", []) if p.get("class") == "stream"], G_STREAM)
 
-    # Straightened footpaths & architectural straight staircases
-    foot_polys = [ls.buffer(0.95, cap_style=1, join_style=1).difference(bldg_block_union) for ls in foot_lines]
+    # Straightened footpaths & architectural straight staircases (v19.2: exact continuous vector SDFs!)
+    foot_polys = [ls.buffer(0.95, cap_style=1, join_style=1, resolution=8).difference(bldg_block_union) for ls in foot_lines]
     _burn(foot_polys, G_FOOTPATH)
-    del foot_polys
 
     merged_steps = [
         ls.simplify(0.95, preserve_topology=True)
@@ -558,6 +631,7 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     raw_bcls = np.asarray(_mm_raw("bridge_cls"))
     steps_mask = np.zeros((GRID_H, GRID_W), dtype=bool)
     steps_ang_05m = np.zeros((GRID_H, GRID_W), dtype=np.float16)
+    step_polys: list[Polygon] = []
     if merged_steps:
         step_polys = [ls.buffer(1.10, cap_style=2, join_style=2).difference(bldg_block_union) for ls in merged_steps]
         _burn(step_polys, G_FOOTPATH)
@@ -565,34 +639,72 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
         steps_mask = raw_st & (~lake_mask) & (raw_bcls != BR_STEPS)
         _, _, _, s_ang = _rasterize_centerline_field([(ls, 1.15) for ls in merged_steps], max_dist_m=3.5)
         steps_ang_05m = s_ang
-        del step_polys, raw_st, s_ang
+        del raw_st, s_ang
     _store_npy(derived_dir, "steps_mask", steps_mask)
     _store_npy(derived_dir, "steps_ang_05m", steps_ang_05m)
-    _store_npy(derived_dir, "steps_sdf_05m", ndimage.gaussian_filter(steps_mask.astype(np.float32), sigma=0.72).astype(np.float16))
-    del steps_ang_05m
+    if step_polys:
+        _steps_u = unary_union([g for g in step_polys if not g.is_empty]).difference(lake_poly)
+        _st_sdf = _compute_exact_poly_sdf(_steps_u, tfm05, max_dist_m=4.0, simplify_tol=0.04)
+        del _steps_u
+    else:
+        _st_sdf = np.full((GRID_H, GRID_W), 4.0, dtype=np.float32)
+    _store_npy(derived_dir, "steps_sdf_05m", np.clip(_st_sdf, -4.0, 4.0).astype(np.float16))
+    del steps_ang_05m, _st_sdf
+
+    _foot_all_u = unary_union([g for g in (foot_polys + step_polys) if g is not None and not g.is_empty])
+    if not lake_poly.is_empty:
+        _foot_all_u = _foot_all_u.difference(lake_poly)
+    _fp_sdf = _compute_exact_poly_sdf(_foot_all_u, tfm05, max_dist_m=5.0, simplify_tol=0.05)
+    _store_npy(derived_dir, "footpath_sdf_05m", np.clip(_fp_sdf, -5.0, 5.0).astype(np.float16))
+    del foot_polys, step_polys, _foot_all_u, _fp_sdf
+    gc.collect()
+
+    # Exact continuous surface-only SBB railway centerline distance (ZERO 0.5m G_RAILWAY ballast staircase!)
+    rl_surf_d16, _, _, _ = _rasterize_centerline_field([(ls, 2.35) for ls in rail_surf_lines], max_dist_m=10.0)
+    _store_npy(derived_dir, "rail_surf_dist_05m", rl_surf_d16)
+    del rl_surf_d16
 
     # Burn pruned & building-cleared roads into sem
     _burn(_iter_polys(filleted_carr) + _iter_polys(coll_tot_poly), G_STREET_MINOR)
     _burn(_iter_polys(main_tot_poly), G_STREET_MAIN)
     mw_polys = [ls.buffer(hw).difference(bldg_block_union) for ls, hw in mw_lines]
     _burn(mw_polys, G_MOTORWAY)
+    mw_union = unary_union([g for g in mw_polys if not g.is_empty]) if mw_polys else Polygon()
     del mw_polys
     _burn(rail_surf_geoms, G_RAILWAY)
+    rail_surf_union = unary_union([g for g in rail_surf_geoms if not g.is_empty]) if rail_surf_geoms else Polygon()
 
-    # Clean parallel Bahnhof Kilchberg SBB station platforms (1.52m <= rail_dist <= 4.35m, zero wavy amoeba edge!)
+    # Clean parallel Bahnhof Kilchberg SBB station platforms (v19.2: exact straight-edged vector polygon SDF!)
     _burn([g.buffer(0.75) for g, _ in mvt.get("construct", [])] + [g.buffer(1.6) for g in pier_gangways], G_PLATFORM_PIER)
-    rail_dist_raw = np.asarray(_mm_raw("rail_dist"), dtype=np.float32)
+    bhf_clip_box = box(2683834.0, 1241988.0, 2683899.0, 1242128.0)
+    bend_gang_poly = box(2684034.0, 1242064.0, 2684056.5, 1242076.0)
+    bhf_rail_segs = [ls.intersection(bhf_clip_box) for ls in rail_surf_lines if ls.intersects(bhf_clip_box)]
+    bhf_rail_u = unary_union(bhf_rail_segs) if bhf_rail_segs else Polygon()
+    bhf_plat_poly = (
+        bhf_rail_u.buffer(4.38, cap_style=2, join_style=2)
+        .difference(bhf_rail_u.buffer(1.52, cap_style=2, join_style=2))
+        .difference(bldg_block_union)
+        .difference(lake_poly)
+        if not bhf_rail_u.is_empty
+        else Polygon()
+    )
+    other_land_plat = [
+        g.buffer(0.75, join_style=2).difference(bhf_clip_box).difference(bend_gang_poly).difference(lake_poly).difference(bldg_block_union)
+        for g, _ in mvt.get("construct", [])
+    ]
+    all_plat_poly = unary_union([g for g in ([bhf_plat_poly] + other_land_plat) if g is not None and not g.is_empty])
+    _pl_sdf = _compute_exact_poly_sdf(all_plat_poly, tfm05, max_dist_m=6.0, simplify_tol=0.04)
+    _store_npy(derived_dir, "platform_sdf_05m", np.clip(_pl_sdf, -6.0, 6.0).astype(np.float16))
+    del _pl_sdf, bhf_rail_segs, bhf_rail_u, other_land_plat
+
     bhf_r0 = int(np.clip((N_MAX - 1242128.0) / GRID_RES, 0, GRID_H))
     bhf_r1 = int(np.clip((N_MAX - 1241988.0) / GRID_RES, 0, GRID_H))
     bhf_c0 = int(np.clip((2683834.0 - E_MIN) / GRID_RES, 0, GRID_W))
     bhf_c1 = int(np.clip((2683899.0 - E_MIN) / GRID_RES, 0, GRID_W))
-    # Clear old construct blobs inside station track corridor and replace with exact parallel platform geometry!
     sub_sem_bhf = sem[bhf_r0:bhf_r1, bhf_c0:bhf_c1]
     sub_sem_bhf[sub_sem_bhf == G_PLATFORM_PIER] = G_TERRAIN
-    sub_rl_d = rail_dist_raw[bhf_r0:bhf_r1, bhf_c0:bhf_c1]
-    bhf_plat = (sub_rl_d >= 1.52) & (sub_rl_d <= 4.38) & (~exact_rmask[bhf_r0:bhf_r1, bhf_c0:bhf_c1])
-    sub_sem_bhf[bhf_plat] = G_PLATFORM_PIER
-    del rail_dist_raw
+    _burn(_iter_polys(bhf_plat_poly), G_PLATFORM_PIER)
+    del bhf_plat_poly, all_plat_poly, rail_surf_lines
 
     # Bendlikon Pier shore abutment -> G_FOOTPATH
     _e05_row = E_MIN + (np.arange(GRID_W, dtype=np.float32) + 0.5) * GRID_RES
@@ -854,6 +966,7 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     _pgl, _pgn = ndimage.label(_pg_cand)
     del _pg_cand
     _civic_plaza = np.zeros((GRID_H, GRID_W), dtype=bool)
+    civic_plaza_polys: list[Polygon] = []
     if _pgn > 0:
         _pg_cnts = np.bincount(_pgl.ravel())
         _pg_slices = ndimage.find_objects(_pgl)
@@ -901,7 +1014,15 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
                 if len(_rocc) >= 8 and len(_cocc) >= 8:
                     _rect_rot[int(_rocc[0]) : int(_rocc[-1]) + 1, int(_cocc[0]) : int(_cocc[-1]) + 1] = True
             _pback = ndimage.rotate(_rect_rot.astype(np.float32), -_deg_p, reshape=False, order=1) >= 0.48
-            _civic_plaza[_r0_p:_r1_p, _c0_p:_c1_p] |= _pback[_poy : _poy + _ph_y, _pox : _pox + _pw_y]
+            _sub_pb = _pback[_poy : _poy + _ph_y, _pox : _pox + _pw_y]
+            _civic_plaza[_r0_p:_r1_p, _c0_p:_c1_p] |= _sub_pb
+            _pbr, _pbc = np.nonzero(_sub_pb)
+            if len(_pbr) >= 40:
+                _mrr_cp = MultiPoint(
+                    [(E_MIN + (_c0_p + int(c) + 0.5) * GRID_RES, N_MAX - (_r0_p + int(r) + 0.5) * GRID_RES) for r, c in zip(_pbr[::2], _pbc[::2])]
+                ).minimum_rotated_rectangle
+                if _mrr_cp.geom_type == "Polygon" and _mrr_cp.area >= 20.0:
+                    civic_plaza_polys.append(_mrr_cp)
     del _pgl
     _civic_plaza &= (~_pitch_setback) & (~_hedge_setback) & (~_road_setback)
 
@@ -999,14 +1120,27 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
         transform=tfm05,
         dtype=np.uint8,
     ) > 0
-    del apron_polys, connector_polys
-
     _ypm = (arch_pave_2d | _civic_plaza) & (~_pitch_setback) & (~lake_mask) & (
         ~np.isin(sem, [G_POOL, G_PITCH, G_STREAM, G_RAILWAY, G_FOREST, G_VINEYARD, G_MOTORWAY])
     )
     del arch_pave_2d
     _store_npy(derived_dir, "yard_pave_mask_05m", _ypm)
-    _store_npy(derived_dir, "yard_pave_sdf_05m", ndimage.gaussian_filter(_ypm.astype(np.float32), sigma=0.52).astype(np.float16))
+
+    # v19.2: Exact continuous vector SDF for rectilinear building aprons, orthogonal walkways & civic plazas!
+    _yard_vec_u = unary_union([g for g in (apron_polys + connector_polys + civic_plaza_polys) if g is not None and not g.is_empty])
+    del apron_polys, connector_polys, civic_plaza_polys
+    _yard_excl = unary_union([g for g in ([lake_poly, rail_surf_union, mw_union] + valid_pool_polys) if g is not None and not g.is_empty])
+    if not _yard_excl.is_empty and not _yard_vec_u.is_empty:
+        _yard_vec_u = _yard_vec_u.difference(_yard_excl)
+    del _yard_excl, rail_surf_union, mw_union
+    _yp_sdf = _compute_exact_poly_sdf(_yard_vec_u, tfm05, max_dist_m=5.0, simplify_tol=0.05)
+    # Exclude pitches, forests, vineyards, streams from yard_pave_sdf cleanly
+    _yp_block = _pitch_setback | np.isin(sem, [G_PITCH, G_STREAM, G_FOREST, G_VINEYARD])
+    _yp_sdf = np.where(_yp_block, np.maximum(_yp_sdf, 0.5), _yp_sdf)
+    del _yard_vec_u, _yp_block
+    _store_npy(derived_dir, "yard_pave_sdf_05m", np.clip(_yp_sdf, -5.0, 5.0).astype(np.float16))
+    del _yp_sdf
+    gc.collect()
     print(f"[structural] Synthesized rectilinear building aprons & street walkways ({time.time()-t0:.1f}s, RSS={_rss_mb():.1f} MB)", flush=True)
 
     # Park gravel walkways: preserve cemetery gravel paths; outside cemetery keep only narrow true gravel walks (never dry-grass meadow blobs!)
@@ -1068,9 +1202,10 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     # 7. World-Space SDFs, Solar PV Mask & Rectilinearized Wooden Piers / Seebad U-Jetty (11_8.webp!)
     # -------------------------------------------------------------------------
     _store_npy(derived_dir, "crosswalk_sdf_05m", ndimage.gaussian_filter(np.asarray(_mm_raw("crosswalk_mask") > 0, dtype=np.float32), sigma=0.85).astype(np.float16))
-    _store_npy(derived_dir, "footpath_sdf_05m", ndimage.gaussian_filter((sem == G_FOOTPATH).astype(np.float32), sigma=0.95).astype(np.float16))
-    _store_npy(derived_dir, "parking_sdf_05m", ndimage.gaussian_filter((sem == G_PARKING).astype(np.float32), sigma=1.15).astype(np.float16))
-    _store_npy(derived_dir, "platform_sdf_05m", ndimage.gaussian_filter(((sem == G_PLATFORM_PIER) & (~lake_mask)).astype(np.float32), sigma=0.85).astype(np.float16))
+    _pk_clean_u = parking_union.difference(bldg_block_union).difference(lake_poly) if not parking_union.is_empty else Polygon()
+    _pk_sdf = _compute_exact_poly_sdf(_pk_clean_u, tfm05, max_dist_m=5.0, simplify_tol=0.05)
+    _store_npy(derived_dir, "parking_sdf_05m", np.clip(_pk_sdf, -5.0, 5.0).astype(np.float16))
+    del _pk_clean_u, _pk_sdf
 
     raw_pv05 = raw_rmask & (o_b > (o_r + 19)) & (o_b > (o_g + 8)) & (lum05 >= 38.0) & (lum05 <= 108.0)
     opened_pv = ndimage.binary_opening(raw_pv05, structure=np.ones((3, 3), dtype=bool))
@@ -1242,9 +1377,9 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     if ent_p.exists():
         ent_p.unlink()
 
-    marker_p.write_text("v19.0e\n")
+    marker_p.write_text("v19.2\n")
     gc.collect()
-    print(f"[structural] ALL v19.0e architectural town grids built in {time.time()-t0:.1f}s! PeakRSS={_rss_mb():.1f} MB", flush=True)
+    print(f"[structural] ALL v19.2 exact sub-pixel SDF town grids built in {time.time()-t0:.1f}s! PeakRSS={_rss_mb():.1f} MB", flush=True)
 
 
 if __name__ == "__main__":
