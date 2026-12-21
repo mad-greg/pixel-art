@@ -21,15 +21,15 @@
  * Counts reported under livingCounts (vineyardWorkers, fireflies, laundryLines), NEVER simStats.pedestrians.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=19.2';
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=19.2';
+import { hashCoords } from '../../sim/rng.js?v=19.3';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=19.3';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
   drawWaterRipples,
-} from '../draw.js?v=19.2';
+} from '../draw.js?v=19.3';
 
 function hash01(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -433,9 +433,12 @@ export function createAtmospherePlugin() {
             }
           }
 
-          // 3e. Nighttime Park Fireflies (suppressed in winter/rain/snow)
+          // 3e. Nighttime Park Fireflies (peaking warm summer nights, suppressed in winter/rain/snow)
           if (showFireflies) {
             const dot = Math.max(1.5, 1.4 * s);
+            const ffSeasonMul = wSeason === 'summer' ? 1.0 : (wSeason === 'spring' ? 0.72 : 0.55);
+            const haloSz = Math.max(3, Math.round(dot * 2.2));
+            const haloOff = Math.round((haloSz - dot) * 0.5);
             targetCtx.save();
             for (let i = 0; i < 36; i++) {
               const g = FIREFLY_GROVES[i % FIREFLY_GROVES.length];
@@ -448,9 +451,13 @@ export function createAtmospherePlugin() {
               if (!ctx.inView(sx, sy, 12)) continue;
               const glow = Math.pow(0.5 + 0.5 * Math.sin(tSec * (1.5 + hash01(i * 2.9) * 1.6) + i * 3.7), 3.0);
               if (glow < 0.15) continue;
-              targetCtx.globalAlpha = glow * 0.84;
-              targetCtx.fillStyle = '#ffe57f';
-              targetCtx.fillRect(Math.round(sx), Math.round(sy), Math.max(1.5, Math.round(dot)), Math.max(1.5, Math.round(dot)));
+              const rx = Math.round(sx);
+              const ry = Math.round(sy);
+              targetCtx.fillStyle = (i & 1) === 0 ? '#d8ff72' : '#ffe57f';
+              targetCtx.globalAlpha = glow * 0.24 * ffSeasonMul;
+              targetCtx.fillRect(rx - haloOff, ry - haloOff, haloSz, haloSz);
+              targetCtx.globalAlpha = glow * 0.88 * ffSeasonMul;
+              targetCtx.fillRect(rx, ry, Math.max(1.5, Math.round(dot)), Math.max(1.5, Math.round(dot)));
             }
             targetCtx.restore();
           }

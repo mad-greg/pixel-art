@@ -12,7 +12,7 @@
  */
 
 export function createTileManager(opts = {}) {
-  const assetVer = opts.assetVer || '19.2';
+  const assetVer = opts.assetVer || '19.3';
   const MAX_INFLIGHT = opts.maxInflight || 8;
   const MAX_CACHED_TILES = opts.maxCached || 128;
   const CROSSFADE_MS = opts.crossfadeMs != null ? opts.crossfadeMs : 120;

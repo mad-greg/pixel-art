@@ -10,7 +10,7 @@
  * Purely deterministic (zero PRNG/non-deterministic calls).
  */
 
-import { uvToMeters } from './spatial.js?v=19.2';
+import { uvToMeters } from './spatial.js?v=19.3';
 
 const MODE_BITS = Object.freeze({
   walk: 1,

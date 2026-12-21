@@ -18,9 +18,9 @@
  * Emits spatial audio signals for `sound` worker: crickets, frogs, owls.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=19.2';
-import { createRng } from '../../sim/rng.js?v=19.2';
-import { drawWaterRipples } from '../draw.js?v=19.2';
+import { shadeHex } from '../../render/vehicles.js?v=19.3';
+import { createRng } from '../../sim/rng.js?v=19.3';
+import { drawWaterRipples } from '../draw.js?v=19.3';
 
 // Verified open-ground forest-edge Roe Deer (Reh) habitats
 const DEER_HERDS = [
@@ -70,7 +70,16 @@ const FROG_PONDS = [
   { id: 'frog:sanatorium', u: 0.6625, v: 0.3000, isLake: false, zGnd: 466.0, count: 2, ph: 4.1, loc: 'Sanatorium Park Pond' },
 ];
 
-// Summer & spring butterfly/bee meadow zones
+// Verified open-ground winter park songbirds (Rotkehlchen robins & Amseln blackbirds)
+const WINTER_SONGBIRDS = [
+  { id: 'songbird:sulzergut', cu: 0.3155, cv: 0.8020, ru: 0.0014, rv: 0.0011, zGnd: 408.0, kind: 'robin', ph: 0.3, loc: 'Sulzergut Park Bushes' },
+  { id: 'songbird:naville', cu: 0.4480, cv: 0.6415, ru: 0.0014, rv: 0.0011, zGnd: 418.0, kind: 'blackbird', ph: 1.5, loc: 'Navillepark Lawn' },
+  { id: 'songbird:morfanlage', cu: 0.6595, cv: 0.4945, ru: 0.0015, rv: 0.0011, zGnd: 410.0, kind: 'robin', ph: 2.9, loc: 'Morfanlage Shrubs' },
+  { id: 'songbird:cfmeyer', cu: 0.3500, cv: 0.4530, ru: 0.0013, rv: 0.0010, zGnd: 448.0, kind: 'blackbird', ph: 4.1, loc: 'C.F. Meyer-Haus Garden' },
+  { id: 'songbird:kirche', cu: 0.2830, cv: 0.3410, ru: 0.0013, rv: 0.0010, zGnd: 460.0, kind: 'robin', ph: 5.3, loc: 'Kirchhügel Grove' },
+];
+
+// Summer & spring butterfly/bee meadow zones (Zitronenfalter yellow, Admiral orange-white-black, Bläuling)
 const MEADOW_ZONES = [
   [0.5450, 0.1750], // Stockengut meadow
   [0.4417, 0.4425], // Schlimberg vineyard edge
@@ -78,7 +87,7 @@ const MEADOW_ZONES = [
   [0.3500, 0.4530], // C.F. Meyer-Haus garden
   [0.4468, 0.6422], // Navillepark
 ];
-const BUTTERFLY_COLORS = ['#fde047', '#f97316', '#60a5fa', '#f8fafc', '#fb7185'];
+const BUTTERFLY_COLORS = ['#fde047', '#f97316', '#fde047', '#f97316', '#60a5fa']; // 0/2: Zitronenfalter, 1/3: Admiral, 4: Bläuling
 const BUTTERFLY_COUNT = 25;
 const BEE_COUNT = 20;
 
@@ -183,6 +192,7 @@ export function createWildlifeLandPlugin() {
     foxes: 0,
     hedgehogs: 0,
     squirrels: 0,
+    winterSongbirds: 0,
     cats: 0,
     butterflies: 0,
     bees: 0,
@@ -212,6 +222,12 @@ export function createWildlifeLandPlugin() {
       const tSec = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
       const s = (Number.isFinite(ctx.s) && ctx.s > 0) ? ctx.s : 1;
       const isWater = (u, v) => (!depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v));
+      const waterReady = !!(depthMgr && depthMgr.isWaterMaskReady && depthMgr.isWaterMaskReady());
+      const isGroundSafe = (u, v) => {
+        if (depthMgr && typeof depthMgr.isOccUV === 'function' && depthMgr.isOccUV(u, v)) return false;
+        if (waterReady && typeof depthMgr.isWaterUV === 'function' && depthMgr.isWaterUV(u, v)) return false;
+        return true;
+      };
       const weather = ctx.weather || null;
       const clock = ctx.clock || null;
       const season = resolveSeason(weather, clock);
@@ -243,8 +259,13 @@ export function createWildlifeLandPlugin() {
           const nDeer = showFullHerd ? herd.count : 1;
           for (let di = 0; di < nDeer; di++) {
             const slowT = tSec * 0.045 + herd.ph + di * 2.1;
-            const du = herd.u + Math.sin(slowT) * 0.0020 + (di - 0.5) * 0.0014;
-            const dv = herd.v + Math.cos(slowT * 0.8) * 0.0013 + (di % 2 === 0 ? -0.0007 : 0.0007);
+            let du = herd.u + Math.sin(slowT) * 0.0020 + (di - 0.5) * 0.0014;
+            let dv = herd.v + Math.cos(slowT * 0.8) * 0.0013 + (di % 2 === 0 ? -0.0007 : 0.0007);
+            if (!isGroundSafe(du, dv)) {
+              if (!isGroundSafe(herd.u, herd.v)) continue;
+              du = herd.u;
+              dv = herd.v;
+            }
             const wx = du * worldW;
             const wy = dv * worldH;
             const isFawn = hasFawn && di === nDeer - 1 && nDeer >= 2;
@@ -285,9 +306,11 @@ export function createWildlifeLandPlugin() {
                   const sy = ctx.toY(dv);
                   if (!ctx.inView(sx, sy, 18)) return;
                   const p = Math.max(0.85, s * (isFawn ? 0.72 : 1.0));
-                  // Contact shadow
-                  targetCtx.fillStyle = 'rgba(14, 20, 24, 0.25)';
-                  targetCtx.fillRect(Math.round(sx - 1.6 * p), Math.round(sy + 0.9 * p), Math.max(2, Math.round(3.2 * p)), Math.max(1, Math.round(0.7 * p)));
+                  // 2-tier grounded contact shadow
+                  targetCtx.fillStyle = 'rgba(14, 20, 24, 0.15)';
+                  targetCtx.fillRect(Math.round(sx - 1.9 * p), Math.round(sy + 0.8 * p), Math.max(3, Math.round(3.8 * p)), Math.max(1, Math.round(0.9 * p)));
+                  targetCtx.fillStyle = 'rgba(10, 16, 20, 0.28)';
+                  targetCtx.fillRect(Math.round(sx - 1.5 * p), Math.round(sy + 0.9 * p), Math.max(2, Math.round(3.0 * p)), Math.max(1, Math.round(0.65 * p)));
                   // Slender legs
                   targetCtx.fillStyle = shadeHex(coatDark, 1.0, mode);
                   targetCtx.fillRect(Math.round(sx - 1.1 * p), Math.round(sy - 0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.3 * p)));
@@ -319,17 +342,23 @@ export function createWildlifeLandPlugin() {
         }
       }
 
-      // 2. GROUND_Y: Red Foxes (Rotfuchs) patrolling at dusk & night (depthMasked)
+      // 2. GROUND_Y: Red Foxes (Rotfuchs) patrolling wooded garden edges at dusk & night (extra active Autumn/Winter)
       if ((isNight || isSunset) && !heavyWeather) {
-        for (let fi = 0; fi < FOX_ROUTES.length; fi++) {
+        const foxLimit = (season === 'autumn' || season === 'winter') ? FOX_ROUTES.length : Math.min(3, FOX_ROUTES.length);
+        for (let fi = 0; fi < foxLimit; fi++) {
           const fx = FOX_ROUTES[fi];
           // Periodic cautious pause while patrolling
           const cycle = wrapPos(tSec * 0.08 + fx.ph, 1);
           const paused = cycle > 0.78;
           const moveT = paused ? (Math.floor(tSec * 0.08 + fx.ph) + 0.78) / 0.08 : tSec;
           const ang = moveT * fx.spd + fx.ph;
-          const fu = fx.cu + Math.cos(ang) * fx.ru;
-          const fv = fx.cv + Math.sin(ang) * fx.rv;
+          let fu = fx.cu + Math.cos(ang) * fx.ru;
+          let fv = fx.cv + Math.sin(ang) * fx.rv;
+          if (!isGroundSafe(fu, fv)) {
+            if (!isGroundSafe(fx.cu, fx.cv)) continue;
+            fu = fx.cu;
+            fv = fx.cv;
+          }
           const wx = fu * worldW;
           const wy = fv * worldH;
           const dir = (-Math.sin(ang)) >= 0 ? 1 : -1;
@@ -398,8 +427,11 @@ export function createWildlifeLandPlugin() {
         for (let hi = 0; hi < HEDGEHOG_SPOTS.length; hi++) {
           const hg = HEDGEHOG_SPOTS[hi];
           const ang = tSec * hg.spd + hg.ph;
-          const hu = hg.cu + Math.cos(ang) * hg.ru;
-          const hv = hg.cv + Math.sin(ang) * hg.rv;
+          const hu0 = hg.cu + Math.cos(ang) * hg.ru;
+          const hv0 = hg.cv + Math.sin(ang) * hg.rv;
+          const hu = isGroundSafe(hu0, hv0) ? hu0 : hg.cu;
+          const hv = isGroundSafe(hu0, hv0) ? hv0 : hg.cv;
+          if (!isGroundSafe(hu, hv)) continue;
           const wx = hu * worldW;
           const wy = hv * worldH;
           const dir = (-Math.sin(ang)) >= 0 ? 1 : -1;
@@ -454,9 +486,12 @@ export function createWildlifeLandPlugin() {
         }
       }
 
-      // 4. GROUND_Y: Red Squirrels (Eichhörnchen) in Kilchberg parks (daytime, !heavyWeather)
+      // 4. GROUND_Y: Red Squirrels (Eichhörnchen) in Kilchberg parks (peaking Autumn & Spring, !heavyWeather)
       if (!isNight && !heavyWeather) {
-        for (let si = 0; si < SQUIRREL_SPOTS.length; si++) {
+        const sqLimit = (season === 'autumn' || season === 'spring')
+          ? SQUIRREL_SPOTS.length
+          : (season === 'winter' ? 2 : 4);
+        for (let si = 0; si < sqLimit; si++) {
           const sq = SQUIRREL_SPOTS[si];
           // Quick burst scurries alternating with upright nibbling pauses
           const cyc = wrapPos(tSec * 0.18 + sq.ph, 1);
@@ -466,8 +501,13 @@ export function createWildlifeLandPlugin() {
           const ang0 = phaseIdx * 1.35 + sq.ph;
           const ang1 = (phaseIdx + 1) * 1.35 + sq.ph;
           const ang = ang0 + (ang1 - ang0) * scurryProg;
-          const su = sq.cu + Math.cos(ang) * sq.ru;
-          const sv = sq.cv + Math.sin(ang) * sq.rv;
+          let su = sq.cu + Math.cos(ang) * sq.ru;
+          let sv = sq.cv + Math.sin(ang) * sq.rv;
+          if (!isGroundSafe(su, sv)) {
+            if (!isGroundSafe(sq.cu, sq.cv)) continue;
+            su = sq.cu;
+            sv = sq.cv;
+          }
           const wx = su * worldW;
           const wy = sv * worldH;
           const dir = (Math.cos(ang1) - Math.cos(ang0)) >= 0 ? 1 : -1;
@@ -524,6 +564,84 @@ export function createWildlifeLandPlugin() {
         }
       }
 
+      // 4b. GROUND_Y (WINTER): Fluffed-up Winter Songbirds (Rotkehlchen Robins & Amseln Blackbirds) near park bushes
+      if (season === 'winter' && !isNight && !heavyWeather) {
+        for (let wi = 0; wi < WINTER_SONGBIRDS.length; wi++) {
+          const sb = WINTER_SONGBIRDS[wi];
+          const cyc = wrapPos(tSec * 0.22 + sb.ph, 1);
+          const hopping = cyc < 0.42;
+          const stepIdx = Math.floor(tSec * 0.22 + sb.ph);
+          const hopProg = hopping ? (cyc / 0.42) : 1.0;
+          const a0 = stepIdx * 1.6 + sb.ph;
+          const a1 = (stepIdx + 1) * 1.6 + sb.ph;
+          const ang = a0 + (a1 - a0) * hopProg;
+          let bu = sb.cu + Math.cos(ang) * sb.ru;
+          let bv = sb.cv + Math.sin(ang) * sb.rv;
+          if (!isGroundSafe(bu, bv)) {
+            if (!isGroundSafe(sb.cu, sb.cv)) continue;
+            bu = sb.cu;
+            bv = sb.cv;
+          }
+          const wx = bu * worldW;
+          const wy = bv * worldH;
+          const dir = (Math.cos(a1) - Math.cos(a0)) >= 0 ? 1 : -1;
+          counts.winterSongbirds++;
+
+          inspectables.push({
+            kind: 'wildlife',
+            id: sb.id,
+            wx,
+            wy,
+            radiusCss: 8,
+            title: sb.kind === 'robin' ? `Rotkehlchen (European Robin) · ${sb.loc}` : `Amsel (Eurasian Blackbird) · ${sb.loc}`,
+            sub: hopping ? 'Hopping briskly near frosty park shrubs' : 'Fluffed up against the Kilchberg winter chill',
+            specs: [
+              ['Species', sb.kind === 'robin' ? 'Erithacus rubecula (Rotkehlchen)' : 'Turdus merula (Amsel)'],
+              ['Season', 'Winter Resident'],
+              ['Habitat', sb.loc],
+            ],
+          });
+
+          if (s >= 0.45) {
+            const d16 = evalD16(wx, wy, sb.zGnd);
+            drawables.push({
+              layer: 'ground_y',
+              sortY: wy,
+              depthMasked: true,
+              wx,
+              wy,
+              bounds: { ex: 3.0 * wScale, eyUp: 3.0 * wScale, eyDn: 2.0 * wScale },
+              d16,
+              extraVertPx: 1.5,
+              draw(targetCtx) {
+                const sx = ctx.toX(bu);
+                const sy = ctx.toY(bv);
+                if (!ctx.inView(sx, sy, 12)) return;
+                const p = Math.max(0.85, s * 0.9);
+                const hopY = hopping ? Math.abs(Math.sin(tSec * 12.0 + wi)) * 0.85 * p : 0;
+
+                // Subtle contact shadow
+                targetCtx.fillStyle = 'rgba(18, 24, 34, 0.22)';
+                targetCtx.fillRect(Math.round(sx - 0.7 * p), Math.round(sy + 0.3 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(0.45 * p)));
+                if (sb.kind === 'robin') {
+                  // Plump fluffed olive-brown back + bright russet-orange Robin breast
+                  targetCtx.fillStyle = '#78624a';
+                  targetCtx.fillRect(Math.round(sx - 0.8 * p), Math.round(sy - 1.0 * p - hopY), Math.max(2, Math.round(1.6 * p)), Math.max(1, Math.round(1.15 * p)));
+                  targetCtx.fillStyle = '#ea580c';
+                  targetCtx.fillRect(Math.round(sx + dir * 0.2 * p), Math.round(sy - 0.9 * p - hopY), Math.max(1, Math.round(0.85 * p)), Math.max(1, Math.round(0.85 * p)));
+                } else {
+                  // Fluffed matte-black Blackbird + bright yellow-orange beak
+                  targetCtx.fillStyle = '#18181b';
+                  targetCtx.fillRect(Math.round(sx - 0.95 * p), Math.round(sy - 1.05 * p - hopY), Math.max(2, Math.round(1.9 * p)), Math.max(1, Math.round(1.15 * p)));
+                  targetCtx.fillStyle = '#f59e0b';
+                  targetCtx.fillRect(Math.round(sx + dir * 0.95 * p), Math.round(sy - 0.85 * p - hopY), Math.max(1, Math.round(0.65 * p)), Math.max(1, Math.round(0.45 * p)));
+                }
+              },
+            });
+          }
+        }
+      }
+
       // 5. GROUND_Y: Village Cats (Hauskatzen) on garden walls & terraces (dry, day & sunset)
       if (!isNight && isDry) {
         for (let ci = 0; ci < VILLAGE_CATS.length; ci++) {
@@ -532,6 +650,7 @@ export function createWildlifeLandPlugin() {
           const stroll = Math.sin(tSec * 0.09 + cat.ph) * 0.0006;
           const cu = cat.u + stroll;
           const cv = cat.v;
+          if (!isGroundSafe(cu, cv)) continue;
           const wx = cu * worldW;
           const wy = cv * worldH;
           const dir = Math.cos(tSec * 0.09 + cat.ph) >= 0 ? 1 : -1;
@@ -679,7 +798,7 @@ export function createWildlifeLandPlugin() {
             const { bfU, bfV, bfRu, bfRv, bfSpd, bfPh, bfCol, beeU, beeV, beeRu, beeRv, beeSpd, beePh } = LAND_POOLS;
             const p = Math.max(0.75, s * 0.85);
 
-            // Fluttering pixel butterflies
+            // Fluttering pixel butterflies (Zitronenfalter yellow & Admiral orange-white-black)
             for (let i = 0; i < BUTTERFLY_COUNT; i++) {
               const ang = tSec * bfSpd[i] + bfPh[i];
               const u = bfU[i] + Math.sin(ang) * bfRu[i];
@@ -689,13 +808,29 @@ export function createWildlifeLandPlugin() {
               if (!ctx.inView(sx, sy, 12)) continue;
 
               const wingOpen = Math.sin(tSec * 15.0 + i * 2.3) > -0.15;
-              targetCtx.fillStyle = BUTTERFLY_COLORS[bfCol[i]];
+              const colIdx = bfCol[i];
+              const isAdmiral = colIdx === 1 || colIdx === 3;
               if (wingOpen) {
-                const w = Math.max(1, Math.round(1.1 * p));
+                const w = Math.max(1, Math.round(1.15 * p));
                 const h = Math.max(1, Math.round(1.0 * p));
-                targetCtx.fillRect(Math.round(sx - 1.1 * p), Math.round(sy - 0.5 * p), w, h);
-                targetCtx.fillRect(Math.round(sx + 0.2 * p), Math.round(sy - 0.5 * p), w, h);
+                if (isAdmiral) {
+                  // Admiral butterfly: dark wingtips with vivid orange-red band & tiny white fleck
+                  targetCtx.fillStyle = '#1c1917';
+                  targetCtx.fillRect(Math.round(sx - 1.3 * p), Math.round(sy - 0.6 * p), Math.max(2, Math.round(2.7 * p)), Math.max(1, Math.round(1.1 * p)));
+                  targetCtx.fillStyle = '#f97316';
+                  targetCtx.fillRect(Math.round(sx - 1.0 * p), Math.round(sy - 0.45 * p), w, Math.max(1, Math.round(0.75 * p)));
+                  targetCtx.fillRect(Math.round(sx + 0.2 * p), Math.round(sy - 0.45 * p), w, Math.max(1, Math.round(0.75 * p)));
+                  if (s >= 0.75) {
+                    targetCtx.fillStyle = '#ffffff';
+                    targetCtx.fillRect(Math.round(sx - 1.2 * p), Math.round(sy - 0.55 * p), 1, 1);
+                  }
+                } else {
+                  targetCtx.fillStyle = BUTTERFLY_COLORS[colIdx];
+                  targetCtx.fillRect(Math.round(sx - 1.1 * p), Math.round(sy - 0.5 * p), w, h);
+                  targetCtx.fillRect(Math.round(sx + 0.2 * p), Math.round(sy - 0.5 * p), w, h);
+                }
               } else {
+                targetCtx.fillStyle = BUTTERFLY_COLORS[colIdx];
                 targetCtx.fillRect(Math.round(sx - 0.35 * p), Math.round(sy - 0.6 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(1.1 * p)));
               }
             }

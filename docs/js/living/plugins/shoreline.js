@@ -4,7 +4,7 @@
  * Layer: 'water_fx' (100% depthMgr.isWaterUV-strict, zero land bleed, zero per-frame array allocations).
  */
 
-import { hashCoords } from '../../sim/rng.js?v=19.2';
+import { hashCoords } from '../../sim/rng.js?v=19.3';
 
 const N_WAVE_SUB = 8;
 const waveBufX = new Float64Array(N_WAVE_SUB + 1);
@@ -125,10 +125,42 @@ function buildReedCandidates(stations) {
   return reeds;
 }
 
+function buildWaterLilyCandidates(reeds) {
+  const lilies = [];
+  if (!Array.isArray(reeds) || reeds.length === 0) return lilies;
+  for (let i = 0; i < reeds.length; i++) {
+    if ((i % 2) !== 0) continue; // natural clusters nestled beside reed beds in the 3 coves
+    const rd = reeds[i];
+    const padCount = 2 + (Math.floor(det01(i * 19, 1021) * 3) % 3); // 2..4 pads per cluster
+    for (let p = 0; p < padCount; p++) {
+      const offNorm = 0.00075 + det01(i * 31 + p, 1103) * 0.00145;
+      const offTan = (det01(i * 31 + p, 1217) - 0.5) * 0.0028;
+      // Tangent orthogonal to offshore normal
+      const tx = -rd.ny;
+      const ty = rd.nx;
+      lilies.push({
+        baseU: rd.baseU + rd.nx * offNorm + tx * offTan,
+        baseV: rd.baseV + rd.ny * offNorm + ty * offTan,
+        nx: rd.nx,
+        ny: rd.ny,
+        u: rd.baseU + rd.nx * offNorm + tx * offTan,
+        v: rd.baseV + rd.ny * offNorm + ty * offTan,
+        hasBloom: det01(i * 31 + p, 1307) < 0.52,
+        isPink: det01(i * 31 + p, 1423) < 0.36,
+        padW: 2 + (p & 1),
+        phase: det01(i * 31 + p, 1543) * Math.PI * 2,
+        valid: false,
+      });
+    }
+  }
+  return lilies;
+}
+
 export function createShorelinePlugin() {
   let cachedLen = 0;
   let stations = [];
   let reedStalks = [];
+  let waterLilies = [];
   let reedsSnappedToWater = false;
 
   return {
@@ -145,11 +177,13 @@ export function createShorelinePlugin() {
         cachedLen = sh.length;
         stations = buildShoreStations(sh);
         reedStalks = buildReedCandidates(stations);
+        waterLilies = buildWaterLilyCandidates(reedStalks);
         reedsSnappedToWater = false;
       } else {
         cachedLen = 0;
         stations = [];
         reedStalks = [];
+        waterLilies = [];
         reedsSnappedToWater = false;
       }
     },
@@ -160,6 +194,7 @@ export function createShorelinePlugin() {
         cachedLen = sh.length;
         stations = buildShoreStations(sh);
         reedStalks = buildReedCandidates(stations);
+        waterLilies = buildWaterLilyCandidates(reedStalks);
         reedsSnappedToWater = false;
       }
       if (stations.length === 0) return [];
@@ -194,6 +229,33 @@ export function createShorelinePlugin() {
             }
           }
           rd.valid = placed;
+        }
+        // Snap summer Seerosen (water-lilies) strictly into sheltered shallow cove water (isWaterUV && !isOccUV)
+        for (let li = 0; li < waterLilies.length; li++) {
+          const wl = waterLilies[li];
+          let placed = false;
+          for (let step = 0; step <= 24; step++) {
+            const dUv = step * 0.00045;
+            const tu = wl.baseU + wl.nx * dUv;
+            const tv = wl.baseV + wl.ny * dUv;
+            if (hasOccFn && depthMgr.isOccUV(tu, tv)) continue;
+            if (depthMgr.isWaterUV(tu, tv)) {
+              // Nudge 1 step offshore so lily pads float cleanly on open cove water
+              const lu = tu + wl.nx * 0.00035;
+              const lv = tv + wl.ny * 0.00035;
+              if (depthMgr.isWaterUV(lu, lv) && (!hasOccFn || !depthMgr.isOccUV(lu, lv))) {
+                wl.u = lu;
+                wl.v = lv;
+                placed = true;
+              } else {
+                wl.u = tu;
+                wl.v = tv;
+                placed = true;
+              }
+              break;
+            }
+          }
+          wl.valid = placed;
         }
         reedsSnappedToWater = true;
       }
@@ -391,17 +453,56 @@ export function createShorelinePlugin() {
           // 2b. Swaying Pixel-Art Lakeside Reed Clumps & Cattails (Sulzergut, Morfanlage, Moenchhof/Horn)
           if (waterReady && s >= 0.50 && reedStalks.length > 0) {
             const wSeason = (weather && weather.season) ? weather.season : 'summer';
+            const snowCov = (weather && Number.isFinite(weather.snowCover)) ? weather.snowCover : 0;
+            const isSpr = wSeason === 'spring';
             const isAut = wSeason === 'autumn';
             const isWin = wSeason === 'winter';
             const stalkDark = isNight
               ? '#1e382a'
-              : (isWin ? '#747052' : (isAut ? '#7d662c' : (isSunset ? '#3a6036' : '#386b36')));
+              : (isWin ? '#8a8670' : (isAut ? '#96722b' : (isSpr ? '#3b7a38' : (isSunset ? '#3a6036' : '#356834'))));
             const stalkLit = isNight
               ? '#2e523d'
-              : (isWin ? '#9e9872' : (isAut ? '#b09342' : (isSunset ? '#708e42' : '#609e4a')));
-            const plumeCol = isNight ? '#445848' : (isWin ? '#c4be9a' : '#c8b86e');
-            const cattailCol = isNight ? '#2a1c14' : '#5c3a24';
+              : (isWin ? '#cbc5aa' : (isAut ? '#d4b154' : (isSpr ? '#6eb854' : (isSunset ? '#708e42' : '#5ca048'))));
+            const plumeCol = isNight
+              ? '#445848'
+              : (isWin ? (snowCov > 0.15 ? '#e4ecf4' : '#dad5bc') : (isAut ? '#ecd486' : '#c8b86e'));
+            const cattailCol = isNight ? '#2a1c14' : (isWin ? '#645242' : '#5c3a24');
             const windMul = (ctx.wind && Number.isFinite(ctx.wind.strength)) ? ctx.wind.strength : 1.0;
+
+            // 2b-i. Summer Water-Lilies (Seerosen pads + tiny ivory/pink blossoms) strictly in sheltered coves (isWaterUV!)
+            if (wSeason === 'summer' && waterLilies.length > 0) {
+              const padDark = isNight ? '#143d28' : (isSunset ? '#275c38' : '#1e6b3a');
+              const padLit = isNight ? '#1f5438' : (isSunset ? '#4c8c4a' : '#3ca354');
+              const ivoryCol = isSunset ? '#ffedd5' : '#fffdf4';
+              const pinkCol = isSunset ? '#fbcfe8' : '#f9a8d4';
+              for (let li = 0; li < waterLilies.length; li++) {
+                const wl = waterLilies[li];
+                if (!wl.valid || !depthMgr.isWaterUV(wl.u, wl.v)) continue;
+                const lx = Math.round(ctx.toX(wl.u) / uPx) * uPx;
+                const ly = Math.round(ctx.toY(wl.v) / uPx) * uPx;
+                if (lx < -16 || lx > canvasW + 16 || ly < -16 || ly > canvasH + 16) continue;
+                const bobY = Math.round(Math.sin(tSec * 1.3 + wl.phase) * 0.45) * uPx;
+                const pw = Math.max(2 * uPx, Math.round(wl.padW * Math.min(1.4, Math.max(0.7, s * 0.65))) * uPx);
+                const ph = Math.max(uPx, Math.round(pw * 0.55));
+                // Subtle water shadow rim + notched emerald lily pad
+                targetCtx.globalAlpha = isNight ? 0.62 : 0.88;
+                targetCtx.fillStyle = padDark;
+                targetCtx.fillRect(lx - (pw >> 1), ly + bobY, pw, ph);
+                targetCtx.fillStyle = padLit;
+                targetCtx.fillRect(lx - (pw >> 1), ly + bobY, Math.max(uPx, pw - uPx), Math.max(uPx, ph - uPx));
+                // Tiny ivory or blush-pink Seerose blossom (open during day & sunset)
+                if (wl.hasBloom && !isNight) {
+                  targetCtx.globalAlpha = 0.94;
+                  targetCtx.fillStyle = wl.isPink ? pinkCol : ivoryCol;
+                  targetCtx.fillRect(lx - (uPx >> 1), ly + bobY - uPx, uPx, uPx);
+                  if (s >= 0.85) {
+                    targetCtx.fillStyle = '#facc15';
+                    targetCtx.fillRect(lx, ly + bobY - uPx, Math.max(1, uPx >> 1), Math.max(1, uPx >> 1));
+                  }
+                }
+              }
+              targetCtx.globalAlpha = 1;
+            }
 
             for (let ri = 0; ri < reedStalks.length; ri++) {
               const rd = reedStalks[ri];

@@ -235,11 +235,13 @@ export function computePhenology(doy, wetness = 0, snowCover = 0) {
   // 2. Spring fresh light-green flush (mid Mar -> late May, maturing in June)
   const springGreen = smoothstep(74, 110, d) * (1 - smoothstep(138, 170, d));
 
-  // 3. Three staggered spring blossom waves in gardens & orchards
-  const magnoliaAmt = smoothstep(76, 92, d) * (1 - smoothstep(106, 118, d));
-  const cherryAmt   = smoothstep(94, 108, d) * (1 - smoothstep(122, 136, d));
-  const appleAmt    = smoothstep(108, 120, d) * (1 - smoothstep(132, 145, d));
-  const blossomAmt  = Math.max(magnoliaAmt, cherryAmt, appleAmt);
+  // 3. Staggered spring blossom waves in gardens & orchards (+ golden forsythia & meadow Löwenzahn)
+  const magnoliaAmt  = smoothstep(76, 92, d) * (1 - smoothstep(106, 118, d));
+  const forsythiaAmt = smoothstep(74, 88, d) * (1 - smoothstep(108, 124, d));
+  const cherryAmt    = smoothstep(94, 108, d) * (1 - smoothstep(122, 136, d));
+  const appleAmt     = smoothstep(108, 120, d) * (1 - smoothstep(132, 145, d));
+  const blossomAmt   = Math.max(magnoliaAmt, cherryAmt, appleAmt);
+  const dandelionAmt = smoothstep(94, 112, d) * (1 - smoothstep(134, 152, d));
 
   // 4. Summer lushness & hay-mowing cycles on open meadows (Jun-Aug)
   const summerLush = smoothstep(132, 162, d) * (1 - smoothstep(236, 266, d));
@@ -313,9 +315,11 @@ export function computePhenology(doy, wetness = 0, snowCover = 0) {
     bareWinter,
     springGreen,
     magnoliaAmt,
+    forsythiaAmt,
     cherryAmt,
     appleAmt,
     blossomAmt,
+    dandelionAmt,
     summerLush,
     mowAmt,
     mowCycle,
@@ -740,9 +744,12 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
   const bareWinter = ph.bareWinter;
   const springGreen = ph.springGreen;
   const magnoliaAmt = ph.magnoliaAmt;
+  const forsythiaAmt = ph.forsythiaAmt;
   const cherryAmt = ph.cherryAmt;
   const appleAmt = ph.appleAmt;
   const blossomAmt = ph.blossomAmt;
+  const dandelionAmt = ph.dandelionAmt;
+  const summerLush = ph.summerLush;
   const mowAmt = ph.mowAmt;
   const mowCycle = ph.mowCycle;
   const autumnEarly = ph.autumnEarly;
@@ -1102,11 +1109,22 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             modified = true;
           }
           if (vineBud > 0.04) {
-            // Spring tender pale lime-yellow vine buds emerging along dark rows
-            const tr = (isVineRow ? 148 : 132) * lumaRef * modeMulR;
-            const tg = (isVineRow ? 214 : 210) * lumaRef * modeMulG;
-            const tb = (isVineRow ? 70 : 72) * lumaRef * modeMulB;
-            const mix = vineBud * (isVineRow ? 0.62 : 0.45) * seasonModeAtten;
+            // Spring tender pale lime-yellow vine shoots emerging along dark rows
+            const tr = (isVineRow ? 144 : 128) * lumaRef * modeMulR;
+            const tg = (isVineRow ? 218 : 212) * lumaRef * modeMulG;
+            const tb = (isVineRow ? 66 : 70) * lumaRef * modeMulB;
+            const mix = vineBud * (isVineRow ? 0.66 : 0.46) * seasonModeAtten;
+            outR += (tr - outR) * mix;
+            outG += (tg - outG) * mix;
+            outB += (tb - outB) * mix;
+            modified = true;
+          }
+          if (summerLush > 0.08) {
+            // Summer lush dark-green vineyard rows contrasted against sunlit inter-row turf
+            const tr = (isVineRow ? 46 : 92) * lumaRef * modeMulR;
+            const tg = (isVineRow ? 116 : 156) * lumaRef * modeMulG;
+            const tb = (isVineRow ? 38 : 54) * lumaRef * modeMulB;
+            const mix = summerLush * (isVineRow ? 0.34 : 0.16) * seasonModeAtten;
             outR += (tr - outR) * mix;
             outG += (tg - outG) * mix;
             outB += (tb - outB) * mix;
@@ -1125,13 +1143,14 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             modified = true;
           }
           if (vineGold > 0.04) {
-            // Peak October Lake Zurich vineyard blaze: glowing gold & copper-amber rows
-            const goldShift = nMeso * 0.7 + nFine * 0.3;
-            const isCopper = goldShift > 0.62 && (fineDither ? ((goldShift - 0.62) * 3.2 > bayer) : goldShift > 0.72);
-            const tr = (isVineRow ? (isCopper ? 204 : 234) : 178) * lumaRef * modeMulR;
-            const tg = (isVineRow ? (isCopper ? 110 : 186) : 146) * lumaRef * modeMulG;
-            const tb = (isVineRow ? (isCopper ? 22 : 24) : 58) * lumaRef * modeMulB;
-            const mix = vineGold * (isVineRow ? 0.84 : 0.58) * seasonModeAtten;
+            // Peak October Lake Zurich vineyard blaze: glowing golden-ochre, copper-amber & Pinot Noir burgundy rows
+            const goldShift = nMeso * 0.68 + nFine * 0.32;
+            const isBurgundy = isVineRow && nMacro > 0.56 && goldShift > 0.68 && (fineDither ? ((goldShift - 0.68) * 3.8 > bayer) : goldShift > 0.76);
+            const isCopper = !isBurgundy && goldShift > 0.58 && (fineDither ? ((goldShift - 0.58) * 3.2 > bayer) : goldShift > 0.68);
+            const tr = (isVineRow ? (isBurgundy ? 158 : (isCopper ? 206 : 238)) : 180) * lumaRef * modeMulR;
+            const tg = (isVineRow ? (isBurgundy ? 44 : (isCopper ? 112 : 188)) : 148) * lumaRef * modeMulG;
+            const tb = (isVineRow ? (isBurgundy ? 66 : (isCopper ? 24 : 26)) : 58) * lumaRef * modeMulB;
+            const mix = vineGold * (isVineRow ? 0.86 : 0.58) * seasonModeAtten;
             outR += (tr - outR) * mix;
             outG += (tg - outG) * mix;
             outB += (tb - outB) * mix;
@@ -1149,38 +1168,78 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             outB += (tb - outB) * mix;
             modified = true;
           }
-          // 2. Spring luminous fresh light green
+          // 2. Spring luminous fresh light green + Löwenzahn (dandelion/cowslip) meadow wildflower clusters
           if (springGreen > 0.04) {
-            const tr = (124 + nMeso * 10) * lumaRef * modeMulR;
-            const tg = (214 + nMeso * 8) * lumaRef * modeMulG;
-            const tb = (66 + nMeso * 8) * lumaRef * modeMulB;
-            const mix = springGreen * 0.46 * seasonModeAtten;
+            const tr = (122 + nMeso * 10) * lumaRef * modeMulR;
+            const tg = (216 + nMeso * 8) * lumaRef * modeMulG;
+            const tb = (64 + nMeso * 8) * lumaRef * modeMulB;
+            const mix = springGreen * 0.48 * seasonModeAtten;
             outR += (tr - outR) * mix;
             outG += (tg - outG) * mix;
             outB += (tb - outB) * mix;
             modified = true;
           }
-          // 3. Summer mown meadows (Stockengut / western ridge / Sanatorium open pastures)
-          if (cls === SURF_MEADOW && mowAmt > 0.06) {
-            // Smooth non-wrapping parcel mask shifted by mowing cycle (zero % 1 wrap seam!)
-            const mShiftX = (wxWorld + mowCycle * 173) & 511;
-            const mShiftY = ((wyWorld + mowCycle * 97) & 511) << 9;
-            const parcelField = NOISE_MACRO[mShiftY | mShiftX] * 0.74 + nMeso * 0.26;
-            const parcelEdge = (parcelField - 0.44) * 7.5;
-            const parcelAlpha = fineDither ? (parcelEdge > bayer ? 1 : 0) : clamp01(parcelEdge);
-            if (parcelAlpha > 0) {
-              // Crisp 1.8m-wide isometric hay-mowing swaths & subtle golden windrows
-              const diag = wxWorld + wyWorld * 2;
-              const isLightSwath = ((diag >> 4) & 1) === 0;
-              const isHayWindrow = (diag & 31) <= 1 && nFine > 0.32;
-              const tr = (isHayWindrow ? 218 : (isLightSwath ? 186 : 148)) * lumaRef * modeMulR;
-              const tg = (isHayWindrow ? 188 : (isLightSwath ? 198 : 172)) * lumaRef * modeMulG;
-              const tb = (isHayWindrow ? 88 : (isLightSwath ? 82 : 68)) * lumaRef * modeMulB;
-              const mix = mowAmt * (isHayWindrow ? 0.56 : 0.42) * seasonModeAtten * parcelAlpha;
-              outR += (tr - outR) * mix;
-              outG += (tg - outG) * mix;
-              outB += (tb - outB) * mix;
-              modified = true;
+          // Spring Löwenzahn (dandelion/cowslip) wildflower clusters strictly on SURF_MEADOW open pastures (never on snow!)
+          if (cls === SURF_MEADOW && dandelionAmt > 0.06 && (!hasSnow || cov < 0.12) && lumaRef > 0.50) {
+            const meadowPatch = nMacro * 0.45 + nMeso * 0.55;
+            const bloomDot = nFine;
+            if (meadowPatch > 0.44 && bloomDot > 0.68) {
+              const dotRamp = (bloomDot - 0.68) * 5.2 * Math.min(1, (meadowPatch - 0.44) * 4.5);
+              const dotAlpha = fineDither ? (dotRamp > bayer ? 1 : 0) : clamp01(dotRamp * 0.72);
+              if (dotAlpha > 0) {
+                const isBright = bloomDot > 0.82;
+                const dScale = Math.min(1.08, 0.80 + lumaRef * 0.24);
+                const dr = (isBright ? 252 : 238) * dScale * modeMulR;
+                const dg = (isBright ? 226 : 196) * dScale * modeMulG;
+                const db = (isBright ? 56 : 36) * dScale * modeMulB;
+                const dMix = dandelionAmt * dotAlpha * (isNight ? 0.35 : (isSunset ? 0.68 : 0.78));
+                outR += (dr - outR) * dMix;
+                outG += (dg - outG) * dMix;
+                outB += (db - outB) * dMix;
+                modified = true;
+              }
+            }
+          }
+          // 3. Summer mown meadows & subtle clover/wildflower tints (Stockengut / western ridge / Sanatorium open pastures)
+          if (cls === SURF_MEADOW && (mowAmt > 0.06 || summerLush > 0.08)) {
+            let parcelAlpha = 0;
+            if (mowAmt > 0.06) {
+              // Smooth non-wrapping parcel mask shifted by mowing cycle (zero % 1 wrap seam!)
+              const mShiftX = (wxWorld + mowCycle * 173) & 511;
+              const mShiftY = ((wyWorld + mowCycle * 97) & 511) << 9;
+              const parcelField = NOISE_MACRO[mShiftY | mShiftX] * 0.74 + nMeso * 0.26;
+              const parcelEdge = (parcelField - 0.44) * 7.5;
+              parcelAlpha = fineDither ? (parcelEdge > bayer ? 1 : 0) : clamp01(parcelEdge);
+              if (parcelAlpha > 0) {
+                // Crisp 1.8m-wide isometric hay-mowing swaths & subtle golden windrows
+                const diag = wxWorld + wyWorld * 2;
+                const isLightSwath = ((diag >> 4) & 1) === 0;
+                const isHayWindrow = (diag & 31) <= 1 && nFine > 0.32;
+                const tr = (isHayWindrow ? 218 : (isLightSwath ? 186 : 148)) * lumaRef * modeMulR;
+                const tg = (isHayWindrow ? 188 : (isLightSwath ? 198 : 172)) * lumaRef * modeMulG;
+                const tb = (isHayWindrow ? 88 : (isLightSwath ? 82 : 68)) * lumaRef * modeMulB;
+                const mix = mowAmt * (isHayWindrow ? 0.56 : 0.42) * seasonModeAtten * parcelAlpha;
+                outR += (tr - outR) * mix;
+                outG += (tg - outG) * mix;
+                outB += (tb - outB) * mix;
+                modified = true;
+              }
+            }
+            // Subtle summer meadow white-clover & wildflower tints on unmown pasture margins
+            if (summerLush > 0.08 && parcelAlpha < 0.5 && lumaRef > 0.52 && nMeso > 0.54 && nFine > 0.76) {
+              const clRamp = (nFine - 0.76) * 5.5;
+              const clAlpha = fineDither ? (clRamp > bayer ? 1 : 0) : clamp01(clRamp * 0.65);
+              if (clAlpha > 0) {
+                const isLilac = nCrown > 0.66;
+                const cr = (isLilac ? 226 : 246) * modeMulR;
+                const cg = (isLilac ? 204 : 244) * modeMulG;
+                const cb = (isLilac ? 236 : 212) * modeMulB;
+                const cMix = summerLush * 0.46 * seasonModeAtten * clAlpha;
+                outR += (cr - outR) * cMix;
+                outG += (cg - outG) * cMix;
+                outB += (cb - outB) * cMix;
+                modified = true;
+              }
             }
           }
           // 4. Autumn grass warming (early olive-gold -> peak ochre -> damp Nov)
@@ -1195,21 +1254,32 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             outB += (tb - outB) * mix;
             modified = true;
           }
-          // 5. Fallen autumn leaf litter specks on grass/lawns during leaf-fall
-          if (leafFall > 0.15 && cls === SURF_GRASS) {
-            const litterField = nCrown * 0.55 + nFine * 0.45;
-            const litterRamp = (litterField - 0.64) * 5.2;
-            const litterAlpha = fineDither ? (litterRamp > bayer ? 1 : 0) : clamp01(litterRamp * 0.7);
-            if (litterField > 0.64 && litterAlpha > 0) {
-              const lMix = leafFall * 0.52 * seasonModeAtten * litterAlpha;
-              const isRust = nMeso > 0.5;
-              const lr = (isRust ? 186 : 216) * lumaRef * modeMulR;
-              const lg = (isRust ? 96 : 152) * lumaRef * modeMulG;
-              const lb = (isRust ? 34 : 38) * lumaRef * modeMulB;
-              outR += (lr - outR) * lMix;
-              outG += (lg - outG) * lMix;
-              outB += (lb - outB) * lMix;
-              modified = true;
+          // 5. Subtle fallen golden/amber leaf carpets on SURF_GRASS near deciduous groves (peak autumn & leaf-fall)
+          const fallenCarpetAmt = clamp01(autumnPeak * 0.68 + leafFall);
+          if (fallenCarpetAmt > 0.12 && cls === SURF_GRASS && nMacro >= 0.22) {
+            const nearCanopy = !!(om && (
+              (dx > 0 && om[oRow + dx - 1] === 1)
+              || (dx + 1 < dw && om[oRow + dx + 1] === 1)
+              || (dy > 0 && om[oRow - dw + dx] === 1)
+              || (dy + 1 < dh && om[oRow + dw + dx] === 1)
+            ));
+            const litterField = nCrown * 0.52 + nFine * 0.48 + (nearCanopy ? 0.10 : 0);
+            const litterThresh = 0.62;
+            if (litterField > litterThresh) {
+              const litterRamp = (litterField - litterThresh) * 5.2;
+              const litterAlpha = fineDither ? (litterRamp > bayer ? 1 : 0) : clamp01(litterRamp * 0.72);
+              if (litterAlpha > 0) {
+                const lMix = fallenCarpetAmt * (nearCanopy ? 0.56 : 0.44) * seasonModeAtten * litterAlpha;
+                const isRust = nMeso > 0.56;
+                const isGold = nMeso < 0.34;
+                const lr = (isGold ? 232 : (isRust ? 186 : 216)) * lumaRef * modeMulR;
+                const lg = (isGold ? 178 : (isRust ? 96 : 148)) * lumaRef * modeMulG;
+                const lb = (isGold ? 34 : (isRust ? 32 : 36)) * lumaRef * modeMulB;
+                outR += (lr - outR) * lMix;
+                outG += (lg - outG) * lMix;
+                outB += (lb - outB) * lMix;
+                modified = true;
+              }
             }
           }
         } else if (cls === SURF_CANOPY || cls === SURF_BLOSSOM) {
@@ -1217,13 +1287,14 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           const isConifer = cls === SURF_CANOPY && (nMacro < 0.24 || (b > r + 8 && luma >= 44 && luma < 110));
 
           if (isConifer) {
-            // Evergreens stay deep alpine spruce/pine year-round (slightly cooler blue-green in winter)
+            // Evergreens stay deep alpine spruce/pine year-round, with crisp frosted silver-teal tips in winter
             if (bareWinter > 0.08 || autumnTotal > 0.08) {
               const coldT = bareWinter;
-              const tr = (47 - coldT * 5) * lumaRef * modeMulR;
-              const tg = (104 - coldT * 28) * lumaRef * modeMulG;
-              const tb = (62 - coldT * 4) * lumaRef * modeMulB;
-              const mix = Math.max(bareWinter * 0.68, autumnTotal * 0.46) * seasonModeAtten;
+              const frostTip = (coldT > 0.25 && lumaRef > 0.62 && nFine > 0.54) ? clamp01((lumaRef - 0.62) * 2.4) * coldT : 0;
+              const tr = (47 - coldT * 4 + frostTip * 52) * lumaRef * modeMulR;
+              const tg = (104 - coldT * 22 + frostTip * 54) * lumaRef * modeMulG;
+              const tb = (62 + coldT * 10 + frostTip * 58) * lumaRef * modeMulB;
+              const mix = Math.max(bareWinter * 0.72, autumnTotal * 0.48) * seasonModeAtten;
               outR += (tr - outR) * mix;
               outG += (tg - outG) * mix;
               outB += (tb - outB) * mix;
@@ -1232,7 +1303,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
           } else {
             // Deciduous tree crown!
             // Assign coherent species index (0: Birch/Linden, 1: Beech, 2: Oak/Chestnut, 3: Maple/Cherry)
-            const speciesVal = clamp01(nMacro * 0.42 + nCrown * 0.58);
+            const speciesVal = clamp01(nMacro * 0.48 + nCrown * 0.52);
             const isBirch = speciesVal < 0.32;
             const isOak = speciesVal >= 0.56 && speciesVal < 0.78;
 
@@ -1251,41 +1322,68 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               }
             }
 
-            // A. Spring fresh light green & staggered garden blossoms (Magnolia -> Cherry -> Apple)
+            // A. Spring fresh lime-emerald flush & staggered garden blossoms (Magnolia -> Cherry -> Apple + Forsythia)
             if (springGreen > 0.04 && cls === SURF_CANOPY) {
-              const tr = (102 + nMeso * 14) * lumaRef * modeMulR;
-              const tg = (198 + nMeso * 12) * lumaRef * modeMulG;
-              const tb = (62 + nMeso * 8) * lumaRef * modeMulB;
-              const mix = springGreen * 0.42 * seasonModeAtten;
+              const tr = (100 + nMeso * 14) * lumaRef * modeMulR;
+              const tg = (202 + nMeso * 12) * lumaRef * modeMulG;
+              const tb = (60 + nMeso * 8) * lumaRef * modeMulB;
+              const mix = springGreen * 0.45 * seasonModeAtten;
               outR += (tr - outR) * mix;
               outG += (tg - outG) * mix;
               outB += (tb - outB) * mix;
               modified = true;
             }
 
-            if (blossomAmt > 0.08 && cls === SURF_CANOPY && lumaRef > 0.38) {
-              // Staggered garden orchard blossoms: cherry, apple, magnolia on distinct tree crowns
+            // A2. Summer sunlit canopy crown depth (lush sunlit emerald top vs deeper cool shade)
+            if (summerLush > 0.08 && cls === SURF_CANOPY) {
+              const crownLit = lumaRef > 0.76 ? 1 : (lumaRef < 0.48 ? -1 : 0);
+              if (crownLit !== 0) {
+                const tr = (crownLit > 0 ? 112 : 42) * lumaRef * modeMulR;
+                const tg = (crownLit > 0 ? 186 : 96) * lumaRef * modeMulG;
+                const tb = (crownLit > 0 ? 58 : 48) * lumaRef * modeMulB;
+                const mix = summerLush * 0.20 * seasonModeAtten;
+                outR += (tr - outR) * mix;
+                outG += (tg - outG) * mix;
+                outB += (tb - outB) * mix;
+                modified = true;
+              }
+            }
+
+            if ((blossomAmt > 0.08 || forsythiaAmt > 0.08) && cls === SURF_CANOPY && lumaRef > 0.38) {
+              // Staggered garden orchard blossoms: magnolia, cherry/sakura, apple/pear + golden forsythia garden shrubs
               const blossomField = nCrown * 0.72 + nFine * 0.28;
               let waveStrength = 0;
-              let bType = 0; // 0: cherry pink, 1: magnolia creamy-rose, 2: apple white-blush
+              let bType = 0; // 0: cherry pink, 1: magnolia creamy-rose, 2: apple white-blush, 3: golden forsythia
               if (nMacro < 0.36 && magnoliaAmt > 0.08) {
                 waveStrength = magnoliaAmt;
                 bType = 1;
               } else if (nMacro > 0.66 && appleAmt > 0.08) {
                 waveStrength = appleAmt;
                 bType = 2;
+              } else if (forsythiaAmt > 0.08 && nMacro >= 0.44 && nMacro <= 0.60 && nCrown < 0.32 && lumaRef > 0.56) {
+                // Subtle golden Swiss forsythia garden shrub accents on sunlit bushes
+                const forsField = (1 - nCrown) * 0.45 + nFine * 0.55;
+                if (forsField > 0.68) {
+                  waveStrength = forsythiaAmt * 0.92;
+                  bType = 3;
+                }
               } else if (cherryAmt > 0.08) {
                 waveStrength = cherryAmt;
                 bType = 0;
               }
-              const thresh = 0.68 - waveStrength * 0.09;
-              if (waveStrength > 0.08 && blossomField > thresh) {
-                const rimRamp = (blossomField - thresh) * 14.0;
+              const thresh = bType === 3 ? 0.0 : (0.68 - waveStrength * 0.09);
+              if (waveStrength > 0.08 && (bType === 3 || blossomField > thresh)) {
+                const rimRamp = bType === 3 ? ((nFine - 0.52) * 8.0) : ((blossomField - thresh) * 14.0);
                 const rimAlpha = fineDither ? (rimRamp > bayer ? 1 : 0) : clamp01(rimRamp);
                 if (rimAlpha > 0) {
                   const petalVal = lumaRef + (nFine - 0.5) * 0.26;
                   let pr; let pg; let pb;
-                  if (bType === 1) {
+                  if (bType === 3) {
+                    // Golden Forsythia: vivid Swiss spring yellow-gold garden shrub blossoms
+                    if (petalVal > 0.84) { pr = 254; pg = 228; pb = 62; }
+                    else if (petalVal > 0.62) { pr = 246; pg = 202; pb = 32; }
+                    else { pr = 218; pg = 166; pb = 22; }
+                  } else if (bType === 1) {
                     // Magnolia: creamy porcelain white + soft rose-magenta base
                     if (petalVal > 0.88) { pr = 255; pg = 248; pb = 250; }
                     else if (petalVal > 0.62) { pr = 248; pg = 216; pb = 234; }
@@ -1326,9 +1424,9 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               }
             }
 
-            // C. Peak autumn: coherent per-tree-species / per-area palette with Bayer dithering
+            // C. Peak autumn: coherent per-tree-species palette (zero split-colored trees!)
             if (autumnPeak > 0.04) {
-              const hueField = clamp01(speciesVal * 0.72 + nMeso * 0.20 + nFine * 0.08);
+              const hueField = clamp01(speciesVal * 0.90 + nMeso * 0.06 + nFine * 0.04);
               const hPos = Math.max(0, Math.min(2.999, ((hueField - 0.14) / 0.72) * 3.0));
               const idx0 = Math.floor(hPos);
               const idx1 = idx0 < 3 ? idx0 + 1 : 3;
@@ -1347,7 +1445,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               const tr = pr0 * lumaRef * modeMulR;
               const tg = pg0 * lumaRef * modeMulG;
               const tb = pb0 * lumaRef * modeMulB;
-              const pMix = autumnPeak * (cls === SURF_BLOSSOM ? 0.92 : 0.78) * seasonModeAtten;
+              const pMix = autumnPeak * (cls === SURF_BLOSSOM ? 0.92 : 0.80) * seasonModeAtten;
               outR += (tr - outR) * pMix;
               outG += (tg - outG) * pMix;
               outB += (tb - outB) * pMix;
@@ -1825,7 +1923,7 @@ export function createSeasonOverlay({ maxWidth = 3496, maxHeight = 1536, createC
     if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap !== 'function') {
       return false;
     }
-    const url = opts.workerUrl || new URL('./season_worker.js?v=19.2', import.meta.url);
+    const url = opts.workerUrl || new URL('./season_worker.js?v=19.3', import.meta.url);
     const n = Math.max(1, Math.min(4, opts.workers || 2));
     try {
       for (let i = 0; i < n; i++) {

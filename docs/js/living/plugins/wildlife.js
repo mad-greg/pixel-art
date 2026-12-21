@@ -26,18 +26,33 @@
  * Emits spatial audio signals for `sound` worker: birds, waterfowl (with species), swifts, cattle.
  */
 
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=19.2';
-import { createRng } from '../../sim/rng.js?v=19.2';
-import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=19.2';
-import { drawWaterRipples } from '../draw.js?v=19.2';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=19.3';
+import { createRng } from '../../sim/rng.js?v=19.3';
+import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=19.3';
+import { drawWaterRipples } from '../draw.js?v=19.3';
 
-// Calibrated realistic mute swan cruising speed (0.65–0.85 m/s)
+// Calibrated realistic mute swan cruising speed (0.65–0.85 m/s) — 3–4 trailing cygnets in May–Jul
 const SWAN_LOOPS = [
-  { id: 'swan:bendlikon_1', cu: 0.5960, cv: 0.5915, ru: 0.0042, rv: 0.0036, spd: 0.058, ph: 0.0, cygnets: 2 },
+  { id: 'swan:bendlikon_1', cu: 0.5960, cv: 0.5915, ru: 0.0042, rv: 0.0036, spd: 0.058, ph: 0.0, cygnets: 4 },
   { id: 'swan:bendlikon_2', cu: 0.6005, cv: 0.5955, ru: 0.0038, rv: 0.0033, spd: 0.060, ph: 0.35, cygnets: 0 },
-  { id: 'swan:seebad_1', cu: 0.4400, cv: 0.7285, ru: 0.0036, rv: 0.0032, spd: 0.062, ph: 1.4, cygnets: 1 },
+  { id: 'swan:seebad_1', cu: 0.4400, cv: 0.7285, ru: 0.0036, rv: 0.0032, spd: 0.062, ph: 1.4, cygnets: 3 },
   { id: 'swan:seebad_2', cu: 0.4440, cv: 0.7315, ru: 0.0034, rv: 0.0030, spd: 0.064, ph: 1.85, cygnets: 0 },
-  { id: 'swan:sulzergut', cu: 0.6960, cv: 0.5370, ru: 0.0040, rv: 0.0034, spd: 0.054, ph: 3.1, cygnets: 1 },
+  { id: 'swan:sulzergut', cu: 0.6960, cv: 0.5370, ru: 0.0040, rv: 0.0034, spd: 0.054, ph: 3.1, cygnets: 3 },
+];
+
+// Winter Lake Zurich Tufted Duck rafts (Reiherente — black-and-white plumage huddled near piers & reeds)
+const TUFTED_DUCK_RAFTS = [
+  { id: 'tufted:bendlikon', cu: 0.5910, cv: 0.5860, ru: 0.0020, rv: 0.0016, spd: 0.044, ph: 0.4, count: 4, loc: 'Bendlikon Pier' },
+  { id: 'tufted:seebad', cu: 0.4290, cv: 0.7320, ru: 0.0022, rv: 0.0017, spd: 0.040, ph: 2.1, count: 4, loc: 'Seebad Cove' },
+  { id: 'tufted:morfanlage', cu: 0.6840, cv: 0.5170, ru: 0.0020, rv: 0.0016, spd: 0.046, ph: 4.0, count: 3, loc: 'Morfanlage Reeds' },
+];
+
+// Winter Crows (Rabenkrähen) gliding over snowy Stockengut & western ridge pastures
+const WINTER_CROWS = [
+  { id: 'crow:stockengut_1', cu: 0.515, cv: 0.185, ru: 0.022, rv: 0.013, spd: 0.17, ph: 0.5 },
+  { id: 'crow:stockengut_2', cu: 0.535, cv: 0.205, ru: 0.019, rv: 0.011, spd: 0.18, ph: 1.8 },
+  { id: 'crow:ridge_west', cu: 0.205, cv: 0.405, ru: 0.024, rv: 0.014, spd: 0.15, ph: 3.7 },
+  { id: 'crow:sanatorium', cu: 0.655, cv: 0.275, ru: 0.018, rv: 0.011, spd: 0.16, ph: 5.1 },
 ];
 
 // Mallard duck pairs (Stockente) — spring brings trailing golden ducklings
@@ -102,11 +117,11 @@ const COW_OFFSETS = [
 ];
 
 const COW_COATS = [
-  ['#9b948a', '#6e6860'], // silvery-grey Rhätisches Grauvieh
-  ['#7d7063', '#544a41'], // warm taupe-brown Grauvieh
-  ['#dad6ce', '#a8a298'], // pale silver-white calf
-  ['#969086', '#69635b'], // classic silver-grey cow
-  ['#4a423d', '#2e2926'], // dark charcoal-brown cow
+  ['#8c6d53', '#5c4636'], // classic Swiss Braunvieh warm cocoa-brown
+  ['#9b8e7e', '#695f54'], // silvery-taupe Braunvieh / Grauvieh
+  ['#785e49', '#4c3b2d'], // rich chestnut Braunvieh
+  ['#a89c8e', '#756c61'], // pale alpine Braunvieh
+  ['#6a5648', '#42362d'], // dark chocolate-brown Braunvieh
 ];
 
 const RED_KITES = [
@@ -386,6 +401,7 @@ export function createWildlifePlugin() {
     swans: 0,
     ducks: 0,
     ducklings: 0,
+    tuftedDucks: 0,
     grebes: 0,
     coots: 0,
     cormorants: 0,
@@ -394,6 +410,7 @@ export function createWildlifePlugin() {
     boatGulls: 0,
     redKites: 0,
     buzzards: 0,
+    winterCrows: 0,
     herons: 0,
     swallows: 0,
     swifts: 0,
@@ -409,12 +426,14 @@ export function createWildlifePlugin() {
     swans: 0,
     ducks: 0,
     ducklings: 0,
+    tuftedDucks: 0,
     grebes: 0,
     coots: 0,
     cormorants: 0,
     fishJumps: 0,
     boatGulls: 0,
     buzzards: 0,
+    winterCrows: 0,
     swifts: 0,
     murmuration: 0,
     birdFlocks: 0,
@@ -482,8 +501,13 @@ export function createWildlifePlugin() {
         ? ctx.shared.vesselSim.getVessels()
         : [];
 
-      // 1. WATER: Mute Swans (Höckerschwan) + seasonal cygnets + foraging head-dip
-      const showCygnets = !isNight && (season === 'spring' || season === 'summer' || season === 'autumn');
+      // 1. WATER: Mute Swans (Höckerschwan) + May–Jul trailing cygnet families + curved S-neck & water reflection
+      const isCygnetSeason = !isNight && (
+        season === 'spring'
+        || season === 'summer'
+        || (clock && Number.isFinite(clock.month) && clock.month >= 5 && clock.month <= 7)
+      );
+      const showCygnets = isCygnetSeason && season !== 'winter';
       for (let i = 0; i < SWAN_LOOPS.length; i++) {
         const sw = SWAN_LOOPS[i];
         const ang = tSec * sw.spd + sw.ph;
@@ -544,31 +568,51 @@ export function createWildlifePlugin() {
               });
             }
 
-            // Swan body, arched neck & orange bill with black knob
-            targetCtx.fillStyle = isNight ? '#b8c8dc' : (isSunset ? '#fff0de' : '#ffffff');
-            targetCtx.fillRect(Math.round(sx - 1.6 * px), Math.round(sy - 0.6 * px), Math.max(2, Math.round(3.2 * px)), Math.max(1.5, Math.round(1.6 * px)));
+            // Soft water reflection underneath swan
+            targetCtx.fillStyle = isNight ? 'rgba(130, 168, 212, 0.18)' : (isSunset ? 'rgba(255, 224, 192, 0.22)' : 'rgba(235, 248, 255, 0.24)');
+            targetCtx.fillRect(Math.round(sx - 1.5 * px), Math.round(sy + 0.9 * px), Math.max(2, Math.round(3.0 * px)), Math.max(1, Math.round(0.95 * px)));
+
+            // Swan body, graceful curved S-neck & orange bill with black knob
+            const swanCol = isNight ? '#b8c8dc' : (isSunset ? '#fff0de' : '#ffffff');
+            targetCtx.fillStyle = swanCol;
+            targetCtx.fillRect(Math.round(sx - 1.6 * px), Math.round(sy - 0.6 * px), Math.max(2, Math.round(3.2 * px)), Math.max(1.5, Math.round(1.55 * px)));
+            // Raised wing-feather arch on back
+            targetCtx.fillStyle = isNight ? '#d0dceb' : '#f8fafc';
+            targetCtx.fillRect(Math.round(sx - 1.1 * px), Math.round(sy - 1.15 * px), Math.max(2, Math.round(2.1 * px)), Math.max(1, Math.round(0.75 * px)));
             if (isDipping) {
+              targetCtx.fillStyle = swanCol;
               targetCtx.fillRect(Math.round(sx + dir * 1.3 * px), Math.round(sy - 0.5 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(1.3 * px)));
             } else {
-              targetCtx.fillRect(Math.round(sx + dir * 1.1 * px), Math.round(sy - 2.2 * px), Math.max(1, Math.round(1.1 * px)), Math.max(2, Math.round(2.0 * px)));
+              // Stepped S-curve neck (lower base -> curved mid-neck -> arched crown)
+              targetCtx.fillStyle = swanCol;
+              targetCtx.fillRect(Math.round(sx + dir * 1.15 * px), Math.round(sy - 1.35 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(1.0 * px)));
+              targetCtx.fillRect(Math.round(sx + dir * 0.85 * px), Math.round(sy - 2.15 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.95 * px)));
+              targetCtx.fillRect(Math.round(sx + dir * 1.35 * px), Math.round(sy - 2.55 * px), Math.max(1, Math.round(1.05 * px)), Math.max(1, Math.round(0.85 * px)));
+              // Black lore knob + vivid orange bill
+              targetCtx.fillStyle = '#1e293b';
+              targetCtx.fillRect(Math.round(sx + dir * 2.05 * px), Math.round(sy - 2.35 * px), Math.max(1, Math.round(0.55 * px)), Math.max(1, Math.round(0.55 * px)));
               targetCtx.fillStyle = '#f97316';
-              targetCtx.fillRect(Math.round(sx + dir * 2.0 * px), Math.round(sy - 1.9 * px), Math.max(1, Math.round(0.9 * px)), Math.max(1, Math.round(0.7 * px)));
+              targetCtx.fillRect(Math.round(sx + dir * 2.35 * px), Math.round(sy - 2.2 * px), Math.max(1, Math.round(0.85 * px)), Math.max(1, Math.round(0.65 * px)));
             }
 
             if (activeCygnets > 0) {
-              const cygScale = season === 'autumn' ? 1.2 : 1.0;
+              const cygScale = season === 'summer' ? 1.05 : 0.92;
               for (let c = 1; c <= activeCygnets; c++) {
-                const cAng = ang - c * 0.19;
+                const cAng = ang - c * 0.175;
                 const cu = sw.cu + Math.cos(cAng) * sw.ru;
                 const cv = sw.cv + Math.sin(cAng) * sw.rv;
                 if (!isWater(cu, cv)) continue;
                 const cx = ctx.toX(cu);
                 const cy = ctx.toY(cv);
                 if (!ctx.inView(cx, cy, 18)) continue;
-                targetCtx.fillStyle = isSunset ? '#dfd4c4' : (season === 'autumn' ? '#cbd5e1' : '#d6d3cd');
-                targetCtx.fillRect(Math.round(cx - 0.9 * px * cygScale), Math.round(cy - 0.5 * px * cygScale), Math.max(1, Math.round(1.8 * px * cygScale)), Math.max(1, Math.round(1.1 * px * cygScale)));
-                targetCtx.fillStyle = '#a8a29e';
-                targetCtx.fillRect(Math.round(cx + dir * 0.5 * px * cygScale), Math.round(cy - 1.1 * px * cygScale), Math.max(1, Math.round(0.7 * px)), Math.max(1, Math.round(0.8 * px)));
+                // Tiny cygnet wake glint
+                targetCtx.fillStyle = 'rgba(232, 248, 255, 0.36)';
+                targetCtx.fillRect(Math.round(cx - dir * 1.0 * px), Math.round(cy + 0.35 * px), Math.max(1, Math.round(0.9 * px)), 1);
+                // Fuzzy grey cygnet body & head
+                targetCtx.fillStyle = isSunset ? '#dfd4c4' : '#d6d3cd';
+                targetCtx.fillRect(Math.round(cx - 0.85 * px * cygScale), Math.round(cy - 0.45 * px * cygScale), Math.max(1, Math.round(1.7 * px * cygScale)), Math.max(1, Math.round(1.05 * px * cygScale)));
+                targetCtx.fillStyle = '#9ca3af';
+                targetCtx.fillRect(Math.round(cx + dir * 0.5 * px * cygScale), Math.round(cy - 1.05 * px * cygScale), Math.max(1, Math.round(0.7 * px)), Math.max(1, Math.round(0.75 * px)));
               }
             }
           },
@@ -687,8 +731,8 @@ export function createWildlifePlugin() {
         }
       }
 
-      // 3. WATER: Great Crested Grebes (Haubentaucher) — diving, underwater transit & resurfacing splash
-      if (!isNight) {
+      // 3. WATER: Great Crested Grebes (Haubentaucher) — spring–autumn diving, underwater transit & resurfacing splash
+      if (!isNight && season !== 'winter') {
         const isBreedingPlumage = season === 'spring' || season === 'summer';
         for (let gi = 0; gi < GREBE_LOOPS.length; gi++) {
           const gr = GREBE_LOOPS[gi];
@@ -794,6 +838,81 @@ export function createWildlifePlugin() {
               targetCtx.fillRect(Math.round(gx + dir * 1.8 * px), Math.round(gy - 2.3 * px), Math.max(1, Math.round(1.1 * px)), Math.max(1, Math.round(0.45 * px)));
             },
           });
+        }
+      }
+
+      // 3b. WATER (WINTER): Lake Zurich Tufted Ducks (Reiherenten — crisp black-and-white plumage huddled near piers & reeds)
+      if (!isNight && season === 'winter') {
+        for (let ti = 0; ti < TUFTED_DUCK_RAFTS.length; ti++) {
+          const raft = TUFTED_DUCK_RAFTS[ti];
+          for (let b = 0; b < raft.count; b++) {
+            const ang = tSec * raft.spd + raft.ph + b * 1.45;
+            const spreadR = 0.45 + (b % 3) * 0.28;
+            const rawTu = raft.cu + Math.cos(ang) * raft.ru * spreadR;
+            const rawTv = raft.cv + Math.sin(ang) * raft.rv * spreadR;
+            const adjT = avoidVesselsUV(rawTu, rawTv, activeVessels, isWater);
+            let tu = adjT.u;
+            let tv = adjT.v;
+            if (!isWater(tu, tv)) {
+              if (isWater(raft.cu, raft.cv)) {
+                tu = raft.cu;
+                tv = raft.cv;
+              } else {
+                continue;
+              }
+            }
+            counts.tuftedDucks++;
+            const wx = tu * worldW;
+            const wy = tv * worldH;
+            const vx = -Math.sin(ang) * raft.ru * worldW;
+            const vy = Math.cos(ang) * raft.rv * worldH;
+            const isDrake = (b % 3) !== 2;
+
+            if (b === 0) {
+              inspectables.push({
+                kind: 'wildlife',
+                id: raft.id,
+                wx,
+                wy,
+                radiusCss: 10,
+                title: `Reiherenten (Tufted Ducks) · ${raft.loc}`,
+                sub: `Wintering raft of ${raft.count} black-and-white diving ducks sheltered near Kilchberg shore`,
+                specs: [
+                  ['Species', 'Aythya fuligula (Reiherente)'],
+                  ['Season', 'Lake Zurich Winter Visitor'],
+                  ['Plumage', 'Jet-Black Back & Bright White Flanks'],
+                  ['Location', raft.loc],
+                ],
+              });
+            }
+
+            drawables.push({
+              layer: 'water',
+              sortY: wy,
+              draw(targetCtx) {
+                const tx = ctx.toX(tu);
+                const ty = ctx.toY(tv);
+                if (!ctx.inView(tx, ty, 18)) return;
+                const dir = vx >= 0 ? 1 : -1;
+                const px = Math.max(0.9, 1.0 * s);
+
+                drawWaterfowlWake(targetCtx, tx, ty, vx, vy, px, false, 0.66);
+                // Glossy black back & head (drake) or rich dark-chocolate (hen)
+                targetCtx.fillStyle = isDrake ? '#111827' : '#3f2e24';
+                targetCtx.fillRect(Math.round(tx - 1.2 * px), Math.round(ty - 0.6 * px), Math.max(2, Math.round(2.4 * px)), Math.max(1, Math.round(1.25 * px)));
+                // Unmistakable bright white flank patch on drake (pale buff on hen)
+                targetCtx.fillStyle = isDrake ? '#f8fafc' : '#cbd5e1';
+                targetCtx.fillRect(Math.round(tx - 0.65 * px), Math.round(ty - 0.1 * px), Math.max(1, Math.round(1.5 * px)), Math.max(1, Math.round(0.7 * px)));
+                // Rounded head + trailing tuft + golden eye glint
+                targetCtx.fillStyle = isDrake ? '#0f172a' : '#3f2e24';
+                targetCtx.fillRect(Math.round(tx + dir * 0.75 * px), Math.round(ty - 1.45 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.95 * px)));
+                if (isDrake && s >= 0.75) {
+                  targetCtx.fillStyle = '#facc15';
+                  targetCtx.fillRect(Math.round(tx + dir * 1.15 * px), Math.round(ty - 1.2 * px), 1, 1);
+                }
+              },
+            });
+          }
         }
       }
 
@@ -987,6 +1106,9 @@ export function createWildlifePlugin() {
               drawWaterRipples(targetCtx, hx, hy + 0.5 * px, px * 0.5, tSec + hs.ph, {
                 count: 1, speed: 0.35, minR: 1.0, maxR: 3.0, isNight: false, isSunset, alpha: 0.40,
               });
+              // Soft heron water reflection
+              targetCtx.fillStyle = isSunset ? 'rgba(204, 186, 178, 0.20)' : 'rgba(148, 163, 184, 0.22)';
+              targetCtx.fillRect(Math.round(hx - 0.9 * px), Math.round(hy + 0.6 * px), Math.max(2, Math.round(2.0 * px)), Math.max(1, Math.round(1.4 * px)));
 
               targetCtx.fillStyle = '#475569';
               targetCtx.fillRect(Math.round(hx - 0.4 * px), Math.round(hy - 2.0 * px), Math.max(1, Math.round(0.5 * px)), Math.max(2, Math.round(2.3 * px)));
@@ -1052,13 +1174,22 @@ export function createWildlifePlugin() {
         }
       }
 
-      // 8. GROUND_Y: Stockengut Horned Rhätisches Grauvieh Cattle (Day & Sunset, depthMasked)
-      if (!isNight) {
+      // 8. GROUND_Y: Stockengut Swiss Brown Cows (Braunvieh) — May–Oct ONLY, strictly indoors in Winter/Snow!
+      const snowCov = (weather && Number.isFinite(weather.snowCover)) ? weather.snowCover : 0;
+      const seasonMode = (weather && typeof weather.seasonMode === 'string') ? weather.seasonMode : 'auto';
+      const autoMonth = (seasonMode === 'auto' && clock && Number.isFinite(clock.month)) ? clock.month : null;
+      const inPastureSeason = season !== 'winter'
+        && condition !== 'snow'
+        && snowCov < 0.15
+        && (autoMonth === null || (autoMonth >= 5 && autoMonth <= 10));
+      const hasOccFn = !!(depthMgr && typeof depthMgr.isOccUV === 'function');
+      if (!isNight && inPastureSeason) {
         const sfVig = vig.stockengut_farm || {};
         const sfBarn = sfVig.barn || [0.51413, 0.20132];
         for (let ci = 0; ci < COW_OFFSETS.length; ci++) {
           const cu = sfBarn[0] + COW_OFFSETS[ci][0];
           const cv = sfBarn[1] + COW_OFFSETS[ci][1];
+          if (hasOccFn && depthMgr.isOccUV(cu, cv)) continue;
           const wx = cu * worldW;
           const wy = cv * worldH;
           counts.cattle++;
@@ -1069,13 +1200,13 @@ export function createWildlifePlugin() {
             wx,
             wy,
             radiusCss: 9,
-            title: 'Rhätisches Grauvieh · Stockengut',
-            sub: 'Heritage Swiss mountain cattle grazing on Stockengut Ridge',
+            title: 'Schweizer Braunvieh · Stockengut',
+            sub: 'Swiss brown cattle grazing peacefully on Stockengut open pasture (May–Oct)',
             specs: [
-              ['Breed', 'Rhätisches Grauvieh'],
+              ['Breed', 'Schweizer Braunvieh / Grauvieh'],
               ['Farm', 'Stockengut Kilchberg'],
-              ['Behavior', 'Pasture Grazing'],
-              ['Status', 'ProSpecieRara Heritage'],
+              ['Season', 'May–October Outdoor Pasture'],
+              ['Behavior', 'Peaceful Grazing'],
             ],
           });
 
@@ -1101,15 +1232,22 @@ export function createWildlifePlugin() {
                 const bw = Math.max(3, Math.round(3.8 * s));
                 const bh = Math.max(2, Math.round(2.0 * s));
 
-                targetCtx.fillStyle = 'rgba(18, 24, 32, 0.24)';
-                targetCtx.fillRect(Math.round(cx - bw * 0.45), Math.round(cy + bh * 0.45), Math.max(2, Math.round(bw * 0.95)), Math.max(1, Math.round(0.8 * s)));
+                // 2-tier grounded contact shadow (soft outer penumbra + crisp inner hoof core)
+                targetCtx.fillStyle = 'rgba(18, 24, 32, 0.16)';
+                targetCtx.fillRect(Math.round(cx - bw * 0.56), Math.round(cy + bh * 0.36), Math.max(3, Math.round(bw * 1.18)), Math.max(1, Math.round(1.05 * s)));
+                targetCtx.fillStyle = 'rgba(12, 18, 24, 0.30)';
+                targetCtx.fillRect(Math.round(cx - bw * 0.42), Math.round(cy + bh * 0.46), Math.max(2, Math.round(bw * 0.88)), Math.max(1, Math.round(0.65 * s)));
+
                 targetCtx.fillStyle = shadeHex(COW_COATS[ci][1], 1.0, mode);
                 targetCtx.fillRect(Math.round(cx - bw * 0.4), Math.round(cy + bh * 0.25), Math.max(1, Math.round(bw * 0.8)), Math.max(1, Math.round(bh * 0.55)));
                 targetCtx.fillRect(Math.round(cx - bw * 0.62), Math.round(cy - bh * 0.15 + tailFlick), Math.max(1, Math.round(0.7 * s)), Math.max(1, Math.round(1.2 * s)));
                 targetCtx.fillStyle = shadeHex(COW_COATS[ci][0], 1.0, mode);
                 targetCtx.fillRect(Math.round(cx - bw * 0.5), Math.round(cy - bh * 0.5), bw, bh);
-                targetCtx.fillStyle = '#3c3834';
+                // Braunvieh head + pale mealy muzzle + short curved horns
+                targetCtx.fillStyle = '#3c342e';
                 targetCtx.fillRect(Math.round(cx + bw * 0.45), Math.round(cy - bh * 0.22 + bob), Math.max(1.5, Math.round(1.25 * s)), Math.max(1.5, Math.round(1.25 * s)));
+                targetCtx.fillStyle = '#dfd4c4';
+                targetCtx.fillRect(Math.round(cx + bw * 0.62), Math.round(cy + bh * 0.12 + bob), Math.max(1, Math.round(0.75 * s)), Math.max(1, Math.round(0.55 * s)));
                 targetCtx.fillStyle = '#e8e2d4';
                 targetCtx.fillRect(Math.round(cx + bw * 0.5), Math.round(cy - bh * 0.62 + bob), Math.max(1.5, Math.round(1.15 * s)), Math.max(1, Math.round(0.6 * s)));
               },
@@ -1527,6 +1665,55 @@ export function createWildlifePlugin() {
         }
       }
 
+      // 12b. AIR (WINTER): Gliding Carrion Crows (Rabenkrähen) over snowy Kilchberg pastures
+      if (season === 'winter' && !isNight && !heavyWeather) {
+        for (let ci = 0; ci < WINTER_CROWS.length; ci++) {
+          const cr = WINTER_CROWS[ci];
+          const ang = tSec * cr.spd + cr.ph;
+          const cu = cr.cu + Math.cos(ang) * cr.ru;
+          const cv = cr.cv + Math.sin(ang) * cr.rv;
+          const wx = cu * worldW;
+          const wy = cv * worldH;
+          counts.winterCrows++;
+
+          inspectables.push({
+            kind: 'wildlife',
+            id: cr.id,
+            wx,
+            wy,
+            radiusCss: 11,
+            title: 'Rabenkrähe (Winter Crow)',
+            sub: 'Gliding slowly over frosty Kilchberg winter pastures',
+            specs: [
+              ['Species', 'Corvus corone (Rabenkrähe)'],
+              ['Season', 'Winter Pasture Patrol'],
+              ['Airspace', 'Stockengut & Ridge'],
+            ],
+          });
+
+          drawables.push({
+            layer: 'air',
+            sortY: wy,
+            draw(targetCtx) {
+              const sx = ctx.toX(cu);
+              const sy = ctx.toY(cv);
+              if (!ctx.inView(sx, sy, 24)) return;
+              const flap = Math.sin(tSec * 6.2 + ci * 2.1);
+              const wyOff = (flap > 0.22 ? -1.3 : (flap < -0.22 ? 1.1 : 0)) * Math.max(0.85, s * 0.9);
+              const p = Math.max(0.85, s * 0.9);
+              // Soft snow-contrast wing shadow
+              targetCtx.fillStyle = 'rgba(20, 28, 42, 0.14)';
+              targetCtx.fillRect(Math.round(sx + 5 * p), Math.round(sy + 10 * p), Math.max(2, Math.round(3.6 * p)), Math.max(1, Math.round(1.4 * p)));
+              // Matte charcoal-black crow silhouette
+              targetCtx.fillStyle = '#18181b';
+              targetCtx.fillRect(Math.round(sx - 2.6 * p), Math.round(sy + wyOff), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.0 * p)));
+              targetCtx.fillRect(Math.round(sx - 0.7 * p), Math.round(sy - 0.3 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(1.2 * p)));
+              targetCtx.fillRect(Math.round(sx + 0.8 * p), Math.round(sy + wyOff), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.0 * p)));
+            },
+          });
+        }
+      }
+
       // 13. AIR: Autumn Starling Murmurations (Starenschwarm) — 1 batched drawable
       const showMurmuration = (season === 'autumn') && !isNight && !heavyWeather;
       if (showMurmuration) {
@@ -1648,16 +1835,17 @@ export function createWildlifePlugin() {
         });
       }
 
-      // 15. AIR: Occasional Dawn & Dusk V-Formation Bird Flocks (suppressed in heavy rain/snow)
+      // 15. AIR: Dawn & Dusk V-Formation Bird Flocks + Autumn (Oct–Nov) Daytime Migrating Geese V-Formations
       const hasClockSec = !!(clock && Number.isFinite(clock.zurichSecOfDay));
       const secOfDay = hasClockSec ? wrapPos(clock.zurichSecOfDay, 86400) : -1;
       const isDawnWindow = hasClockSec && secOfDay >= DAWN_START_SEC && secOfDay <= DAWN_END_SEC;
       const isDuskWindow = hasClockSec
         ? (secOfDay >= DUSK_START_SEC && secOfDay <= DUSK_END_SEC)
         : !!isSunset;
+      const isAutumnMigration = season === 'autumn' && !isNight && !heavyWeather;
 
       let activeFlockCount = 0;
-      if ((isDawnWindow || isDuskWindow) && !heavyWeather) {
+      if ((isDawnWindow || isDuskWindow || isAutumnMigration) && !heavyWeather) {
         const flockClock = hasClockSec ? (secOfDay * 0.25 + tSec) : tSec;
         for (let fi = 0; fi < BIRD_FLOCK_SLOTS.length; fi++) {
           const slot = BIRD_FLOCK_SLOTS[fi];
@@ -1696,12 +1884,16 @@ export function createWildlifePlugin() {
             wx: leadU * worldW,
             wy: leadV * worldH,
             radiusCss: 14,
-            title: isDawnWindow ? 'Dawn Bird Flock · Lake Zurich' : 'Dusk Bird Flock · Kilchberg Sky',
-            sub: `${slot.birds} birds gliding in loose V-formation`,
+            title: isAutumnMigration
+              ? 'Wildgänse · Autumn Migrating V-Formation'
+              : (isDawnWindow ? 'Dawn Bird Flock · Lake Zurich' : 'Dusk Bird Flock · Kilchberg Sky'),
+            sub: isAutumnMigration
+              ? `${slot.birds} migrating geese gliding high across the autumn Lake Zurich sky`
+              : `${slot.birds} birds gliding in loose V-formation`,
             specs: [
               ['Formation', 'V-Formation Echelon'],
               ['Flock Size', `${slot.birds} Birds`],
-              ['Window', isDawnWindow ? 'Dawn Flight (05:30–08:00)' : 'Dusk Roost Flight (18:00–20:30)'],
+              ['Window', isAutumnMigration ? 'Oct–Nov Autumn Migration' : (isDawnWindow ? 'Dawn Flight (05:30–08:00)' : 'Dusk Roost Flight (18:00–20:30)')],
               ['Airspace', 'Kilchberg / Lake Zurich'],
             ],
           });
@@ -1894,12 +2086,14 @@ export function createWildlifePlugin() {
       natureTelemetry.swans = counts.swans;
       natureTelemetry.ducks = counts.ducks;
       natureTelemetry.ducklings = counts.ducklings;
+      natureTelemetry.tuftedDucks = counts.tuftedDucks;
       natureTelemetry.grebes = counts.grebes;
       natureTelemetry.coots = counts.coots;
       natureTelemetry.cormorants = counts.cormorants;
       natureTelemetry.fishJumps = counts.fishJumps;
       natureTelemetry.boatGulls = counts.boatGulls;
       natureTelemetry.buzzards = counts.buzzards;
+      natureTelemetry.winterCrows = counts.winterCrows;
       natureTelemetry.swifts = counts.swifts;
       natureTelemetry.murmuration = counts.murmuration;
       natureTelemetry.birdFlocks = counts.birdFlocks;
@@ -1961,10 +2155,13 @@ export function createWildlifePlugin() {
         );
       }
 
-      // Stockengut farm Rhätisches Grauvieh cowbells
-      sigs.push(
-        { channel: 'cattle', u: 0.525, v: 0.178, weight: ctx.isSunset ? 0.55 : 0.75, offscreenRange: 0.24, sumMode: 'max' },
-      );
+      // Stockengut farm Swiss Braunvieh cowbells (May–Oct outdoor pasture ONLY; silent in Winter/Snow!)
+      const snowCovAud = (weather && Number.isFinite(weather.snowCover)) ? weather.snowCover : 0;
+      if (season !== 'winter' && condition !== 'snow' && snowCovAud < 0.15) {
+        sigs.push(
+          { channel: 'cattle', u: 0.525, v: 0.178, weight: ctx.isSunset ? 0.55 : 0.75, offscreenRange: 0.24, sumMode: 'max' },
+        );
+      }
 
       return sigs;
     },
