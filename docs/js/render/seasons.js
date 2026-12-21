@@ -1179,20 +1179,24 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
             outB += (tb - outB) * mix;
             modified = true;
           }
-          // Spring Löwenzahn (dandelion/cowslip) wildflower clusters strictly on SURF_MEADOW open pastures (never on snow!)
+          // Spring Löwenzahn (dandelion/cowslip) wildflower speckles strictly on SURF_MEADOW open pastures (never on snow!)
           if (cls === SURF_MEADOW && dandelionAmt > 0.06 && (!hasSnow || cov < 0.12) && lumaRef > 0.50) {
-            const meadowPatch = nMacro * 0.45 + nMeso * 0.55;
-            const bloomDot = nFine;
-            if (meadowPatch > 0.44 && bloomDot > 0.68) {
-              const dotRamp = (bloomDot - 0.68) * 5.2 * Math.min(1, (meadowPatch - 0.44) * 4.5);
-              const dotAlpha = fineDither ? (dotRamp > bayer ? 1 : 0) : clamp01(dotRamp * 0.72);
-              if (dotAlpha > 0) {
-                const isBright = bloomDot > 0.82;
-                const dScale = Math.min(1.08, 0.80 + lumaRef * 0.24);
-                const dr = (isBright ? 252 : 238) * dScale * modeMulR;
-                const dg = (isBright ? 226 : 196) * dScale * modeMulG;
-                const db = (isBright ? 56 : 36) * dScale * modeMulB;
-                const dMix = dandelionAmt * dotAlpha * (isNight ? 0.35 : (isSunset ? 0.68 : 0.78));
+            const meadowPatch = nMacro * 0.48 + nMeso * 0.52;
+            if (meadowPatch > 0.50) {
+              const patchStrength = Math.min(1, (meadowPatch - 0.50) * 5.0);
+              // Crisp 1-2px world-coordinate speckled flower hash so green grass shows cleanly between blossoms
+              const cellH = hash2i(wxWorld >> 1, wyWorld >> 1, 0x6b2f);
+              const subH = hash2i(wxWorld, wyWorld, 0x91d3) & 0xff;
+              const isCluster = (cellH & 0xff) > 206;
+              const isSpeck = isCluster && (fineDither ? (subH > 118) : true);
+              if (isSpeck) {
+                const isBright = (cellH & 0x300) === 0;
+                const dScale = Math.min(1.05, 0.80 + lumaRef * 0.22);
+                const dr = (isBright ? 250 : 234) * dScale * modeMulR;
+                const dg = (isBright ? 220 : 194) * dScale * modeMulG;
+                const db = (isBright ? 58 : 40) * dScale * modeMulB;
+                const ovScale = fineDither ? 1.0 : 0.45;
+                const dMix = dandelionAmt * patchStrength * ovScale * (isNight ? 0.22 : (isSunset ? 0.42 : 0.52));
                 outR += (dr - outR) * dMix;
                 outG += (dg - outG) * dMix;
                 outB += (db - outB) * dMix;
@@ -1360,11 +1364,16 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               } else if (nMacro > 0.66 && appleAmt > 0.08) {
                 waveStrength = appleAmt;
                 bType = 2;
-              } else if (forsythiaAmt > 0.08 && nMacro >= 0.44 && nMacro <= 0.60 && nCrown < 0.32 && lumaRef > 0.56) {
-                // Subtle golden Swiss forsythia garden shrub accents on sunlit bushes
-                const forsField = (1 - nCrown) * 0.45 + nFine * 0.55;
-                if (forsField > 0.68) {
-                  waveStrength = forsythiaAmt * 0.92;
+              } else if (forsythiaAmt > 0.08 && nMacro >= 0.49 && nMacro <= 0.55 && nCrown < 0.20 && lumaRef > 0.62) {
+                // Subtle speckled golden Swiss forsythia accents on sunlit garden-shrub edges (never blotching tall crowns)
+                const isShrubEdge = !!(om && (
+                  (dx > 0 && om[oRow + dx - 1] === 0)
+                  || (dx + 1 < dw && om[oRow + dx + 1] === 0)
+                  || (dy + 1 < dh && om[oRow + dw + dx] === 0)
+                ));
+                const fHash = hash2i(wxWorld >> 1, wyWorld >> 1, 0x3a91) & 0xff;
+                if (isShrubEdge && fHash > 168) {
+                  waveStrength = forsythiaAmt * 0.58;
                   bType = 3;
                 }
               } else if (cherryAmt > 0.08) {
@@ -1373,7 +1382,7 @@ export function shadeSeasonalPixels(data, w, h, normSeason, cov, mode, u0, v0, u
               }
               const thresh = bType === 3 ? 0.0 : (0.68 - waveStrength * 0.09);
               if (waveStrength > 0.08 && (bType === 3 || blossomField > thresh)) {
-                const rimRamp = bType === 3 ? ((nFine - 0.52) * 8.0) : ((blossomField - thresh) * 14.0);
+                const rimRamp = bType === 3 ? 1.0 : ((blossomField - thresh) * 14.0);
                 const rimAlpha = fineDither ? (rimRamp > bayer ? 1 : 0) : clamp01(rimRamp);
                 if (rimAlpha > 0) {
                   const petalVal = lumaRef + (nFine - 0.5) * 0.26;
