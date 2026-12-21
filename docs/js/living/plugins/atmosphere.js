@@ -21,15 +21,15 @@
  * Counts reported under livingCounts (vineyardWorkers, fireflies, laundryLines), NEVER simStats.pedestrians.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=18.5';
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=18.5';
+import { hashCoords } from '../../sim/rng.js?v=19.0';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=19.0';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
   drawWaterRipples,
-} from '../draw.js?v=18.5';
+} from '../draw.js?v=19.0';
 
 function hash01(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -464,8 +464,9 @@ export function createAtmospherePlugin() {
         draw(targetCtx) {
           targetCtx.save();
 
-          // 4a. Nighttime Streetlamp Glows + Orbiting Moths along 3 main arteries
-          if (isNight && animData && Array.isArray(animData.roads)) {
+          // 4a. Nighttime Streetlamp Orbiting Moths along 3 main arteries (fair dry mild nights only)
+          const showMoths = isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
+          if (showMoths && animData && Array.isArray(animData.roads)) {
             if (!cachedLampRoads || cachedLampRoadsSrc !== animData) {
               cachedLampRoadsSrc = animData;
               cachedLampRoads = animData.roads.filter(
@@ -508,8 +509,9 @@ export function createAtmospherePlugin() {
             }
           }
 
-          // 4b. Harbor Navigation Beacons (Bendlikon & Seebad)
-          if (isNight || isSunset) {
+          // 4b. Harbor Navigation Beacons (Bendlikon & Seebad — active at dusk, night & dense Hochnebel fog)
+          const isFogBeacon = weatherActive && wCond === 'fog';
+          if (isNight || isSunset || isFogBeacon) {
             const bpBeacon = (vig.bendlikon_pier && vig.bendlikon_pier.beacon) || [0.58700, 0.57838];
             const sbBeacon = (vig.seebad_kilchberg && vig.seebad_kilchberg.beacon) || [0.42221, 0.72359];
             const piers = [
@@ -522,16 +524,16 @@ export function createAtmospherePlugin() {
               const sy = ctx.toY(p.v);
               if (!ctx.inView(sx, sy, 32)) continue;
               const blink = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(tSec * p.freq), 2.5);
-              const r = Math.max(3.5, 5.5 * s);
-              blitGlow(targetCtx, sx, sy, r * 2.0, p.glow, (isNight ? 0.52 : 0.28) * blink);
-              targetCtx.globalAlpha = (isNight ? 0.98 : 0.68) * blink;
+              const r = Math.max(3.5, (isFogBeacon && !isNight ? 6.8 : 5.5) * s);
+              blitGlow(targetCtx, sx, sy, r * 2.0, p.glow, (isNight ? 0.52 : (isSunset ? 0.30 : 0.24)) * blink);
+              targetCtx.globalAlpha = (isNight ? 0.98 : (isSunset ? 0.68 : 0.60)) * blink;
               targetCtx.fillStyle = p.col;
               const dot = Math.max(2, Math.round(2.2 * s));
               targetCtx.fillRect(Math.round(sx - dot * 0.5), Math.round(sy - dot * 0.5), dot, dot);
-              if (isNight) {
+              if (isNight || isFogBeacon) {
                 for (let k = 1; k <= 4; k++) {
                   const waveX = Math.sin(tSec * 3.1 + k * 1.7) * 1.4 * s;
-                  targetCtx.globalAlpha = (0.38 - k * 0.07) * blink;
+                  targetCtx.globalAlpha = (0.38 - k * 0.07) * blink * (isNight ? 1.0 : 0.55);
                   targetCtx.fillRect(Math.round(sx + waveX - dot * 0.5), Math.round(sy + k * 2.8 * s), dot, Math.max(1, Math.round(1.2 * s)));
                 }
               }

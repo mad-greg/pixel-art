@@ -5,7 +5,7 @@
  * bus ground contact shadow & tinted ZVV glazing.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=18.5';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=19.0';
 
 const spriteCache = {};
 
@@ -526,14 +526,38 @@ export function draw3DCar(targetCtx, cam, pos, colorIdx, wScale, mode, tSec = 0,
   const zBelt = isCamper ? 4.7 : (isEmergency ? 4.8 : (isVan ? 5.0 : (isEstate ? 4.3 : (isHatch ? 4.2 : 4.4))));
   const zRoof = isLindtVan ? 9.4 : (isEmergency ? 8.8 : (isCamper ? 8.4 : (isVan ? 9.2 : (isHatch ? 7.1 : 7.2))));
 
-  const shOff = [2.6 * b.s, 2.0 * b.s];
-  const shPts = [
-    b.proj(hl + 1.2, -hw - 0.8, 0),
-    b.proj(hl + 1.2, hw + 0.8, 0),
-    b.proj(-hl - 1.2, hw + 0.8, 0),
-    b.proj(-hl - 1.2, -hw - 0.8, 0),
-  ].map(([x, y]) => [x + shOff[0], y + shOff[1]]);
-  fillPoly(targetCtx, shPts, isNight ? 'rgba(6,10,20,0.62)' : 'rgba(20,26,34,0.44)');
+  const isOvercast = !!(signals && signals.overcast);
+  const wetness = (signals && Number.isFinite(signals.wetness)) ? signals.wetness : 0;
+
+  // Pass (b) Directional solar cast shadow (fair day/sunset only)
+  if (!isNight && !isOvercast) {
+    const shX = 2.5 * b.s;
+    const shY = 1.9 * b.s;
+    const p0 = b.proj(hl + 1.0, -hw - 0.6, 0);
+    const p1 = b.proj(hl + 1.0, hw + 0.6, 0);
+    const p2 = b.proj(-hl - 1.0, hw + 0.6, 0);
+    const p3 = b.proj(-hl - 1.0, -hw - 0.6, 0);
+    fillPoly(targetCtx, [
+      [p0[0] + shX, p0[1] + shY],
+      [p1[0] + shX, p1[1] + shY],
+      [p2[0] + shX, p2[1] + shY],
+      [p3[0] + shX, p3[1] + shY],
+    ], isSunset ? 'rgba(16, 18, 30, 0.24)' : 'rgba(18, 24, 34, 0.34)');
+  }
+  // Pass (a) Tight chassis/tire ambient-occlusion contact shadow directly underneath
+  {
+    const cOff = 0.38 * b.s;
+    const c0 = b.proj(hl + 0.25, -hw - 0.15, 0);
+    const c1 = b.proj(hl + 0.25, hw + 0.15, 0);
+    const c2 = b.proj(-hl - 0.25, hw + 0.15, 0);
+    const c3 = b.proj(-hl - 0.25, -hw - 0.15, 0);
+    fillPoly(targetCtx, [
+      [c0[0] + cOff, c0[1] + cOff],
+      [c1[0] + cOff, c1[1] + cOff],
+      [c2[0] + cOff, c2[1] + cOff],
+      [c3[0] + cOff, c3[1] + cOff],
+    ], isNight ? 'rgba(6, 10, 18, 0.60)' : 'rgba(12, 16, 24, 0.52)');
+  }
 
   const sideSign = b.ry >= 0 ? 1 : -1;
   const frontVis = b.ty >= 0;
@@ -614,6 +638,14 @@ export function draw3DCar(targetCtx, cam, pos, colorIdx, wScale, mode, tSec = 0,
       b.proj(hl * 0.56, hw * 0.84, zRoof),
       b.proj(hl * 0.56, -hw * 0.84, zRoof),
     ], isNight ? '#48688c' : '#35506b', outlineCol, lw * 0.7);
+    if (!isNight && b.s >= 0.65) {
+      fillPoly(targetCtx, [
+        b.proj(hl * 0.86, -hw * 0.68, zBelt + 0.55),
+        b.proj(hl * 0.86, -hw * 0.14, zBelt + 0.55),
+        b.proj(hl * 0.60, -hw * 0.14, zRoof - 0.45),
+        b.proj(hl * 0.60, -hw * 0.64, zRoof - 0.45),
+      ], isSunset ? 'rgba(255,226,188,0.34)' : 'rgba(216,238,255,0.36)');
+    }
 
     const roofHex = isEmergency
       ? (isAmbulance ? '#f8fafc' : '#e02620')
@@ -624,6 +656,16 @@ export function draw3DCar(targetCtx, cam, pos, colorIdx, wScale, mode, tSec = 0,
       b.proj(hl * 0.56, hw, zRoof),
       b.proj(-hl, hw, zRoof),
     ], shadeHex(roofHex, 1.08, mode), outlineCol, lw * 0.8);
+    if (!isNight && !isOvercast && b.s >= 0.65) {
+      const vr0 = b.proj(-hl * 0.94, -hw * 0.94, zRoof);
+      const vr1 = b.proj(hl * 0.52, -hw * 0.94, zRoof);
+      targetCtx.strokeStyle = isSunset ? 'rgba(255, 222, 172, 0.40)' : 'rgba(255, 255, 255, 0.42)';
+      targetCtx.lineWidth = Math.max(0.75, 0.85 * b.s);
+      targetCtx.beginPath();
+      targetCtx.moveTo(vr0[0], vr0[1]);
+      targetCtx.lineTo(vr1[0], vr1[1]);
+      targetCtx.stroke();
+    }
 
     if (isLindtVan) {
       fillPoly(targetCtx, [
@@ -720,6 +762,17 @@ export function draw3DCar(targetCtx, cam, pos, colorIdx, wScale, mode, tSec = 0,
       b.proj(frontRoofL, hw * 0.78, zRoof),
       b.proj(rearRoofL, hw * 0.78, zRoof),
     ], shadeHex(baseHex, 1.15, mode), outlineCol, lw * 0.8);
+    // Crisp 1px sunlit roof-rail specular bevel highlight along upper-left sun-facing edge
+    if (!isNight && !isOvercast && b.s >= 0.65) {
+      const rr0 = b.proj(rearRoofL, -hw * 0.76, zRoof);
+      const rr1 = b.proj(frontRoofL, -hw * 0.76, zRoof);
+      targetCtx.strokeStyle = isSunset ? 'rgba(255, 222, 172, 0.40)' : 'rgba(255, 255, 255, 0.42)';
+      targetCtx.lineWidth = Math.max(0.75, 0.85 * b.s);
+      targetCtx.beginPath();
+      targetCtx.moveTo(rr0[0], rr0[1]);
+      targetCtx.lineTo(rr1[0], rr1[1]);
+      targetCtx.stroke();
+    }
 
     if (isEstate) {
       targetCtx.strokeStyle = shadeHex('#d4dce6', 1.0, mode);
@@ -759,9 +812,9 @@ export function draw3DCar(targetCtx, cam, pos, colorIdx, wScale, mode, tSec = 0,
   const tl2 = b.proj(-hl - 0.3, hw * 0.62, zBot + 1.8);
   const rDot = Math.max(1.2, 1.6 * b.s);
 
-  if (isNight || isSunset) {
-    const coneLen = hl + (10 + 14 * dim);
-    const coneAlpha = (isNight ? 0.22 : 0.11) * dim;
+  if (isNight || isSunset || wetness > 0.45) {
+    const coneLen = hl + (10 + 14 * dim) * (isNight || isSunset ? 1.0 : 0.62);
+    const coneAlpha = (isNight ? 0.22 : (isSunset ? 0.11 : 0.075)) * dim;
     const coneCol = isNight
       ? `rgba(255,244,186,${coneAlpha.toFixed(3)})`
       : `rgba(255,236,178,${coneAlpha.toFixed(3)})`;
@@ -809,6 +862,16 @@ export function draw3DCar(targetCtx, cam, pos, colorIdx, wScale, mode, tSec = 0,
     }
   }
 
+  // Subtle wet-weather rear-tire mist spray droplets when cruising on rain-soaked asphalt
+  if (wetness > 0.35 && !braking && !(signals && signals.isDwelling) && b.s >= 0.85) {
+    const spAge = (((tSec * 3.2 + colorIdx * 0.41) % 1) + 1) % 1;
+    const spPt = b.proj(-hl * 0.75 - spAge * 4.2, sideSign * (hw + 0.22), 0.5 + spAge * 1.4);
+    const spSz = Math.max(1, Math.round((0.95 + spAge * 0.8) * b.s));
+    const spAlpha = (1 - spAge) * wetness * (isNight ? 0.20 : 0.28);
+    targetCtx.fillStyle = `rgba(206, 226, 244, ${spAlpha.toFixed(3)})`;
+    targetCtx.fillRect(Math.round(spPt[0]), Math.round(spPt[1]), spSz, spSz);
+  }
+
   // Subtle deterministic dusk/night exhaust wisp on cruising combustion vehicles
   if ((isNight || isSunset) && !braking && b.s >= 0.8 && (colorIdx % 3 !== 0)) {
     const exAge = (((tSec * 1.4 + colorIdx * 0.37) % 1) + 1) % 1;
@@ -848,13 +911,36 @@ function drawBusSection(targetCtx, b, hl, hw, mode, tSec, opts) {
   const zWinTop = 10.6;
   const zRoof = 12.2;
 
-  const shOff = [3.6 * b.s, 2.8 * b.s];
-  fillPoly(targetCtx, [
-    b.proj(hl + 1.2, -hw - 1.0, 0),
-    b.proj(hl + 1.2, hw + 1.0, 0),
-    b.proj(-hl - 1.2, hw + 1.0, 0),
-    b.proj(-hl - 1.2, -hw - 1.0, 0),
-  ].map(([x, y]) => [x + shOff[0], y + shOff[1]]), isNight ? 'rgba(6,10,20,0.65)' : 'rgba(8,12,18,0.58)');
+  const isOvercast = !!opts.overcast;
+  const wetness = Number.isFinite(opts.wetness) ? opts.wetness : 0;
+
+  if (!isNight && !isOvercast) {
+    const shX = 3.5 * b.s;
+    const shY = 2.7 * b.s;
+    const p0 = b.proj(hl + 1.0, -hw - 0.8, 0);
+    const p1 = b.proj(hl + 1.0, hw + 0.8, 0);
+    const p2 = b.proj(-hl - 1.0, hw + 0.8, 0);
+    const p3 = b.proj(-hl - 1.0, -hw - 0.8, 0);
+    fillPoly(targetCtx, [
+      [p0[0] + shX, p0[1] + shY],
+      [p1[0] + shX, p1[1] + shY],
+      [p2[0] + shX, p2[1] + shY],
+      [p3[0] + shX, p3[1] + shY],
+    ], isSunset ? 'rgba(14, 16, 28, 0.26)' : 'rgba(12, 18, 28, 0.38)');
+  }
+  {
+    const cOff = 0.42 * b.s;
+    const c0 = b.proj(hl + 0.35, -hw - 0.22, 0);
+    const c1 = b.proj(hl + 0.35, hw + 0.22, 0);
+    const c2 = b.proj(-hl - 0.35, hw + 0.22, 0);
+    const c3 = b.proj(-hl - 0.35, -hw - 0.22, 0);
+    fillPoly(targetCtx, [
+      [c0[0] + cOff, c0[1] + cOff],
+      [c1[0] + cOff, c1[1] + cOff],
+      [c2[0] + cOff, c2[1] + cOff],
+      [c3[0] + cOff, c3[1] + cOff],
+    ], isNight ? 'rgba(6, 10, 20, 0.64)' : 'rgba(10, 14, 22, 0.54)');
+  }
 
   const sideSign = b.ry >= 0 ? 1 : -1;
   const frontVis = b.ty >= 0;
@@ -983,6 +1069,14 @@ function drawBusSection(targetCtx, b, hl, hw, mode, tSec, opts) {
       b.proj(hl + 0.06, hw * 0.85, zWinTop - 0.1),
       b.proj(hl + 0.06, -hw * 0.85, zWinTop - 0.1),
     ], isNight ? '#58789c' : '#1a3048');
+    if (!isNight && b.s >= 0.65) {
+      fillPoly(targetCtx, [
+        b.proj(hl + 0.08, -hw * 0.72, zWinBot + 0.2),
+        b.proj(hl + 0.08, -hw * 0.22, zWinBot + 0.2),
+        b.proj(hl + 0.08, -hw * 0.08, zWinTop - 0.4),
+        b.proj(hl + 0.08, -hw * 0.58, zWinTop - 0.4),
+      ], isSunset ? 'rgba(255, 224, 180, 0.28)' : 'rgba(208, 236, 255, 0.30)');
+    }
     fillPoly(targetCtx, [
       b.proj(hl + 0.10, -hw * 0.62, zWinTop + 0.1),
       b.proj(hl + 0.10, hw * 0.62, zWinTop + 0.1),
@@ -1003,6 +1097,24 @@ function drawBusSection(targetCtx, b, hl, hw, mode, tSec, opts) {
     b.proj(hl, hw, zRoof),
     b.proj(-hl, hw, zRoof),
   ], shadeHex('#ffffff', 1.05, mode), outlineCol, lw);
+  if (!isNight && !isOvercast && b.s >= 0.65) {
+    const br0 = b.proj(-hl * 0.96, -hw * 0.95, zRoof);
+    const br1 = b.proj(hl * 0.96, -hw * 0.95, zRoof);
+    targetCtx.strokeStyle = isSunset ? 'rgba(255, 222, 172, 0.40)' : 'rgba(255, 255, 255, 0.44)';
+    targetCtx.lineWidth = Math.max(0.8, 0.9 * b.s);
+    targetCtx.beginPath();
+    targetCtx.moveTo(br0[0], br0[1]);
+    targetCtx.lineTo(br1[0], br1[1]);
+    targetCtx.stroke();
+  }
+  if (wetness > 0.35 && !isDwelling && speedRatio > 0.25 && isRear && b.s >= 0.8) {
+    const spAge = (((tSec * 3.0 + hl * 0.17) % 1) + 1) % 1;
+    const spPt = b.proj(-hl * 0.62 - spAge * 5.0, sideSign * (hw + 0.25), 0.6 + spAge * 1.6);
+    const spSz = Math.max(1, Math.round((1.1 + spAge * 0.9) * b.s));
+    const spA = (1 - spAge) * wetness * (isNight ? 0.20 : 0.28);
+    targetCtx.fillStyle = `rgba(206, 226, 244, ${spA.toFixed(3)})`;
+    targetCtx.fillRect(Math.round(spPt[0]), Math.round(spPt[1]), spSz, spSz);
+  }
 
   if (opts.hasAcPod !== false) {
     const acHalf = Math.min(7.0, hl * 0.36);
@@ -1111,6 +1223,8 @@ export function draw3DBus(targetCtx, cam, pos, wScale, mode, tSec = 0, speedRati
     braking: !!(signals && signals.braking),
     blinker: (signals && signals.blinker) || (isDwelling ? 'hazard' : 'none'),
     headlightDim: (signals && typeof signals.headlightDim === 'number') ? signals.headlightDim : 1.0,
+    overcast: !!(signals && signals.overcast),
+    wetness: (signals && Number.isFinite(signals.wetness)) ? signals.wetness : 0,
     wheelPositions: [-12.5, 12.5],
     hasAcPod: true,
   });
@@ -1163,14 +1277,19 @@ export function draw3DArticulatedBus(targetCtx, cam, pRear, pMidRear, pMidFront,
   const sigBlinker = (signals && signals.blinker) || (isDwelling ? 'hazard' : 'none');
   const sigDim = (signals && typeof signals.headlightDim === 'number') ? signals.headlightDim : 1.0;
 
+  const sigOvercast = !!(signals && signals.overcast);
+  const sigWet = (signals && Number.isFinite(signals.wetness)) ? signals.wetness : 0;
+
   const frontOpts = {
     isFront: true, isRear: false, routeNum: '161', speedRatio, isDwelling,
     braking: sigBraking, blinker: sigBlinker, headlightDim: sigDim,
+    overcast: sigOvercast, wetness: sigWet,
     wheelPositions: [-11.0, 11.5], hasAcPod: true,
   };
   const rearOpts = {
     isFront: false, isRear: true, routeNum: '161', speedRatio, isDwelling,
     braking: sigBraking, blinker: sigBlinker, headlightDim: sigDim,
+    overcast: sigOvercast, wetness: sigWet,
     wheelPositions: [-4.5], hasAcPod: true,
   };
 
@@ -1208,13 +1327,33 @@ export function draw3DTrainUnit(targetCtx, cam, pRear, pFront, kind, variant, wS
   const outlineCol = isNight ? 'rgba(10,16,28,0.90)' : 'rgba(24,28,36,0.82)';
   const lw = Math.max(0.8, Math.min(1.6, b.s * 0.55));
 
-  const shOff = [5.4 * b.s, 4.0 * b.s];
-  fillPoly(targetCtx, [
-    b.proj(hl + 1.5, -hw - 1.2, 0),
-    b.proj(hl + 1.5, hw + 1.2, 0),
-    b.proj(-hl - 1.5, hw + 1.2, 0),
-    b.proj(-hl - 1.5, -hw - 1.2, 0),
-  ].map(([x, y]) => [x + shOff[0], y + shOff[1]]), isNight ? 'rgba(6,10,20,0.68)' : 'rgba(20,24,32,0.48)');
+  if (!isNight) {
+    const shX = 5.0 * b.s;
+    const shY = 3.6 * b.s;
+    const p0 = b.proj(hl + 1.2, -hw - 1.0, 0);
+    const p1 = b.proj(hl + 1.2, hw + 1.0, 0);
+    const p2 = b.proj(-hl - 1.2, hw + 1.0, 0);
+    const p3 = b.proj(-hl - 1.2, -hw - 1.0, 0);
+    fillPoly(targetCtx, [
+      [p0[0] + shX, p0[1] + shY],
+      [p1[0] + shX, p1[1] + shY],
+      [p2[0] + shX, p2[1] + shY],
+      [p3[0] + shX, p3[1] + shY],
+    ], isSunset ? 'rgba(14, 16, 28, 0.28)' : 'rgba(18, 24, 34, 0.36)');
+  }
+  {
+    const cOff = 0.45 * b.s;
+    const c0 = b.proj(hl + 0.4, -hw - 0.25, 0);
+    const c1 = b.proj(hl + 0.4, hw + 0.25, 0);
+    const c2 = b.proj(-hl - 0.4, hw + 0.25, 0);
+    const c3 = b.proj(-hl - 0.4, -hw - 0.25, 0);
+    fillPoly(targetCtx, [
+      [c0[0] + cOff, c0[1] + cOff],
+      [c1[0] + cOff, c1[1] + cOff],
+      [c2[0] + cOff, c2[1] + cOff],
+      [c3[0] + cOff, c3[1] + cOff],
+    ], isNight ? 'rgba(6, 10, 20, 0.68)' : 'rgba(10, 14, 22, 0.56)');
+  }
 
   if (nextRear && nextFront) {
     const myMidWy = (pRear.wy + pFront.wy) * 0.5;

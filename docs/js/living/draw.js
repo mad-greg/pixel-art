@@ -140,6 +140,8 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   if (x < -pad || x > canvasW + pad || y < -pad || y > canvasH + pad) return;
 
   const isNight = !!opts.isNight;
+  const isSunset = !!opts.isSunset;
+  const overcast = !!opts.overcast;
   const coatCol = opts.coatCol || '#2b6cb0';
   const pantsCol = opts.pantsCol || '#243040';
   const hairCol = opts.hairCol || '#3a3430';
@@ -162,11 +164,25 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   const bounce = Math.round(Math.abs(sinP) * (isJogger ? 0.55 : 0.25) * p);
   const armSwing = Math.round(-sinP * (isJogger ? 0.95 : 0.65) * p);
 
-  // Crisp isometric ground shadow ellipse
-  ctx.fillStyle = isNight ? 'rgba(6,10,20,0.48)' : 'rgba(18,24,32,0.28)';
-  ctx.beginPath();
-  ctx.ellipse(rx, ry + 0.4 * p, Math.max(1.5, 1.7 * p), Math.max(0.8, 0.75 * p), 0, 0, Math.PI * 2);
-  ctx.fill();
+  // 2-tier grounded walker shadow: directional cast shadow (fair day/sunset) + tight pixel-snapped foot contact core
+  if (!isNight && !overcast) {
+    ctx.fillStyle = isSunset ? 'rgba(18, 20, 32, 0.22)' : 'rgba(18, 24, 34, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(
+      rx + Math.round(0.65 * p),
+      ry + Math.round(0.45 * p),
+      Math.max(1.5, 1.85 * p),
+      Math.max(0.75, 0.72 * p),
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+  }
+  const coreW = Math.max(2, Math.round(2.4 * p));
+  const coreH = Math.max(1, Math.round(0.95 * p));
+  ctx.fillStyle = isNight ? 'rgba(6, 10, 20, 0.54)' : 'rgba(14, 18, 26, 0.48)';
+  ctx.fillRect(rx - Math.round(coreW * 0.5), ry - Math.floor(coreH * 0.35), coreW, coreH);
 
   // Legs (alternating stride)
   ctx.fillStyle = pantsCol;
@@ -251,10 +267,16 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
     ctx.ellipse(ux, uy, Math.max(2.2, 2.6 * p), Math.max(1.2, 1.35 * p), 0, Math.PI, 0);
     ctx.closePath();
     ctx.fill();
-    if (p >= 1.1) {
-      ctx.fillStyle = 'rgba(255,255,255,0.28)';
-      ctx.fillRect(Math.round(ux - 1.1 * p), Math.round(uy - 1.0 * p), Math.max(1, Math.round(1.2 * p)), Math.max(1, Math.round(0.5 * p)));
+    if (p >= 1.0) {
+      ctx.fillStyle = isSunset ? 'rgba(255, 226, 178, 0.38)' : 'rgba(255, 255, 255, 0.34)';
+      ctx.fillRect(Math.round(ux - 1.15 * p), Math.round(uy - 1.05 * p), Math.max(1, Math.round(1.3 * p)), Math.max(1, Math.round(0.5 * p)));
+      ctx.fillRect(Math.round(ux), Math.round(uy - 1.45 * p), 1, 1);
     }
+  } else if (!isNight && !overcast && p >= 1.0) {
+    // Crisp 1px sunlit crown/hat/shoulder specular glint pixel in Day & Sunset
+    ctx.fillStyle = isSunset ? 'rgba(255, 224, 172, 0.42)' : 'rgba(255, 255, 255, 0.36)';
+    const crownY = hatCol ? (headY - Math.round(1.05 * p)) : (headY - Math.round(0.5 * p));
+    ctx.fillRect(rx - Math.round(0.65 * p) + headTurn, crownY, 1, 1);
   }
 }
 

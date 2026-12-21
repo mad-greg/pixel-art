@@ -14,8 +14,8 @@
  *  - Diurnal density curve (night < sunset < day) & zoom-independent simStats telemetry
  */
 
-import { createRng, hashString } from './rng.js?v=18.5';
-import { metersToUv, uvToMeters } from './spatial.js?v=18.5';
+import { createRng, hashString } from './rng.js?v=19.0';
+import { metersToUv, uvToMeters } from './spatial.js?v=19.0';
 import {
   evalBusScheduleState,
   evalShipState,
@@ -23,9 +23,9 @@ import {
   formatRoadName,
   getDiurnalProfile,
   samplePathAt,
-} from './schedule.js?v=18.5';
-import { shadeHex } from '../render/vehicles.js?v=18.5';
-import { drawMiniPersonV2 } from '../living/draw.js?v=18.5';
+} from './schedule.js?v=19.0';
+import { shadeHex } from '../render/vehicles.js?v=19.0';
+import { drawMiniPersonV2 } from '../living/draw.js?v=19.0';
 
 export const PED_FIXED_DT = 0.05;
 const MAX_SIM_TIME = 1e9;
@@ -137,6 +137,8 @@ export function drawPedestrianEntity(targetCtx, cam, item, wScale, mode, tSec = 
 function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
   const { scale, offsetX, offsetY, width: canvasW, height: canvasH } = cam;
   const isNight = mode === 'night';
+  const isSunset = mode === 'sunset';
+  const overcast = !!(item.overcast || item.umbrellaCol);
   const sBase = scale * wScale * (item.role === 'schoolkid' ? 0.82 : 0.92);
   const sx = offsetX + item.pos.wx * scale;
   const sy = offsetY + item.pos.wy * scale;
@@ -184,6 +186,8 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
     pantsCol: pants,
     hairCol: item.hairCol,
     isNight,
+    isSunset,
+    overcast,
     phase: isChatting ? (tSec * 2.2 + (idHash % 7)) : item.stridePhase,
     bagCol,
     hatCol,
@@ -221,6 +225,8 @@ function drawPedestrianEntityInner(targetCtx, cam, item, wScale, mode, tSec) {
       pantsCol: pants,
       hairCol: item.partnerHair || item.hairCol,
       isNight,
+      isSunset,
+      overcast,
       phase: isChatting ? (tSec * 2.2 + (idHash % 7) + 1.1) : (item.stridePhase + 0.35),
       bagCol: item.role === 'schoolkid' ? SCHOOL_BAGS[(idHash + 2) % SCHOOL_BAGS.length] : null,
       scarfCol: (idHash % 3 === 0) ? shadeHex('#f59e0b', 1.0, mode) : null,

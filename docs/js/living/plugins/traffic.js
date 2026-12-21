@@ -11,8 +11,8 @@
  *   - Cyclists & fallback crosswalk walkers: 2.0
  */
 
-import { createTrafficSim } from '../../sim/traffic.js?v=18.5';
-import { formatRoadName } from '../../sim/schedule.js?v=18.5';
+import { createTrafficSim } from '../../sim/traffic.js?v=19.0';
+import { formatRoadName } from '../../sim/schedule.js?v=19.0';
 import {
   draw3DArticulatedBus,
   draw3DBus,
@@ -21,8 +21,8 @@ import {
   fillPoly,
   makeScreenIsoBasis,
   shadeHex,
-} from '../../render/vehicles.js?v=18.5';
-import { drawMiniPerson } from '../draw.js?v=18.5';
+} from '../../render/vehicles.js?v=19.0';
+import { drawMiniPerson } from '../draw.js?v=19.0';
 
 const CW_COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20'];
 const CW_HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
@@ -64,16 +64,35 @@ function draw3DTruck(targetCtx, cam, pos, colorIdx, wScale, mode, _tSec = 0, sig
   const outlineCol = isNight ? 'rgba(10,16,28,0.88)' : 'rgba(26,30,38,0.74)';
   const lw = Math.max(0.7, Math.min(1.4, s * 0.45));
 
-  // 1. Soft ground shadow
-  const shOffX = 3.2 * s;
-  const shOffY = 2.4 * s;
-  const shPts = [
-    proj(hl + 1.4, -hw - 0.9, 0),
-    proj(hl + 1.4, hw + 0.9, 0),
-    proj(-hl - 1.4, hw + 0.9, 0),
-    proj(-hl - 1.4, -hw - 0.9, 0),
-  ].map(([x, y]) => [x + shOffX, y + shOffY]);
-  fillPoly(targetCtx, shPts, isNight ? 'rgba(6,10,20,0.62)' : 'rgba(18,24,34,0.42)');
+  // 1. 2-tier grounded truck shadow: solar cast shadow (fair day/sunset) + tight chassis/tire contact AO
+  const isOvercast = !!(signals && signals.overcast);
+  if (!isNight && !isOvercast) {
+    const shOffX = 3.1 * s;
+    const shOffY = 2.3 * s;
+    const p0 = proj(hl + 1.2, -hw - 0.8, 0);
+    const p1 = proj(hl + 1.2, hw + 0.8, 0);
+    const p2 = proj(-hl - 1.2, hw + 0.8, 0);
+    const p3 = proj(-hl - 1.2, -hw - 0.8, 0);
+    fillPoly(targetCtx, [
+      [p0[0] + shOffX, p0[1] + shOffY],
+      [p1[0] + shOffX, p1[1] + shOffY],
+      [p2[0] + shOffX, p2[1] + shOffY],
+      [p3[0] + shOffX, p3[1] + shOffY],
+    ], isSunset ? 'rgba(14, 18, 30, 0.24)' : 'rgba(18, 24, 34, 0.34)');
+  }
+  {
+    const cOff = 0.4 * s;
+    const c0 = proj(hl + 0.3, -hw - 0.2, 0);
+    const c1 = proj(hl + 0.3, hw + 0.2, 0);
+    const c2 = proj(-hl - 0.3, hw + 0.2, 0);
+    const c3 = proj(-hl - 0.3, -hw - 0.2, 0);
+    fillPoly(targetCtx, [
+      [c0[0] + cOff, c0[1] + cOff],
+      [c1[0] + cOff, c1[1] + cOff],
+      [c2[0] + cOff, c2[1] + cOff],
+      [c3[0] + cOff, c3[1] + cOff],
+    ], isNight ? 'rgba(6, 10, 20, 0.62)' : 'rgba(12, 16, 24, 0.52)');
+  }
 
   // 2. Dark chassis & tires under trailer + tractor
   const tireCol = shadeHex('#1f2937', 0.85, mode);
@@ -488,6 +507,21 @@ export function createTrafficPlugin() {
       const inspectables = [];
       counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
 
+      const wSnap = ctx.weather || null;
+      const wCond = wSnap && wSnap.condition ? wSnap.condition : 'sunny';
+      const envOvercast = wCond === 'rain' || wCond === 'snow' || wCond === 'fog'
+        || (wCond === 'cloudy' && Number.isFinite(wSnap && wSnap.cloudCoverPct) && wSnap.cloudCoverPct >= 82);
+      const envWetness = (wSnap && Number.isFinite(wSnap.wetness))
+        ? wSnap.wetness
+        : (wCond === 'rain' ? 0.78 : (wCond === 'snow' ? 0.25 : 0));
+      const stampVehEnv = (sig) => {
+        if (sig && typeof sig === 'object' && !Object.isFrozen(sig)) {
+          sig.overcast = envOvercast;
+          sig.wetness = envWetness;
+        }
+        return sig;
+      };
+
       const veh = trafficSim.getDrawableVehicles(worldW, worldH, wScale);
       if (ctx.shared) {
         ctx.shared._frameDrawableVehicles = { tSec, mode, worldW, worldH, wScale, data: veh };
@@ -591,12 +625,12 @@ export function createTrafficPlugin() {
                 draw3DArticulatedBus(
                   targetCtx, drawCam,
                   bItem.pRear, bItem.pMidRear, bItem.pMidFront, bItem.pFront,
-                  wScale, mode, tSec, bItem.speedRatio, bItem.isDwelling, bItem.signals,
+                  wScale, mode, tSec, bItem.speedRatio, bItem.isDwelling, stampVehEnv(bItem.signals),
                 );
               } else {
                 draw3DBus(
                   targetCtx, drawCam,
-                  bItem.pos, wScale, mode, tSec, bItem.speedRatio, bItem.isDwelling, routeNum, bItem.signals,
+                  bItem.pos, wScale, mode, tSec, bItem.speedRatio, bItem.isDwelling, routeNum, stampVehEnv(bItem.signals),
                 );
               }
             },
@@ -727,9 +761,9 @@ export function createTrafficPlugin() {
             extraVertPx: isTruck ? 4.5 : 3.0,
             draw(targetCtx, drawCam) {
               if (isTruck) {
-                draw3DTruck(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, cItem.signals);
+                draw3DTruck(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, stampVehEnv(cItem.signals));
               } else {
-                draw3DCar(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, cItem.signals);
+                draw3DCar(targetCtx, drawCam, cItem.pos, cItem.colorIdx, wScale, mode, tSec, stampVehEnv(cItem.signals));
               }
               // Crisp cold-weather pixel exhaust puffs behind tailpipe at zoomed-in views
               if (isCold && !isMotorway && s >= 1.1) {
@@ -895,7 +929,7 @@ export function createTrafficPlugin() {
             d16: pv.pos.d16,
             extraVertPx: 3.0,
             draw(targetCtx, drawCam) {
-              draw3DCar(targetCtx, drawCam, pv.pos, 4, wScale, mode, tSec, pv.signals);
+              draw3DCar(targetCtx, drawCam, pv.pos, 4, wScale, mode, tSec, stampVehEnv(pv.signals));
             },
           });
         }
@@ -1018,7 +1052,7 @@ export function createTrafficPlugin() {
             d16: cc.pos.d16,
             extraVertPx: 3.0,
             draw(targetCtx, drawCam) {
-              draw3DCar(targetCtx, drawCam, cc.pos, cc.colorIdx, wScale, mode, tSec, cc.signals);
+              draw3DCar(targetCtx, drawCam, cc.pos, cc.colorIdx, wScale, mode, tSec, stampVehEnv(cc.signals));
             },
           });
         }

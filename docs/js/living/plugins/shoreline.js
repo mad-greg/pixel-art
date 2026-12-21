@@ -4,7 +4,7 @@
  * Layer: 'water_fx' (100% depthMgr.isWaterUV-strict, zero land bleed, zero per-frame array allocations).
  */
 
-import { hashCoords } from '../../sim/rng.js?v=18.5';
+import { hashCoords } from '../../sim/rng.js?v=19.0';
 
 const N_WAVE_SUB = 8;
 const waveBufX = new Float64Array(N_WAVE_SUB + 1);
@@ -81,9 +81,55 @@ const CAUSTIC_ZONES = [
   { u: 0.678, v: 0.525, ru: 0.024, rv: 0.016, count: 10 }, // Morfanlage / Sulzergut shallows
 ];
 
+// Natural shoreline reed-bed zones along Lake Zurich coves (Sulzergut, Morfanlage, Moenchhof/Horn)
+const REED_ZONES = [
+  { uMin: 0.336, uMax: 0.392, vMin: 0.728, vMax: 0.788, target: 14 }, // Sulzergut lakeside park cove
+  { uMin: 0.646, uMax: 0.712, vMin: 0.470, vMax: 0.524, target: 16 }, // Morfanlage natural shore & cove
+  { uMin: 0.778, uMax: 0.852, vMin: 0.352, vMax: 0.426, target: 14 }, // Moenchhof / Horn northern shore
+];
+
+function buildReedCandidates(stations) {
+  const reeds = [];
+  if (!Array.isArray(stations) || stations.length === 0) return reeds;
+  for (let zi = 0; zi < REED_ZONES.length; zi++) {
+    const z = REED_ZONES[zi];
+    const zoneSt = [];
+    for (let i = 0; i < stations.length; i++) {
+      const st = stations[i];
+      if (st.u >= z.uMin && st.u <= z.uMax && st.v >= z.vMin && st.v <= z.vMax) {
+        zoneSt.push(st);
+      }
+    }
+    if (zoneSt.length === 0) continue;
+    for (let k = 0; k < z.target; k++) {
+      const f = (k + 0.35) / z.target;
+      const st = zoneSt[Math.min(zoneSt.length - 1, Math.floor(f * zoneSt.length))];
+      const jTan = (det01(zi * 53 + k, 411) - 0.5) * 0.0046;
+      const jNorm = (det01(zi * 53 + k, 523) - 0.25) * 0.0012;
+      reeds.push({
+        baseU: st.u + st.tx * jTan + st.nx * jNorm,
+        baseV: st.v + st.ty * jTan + st.ny * jNorm,
+        nx: st.nx,
+        ny: st.ny,
+        u: st.u + st.tx * jTan + st.nx * jNorm,
+        v: st.v + st.ty * jTan + st.ny * jNorm,
+        tall: 7 + (Math.floor(det01(zi * 53 + k, 617) * 5) % 5), // 7..11 px at 1.0x (~0.85..1.25m Schilf)
+        hasCattail: det01(zi * 53 + k, 733) < 0.64,
+        lean: det01(zi * 53 + k, 829) < 0.5 ? -1 : 1,
+        tone: (k + zi) & 1,
+        phase: det01(zi * 53 + k, 941) * Math.PI * 2,
+        valid: true,
+      });
+    }
+  }
+  return reeds;
+}
+
 export function createShorelinePlugin() {
   let cachedLen = 0;
   let stations = [];
+  let reedStalks = [];
+  let reedsSnappedToWater = false;
 
   return {
     id: 'shoreline',
@@ -98,9 +144,13 @@ export function createShorelinePlugin() {
       if (sh && sh.length >= 4) {
         cachedLen = sh.length;
         stations = buildShoreStations(sh);
+        reedStalks = buildReedCandidates(stations);
+        reedsSnappedToWater = false;
       } else {
         cachedLen = 0;
         stations = [];
+        reedStalks = [];
+        reedsSnappedToWater = false;
       }
     },
 
@@ -109,12 +159,44 @@ export function createShorelinePlugin() {
       if (sh && sh.length >= 4 && sh.length !== cachedLen) {
         cachedLen = sh.length;
         stations = buildShoreStations(sh);
+        reedStalks = buildReedCandidates(stations);
+        reedsSnappedToWater = false;
       }
       if (stations.length === 0) return [];
 
       const { worldW, worldH, wScale, tSec, isNight, isSunset, s, diurnal, depthMgr, weather } = ctx;
       const { scale, offsetX, offsetY, width: canvasW, height: canvasH } = cam;
       const waterReady = !!(depthMgr && depthMgr.isWaterMaskReady && depthMgr.isWaterMaskReady());
+      if (waterReady && !reedsSnappedToWater && reedStalks.length > 0) {
+        const hasOccFn = typeof depthMgr.isOccUV === 'function';
+        for (let ri = 0; ri < reedStalks.length; ri++) {
+          const rd = reedStalks[ri];
+          let placed = false;
+          // Walk outward along offshore normal from land rim until first shallow-water pixel (accounts for 8px waterMask erosion)
+          for (let step = -2; step <= 22; step++) {
+            const dUv = step * 0.00042;
+            const tu = rd.baseU + rd.nx * dUv;
+            const tv = rd.baseV + rd.ny * dUv;
+            if (hasOccFn && depthMgr.isOccUV(tu, tv)) continue;
+            if (depthMgr.isWaterUV(tu, tv)) {
+              // Pull 0.0003 UV slightly shoreward into the immediate shallow water margin right at the bank
+              const su = tu - rd.nx * 0.00025;
+              const sv = tv - rd.ny * 0.00025;
+              if (!hasOccFn || !depthMgr.isOccUV(su, sv)) {
+                rd.u = su;
+                rd.v = sv;
+              } else {
+                rd.u = tu;
+                rd.v = tv;
+              }
+              placed = true;
+              break;
+            }
+          }
+          rd.valid = placed;
+        }
+        reedsSnappedToWater = true;
+      }
       const checkWater = (u, v) => (!waterReady || depthMgr.isWaterUV(u, v));
       const wCond = (weather && weather.condition) ? weather.condition : 'sunny';
       const causticMul = wCond === 'sunny' ? 1.0
@@ -246,12 +328,41 @@ export function createShorelinePlugin() {
               if (runCount === 0) continue;
 
               const waveA = Math.min(0.45, alpha * (isBreaking ? 0.44 : 0.32));
-              targetCtx.globalAlpha = waveA;
-              targetCtx.fillStyle = isBreaking ? foamHex : swellHex;
+              const troughHex = isNight ? '#244868' : (isSunset ? '#8e625c' : '#327c92');
+              const offX = (Math.abs(st.nx) >= 0.35 ? Math.sign(st.nx) : 0) * uPx;
+              const offY = (Math.abs(st.ny) >= 0.35 ? Math.sign(st.ny) : 1) * uPx;
 
               for (let ri = 0; ri < runCount; ri++) {
                 const rStart = waveRunStart[ri];
                 const rLen = waveRunLen[ri];
+                // 1px dark-teal offshore trough shadow behind breaking foam crests for crisp 90s pixel-art relief
+                if (isBreaking) {
+                  targetCtx.globalAlpha = Math.min(0.28, alpha * 0.26);
+                  targetCtx.fillStyle = troughHex;
+                  let prevTx = -99999;
+                  let prevTy = -99999;
+                  for (let k = 0; k < rLen - 1; k++) {
+                    const idx = rStart + k;
+                    if (((k + i) & 3) === 2) continue;
+                    const x0 = waveBufX[idx];
+                    const y0 = waveBufY[idx];
+                    const x1 = waveBufX[idx + 1];
+                    const y1 = waveBufY[idx + 1];
+                    const steps = Math.min(12, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / uPx)));
+                    for (let stp = 0; stp <= steps; stp++) {
+                      const f = stp / steps;
+                      const px = Math.round((x0 + (x1 - x0) * f) / uPx) * uPx + offX;
+                      const py = Math.round((y0 + (y1 - y0) * f) / uPx) * uPx + offY;
+                      if (px === prevTx && py === prevTy) continue;
+                      prevTx = px;
+                      prevTy = py;
+                      targetCtx.fillRect(px, py, uPx, uPx);
+                    }
+                  }
+                }
+
+                targetCtx.globalAlpha = waveA;
+                targetCtx.fillStyle = isBreaking ? foamHex : swellHex;
                 // Rasterize segment-by-segment into integer pixel-snapped 1-CSS-px horizontal runs
                 let prevPx = -99999;
                 let prevPy = -99999;
@@ -275,6 +386,64 @@ export function createShorelinePlugin() {
                 }
               }
             }
+          }
+
+          // 2b. Swaying Pixel-Art Lakeside Reed Clumps & Cattails (Sulzergut, Morfanlage, Moenchhof/Horn)
+          if (waterReady && s >= 0.50 && reedStalks.length > 0) {
+            const wSeason = (weather && weather.season) ? weather.season : 'summer';
+            const isAut = wSeason === 'autumn';
+            const isWin = wSeason === 'winter';
+            const stalkDark = isNight
+              ? '#1e382a'
+              : (isWin ? '#747052' : (isAut ? '#7d662c' : (isSunset ? '#3a6036' : '#386b36')));
+            const stalkLit = isNight
+              ? '#2e523d'
+              : (isWin ? '#9e9872' : (isAut ? '#b09342' : (isSunset ? '#708e42' : '#609e4a')));
+            const plumeCol = isNight ? '#445848' : (isWin ? '#c4be9a' : '#c8b86e');
+            const cattailCol = isNight ? '#2a1c14' : '#5c3a24';
+            const windMul = (ctx.wind && Number.isFinite(ctx.wind.strength)) ? ctx.wind.strength : 1.0;
+
+            for (let ri = 0; ri < reedStalks.length; ri++) {
+              const rd = reedStalks[ri];
+              if (!rd.valid) continue;
+              const sx = Math.round(ctx.toX(rd.u) / uPx) * uPx;
+              const sy = Math.round(ctx.toY(rd.v) / uPx) * uPx;
+              if (sx < -20 || sx > canvasW + 20 || sy < -20 || sy > canvasH + 20) continue;
+
+              const baseH = Math.max(4, Math.round(rd.tall * Math.min(1.4, Math.max(0.55, s * 0.42)))) * uPx;
+              const sway = Math.round(Math.sin(tSec * 1.45 + rd.phase) * windMul) * uPx;
+
+              // Subtle 3px water-surface ripple & reflection at reed clump root
+              targetCtx.globalAlpha = isNight ? 0.22 : 0.30;
+              targetCtx.fillStyle = isNight ? '#8ab4e8' : '#cef6fa';
+              targetCtx.fillRect(sx - 2 * uPx, sy, 5 * uPx, uPx);
+              targetCtx.fillStyle = stalkDark;
+              targetCtx.fillRect(sx - uPx, sy + uPx, 3 * uPx, 2 * uPx);
+
+              // 3-stalk pixel-art Schilf clump (left companion blade, tall central cattail stalk, right blade)
+              targetCtx.globalAlpha = isNight ? 0.84 : 0.94;
+              for (let bIdx = -1; bIdx <= 1; bIdx++) {
+                const bx = sx + bIdx * 2 * uPx;
+                const bh = bIdx === 0 ? baseH : Math.max(3 * uPx, baseH - (bIdx < 0 ? 2 : 3) * uPx);
+                const lowerH = Math.max(uPx, bh >> 1);
+                const upperH = Math.max(uPx, bh - lowerH);
+                targetCtx.fillStyle = (bIdx === 0 ? (rd.tone === 0 ? stalkLit : stalkDark) : (bIdx < 0 ? stalkDark : stalkLit));
+                targetCtx.fillRect(bx, sy - lowerH, uPx, lowerH);
+                const tipX = bx + sway + (bIdx === 0 ? rd.lean * uPx : bIdx * uPx);
+                targetCtx.fillRect(tipX, sy - bh, uPx, upperH);
+
+                if (bIdx === 0 && rd.hasCattail) {
+                  targetCtx.fillStyle = cattailCol;
+                  targetCtx.fillRect(tipX, sy - bh - uPx, Math.max(uPx, Math.round(1.4 * uPx)), 3 * uPx);
+                  targetCtx.fillStyle = plumeCol;
+                  targetCtx.fillRect(tipX, sy - bh - 2 * uPx, uPx, uPx);
+                } else if (bIdx !== 0 && bh >= 5 * uPx) {
+                  targetCtx.fillStyle = plumeCol;
+                  targetCtx.fillRect(tipX, sy - bh - uPx, uPx, uPx);
+                }
+              }
+            }
+            targetCtx.globalAlpha = 1;
           }
 
           // 3. Sparkling Open-Lake Solar Glints (waterMask-strict, attenuated by cloud/precip/fog)

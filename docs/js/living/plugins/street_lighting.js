@@ -19,9 +19,9 @@
  *   - Frustum-culled and LOD-gated (< 0.4 ms/frame target)
  */
 
-import { hashCoords } from '../../sim/rng.js?v=18.5';
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=18.5';
-import { blitGlow } from '../draw.js?v=18.5';
+import { hashCoords } from '../../sim/rng.js?v=19.0';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=19.0';
+import { blitGlow } from '../draw.js?v=19.0';
 
 const KILCHBERG_LAT_DEG = 47.324;
 const KILCHBERG_LON_DEG = 8.549;
@@ -71,8 +71,64 @@ const POOL_RGB = [
 // 4x4 Bayer thresholds in (0,1) for the stepped, ordered-dithered lamp pools.
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 const POOL_LEVEL_A = [0, 0.30, 0.60, 1.0];
+const FOG_HALO_LEVEL_A = [0, 0.22, 0.50, 0.86];
+const FOG_HALO_RGB = [
+  [255, 198, 96],
+  [255, 224, 146],
+  [255, 230, 180],
+  [255, 244, 214], // SBB warm-white locomotive headlight halo
+];
 const POOL_SPRITE_CAP = 96;
 const poolSpriteCache = new Map();
+const fogHaloSpriteCache = new Map();
+
+// Cached ordered-dithered circular fog-halo sprite (3 Bayer-4x4 concentric rings, zero Canvas gradients)
+function getFogHaloSprite(colIdx, rCells, cell) {
+  if (typeof document === 'undefined' || !document.createElement) return null;
+  const rc = Math.max(2, Math.min(28, Math.round(rCells)));
+  const cPx = Math.max(1, Math.round(cell));
+  const key = ((colIdx * 16 + cPx) * 64) + rc;
+  let sprite = fogHaloSpriteCache.get(key);
+  if (sprite !== undefined) return sprite;
+  if (fogHaloSpriteCache.size >= POOL_SPRITE_CAP) fogHaloSpriteCache.clear();
+  sprite = null;
+  const dimCells = rc * 2 + 1;
+  const c = document.createElement('canvas');
+  c.width = dimCells * cPx;
+  c.height = dimCells * cPx;
+  const g = c.getContext('2d');
+  if (g && typeof g.createImageData === 'function') {
+    const img = g.createImageData(c.width, c.height);
+    const d = img.data;
+    const rgb = FOG_HALO_RGB[colIdx] || FOG_HALO_RGB[1];
+    for (let cy = 0; cy < dimCells; cy++) {
+      const ny = (cy - rc) / (rc + 0.5);
+      for (let cx = 0; cx < dimCells; cx++) {
+        const nx = (cx - rc) / (rc + 0.5);
+        const r = Math.sqrt(nx * nx + ny * ny);
+        if (r >= 1) continue;
+        const f = Math.pow(1 - r, 1.45) * 3;
+        let lvl = Math.floor(f);
+        if (f - lvl > BAYER4[((cy & 3) << 2) | (cx & 3)]) lvl++;
+        if (lvl <= 0) continue;
+        const a = Math.round(255 * FOG_HALO_LEVEL_A[Math.min(3, lvl)]);
+        for (let py = 0; py < cPx; py++) {
+          let o = (((cy * cPx + py) * c.width) + cx * cPx) * 4;
+          for (let px = 0; px < cPx; px++, o += 4) {
+            d[o] = rgb[0];
+            d[o + 1] = rgb[1];
+            d[o + 2] = rgb[2];
+            d[o + 3] = a;
+          }
+        }
+      }
+    }
+    g.putImageData(img, 0, 0);
+    sprite = c;
+  }
+  fogHaloSpriteCache.set(key, sprite);
+  return sprite;
+}
 
 // Cached elliptical light-pool sprite: 3 opaque-ish steps + transparent, ordered-dithered
 // at cell x cell device pixels (cell = 1 css px), so pools read as pixel-art, not gradients.
@@ -347,9 +403,14 @@ export function evalStreetLightingState(clockSnap, weatherSnap, modeOverride = n
     ? clamp(weatherSnap.wetness, 0, 1)
     : (condition === 'rain' ? 0.78 : (condition === 'snow' ? 0.25 : 0));
 
-  const lampIntensity = evalTwilightLampIntensity(solarElevationDeg, mode);
+  let lampIntensity = evalTwilightLampIntensity(solarElevationDeg, mode);
+  if (condition === 'fog') {
+    lampIntensity = Math.max(lampIntensity, mode === 'day' ? 0.38 : 0.78);
+  } else if (condition === 'rain' && wetness > 0.25 && solarElevationDeg < 12.0) {
+    lampIntensity = Math.max(lampIntensity, 0.36 * (1.0 - smoothstep(2.0, 12.0, solarElevationDeg)));
+  }
 
-  // Vehicle & train headlights: active at dusk/night (> 0.1) and civil twilight
+  // Vehicle & train headlights: active at dusk/night (> 0.1), civil twilight, dense fog & heavy rain
   let nightIntensity;
   if (mode === 'night') {
     nightIntensity = Math.max(0.95, lampIntensity);
@@ -359,6 +420,11 @@ export function evalStreetLightingState(clockSnap, weatherSnap, modeOverride = n
     nightIntensity = solarElevationDeg < 5.0
       ? clamp(1.0 - smoothstep(-3.0, 5.0, solarElevationDeg), 0, 1)
       : 0;
+  }
+  if (condition === 'fog') {
+    nightIntensity = Math.max(nightIntensity, mode === 'day' ? 0.42 : 0.78);
+  } else if (condition === 'rain' && wetness > 0.45) {
+    nightIntensity = Math.max(nightIntensity, mode === 'day' ? 0.28 : 0.68);
   }
 
   // Dynamic sun shadows: active in daylight (solarElevationDeg > 4 deg), attenuated by clouds,
@@ -527,6 +593,9 @@ export function createStreetLightingPlugin(opts = {}) {
   let visVehDim = new Float32Array(visVehCap);
   let visVehKind = new Uint8Array(visVehCap);
   let visVehBrake = new Uint8Array(visVehCap);
+  let visVehWx = new Float32Array(visVehCap);
+  let visVehWy = new Float32Array(visVehCap);
+  let visVehD16 = new Float32Array(visVehCap);
   let visVehCount = 0;
 
   // --- Frame draw buffers for visible train headlights/taillights ---
@@ -610,6 +679,9 @@ export function createStreetLightingPlugin(opts = {}) {
     visVehDim = growF(visVehDim);
     visVehKind = growU(visVehKind);
     visVehBrake = growU(visVehBrake);
+    visVehWx = growF(visVehWx);
+    visVehWy = growF(visVehWy);
+    visVehD16 = growF(visVehD16);
     visVehCap = cap;
   }
 
@@ -954,6 +1026,9 @@ export function createStreetLightingPlugin(opts = {}) {
     visVehDim[idx] = dim;
     visVehKind[idx] = kind;
     visVehBrake[idx] = (sig && sig.braking) ? 1 : 0;
+    visVehWx[idx] = pFront.wx;
+    visVehWy[idx] = pFront.wy;
+    visVehD16[idx] = Number.isFinite(pFront.d16) ? pFront.d16 : -1;
   }
 
   function collectRoadVehicleLights(cam, ctx) {
@@ -1231,13 +1306,87 @@ export function createStreetLightingPlugin(opts = {}) {
     } else {
       blitGlow(targetCtx, sx, sy, g.rX, pal.glowKey, poolAlpha, g.rY);
     }
-    // Wet-road vertical specular sheen reflection
-    if (wetness > 0.2 && s >= 0.45) {
-      const sheenW = Math.max(1, Math.round(1.4 * s));
-      const sheenH = Math.max(2, Math.round(g.rY * 1.15));
-      targetCtx.globalAlpha = clamp(act * wetness * 0.16, 0.02, 0.18);
-      targetCtx.fillStyle = pal.bulbHex;
-      targetCtx.fillRect(Math.round(sx - sheenW * 0.5), Math.round(sy + 0.5 * s), sheenW, sheenH);
+    // Wet-road 5-rung broken pixel-art water-sheen reflection ladder (depth-masked on groundPlane: true)
+    if (wetness > 0.2 && s >= 0.42) {
+      const tSec = (lctx && Number.isFinite(lctx.tSec)) ? lctx.tSec : 0;
+      const sheenSpan = Math.max(4 * cell, Math.round(g.rY * 1.65));
+      const rungH = Math.max(cell, Math.round(Math.max(1, 0.9 * s)));
+      for (let r = 0; r < 5; r++) {
+        const frac = r / 4;
+        const ry = Math.round(sy + 0.7 * s + frac * sheenSpan);
+        const rw = Math.max(cell, Math.round(((2.5 - frac * 1.55) * s) / cell) * cell);
+        const shimX = Math.round(Math.sin(tSec * 2.3 + i * 1.7 + r * 1.15) * 0.85) * cell;
+        const rAlpha = clamp(act * wetness * (0.24 - frac * 0.18), 0.02, 0.26);
+        targetCtx.globalAlpha = rAlpha;
+        targetCtx.fillStyle = r === 0 ? pal.coreHex : pal.bulbHex;
+        targetCtx.fillRect(Math.round(sx - rw * 0.5) + shimX, ry, rw, rungH);
+      }
+    }
+    targetCtx.globalAlpha = prevA;
+  }
+
+  function drawVehWetReflection(targetCtx, _cam, lctx) {
+    const i = this.idx;
+    if (i >= visVehCount) return;
+    const wetness = currentState.wetness;
+    const nightInt = currentState.nightIntensity;
+    if (wetness <= 0.2 || nightInt <= 0.1) return;
+    const s = (lctx && Number.isFinite(lctx.s) && lctx.s > 0) ? lctx.s : 1;
+    const tSec = (lctx && Number.isFinite(lctx.tSec)) ? lctx.tSec : 0;
+    const cell = this.cell;
+
+    const fx = visVehFx[i];
+    const fy = visVehFy[i];
+    const ftx = visVehFtx[i];
+    const fty = visVehFty[i];
+    const rx = visVehRx[i];
+    const ry = visVehRy[i];
+    const rtx = visVehRtx[i];
+    const rty = visVehRty[i];
+    const dim = visVehDim[i];
+    const kind = visVehKind[i];
+    const braking = visVehBrake[i] === 1;
+    const isBus = kind === 1;
+    const isLight = kind === 2;
+
+    const frontOff = (isBus ? 3.8 : (isLight ? 1.4 : 2.3)) * s;
+    const rearOff = (isBus ? 3.8 : (isLight ? 1.3 : 2.2)) * s;
+    const f0x = fx + ftx * frontOff;
+    const f0y = fy + fty * frontOff;
+    const t0x = rx - rtx * rearOff;
+    const t0y = ry - rty * rearOff;
+    const rnx = -rty;
+    const rny = rtx;
+
+    const prevA = targetCtx.globalAlpha;
+    const baseA = nightInt * dim;
+    const rungH = Math.max(cell, Math.round(0.85 * s));
+
+    // Warm-gold wet-asphalt reflection rungs beneath front headlights
+    targetCtx.fillStyle = '#ffe596';
+    for (let r = 0; r < 3; r++) {
+      const yOff = (1.3 + r * 1.55) * s;
+      const rw = Math.max(cell, Math.round(((isBus ? 2.2 : 1.7) - r * 0.45) * s));
+      const shim = Math.round(Math.sin(tSec * 2.9 + i * 1.9 + r) * 0.65) * cell;
+      targetCtx.globalAlpha = clamp(baseA * wetness * (0.26 - r * 0.07), 0.025, 0.28);
+      targetCtx.fillRect(Math.round(f0x - rw * 0.5) + shim, Math.round(f0y + yOff), rw, rungH);
+    }
+
+    // Crimson wet-asphalt reflection rungs beneath rear taillights
+    const tlAlpha = clamp(nightInt * (braking ? 0.96 : 0.78), 0.2, 0.98);
+    targetCtx.fillStyle = braking ? '#ff332b' : '#ef3838';
+    const sep = isLight ? 0 : (isBus ? 0.95 : 0.65) * s;
+    for (let r = 0; r < 3; r++) {
+      const yOff = (1.1 + r * 1.55) * s;
+      const rw = Math.max(cell, Math.round(((braking ? 1.75 : 1.35) - r * 0.32) * s));
+      const shim = Math.round(Math.cos(tSec * 2.6 + i * 1.5 + r) * 0.55) * cell;
+      targetCtx.globalAlpha = clamp(tlAlpha * wetness * ((braking ? 0.36 : 0.21) - r * 0.055), 0.025, 0.38);
+      if (isLight) {
+        targetCtx.fillRect(Math.round(t0x - rw * 0.5) + shim, Math.round(t0y + yOff), rw, rungH);
+      } else {
+        targetCtx.fillRect(Math.round(t0x - rnx * sep - rw * 0.5) + shim, Math.round(t0y - rny * sep + yOff), rw, rungH);
+        targetCtx.fillRect(Math.round(t0x + rnx * sep - rw * 0.5) + shim, Math.round(t0y + rny * sep + yOff), rw, rungH);
+      }
     }
     targetCtx.globalAlpha = prevA;
   }
@@ -1264,6 +1413,28 @@ export function createStreetLightingPlugin(opts = {}) {
     }
     return d;
   }
+  const vehWetDrawables = [];
+  function getVehWetDrawable(i) {
+    let d = vehWetDrawables[i];
+    if (!d) {
+      d = {
+        layer: 'ground_y',
+        sortY: 0,
+        depthMasked: true,
+        groundPlane: true,
+        extraVertPx: 0,
+        wx: 0,
+        wy: 0,
+        d16: 0,
+        bounds: { ex: 1, eyUp: 1, eyDn: 1 },
+        idx: i,
+        cell: 1,
+        draw: drawVehWetReflection,
+      };
+      vehWetDrawables[i] = d;
+    }
+    return d;
+  }
   const frameList = [];
 
   // --- Reusable batched overlay drawable for streetlamps, vehicle & train headlights ---
@@ -1272,7 +1443,9 @@ export function createStreetLightingPlugin(opts = {}) {
     sortY: 1e6 + 5,
     draw(targetCtx, cam, lctx) {
       const s = (lctx && Number.isFinite(lctx.s) && lctx.s > 0) ? lctx.s : 1;
-      const wetness = currentState.wetness;
+      const dpr = (cam && cam.dpr > 0) ? cam.dpr : 1;
+      const cell = Math.max(1, Math.round(dpr));
+      const isFog = currentState.condition === 'fog';
       const nightInt = currentState.nightIntensity;
 
       targetCtx.save();
@@ -1297,6 +1470,23 @@ export function createStreetLightingPlugin(opts = {}) {
             const armX = topX - nx * 1.9 * s;
             const armY = topY - ny * 0.9 * s;
 
+            // Soft diffused warm Bayer halo around streetlamp head in Hochnebel fog
+            if (isFog) {
+              const rCells = clamp(Math.round(8.8 * s), 4, 22);
+              const halo = getFogHaloSprite(visLampCol[i], rCells, cell);
+              if (halo) {
+                const prevSm = targetCtx.imageSmoothingEnabled;
+                targetCtx.imageSmoothingEnabled = false;
+                targetCtx.globalAlpha = clamp(act * 0.38, 0.08, 0.42);
+                targetCtx.drawImage(
+                  halo,
+                  Math.round(armX / cell) * cell - rCells * cell,
+                  Math.round(armY / cell) * cell - rCells * cell,
+                );
+                targetCtx.imageSmoothingEnabled = prevSm;
+              }
+            }
+
             // Crisp pixel-art dark slate post
             targetCtx.globalAlpha = clamp(0.75 + 0.20 * act, 0, 0.95);
             targetCtx.fillStyle = '#2a3342';
@@ -1320,11 +1510,27 @@ export function createStreetLightingPlugin(opts = {}) {
               targetCtx.fillRect(Math.round(armX - 0.5), Math.round(armY - 0.5), 1, 1);
             }
           } else {
+            const headY = sy - 2.6 * s;
+            if (isFog) {
+              const rCells = clamp(Math.round(6.8 * s), 3, 15);
+              const halo = getFogHaloSprite(visLampCol[i], rCells, cell);
+              if (halo) {
+                const prevSm = targetCtx.imageSmoothingEnabled;
+                targetCtx.imageSmoothingEnabled = false;
+                targetCtx.globalAlpha = clamp(act * 0.32, 0.06, 0.36);
+                targetCtx.drawImage(
+                  halo,
+                  Math.round(sx / cell) * cell - rCells * cell,
+                  Math.round(headY / cell) * cell - rCells * cell,
+                );
+                targetCtx.imageSmoothingEnabled = prevSm;
+              }
+            }
             // Compact luminaire dot at medium/overview zoom
             const dSz = Math.max(1, Math.round(1.15 * s));
             targetCtx.globalAlpha = clamp(act * 0.78, 0.12, 0.85);
             targetCtx.fillStyle = pal.bulbHex;
-            targetCtx.fillRect(Math.round(sx - dSz * 0.5), Math.round(sy - 2.6 * s), dSz, dSz);
+            targetCtx.fillRect(Math.round(sx - dSz * 0.5), Math.round(headY), dSz, dSz);
           }
         }
       }
@@ -1450,6 +1656,23 @@ export function createStreetLightingPlugin(opts = {}) {
               targetCtx.lineTo(hx + htx * beamLen - pnx * spread, hy + hty * beamLen - pny * spread);
               targetCtx.closePath();
               targetCtx.fill();
+            }
+
+            // Soft ordered-dithered Bayer fog halo around SBB locomotive headlights in Hochnebel
+            if (isFog) {
+              const rCells = clamp(Math.round(10.0 * s), 4, 22);
+              const halo = getFogHaloSprite(3, rCells, cell);
+              if (halo) {
+                const prevSm = targetCtx.imageSmoothingEnabled;
+                targetCtx.imageSmoothingEnabled = false;
+                targetCtx.globalAlpha = clamp(nightInt * 0.28, 0.06, 0.32);
+                targetCtx.drawImage(
+                  halo,
+                  Math.round(hx / cell) * cell - rCells * cell,
+                  Math.round((hy - 0.6 * s) / cell) * cell - rCells * cell,
+                );
+                targetCtx.imageSmoothingEnabled = prevSm;
+              }
             }
 
             // Authentic SBB triple-lamp A-triangle warm-white headlights
@@ -1669,7 +1892,8 @@ export function createStreetLightingPlugin(opts = {}) {
 
       const hasOverlay = visLampCount > 0 || visVehCount > 0 || visTrCount > 0;
       if (!hasOverlay) return emptyList;
-      if (visLampCount === 0) return overlayOnlyList;
+      const emitVehWet = currentState.wetness > 0.2 && currentState.nightIntensity > 0.1 && visVehCount > 0 && s >= 0.45;
+      if (visLampCount === 0 && !emitVehWet) return overlayOnlyList;
       frameList.length = 0;
       {
         const camScale = (cam && Number.isFinite(cam.scale) && cam.scale > 0) ? cam.scale : 1;
@@ -1686,10 +1910,26 @@ export function createStreetLightingPlugin(opts = {}) {
           d.sortY = d.wy;
           d.d16 = d16;
           d.depthMasked = d16 > 0;
-          d.bounds.ex = ((g.rxc + 1) * cell) / camScale;
+          d.bounds.ex = ((g.rxc + 2) * cell) / camScale;
           d.bounds.eyUp = ((g.ryc + 1) * cell) / camScale;
-          d.bounds.eyDn = ((g.ryc + 1) * cell + g.rY * 1.2 + s) / camScale;
+          d.bounds.eyDn = ((g.ryc + 1) * cell + g.rY * 1.85 + 2 * s) / camScale;
           frameList.push(d);
+        }
+        if (emitVehWet) {
+          for (let i = 0; i < visVehCount; i++) {
+            const vd = getVehWetDrawable(i);
+            const d16 = visVehD16[i];
+            vd.cell = cell;
+            vd.wx = visVehWx[i];
+            vd.wy = visVehWy[i];
+            vd.sortY = vd.wy;
+            vd.d16 = d16;
+            vd.depthMasked = d16 > 0;
+            vd.bounds.ex = (11.0 * s + 2 * cell) / camScale;
+            vd.bounds.eyUp = (6.0 * s + 2 * cell) / camScale;
+            vd.bounds.eyDn = (11.5 * s + 2 * cell) / camScale;
+            frameList.push(vd);
+          }
         }
       }
       frameList.push(overlayLightsDrawable);
