@@ -12,8 +12,8 @@
  *   - 100% deterministic seeded PRNG (zero Math.random()), backwards-compatible with T2.SM.03 standalone calls
  */
 
-import { createRng } from './rng.js?v=19.0';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=19.0';
+import { createRng } from './rng.js?v=19.1';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=19.1';
 import {
   evalBellState,
   evalBusScheduleState,
@@ -23,7 +23,7 @@ import {
   getDiurnalProfile,
   getWindVector,
   samplePathAt,
-} from './schedule.js?v=19.0';
+} from './schedule.js?v=19.1';
 
 export const FIXED_DT = 0.05; // 20 Hz fixed simulation step
 const MAX_SIM_TIME = 1e9;
@@ -916,12 +916,19 @@ export function createTrafficSim(animData) {
     samplePtsMeters(fd.pts, clamp(rawFrac, 0.01, 0.99), !movingInc, fv);
   }
 
+  function cyclistShoulderM(rd, cyc) {
+    const base = rd.kind === 'seestrasse'
+      ? 1.95
+      : (rd.kind === 'viaduct' ? 1.88 : 1.85);
+    return base + Math.max(0, cyc.latOffset || 0) * 0.20;
+  }
+
   function updateCyclistMeters(cyc, rd) {
     const L = rd.length_m;
     const frac = (((cyc.s % L) + L) % L) / L;
     samplePtsMeters(rd.pts, frac, false, cyc);
-    // Offset cyclists onto right-hand Swiss bike-lane shoulder (starboard normal: tyM, -txM)
-    const shoulderM = (rd.kind === 'seestrasse' ? 1.85 : 1.75) + (cyc.latOffset || 0) * 0.25;
+    // Offset cyclists onto outer right-hand Swiss Radstreifen shoulder (starboard normal: tyM, -txM)
+    const shoulderM = cyclistShoulderM(rd, cyc);
     cyc.xM += cyc.tyM * shoulderM;
     cyc.yM -= cyc.txM * shoulderM;
   }
@@ -973,6 +980,7 @@ export function createTrafficSim(animData) {
             p.state === 'in_transit' || p.state === 'boarding' || p.state === 'alighting'
             || p.state === 'queue_rail' || p.state === 'walk_footbridge'
             || p.state === 'queue_pier' || p.state === 'walk_pier_deck' || p.state === 'walk_gangplank'
+            || p.state === 'cw_stroll' || p.state === 'curb_wait'
           ) {
             continue;
           }
@@ -1356,7 +1364,7 @@ export function createTrafficSim(animData) {
             const dy = cb.yM - v.yM;
             const fwd = Math.abs(dx * v.txM + dy * v.tyM);
             const lat = Math.abs(-dx * v.tyM + dy * v.txM);
-            if (fwd < 0.5 * v.lengthM + 0.45 && lat < 1.25) {
+            if (fwd < 0.5 * v.lengthM + 0.45 && lat < 1.18) {
               hit = true;
               break;
             }
@@ -1392,7 +1400,7 @@ export function createTrafficSim(animData) {
             const dy = cyc.yM - v.yM;
             const fwd = Math.abs(dx * v.txM + dy * v.tyM);
             const lat = Math.abs(-dx * v.tyM + dy * v.txM);
-            if (fwd < 0.5 * v.lengthM + 0.45 && lat < 1.25) {
+            if (fwd < 0.5 * v.lengthM + 0.45 && lat < 1.18) {
               cyc.s = (((cyc.s - (0.5 * v.lengthM + 2.5)) % L) + L) % L;
               updateCyclistMeters(cyc, lane.rd);
               anyPushed = true;
@@ -2118,8 +2126,8 @@ export function createTrafficSim(animData) {
             const dy = ped.yM - me.yM;
             const fwd = dx * me.txM + dy * me.tyM;
             const lat = Math.abs(-dx * me.tyM + dy * me.txM);
-            // Generous 1.35 m lateral yield for active zebra-crossing peds; tight 0.96 m lane-body check for other peds so sidewalk/footpath walkers never stall traffic
-            const latThresh = pSt === 'crossing_cw' ? 1.35 : 0.96;
+            // Generous 1.35 m lateral yield for active zebra-crossing peds; tight 0.88 m lane-body check for other peds so sidewalk/footpath walkers never stall traffic
+            const latThresh = pSt === 'crossing_cw' ? 1.35 : 0.88;
             if (lat >= latThresh) continue;
             const isAheadOfBumper = fwd > 0.5 * me.lengthM - 0.3;
             const isActiveInPath = pSt === 'crossing_cw' && fwd > -0.5 * me.lengthM + 0.5;
@@ -2140,13 +2148,16 @@ export function createTrafficSim(animData) {
             }
           }
 
-          // Virtual obstacle 6: Lane-Respecting Cyclist & Slow/Dwelling-Vehicle Overtaking
-          // Respects real opposing-lane width per road:
-          //   seestrasse (4.1 m opp sep): -1.55 m; viaduct (2.9 m): -1.05 m; alte_landstrasse (2.2 m): -0.80 m
-          // Checks oncoming traffic out to 70 m ahead so vehicles NEVER pull out into oncoming cars/buses.
+          // Virtual obstacle 6: Lane-Respecting Cyclist Overtaking (BOTH cars AND ZVV buses!)
+          // Respects real opposing-lane width per road while giving clean passing clearance around right-edge cyclists:
+          //   seestrasse (3.8 m opp sep): car -1.30 m / bus -0.95 m
+          //   viaduct (2.6 m opp sep):    car -1.00 m / bus -0.80 m
+          //   alte_landstrasse (2.2 m):   car -0.85 m / bus -0.70 m
           const maxOvertakeLat = lane.rd.kind === 'seestrasse'
-            ? -1.50
-            : (lane.rd.kind === 'viaduct' ? -0.60 : -0.45);
+            ? (isBus ? -0.95 : -1.30)
+            : (lane.rd.kind === 'viaduct'
+              ? (isBus ? -0.80 : -1.00)
+              : (isBus ? -0.70 : -0.85));
           spatialGrid.queryRadius(me.xM, me.yM, 0.5 * me.lengthM + 18.0, 'cyclist', queryBuf);
           let passTargetCyc = null;
           let passTargetFwd = Infinity;
@@ -2163,7 +2174,7 @@ export function createTrafficSim(animData) {
             const bFwd = bdx * me.txM + bdy * me.tyM;
             const bLatAbs = Math.abs(-bdx * me.tyM + bdy * me.txM);
             const dot = me.txM * cyc.txM + me.tyM * cyc.tyM;
-            if (dot > 0.55 && bFwd > -0.5 * me.lengthM - 3.0 && bFwd < 0.5 * me.lengthM + 17.0 && bLatAbs < 2.25) {
+            if (dot > 0.55 && bFwd > -0.5 * me.lengthM - 3.0 && bFwd < 0.5 * me.lengthM + 18.0 && bLatAbs < 2.40) {
               if (bFwd < passTargetFwd) {
                 passTargetFwd = bFwd;
                 passTargetCyc = cyc;
@@ -2173,9 +2184,10 @@ export function createTrafficSim(animData) {
 
           let oncomingClear = true;
           let oncomingDanger = false;
+          const oppCheckDist = isBus ? 46.0 : 38.0;
+          const oppDangerDist = isBus ? 26.0 : 22.0;
           if (passTargetCyc || (me.overtakeState && me.overtakeState !== 'none')) {
-            // Check opposing lane & left-side clearance out to 85 m ahead (handles ~24 m/s closing speed + 19 m buses)
-            spatialGrid.queryRadius(baseXM, baseYM, 86.0, 'veh', queryBuf);
+            spatialGrid.queryRadius(baseXM, baseYM, oppCheckDist + 6.0, 'veh', queryBuf);
             for (let q = 0; q < queryBuf.length; q++) {
               const other = queryBuf[q].data;
               if (!other || other === me || other.isMotorway) continue;
@@ -2185,14 +2197,15 @@ export function createTrafficSim(animData) {
               const oPort = -odx * me.tyM + ody * me.txM; // positive = left (port) of me
               const oDot = me.txM * other.txM + me.tyM * other.tyM;
               const otherHalfW = vehicleHalfWidthM(other);
-              if (oDot < -0.45 && oFwd > -12.0 && oFwd < 85.0 && oPort > -0.4 && oPort < 6.0 + otherHalfW) {
+              const corridorPortMax = Math.abs(maxOvertakeLat) + otherHalfW + 1.55;
+              if (oDot < -0.45 && oFwd > -10.0 && oFwd < oppCheckDist && oPort > -0.25 && oPort < corridorPortMax) {
                 oncomingClear = false;
-                if (oFwd > -8.0 && oFwd < 58.0) {
+                if (oFwd > -6.0 && oFwd < oppDangerDist) {
                   oncomingDanger = true;
                 }
                 break;
               }
-              if (oDot >= -0.45 && oFwd > -8.0 && oFwd < 15.0 && oPort > 0.4 && oPort < 4.0 + otherHalfW) {
+              if (oDot >= -0.45 && oFwd > -6.0 && oFwd < 12.0 && oPort > 0.45 && oPort < Math.abs(maxOvertakeLat) + otherHalfW + 1.2) {
                 oncomingClear = false;
                 oncomingDanger = true;
                 break;
@@ -2209,7 +2222,7 @@ export function createTrafficSim(animData) {
               let dcw = cwBind.sM - me.s;
               if (dcw < -L * 0.5) dcw += L;
               if (dcw > L * 0.5) dcw -= L;
-              if (dcw > -3.0 && dcw < 20.0) {
+              if (dcw > -3.0 && dcw < 16.0) {
                 nearOccupiedCw = true;
                 break;
               }
@@ -2222,37 +2235,45 @@ export function createTrafficSim(animData) {
               let dj = lane.junctions[k].sM - me.s;
               if (dj < -L * 0.5) dj += L;
               if (dj > L * 0.5) dj -= L;
-              if (dj > -10.0 && dj < 26.0) {
+              if (dj > -8.0 && dj < 18.0) {
                 nearJunction = true;
                 break;
               }
             }
           }
 
+          // Brief yield cap (<= 1.5 s): if momentarily waiting for oncoming vehicle, allow gentle pass as soon as immediate danger clears
+          if (passTargetCyc && !oncomingClear && !oncomingDanger && passTargetFwd > 0 && passTargetFwd < 0.5 * me.lengthM + 14.0) {
+            me.cycYieldTimer = (me.cycYieldTimer || 0) + dt;
+          } else if (!passTargetCyc || oncomingClear) {
+            me.cycYieldTimer = Math.max(0, (me.cycYieldTimer || 0) - dt * 2.0);
+          }
+          const allowGentlePass = !oncomingDanger && (me.cycYieldTimer || 0) >= 1.5;
+          const effOvertakeLat = (!oncomingClear && allowGentlePass) ? maxOvertakeLat * 0.72 : maxOvertakeLat;
+
           let targetLatM = 0;
           const otState = me.overtakeState || 'none';
           const canPassNow = !!(
             passTargetCyc
-            && !isBus
             && !me.yielding
             && !nearOccupiedCw
             && !nearJunction
-            && oncomingClear
-            && me.v0 > (passTargetCyc.v || 4.0) + 1.2
+            && (oncomingClear || allowGentlePass)
+            && me.v0 > (passTargetCyc.v || 4.0) + 0.8
           );
           if (otState === 'none') {
-            if (canPassNow && passTargetFwd > -0.5 * me.lengthM && passTargetFwd < 0.5 * me.lengthM + 15.0) {
+            if (canPassNow && passTargetFwd > -0.5 * me.lengthM && passTargetFwd < 0.5 * me.lengthM + 16.0) {
               me.overtakeState = 'pulling_out';
               me.overtakeTargetId = passTargetCyc.id;
-              targetLatM = maxOvertakeLat;
+              targetLatM = effOvertakeLat;
             }
           } else if (otState === 'pulling_out') {
-            if (!oncomingClear || !passTargetCyc || nearJunction) {
+            if (oncomingDanger || !passTargetCyc || nearJunction) {
               me.overtakeState = 'returning';
               targetLatM = 0;
             } else {
-              targetLatM = maxOvertakeLat;
-              if (prevLatOff <= maxOvertakeLat * 0.85) {
+              targetLatM = effOvertakeLat;
+              if (prevLatOff <= effOvertakeLat * 0.78) {
                 me.overtakeState = 'passing';
               }
             }
@@ -2262,7 +2283,7 @@ export function createTrafficSim(animData) {
               if (!oncomingDanger) overtakesCompleted += 1;
               targetLatM = 0;
             } else {
-              targetLatM = maxOvertakeLat;
+              targetLatM = effOvertakeLat;
             }
           } else if (otState === 'returning') {
             targetLatM = 0;
@@ -2273,7 +2294,7 @@ export function createTrafficSim(animData) {
             }
           }
 
-          const latRate = oncomingDanger ? 3.2 : (targetLatM < prevLatOff ? 2.2 : 1.9);
+          const latRate = oncomingDanger ? 3.4 : (targetLatM < prevLatOff ? 2.4 : 2.0);
           const latDelta = clamp(targetLatM - prevLatOff, -latRate * dt, latRate * dt);
           const nextLatOff = prevLatOff + latDelta;
           me.overtakeOffsetM = Math.abs(nextLatOff) < 0.015 && targetLatM === 0 ? 0 : nextLatOff;
@@ -2292,25 +2313,34 @@ export function createTrafficSim(animData) {
           }
 
           // Re-query cyclists with updated vehicle offset for strict non-overlap braking cone
-          spatialGrid.queryRadius(me.xM, me.yM, 0.5 * me.lengthM + 15.0, 'cyclist', queryBuf);
+          // Right-edge cyclists (lat >= 1.32 m for buses / 1.15 m for cars) NEVER stall faster traffic!
+          const cycBlockLat = isBus ? 1.32 : 1.15;
+          const cycHardLat = isBus ? 1.08 : 0.95;
+          spatialGrid.queryRadius(me.xM, me.yM, 0.5 * me.lengthM + 14.0, 'cyclist', queryBuf);
           for (let q = 0; q < queryBuf.length; q++) {
             const cyc = queryBuf[q].data;
             if (!cyc) continue;
             const dx = cyc.xM - me.xM;
             const dy = cyc.yM - me.yM;
             const fwd = dx * me.txM + dy * me.tyM;
-            const lat = Math.abs(-dx * me.tyM + dy * me.txM);
-            if (fwd > 0.5 * me.lengthM - 0.2 && fwd < 0.5 * me.lengthM + 14.0 && lat < 1.45) {
+            // For same-lane ambient cyclists, use true road-frame lateral offset so hairpin curve sagitta
+            // (e.g. Dorfstrasse horseshoe viaduct) never triggers false braking behind a right-edge cyclist.
+            const lat = (cyc.roadId && cyc.roadId === me.roadId)
+              ? Math.abs(cyclistShoulderM(lane.rd, cyc) - (me.overtakeOffsetM || 0) - (isBus && me.pullInFrac ? me.pullInFrac * 0.50 : 0))
+              : Math.abs(-dx * me.tyM + dy * me.txM);
+            if (me.overtakeState === 'passing' && lat >= cycHardLat) continue;
+            const maxCycFwd = (cyc.roadId && cyc.roadId === me.roadId) ? (0.5 * me.lengthM + 13.0) : (0.5 * me.lengthM + 10.0);
+            if (fwd > 0.5 * me.lengthM - 0.2 && fwd < maxCycFwd && lat < cycBlockLat) {
               anyBlockingCyc = true;
-              const distAhead = fwd - 0.5 * me.lengthM - 0.9;
+              const distAhead = fwd - 0.5 * me.lengthM - 0.85;
               let aCyc;
-              if (distAhead <= 1.3 && lat < 1.25) {
+              if (distAhead <= 1.0 && lat < cycHardLat) {
                 aCyc = -me.bEmerg;
                 me._pedHardStop = true;
               } else {
                 const dot = me.txM * cyc.txM + me.tyM * cyc.tyM;
                 const dv = dot > 0.5 ? (me.v - cyc.v) : me.v;
-                const sStarCy = 2.6 + Math.max(0, me.v * 1.0 + (me.v * dv) / (2.0 * Math.sqrt(me.aMax * me.bComf)));
+                const sStarCy = 2.2 + Math.max(0, me.v * 0.9 + (me.v * dv) / (2.0 * Math.sqrt(me.aMax * me.bComf)));
                 aCyc = me.aMax * (1.0 - Math.pow(me.v / me.v0, 4) - Math.pow(sStarCy / Math.max(0.45, distAhead), 2));
               }
               if (aCyc < aFinal) {
@@ -2646,7 +2676,7 @@ export function createTrafficSim(animData) {
         const dy = cyc.yM - veh.yM;
         const fwd = Math.abs(dx * veh.txM + dy * veh.tyM);
         const lat = Math.abs(-dx * veh.tyM + dy * veh.txM);
-        if (fwd < 0.5 * veh.lengthM + 0.55 && lat < 1.25) {
+        if (fwd < 0.5 * veh.lengthM + 0.55 && lat < 1.18) {
           // Hold behind or step back out of vehicle OBB
           cyc.s = prevS;
           cyc.v = 0;
@@ -2654,7 +2684,7 @@ export function createTrafficSim(animData) {
           updateCyclistMeters(cyc, lane.rd);
           const dx2 = cyc.xM - veh.xM;
           const dy2 = cyc.yM - veh.yM;
-          if (Math.abs(dx2 * veh.txM + dy2 * veh.tyM) < 0.5 * veh.lengthM + 0.45 && Math.abs(-dx2 * veh.tyM + dy2 * veh.txM) < 1.20) {
+          if (Math.abs(dx2 * veh.txM + dy2 * veh.tyM) < 0.5 * veh.lengthM + 0.45 && Math.abs(-dx2 * veh.tyM + dy2 * veh.txM) < 1.15) {
             cyc.s = (((cyc.s - 2.0) % L) + L) % L;
             updateCyclistMeters(cyc, lane.rd);
           }
@@ -3977,6 +4007,14 @@ export function createTrafficSim(animData) {
           pts: ev.pts,
           frac: ev.frac,
         };
+        if (ev.pts) {
+          // Raw polyline trip without pre-applied shoulder offset: shift onto Swiss right-hand shoulder
+          bike.xM += bike.tyM * 1.88;
+          bike.yM -= bike.txM * 1.88;
+          const shUv = metersToUv(bike.xM, bike.yM);
+          bike.u = shUv.u;
+          bike.vCoord = shUv.v;
+        }
         if (initialized && has2DCollision(bike, true, false)) {
           // Offset onto right shoulder to clear roadway vehicles
           bike.xM += bike.tyM * 1.8;
@@ -4836,15 +4874,27 @@ export function createTrafficSim(animData) {
 
         if (v.kind === 'bus_artic') {
           const pullPx = v.pullInFrac * 2.0 * wScale;
+          const otLatM = v.overtakeOffsetM || 0;
+          const shiftArtic = (f) => {
+            const p = shiftRight(samplePathAt(rd.pts, f, worldW, worldH, 3), pullPx);
+            if (!p || !otLatM) return p;
+            samplePtsMeters(rd.pts, f, false, _laneVisM);
+            metersToUv(
+              _laneVisM.xM + _laneVisM.tyM * otLatM,
+              _laneVisM.yM - _laneVisM.txM * otLatM,
+              _laneVisUv,
+            );
+            return { ...p, wx: _laneVisUv.u * worldW, wy: _laneVisUv.v * worldH };
+          };
           const fFront = frac + 9.5 / L;
           const fMidFront = fFront - 10.2 / L;
           const fMidRear = fFront - 11.8 / L;
           const fRear = fFront - 19.0 / L;
           if (fFront <= 0.999 && fRear >= 0.001) {
-            const pFront = shiftRight(samplePathAt(rd.pts, fFront, worldW, worldH, 3), pullPx);
-            const pMidFront = shiftRight(samplePathAt(rd.pts, fMidFront, worldW, worldH, 3), pullPx);
-            const pMidRear = shiftRight(samplePathAt(rd.pts, fMidRear, worldW, worldH, 3), pullPx);
-            const pRear = shiftRight(samplePathAt(rd.pts, fRear, worldW, worldH, 3), pullPx);
+            const pFront = shiftArtic(fFront);
+            const pMidFront = shiftArtic(fMidFront);
+            const pMidRear = shiftArtic(fMidRear);
+            const pRear = shiftArtic(fRear);
             if (pFront && pMidFront && pMidRear && pRear) {
               buses.push({
                 type: 'bus_artic',
@@ -4872,7 +4922,7 @@ export function createTrafficSim(animData) {
               continue;
             }
           }
-          const pos = shiftRight(samplePathAt(rd.pts, frac, worldW, worldH, 3), pullPx);
+          const pos = shiftArtic(frac);
           if (pos) {
             buses.push({
               type: 'bus',
@@ -5008,7 +5058,7 @@ export function createTrafficSim(animData) {
       const base = samplePathAt(lane.rd.pts, frac, worldW, worldH, 3);
       if (!base) continue;
       samplePtsMeters(lane.rd.pts, frac, false, _cycVisM);
-      const shoulderM = (lane.rd.kind === 'seestrasse' ? 1.85 : 1.75) + (cyc.latOffset || 0) * 0.25;
+      const shoulderM = cyclistShoulderM(lane.rd, cyc);
       metersToUv(_cycVisM.xM + _cycVisM.tyM * shoulderM, _cycVisM.yM - _cycVisM.txM * shoulderM, _cycVisUv);
       drawCyclists.push({
         type: 'cyclist',

@@ -19,8 +19,8 @@
  *   - Viewport frustum culling before depth evaluation and drawable creation.
  */
 
-import { createMultimodalRouter, evalRouteAtFrac } from './router.js?v=19.0';
-import { uvToMeters, metersToUv } from './spatial.js?v=19.0';
+import { createMultimodalRouter, evalRouteAtFrac } from './router.js?v=19.1';
+import { uvToMeters, metersToUv } from './spatial.js?v=19.1';
 
 const STATE_INDOOR = 0;
 const STATE_OFFMAP = 1;
@@ -116,8 +116,8 @@ const HOCHWEID_PITCH = {
 };
 
 function applyBikeShoulderOffset(u, v, pose, out = _tmpUv) {
-  // Offset citizen bikes +1.85 m onto Swiss right-hand bike-lane shoulder (starboard normal: tyM, -txM)
-  const shoulderM = 1.85;
+  // Offset citizen bikes +1.88 m onto Swiss right-hand bike-lane shoulder (starboard normal: tyM, -txM)
+  const shoulderM = 1.88;
   metersToUv(pose.xM + pose.tyM * shoulderM, pose.yM - pose.txM * shoulderM, out);
   out.u = clamp(out.u, 0.002, 0.998);
   out.v = clamp(out.v, 0.002, 0.998);
@@ -307,23 +307,15 @@ function applySidewalkOffsetIfRoad(st, pos, h, depthMgr = null) {
     const elevatedCorridor = typeof depthMgr.isElevatedWalkCorridorUV === 'function'
       && depthMgr.isElevatedWalkCorridorUV(nextU, nextV);
     if (!elevatedCorridor && depthMgr.isOccUV(nextU, nextV) && !depthMgr.isOccUV(origU, origV)) {
-      // Narrow village street with house wall right at 2.7m: step tighter to curb or opposite sidewalk
-      const tightM = 1.35 * side;
+      // Narrow village street with wall/eave right at 2.7 m: hug outer curb edge (2.05 m)
+      // NEVER jump to -2.35 m (which lands in the opposing bus/car lane on 2-way roads!)
+      const tightM = 2.05 * side;
       const uvTight = metersToUv(p0.xM + rx * tightM, p0.yM + ry * tightM, _tmpUv);
       const tu = clamp(uvTight.u, 0.002, 0.998);
       const tv = clamp(uvTight.v, 0.002, 0.998);
       if (!depthMgr.isOccUV(tu, tv)) {
         nextU = tu;
         nextV = tv;
-      } else {
-        const oppM = -2.35 * side;
-        const uvOpp = metersToUv(p0.xM + rx * oppM, p0.yM + ry * oppM, _tmpUv);
-        const ou = clamp(uvOpp.u, 0.002, 0.998);
-        const ov = clamp(uvOpp.v, 0.002, 0.998);
-        if (!depthMgr.isOccUV(ou, ov)) {
-          nextU = ou;
-          nextV = ov;
-        }
       }
     }
   }

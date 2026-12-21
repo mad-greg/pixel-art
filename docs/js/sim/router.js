@@ -10,7 +10,7 @@
  * Purely deterministic (zero PRNG/non-deterministic calls).
  */
 
-import { uvToMeters } from './spatial.js?v=19.0';
+import { uvToMeters } from './spatial.js?v=19.1';
 
 const MODE_BITS = Object.freeze({
   walk: 1,
@@ -363,10 +363,20 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
     }
   }
 
+  // Build opposing-lane lookup before materializing road edges so bikes
+  // ALWAYS obey Swiss right-hand driving on two-way arterials (never reverse-lane).
+  const opposingRoad = new Map();
+  for (let i = 0; i < OPPOSING_ROAD_PAIRS.length; i++) {
+    const [a, b] = OPPOSING_ROAD_PAIRS[i];
+    opposingRoad.set(a, b);
+    opposingRoad.set(b, a);
+  }
+
   // 2. Materialize road nodes & segments
   for (const [roadId, rd] of roadDataById.entries()) {
     const indices = Array.from(roadAnchorIndices.get(roadId)).sort((a, b) => a - b);
     rd.sortedIndices = indices;
+    const isPairedOneWayLane = opposingRoad.has(roadId);
     for (let i = 0; i < indices.length; i++) {
       const ptIdx = indices[i];
       const p = rd.pts[ptIdx];
@@ -382,8 +392,8 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
       const segM = Math.max(0.1, rd.cumM[idxB] - rd.cumM[idxA]);
       // Forward lane: all modes
       addDirectedEdge(nidA, nidB, segM, ALL_MODES, subPts, 1.0);
-      // Reverse along sidewalk: walk & bike
-      addDirectedEdge(nidB, nidA, segM, WALK_BIKE, reversePolyline(subPts), 1.0);
+      // Reverse along sidewalk: walk-only on paired 2-way arterials (bikes use proper opposing lane), walk+bike on single-polyline lanes
+      addDirectedEdge(nidB, nidA, segM, isPairedOneWayLane ? WALK_ONLY : WALK_BIKE, reversePolyline(subPts), 1.0);
     }
   }
 
@@ -405,14 +415,6 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
       }
     }
     return bestNid;
-  }
-
-  // Build opposing-lane lookup
-  const opposingRoad = new Map();
-  for (let i = 0; i < OPPOSING_ROAD_PAIRS.length; i++) {
-    const [a, b] = OPPOSING_ROAD_PAIRS[i];
-    opposingRoad.set(a, b);
-    opposingRoad.set(b, a);
   }
 
   // Connect opposing road pairs at their endpoints and periodic turnarounds (~160m)

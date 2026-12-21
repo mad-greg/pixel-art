@@ -14,8 +14,8 @@
  *  - Diurnal density curve (night < sunset < day) & zoom-independent simStats telemetry
  */
 
-import { createRng, hashString } from './rng.js?v=19.0';
-import { metersToUv, uvToMeters } from './spatial.js?v=19.0';
+import { createRng, hashString } from './rng.js?v=19.1';
+import { metersToUv, uvToMeters } from './spatial.js?v=19.1';
 import {
   evalBusScheduleState,
   evalShipState,
@@ -23,9 +23,9 @@ import {
   formatRoadName,
   getDiurnalProfile,
   samplePathAt,
-} from './schedule.js?v=19.0';
-import { shadeHex } from '../render/vehicles.js?v=19.0';
-import { drawMiniPersonV2 } from '../living/draw.js?v=19.0';
+} from './schedule.js?v=19.1';
+import { shadeHex } from '../render/vehicles.js?v=19.1';
+import { drawMiniPersonV2 } from '../living/draw.js?v=19.1';
 
 export const PED_FIXED_DT = 0.05;
 const MAX_SIM_TIME = 1e9;
@@ -1505,7 +1505,8 @@ export function createPedestrianSim(animData) {
   }
 
   function updateCrosswalkPosition(ag, cw) {
-    const p = ag.state === 'crossing_cw' ? ag.cwProgress : 0;
+    // Keep waiting/strolling crosswalk pedestrians clearly back on the sidewalk curb (-0.18), off the asphalt lane
+    const p = ag.state === 'crossing_cw' ? ag.cwProgress : -0.18;
     const sp = sampleCrosswalkUVAt(cw, p, ag.cwDir);
     ag.u = sp.u;
     ag.v = sp.v;
