@@ -3849,56 +3849,9 @@ def _render_elevated_bridges_and_rail_portals(
                     s_pts, sc_s, 312002, mat_id=sign_mat, norm=(0.3, -0.3, 0.9), z_bias=-0.35,
                 )
 
-        # 4d. Iconic White Round Swiss SBB Railway Station Clocks (1944 Hans Hilfiker, oid in 310192..310193 EXCLUDED from occ_m!)
-        #     1) Open South East platform apron + 2) Suspended directly beneath West bahnhof_canopy (id=17)
-        for ck_e, ck_n, ck_z, ck_oid, is_susp in (
-            (2683861.2, 1242085.2, 427.65, 310192, False),
-            (2683850.0, 1242102.0, 427.60, 310193, True),
-        ):
-            if not _pt_ok_bhf(ck_e, ck_n, ins=2.0):
-                continue
-            rr_ck = int(np.clip((N_MAX - ck_n) / GRID_RES, 0, GRID_H - 1))
-            cc_ck = int(np.clip((ck_e - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            if is_susp:
-                _draw_3d_box_column(
-                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    ck_e, ck_n, ck_z + 0.35, 428.50, 0.07, (84.0, 90.0, 98.0), ck_oid, M_BRIDGE,
-                )
-            else:
-                z_pl_ck = float(scene.dem[rr_ck, cc_ck]) + 0.55
-                _draw_3d_box_column(
-                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    ck_e, ck_n, z_pl_ck, ck_z - 0.55, 0.09, (94.0, 100.0, 108.0), ck_oid, M_BRIDGE,
-                )
-            px_ck, py_ck, pd_ck = camera.project(np.array([ck_e + 0.18]), np.array([ck_n]), np.array([ck_z]))
-            cx_k = int(round(float(px_ck[0] + shift_x)))
-            cy_k = int(round(float(py_ck[0] + shift_y)))
-            d_k = float(pd_ck[0]) - 0.40
-            r_k = max(3, int(round((0.58 if is_susp else 0.68) / camera.mpp)))
-            for dy_k in range(-r_k, r_k + 1):
-                for dx_k in range(-r_k, r_k + 1):
-                    tx_k, ty_k = cx_k + dx_k, cy_k + dy_k
-                    if not (0 <= tx_k < W and 0 <= ty_k < H):
-                        continue
-                    rr2 = dx_k * dx_k + dy_k * dy_k
-                    if rr2 > r_k * r_k + 0.5 or d_k >= zbuf[ty_k, tx_k]:
-                        continue
-                    zbuf[ty_k, tx_k] = d_k
-                    if rr2 >= (r_k - 0.75) ** 2:
-                        rgb_buf[ty_k, tx_k] = [36.0, 40.0, 46.0]
-                        mat_buf[ty_k, tx_k] = M_BRIDGE
-                    elif (dx_k == 1 and dy_k == 0) or (r_k >= 3 and dx_k == 2 and dy_k == 0):
-                        rgb_buf[ty_k, tx_k] = [224.0, 34.0, 34.0]  # Iconic Swiss red second-hand paddle!
-                        mat_buf[ty_k, tx_k] = M_WINDOW_LIT if is_night else M_BRIDGE
-                    elif (dx_k == 0 and dy_k <= 0 and dy_k >= -(r_k - 1)) or (dy_k == 0 and dx_k == -1):
-                        rgb_buf[ty_k, tx_k] = [24.0, 26.0, 32.0]  # Black clock hands
-                        mat_buf[ty_k, tx_k] = M_BRIDGE
-                    else:
-                        rgb_buf[ty_k, tx_k] = [248.0, 248.0, 244.0]
-                        mat_buf[ty_k, tx_k] = M_WINDOW_LIT if is_night else M_BRIDGE
-                    obj_buf[ty_k, tx_k] = ck_oid
-                    norm_buf[ty_k, tx_k] = [0.25, -0.25, 0.93]
-                    shadow_buf[ty_k, tx_k] = False
+        # 4d. Static baked SBB pole/canopy clocks removed (v19.4): previously rendered frozen hands
+        #     overlapping the tracks (oid=310192) and peeking behind the station roof (oid=310193).
+        #     Live animated SBB Mondaine clock is rendered cleanly on the platform in trains.js.
 
         # 4d-ii. M3.5 Modern SBB steel-and-glass platform wind shelter along bahnhof_canopy (solid 3D quad, oid=310194 EXCLUDED from occ_m!)
         if _pt_ok_bhf(2683844.5, 1242104.0, ins=2.0):

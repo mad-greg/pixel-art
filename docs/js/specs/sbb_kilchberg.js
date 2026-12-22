@@ -30,7 +30,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
         poiId: 'poi_bahnhof',
         name: 'Bahnhof Kilchberg · Gleis 1',
         frac: 0.5480,
-        dwellSec: 4.5,
+        dwellSec: 26.0,
       }),
     ]),
     timetable: Object.freeze({
@@ -66,7 +66,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
         poiId: 'poi_bahnhof',
         name: 'Bahnhof Kilchberg · Gleis 2',
         frac: 0.4525,
-        dwellSec: 4.0,
+        dwellSec: 26.0,
       }),
     ]),
     timetable: Object.freeze({
@@ -102,7 +102,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
         poiId: 'poi_bahnhof',
         name: 'Bahnhof Kilchberg · Gleis 1',
         frac: 0.5480,
-        dwellSec: 4.5,
+        dwellSec: 26.0,
       }),
     ]),
     timetable: Object.freeze({
@@ -138,7 +138,7 @@ export const SBB_KILCHBERG_SERVICES = Object.freeze([
         poiId: 'poi_bahnhof',
         name: 'Bahnhof Kilchberg · Gleis 2',
         frac: 0.4525,
-        dwellSec: 4.0,
+        dwellSec: 26.0,
       }),
     ]),
     timetable: Object.freeze({

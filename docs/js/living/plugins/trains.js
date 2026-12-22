@@ -10,9 +10,9 @@
  *   - 'landmark': Dual-track SBB Typ L/N railway signals reacting to train proximity
  */
 
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=19.3';
-import { draw3DTrainUnit } from '../../render/vehicles.js?v=19.3';
-import { blitGlow, drawSwissClockDial } from '../draw.js?v=19.3';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=19.4';
+import { draw3DTrainUnit } from '../../render/vehicles.js?v=19.4';
+import { blitGlow, drawSwissClockDial } from '../draw.js?v=19.4';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -431,15 +431,8 @@ export function createTrainsPlugin() {
                 Math.max(2, Math.round(bw * (flip ? 0.42 : 0.54))),
                 Math.max(1, Math.round(0.8 * s)),
               );
-              const ckX = bx + bw * 0.68 + 1.8 * s;
-              drawSwissClockDial(targetCtx, ckX, by, 2.6 * s, tSec, { mode, style: 'sbb', s, detailAlpha, clock });
-            }
-            if (detailAlpha > 0.01) {
-              const scX = ctx.toX(0.5772);
-              const scY = ctx.toY(0.4902);
-              if (ctx.inView(scX, scY, 20)) {
-                drawSwissClockDial(targetCtx, scX, scY, 3.6 * s, tSec, { mode, style: 'sbb', s, detailAlpha, clock });
-              }
+              const ckX = bx + bw * 0.68 + 1.4 * s;
+              drawSwissClockDial(targetCtx, ckX, by, 1.95 * s, tSec, { mode, style: 'sbb', s, detailAlpha, clock });
             }
             targetCtx.restore();
           },
@@ -660,9 +653,9 @@ export function createTrainsPlugin() {
       }
 
       // 3. Landmark: Dual-Track Bahnhof Kilchberg SBB Typ L/N Railway Signals (Linksverkehr)
-      // nbAnchor (NE platform end) protects Gleis 2 NW northbound (rank 0);
+      // nbAnchor (NE platform end, clear of footbridge) protects Gleis 2 NW northbound (rank 0);
       // sbAnchor (SW platform end) protects Gleis 1 SE southbound (rank 1).
-      const nbAnchor = bh.signal || [0.56849, 0.49218];
+      const nbAnchor = bh.signal || [0.5712, 0.4906];
       const sbAnchor = [platSw[0] - 0.0045, platSw[1] + 0.0012];
       const trackSignals = [
         { rank: 0, u: nbAnchor[0], v: nbAnchor[1] },

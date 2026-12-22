@@ -6,15 +6,15 @@
  * Deterministic (zero Math.random()), waterMask-safe, and depth-masked.
  */
 
-import { hashCoords } from '../sim/rng.js?v=19.3';
+import { hashCoords } from '../sim/rng.js?v=19.4';
 import {
   evalBellState,
   evalTrainState,
   evalWithStationStop,
   getWindVector,
   samplePathAt,
-} from '../sim/schedule.js?v=19.3';
-import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=19.3';
+} from '../sim/schedule.js?v=19.4';
+import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=19.4';
 
 // Deterministic pseudo-random helper for sparkling lake glints & fireflies
 function hash01(n) {
@@ -800,12 +800,11 @@ export function drawPreTrainVignettes(ctx, cam, animData, worldW, worldH, wScale
       ctx.fillStyle = '#fde047';
       ctx.fillRect(Math.round(bx - bw * 0.38), Math.round(by + bhPx * 0.06), Math.max(2, Math.round(bw * 0.40)), Math.max(1, Math.round(0.8 * s)));
     }
-    const ckX = bx + bw * 0.68 + 1.8 * s;
+    const ckX = bx + bw * 0.68 + 1.4 * s;
     const ckY = by;
-    drawSwissClockDial(ctx, ckX, ckY, 2.6 * s, s, tSec, mode, 'sbb', detailAlpha);
+    drawSwissClockDial(ctx, ckX, ckY, 1.95 * s, s, tSec, mode, 'sbb', detailAlpha);
   }
   if (detailAlpha > 0.01) {
-    drawSwissClockDial(ctx, toX(0.5772), toY(0.4902), 3.6 * s, s, tSec, mode, 'sbb', detailAlpha);
     drawSignPlaque(ctx, toX(0.5788), toY(0.4920), 'Kilchberg', s, detailAlpha, {
       bg: '#003399',
       border: '#f8fafc',

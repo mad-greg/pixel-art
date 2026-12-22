@@ -674,16 +674,16 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     _burn(rail_surf_geoms, G_RAILWAY)
     rail_surf_union = unary_union([g for g in rail_surf_geoms if not g.is_empty]) if rail_surf_geoms else Polygon()
 
-    # Clean parallel Bahnhof Kilchberg SBB station platforms (v19.2: exact straight-edged vector polygon SDF!)
+    # Clean parallel Bahnhof Kilchberg SBB station platforms (v19.4: full 305m corridor, zero width-step pinches!)
     _burn([g.buffer(0.75) for g, _ in mvt.get("construct", [])] + [g.buffer(1.6) for g in pier_gangways], G_PLATFORM_PIER)
-    bhf_clip_box = box(2683834.0, 1241988.0, 2683899.0, 1242128.0)
+    bhf_clip_box = box(2683804.0, 1241905.0, 2683914.0, 1242240.0)
+    bhf_plat_box = box(2683808.0, 1241925.0, 2683910.0, 1242232.0)
     bend_gang_poly = box(2684034.0, 1242064.0, 2684056.5, 1242076.0)
-    bhf_rail_segs = [ls.intersection(bhf_clip_box) for ls in rail_surf_lines if ls.intersects(bhf_clip_box)]
+    bhf_rail_segs = [ls.intersection(bhf_plat_box) for ls in rail_surf_lines if ls.intersects(bhf_plat_box)]
     bhf_rail_u = unary_union(bhf_rail_segs) if bhf_rail_segs else Polygon()
     bhf_plat_poly = (
-        bhf_rail_u.buffer(4.38, cap_style=2, join_style=2)
+        bhf_rail_u.buffer(4.55, cap_style=2, join_style=2)
         .difference(bhf_rail_u.buffer(1.52, cap_style=2, join_style=2))
-        .difference(bldg_block_union)
         .difference(lake_poly)
         if not bhf_rail_u.is_empty
         else Polygon()
@@ -697,10 +697,10 @@ def build_structural_town_cache(cache_dir: Path = RAW_CACHE_DIR, force: bool = F
     _store_npy(derived_dir, "platform_sdf_05m", np.clip(_pl_sdf, -6.0, 6.0).astype(np.float16))
     del _pl_sdf, bhf_rail_segs, bhf_rail_u, other_land_plat
 
-    bhf_r0 = int(np.clip((N_MAX - 1242128.0) / GRID_RES, 0, GRID_H))
-    bhf_r1 = int(np.clip((N_MAX - 1241988.0) / GRID_RES, 0, GRID_H))
-    bhf_c0 = int(np.clip((2683834.0 - E_MIN) / GRID_RES, 0, GRID_W))
-    bhf_c1 = int(np.clip((2683899.0 - E_MIN) / GRID_RES, 0, GRID_W))
+    bhf_r0 = int(np.clip((N_MAX - 1242240.0) / GRID_RES, 0, GRID_H))
+    bhf_r1 = int(np.clip((N_MAX - 1241905.0) / GRID_RES, 0, GRID_H))
+    bhf_c0 = int(np.clip((2683804.0 - E_MIN) / GRID_RES, 0, GRID_W))
+    bhf_c1 = int(np.clip((2683914.0 - E_MIN) / GRID_RES, 0, GRID_W))
     sub_sem_bhf = sem[bhf_r0:bhf_r1, bhf_c0:bhf_c1]
     sub_sem_bhf[sub_sem_bhf == G_PLATFORM_PIER] = G_TERRAIN
     _burn(_iter_polys(bhf_plat_poly), G_PLATFORM_PIER)
