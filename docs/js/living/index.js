@@ -1,11 +1,11 @@
 // Kilchberg v14 Living Layer Runtime Facade & Barrel Exports
 // Wires LivingEngine + default plugins + KilchbergClock + SpecRegistry + SpatialGrid2D.
 
-import { createLivingEngine, LAYER_ORDER } from './engine.js?v=19.4';
-import { registerDefaultPlugins } from './plugins/index.js?v=19.4';
-import { createKilchbergClock } from './clock.js?v=19.4';
-import { createSpecRegistry, createDefaultKilchbergRegistry } from '../specs/registry.js?v=19.4';
-import { createSpatialGrid } from '../sim/spatial.js?v=19.4';
+import { createLivingEngine, LAYER_ORDER } from './engine.js?v=19.5';
+import { registerDefaultPlugins } from './plugins/index.js?v=19.5';
+import { createKilchbergClock } from './clock.js?v=19.5';
+import { createSpecRegistry, createDefaultKilchbergRegistry } from '../specs/registry.js?v=19.5';
+import { createSpatialGrid } from '../sim/spatial.js?v=19.5';
 
 export {
   createLivingEngine,
@@ -86,12 +86,34 @@ export function createKilchbergLivingRuntime(opts = {}) {
     }
   }
 
-  function getClockSnapshot(tSec = 0) {
+  let lastSampledTSec = initialTSec;
+
+  function sampleClock(tSec = 0, nowEpochMs = Date.now()) {
     const safeT = Number.isFinite(tSec) ? tSec : 0;
-    if (engine && engine._ctx && engine._ctx.clock) {
+    const safeNow = Number.isFinite(nowEpochMs) ? nowEpochMs : Date.now();
+    const snap = clock.sample(safeNow, safeT);
+    lastSampledTSec = safeT;
+    if (engine && engine._ctx) {
+      engine._ctx.clock = snap;
+    }
+    return snap;
+  }
+
+  function getClockSnapshot(tSec) {
+    if (tSec === undefined && engine && engine._ctx && engine._ctx.clock) {
       return engine._ctx.clock;
     }
-    return clock.sample(Date.now(), safeT);
+    const safeT = Number.isFinite(tSec) ? tSec : 0;
+    if (
+      engine
+      && engine._ctx
+      && engine._ctx.clock
+      && engine._ctx.clock.clockMode === 'deterministic'
+      && safeT === lastSampledTSec
+    ) {
+      return engine._ctx.clock;
+    }
+    return sampleClock(safeT, Date.now());
   }
 
   function getSpecs() {
@@ -208,6 +230,7 @@ export function createKilchbergLivingRuntime(opts = {}) {
     specs,
     spatialGrid,
     warmupToTime,
+    sampleClock,
     getClockSnapshot,
     getSpecs,
     getRailTelemetry,

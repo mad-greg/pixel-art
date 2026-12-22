@@ -1,14 +1,16 @@
-import { createAudioEngine } from './js/audio.js?v=19.4';
-import { createCameraController } from './js/camera.js?v=19.4';
-import { createTileManager } from './js/tiles.js?v=19.4';
-import { createDepthManager } from './js/render/depth.js?v=19.4';
-import { evalBellState } from './js/sim/schedule.js?v=19.4';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=19.4';
-import { createWeatherService } from './js/living/weather.js?v=19.4';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=19.4';
-import { createSeasonOverlay } from './js/render/seasons.js?v=19.4';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=19.4';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=19.4';
+import { createAudioEngine } from './js/audio.js?v=19.5';
+import { createCameraController } from './js/camera.js?v=19.5';
+import { createTileManager } from './js/tiles.js?v=19.5';
+import { createDepthManager } from './js/render/depth.js?v=19.5';
+import { evalBellState } from './js/sim/schedule.js?v=19.5';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=19.5';
+import { createWeatherService } from './js/living/weather.js?v=19.5';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=19.5';
+import { createSeasonOverlay } from './js/render/seasons.js?v=19.5';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=19.5';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=19.5';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=19.5';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -26,6 +28,8 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   const fixedAnimTime = Number.isFinite(rawFixedT)
     ? Math.max(0, Math.min(1e9, rawFixedT))
     : null;
+  setDeterministicPersonSnap(fixedAnimTime !== null);
+  setDeterministicVehicleSnap(fixedAnimTime !== null);
 
   // Initial World Loading Progress Bar (#boot-loader) — 6 real weighted boot milestones
   const bootLoader = (() => {
@@ -159,7 +163,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '19.4';
+  const ASSET_VER = '19.5';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -792,14 +796,27 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
             if (halfMip) ovDrawBase = halfMip;
           }
         }
-        const ovSrc = seasonalTileTransform
-          ? seasonOverlay.getSeasonalTile(ov, `ov:${currentMode}`, activeSeason, activeSnowCover, currentMode, 0, 0, 1, 1, depthMgr)
-          : ovDrawBase;
+        const rawOvSeasonal = seasonalTileTransform
+          ? seasonOverlay.getSeasonalTile(
+            ov,
+            `ov:${currentMode}`,
+            activeSeason,
+            activeSnowCover,
+            currentMode,
+            0,
+            0,
+            1,
+            1,
+            depthMgr,
+            tileBudget ? { budget: tileBudget, async: !!seasonAsync, priority: -1 } : null,
+          )
+          : null;
+        const ovSrc = (rawOvSeasonal && rawOvSeasonal !== false) ? rawOvSeasonal : ovDrawBase;
         const ovSrcW = ovSrc.naturalWidth || ovSrc.width || 1;
         const ovSrcH = ovSrc.naturalHeight || ovSrc.height || 1;
         const ovRatio = width / ovSrcW;
         ctx.imageSmoothingEnabled = moving || smoothSettleAlpha > 0.01 || curCssZoom < 0.96 || (scale * ovRatio) < 0.98;
-        ctx.imageSmoothingQuality = 'high';
+        ctx.imageSmoothingQuality = (fixedAnimTime === null && (moving || smoothSettleAlpha > 0.01)) ? 'medium' : 'high';
         // Clip overview blit to visible viewport bounds so Canvas2D never resamples offscreen megapixels
         const dx0 = Math.max(0, destX);
         const dy0 = Math.max(0, destY);
@@ -947,7 +964,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     }
     surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, weatherSnap, {
       syncBuild: fixedAnimTime !== null,
-      deferBuild: fixedAnimTime === null && (moving || timelapseCtrl.isRunning()),
+      deferBuild: fixedAnimTime === null && (moving || smoothSettleAlpha > 0.01 || timelapseCtrl.isRunning()),
     });
     if (isTwilightBlend && surroundingsBuiltModes.has(activeTimelapseTwilight.secondaryMode)) {
       const prevAlpha = ctx.globalAlpha;
@@ -2762,9 +2779,6 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
     lastRafTs = 0;
   }
 
-  let movingSimSkip = false;
-  let movingSimAccumDt = 0;
-
   function frameTick(nowMs) {
     const tickT0 = performance.now();
     rafId = 0;
@@ -2789,7 +2803,7 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
       updateZoomReadout();
     }
 
-    // Step 24h Time-Lapse controller & modular LivingEngine ONCE per frame
+    // Step 24h Time-Lapse controller & modular LivingEngine ONCE per frame at full 60fps+
     let animSec = null;
     let frameClockSnap = null;
     let frameWeatherSnap = null;
@@ -2805,27 +2819,21 @@ import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=1
         }
       }
       animSec = getAnimTimeSec();
-      frameClockSnap = livingRuntime.getClockSnapshot(animSec);
+      const dateNow = Date.now();
+      const vsyncEpoch = (typeof performance !== 'undefined' && performance.timeOrigin)
+        ? (performance.timeOrigin + nowMs)
+        : dateNow;
+      const epochNow = Math.abs(vsyncEpoch - dateNow) < 50 ? vsyncEpoch : dateNow;
+      frameClockSnap = fixedAnimTime !== null
+        ? livingRuntime.getClockSnapshot(animSec)
+        : livingRuntime.sampleClock(animSec, epochNow);
       frameWeatherSnap = weatherService.getSnapshot(frameClockSnap);
       if (livingEngine._ctx) {
         livingEngine._ctx.clock = frameClockSnap;
         livingEngine._ctx.weather = frameWeatherSnap;
         if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = frameWeatherSnap;
       }
-      const isMovingInteractive = fixedAnimTime === null && !timelapseCtrl.isRunning() && camCtrl.isMoving();
-      if (isMovingInteractive) {
-        movingSimAccumDt += dt;
-        movingSimSkip = !movingSimSkip;
-        if (!movingSimSkip) {
-          livingEngine.update(animSec, Math.min(0.1, movingSimAccumDt), currentMode, frameClockSnap, frameWeatherSnap);
-          movingSimAccumDt = 0;
-        }
-      } else {
-        movingSimSkip = false;
-        const stepDt = movingSimAccumDt > 0 ? Math.min(0.1, dt + movingSimAccumDt) : dt;
-        movingSimAccumDt = 0;
-        livingEngine.update(animSec, stepDt, currentMode, frameClockSnap, frameWeatherSnap);
-      }
+      livingEngine.update(animSec, dt, currentMode, frameClockSnap, frameWeatherSnap);
       updateClockHud(false, frameClockSnap);
       updateWeatherHud(false, frameWeatherSnap);
       if (tlState) {

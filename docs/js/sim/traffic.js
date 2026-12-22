@@ -12,8 +12,8 @@
  *   - 100% deterministic seeded PRNG (zero Math.random()), backwards-compatible with T2.SM.03 standalone calls
  */
 
-import { createRng } from './rng.js?v=19.4';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=19.4';
+import { createRng } from './rng.js?v=19.5';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=19.5';
 import {
   evalBellState,
   evalBusScheduleState,
@@ -23,7 +23,7 @@ import {
   getDiurnalProfile,
   getWindVector,
   samplePathAt,
-} from './schedule.js?v=19.4';
+} from './schedule.js?v=19.5';
 
 export const FIXED_DT = 0.05; // 20 Hz fixed simulation step
 const MAX_SIM_TIME = 1e9;
@@ -800,7 +800,8 @@ export function createTrafficSim(animData) {
   let currentMode = 'day';
   let simTime = 0;
   let subStepRem = 0;
-  let lastTargetT = 0;
+  let lastTargetT = -1;
+  let lastBracketedMode = false;
   let lanes = [];
   let laneById = new Map();
   let feederVehicles = [];
@@ -1837,18 +1838,30 @@ export function createTrafficSim(animData) {
     updateCrosswalkOccupancy(simTime);
     dwellingStops.clear();
 
-    // Update ground-plane 2D positions and populate unified 2D spatial grid
+    // Snapshot previous-tick poses for C0-continuous 60fps+ sub-step interpolation,
+    // update ground-plane 2D positions, and populate unified 2D spatial grid.
     for (let li = 0; li < lanes.length; li++) {
       const lane = lanes[li];
       for (let i = 0; i < lane.vehicles.length; i++) {
-        updateVehicleMeters(lane.vehicles[i], lane.rd);
+        const veh = lane.vehicles[i];
+        if (!lane.isMotorway) {
+          veh.prevS = veh.s;
+          veh.prevPullInFrac = veh.pullInFrac || 0;
+          veh.prevOvertakeOffsetM = veh.overtakeOffsetM || 0;
+          veh.prevOvertakeYaw = veh.overtakeYaw || 0;
+        }
+        updateVehicleMeters(veh, lane.rd);
       }
     }
     for (let i = 0; i < feederVehicles.length; i++) {
-      updateFeederMeters(feederVehicles[i]);
+      const fv = feederVehicles[i];
+      fv.prevDistFrac = fv.distFrac;
+      fv.prevState = fv.state;
+      updateFeederMeters(fv);
     }
     for (let i = 0; i < cyclists.length; i++) {
       const cyc = cyclists[i];
+      cyc.prevS = cyc.s;
       const lane = lanes[cyc.laneIdx];
       if (lane) updateCyclistMeters(cyc, lane.rd);
     }
@@ -4566,11 +4579,14 @@ export function createTrafficSim(animData) {
       currentMode = normMode;
     }
 
-    const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= simTime - 1e-6);
+    const isDet = !!(hasClock && clockSnap.clockMode === 'deterministic');
+    let useBracketed = !isDet;
+    const refPrevT = lastTargetT >= 0 ? lastTargetT : simTime;
+    const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= refPrevT - 1e-6);
     const needReset = !initialized
       || normMode !== currentMode
       || weatherClass !== seededWeatherClass
-      || (!isRewinding && !isPaused && safeT < simTime - 1e-6)
+      || (!isRewinding && !isPaused && safeT < refPrevT - 1e-6)
       || (!canLiveCatchup && !isRewinding && !isPaused && (safeT - simTime) > 2.0);
 
     if (needReset) {
@@ -4594,6 +4610,10 @@ export function createTrafficSim(animData) {
         }
         guard++;
       }
+      if (useBracketed && simTime < safeT - 1e-7) {
+        useExternalCrosswalks = prevUseExternal;
+        step(FIXED_DT, externalCrosswalkOcc);
+      }
       useExternalCrosswalks = prevUseExternal || !!externalCrosswalkOcc;
       if (hasClock) {
         syncScheduledBuses(clockSnap, true);
@@ -4612,10 +4632,17 @@ export function createTrafficSim(animData) {
       syncSeestrasseRegionalTraffic(clockSnap, true);
     } else if (canLiveCatchup) {
       let guard = 0;
-      const maxSubsteps = isTimelapse ? Math.min(6, Math.max(2, Math.ceil(tlMotionRate * 0.55))) : 2;
-      while (simTime + FIXED_DT <= safeT + 1e-9 && guard < maxSubsteps) {
-        step(FIXED_DT, externalCrosswalkOcc);
-        guard++;
+      const maxSubsteps = isTimelapse ? Math.min(6, Math.max(2, Math.ceil(tlMotionRate * 0.55))) : 4;
+      if (useBracketed) {
+        while (simTime < safeT - 1e-7 && guard < maxSubsteps) {
+          step(FIXED_DT, externalCrosswalkOcc);
+          guard++;
+        }
+      } else {
+        while (simTime + FIXED_DT <= safeT + 1e-9 && guard < maxSubsteps) {
+          step(FIXED_DT, externalCrosswalkOcc);
+          guard++;
+        }
       }
       if (safeT - simTime > (isTimelapse ? 0.35 : 0.10)) {
         simTime = safeT;
@@ -4627,9 +4654,16 @@ export function createTrafficSim(animData) {
       }
     } else {
       let guard = 0;
-      while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 80) {
-        step(FIXED_DT, externalCrosswalkOcc);
-        guard++;
+      if (useBracketed) {
+        while (simTime < safeT - 1e-7 && guard < 80) {
+          step(FIXED_DT, externalCrosswalkOcc);
+          guard++;
+        }
+      } else {
+        while (simTime + FIXED_DT <= safeT + 1e-9 && guard < 80) {
+          step(FIXED_DT, externalCrosswalkOcc);
+          guard++;
+        }
       }
       if (hasClock) {
         const forceSync = jumpChanged || clockDiscontinuity || speedMag > 4;
@@ -4647,9 +4681,16 @@ export function createTrafficSim(animData) {
       updatePostalVehicles(clockSnap);
     }
 
-    subStepRem = (isPaused || needReset || jumpChanged || clockDiscontinuity)
-      ? 0
-      : Math.max(0, Math.min(FIXED_DT, safeT - simTime));
+    lastBracketedMode = useBracketed;
+    if (useBracketed) {
+      subStepRem = (isPaused || jumpChanged || clockDiscontinuity || FIXED_DT <= 0)
+        ? FIXED_DT
+        : clamp(1.0 - (simTime - safeT) / FIXED_DT, 0, 1) * FIXED_DT;
+    } else {
+      subStepRem = (isPaused || needReset || jumpChanged || clockDiscontinuity)
+        ? 0
+        : Math.max(0, Math.min(FIXED_DT, safeT - simTime));
+    }
     lastTargetT = safeT;
     updateTransitTelemetry(hasClock ? clockSnap : null, safeT, normMode);
     recomputeStats(safeT);
@@ -4849,14 +4890,41 @@ export function createTrafficSim(animData) {
 
     const _laneVisM = { xM: 0, yM: 0, txM: 1, tyM: 0 };
     const _laneVisUv = { u: 0, v: 0 };
+    const interpAlpha = FIXED_DT > 0 ? clamp(subStepRem / FIXED_DT, 0, 1) : 1;
 
     for (const lane of lanes) {
       const rd = lane.rd;
       const L = rd.length_m;
       for (const v of lane.vehicles) {
-        const sVis = v.isAnalytical
-          ? clamp(v.s, 0.5, L - 0.5)
-          : ((((v.s + v.v * subStepRem) % L) + L) % L);
+        let sVis;
+        let pullInVis = v.pullInFrac || 0;
+        let otLatVis = v.overtakeOffsetM || 0;
+        let otYawVis = v.overtakeYaw || 0;
+        if (v.isAnalytical) {
+          sVis = clamp(v.s, 0.5, L - 0.5);
+        } else if (!lastBracketedMode) {
+          sVis = ((((v.s + v.v * subStepRem) % L) + L) % L);
+        } else if (interpAlpha < 0.999999 && v.prevS !== undefined) {
+          let ds = v.s - v.prevS;
+          if (ds < -L * 0.5) ds += L;
+          else if (ds > L * 0.5) ds -= L;
+          if (Math.abs(ds) < 8.0) {
+            sVis = (((v.prevS + ds * interpAlpha) % L) + L) % L;
+            if (v.prevPullInFrac !== undefined) {
+              pullInVis = v.prevPullInFrac + (pullInVis - v.prevPullInFrac) * interpAlpha;
+            }
+            if (v.prevOvertakeOffsetM !== undefined) {
+              otLatVis = v.prevOvertakeOffsetM + (otLatVis - v.prevOvertakeOffsetM) * interpAlpha;
+            }
+            if (v.prevOvertakeYaw !== undefined) {
+              otYawVis = v.prevOvertakeYaw + (otYawVis - v.prevOvertakeYaw) * interpAlpha;
+            }
+          } else {
+            sVis = (((v.s % L) + L) % L);
+          }
+        } else {
+          sVis = (((v.s % L) + L) % L);
+        }
         const frac = sVis / L;
         if (frac < 0.001 || frac > 0.999) continue;
 
@@ -4873,8 +4941,8 @@ export function createTrafficSim(animData) {
         };
 
         if (v.kind === 'bus_artic') {
-          const pullPx = v.pullInFrac * 2.0 * wScale;
-          const otLatM = v.overtakeOffsetM || 0;
+          const pullPx = pullInVis * 2.0 * wScale;
+          const otLatM = otLatVis;
           const shiftArtic = (f) => {
             const p = shiftRight(samplePathAt(rd.pts, f, worldW, worldH, 3), pullPx);
             if (!p || !otLatM) return p;
@@ -4938,13 +5006,13 @@ export function createTrafficSim(animData) {
             });
           }
         } else if (v.kind === 'bus') {
-          const pullPx = v.pullInFrac * 2.0 * wScale;
+          const pullPx = pullInVis * 2.0 * wScale;
           let pos = shiftRight(samplePathAt(rd.pts, frac, worldW, worldH, 3), pullPx);
-          if (pos && v.overtakeOffsetM) {
+          if (pos && otLatVis) {
             samplePtsMeters(rd.pts, frac, false, _laneVisM);
             metersToUv(
-              _laneVisM.xM + _laneVisM.tyM * v.overtakeOffsetM,
-              _laneVisM.yM - _laneVisM.txM * v.overtakeOffsetM,
+              _laneVisM.xM + _laneVisM.tyM * otLatVis,
+              _laneVisM.yM - _laneVisM.txM * otLatVis,
               _laneVisUv,
             );
             pos = { ...pos, wx: _laneVisUv.u * worldW, wy: _laneVisUv.v * worldH };
@@ -4967,8 +5035,8 @@ export function createTrafficSim(animData) {
           const base = samplePathAt(rd.pts, frac, worldW, worldH, 3);
           if (base) {
             let pos = base;
-            const totalLatM = (v.laneOffsetM || 0) + (v.overtakeOffsetM || 0);
-            if (totalLatM || (v.overtakeYaw && Math.abs(v.overtakeYaw) > 0.005)) {
+            const totalLatM = (v.laneOffsetM || 0) + otLatVis;
+            if (totalLatM || Math.abs(otYawVis) > 0.005) {
               samplePtsMeters(rd.pts, frac, false, _laneVisM);
               metersToUv(
                 _laneVisM.xM + _laneVisM.tyM * totalLatM,
@@ -4977,9 +5045,9 @@ export function createTrafficSim(animData) {
               );
               let tx = base.tx;
               let ty = base.ty;
-              if (v.overtakeYaw && Math.abs(v.overtakeYaw) > 0.005) {
-                const cy = Math.cos(v.overtakeYaw);
-                const sy = Math.sin(v.overtakeYaw);
+              if (Math.abs(otYawVis) > 0.005) {
+                const cy = Math.cos(otYawVis);
+                const sy = Math.sin(otYawVis);
                 tx = base.tx * cy - base.ty * sy;
                 ty = base.tx * sy + base.ty * cy;
               }
@@ -5012,12 +5080,15 @@ export function createTrafficSim(animData) {
     for (const fv of feederVehicles) {
       const fd = feederDefs[fv.feederIdx];
       if (!fd || fd.pts.length < 2) continue;
-      const dirSign = fv.state === 'outbound_feeder' ? 1 : (fv.state === 'inbound_feeder' ? -1 : 0);
-      const visDistFrac = clamp(
-        fv.distFrac + dirSign * (fv.v / Math.max(1, fd.lengthM)) * subStepRem,
-        0.01,
-        0.99,
-      );
+      let visDistFrac = fv.distFrac;
+      if (!lastBracketedMode) {
+        const dirSign = fv.state === 'outbound_feeder' ? 1 : (fv.state === 'inbound_feeder' ? -1 : 0);
+        visDistFrac = clamp(fv.distFrac + dirSign * (fv.v / Math.max(1, fd.lengthM)) * subStepRem, 0.01, 0.99);
+      } else if (interpAlpha < 0.999999 && fv.prevDistFrac !== undefined && Math.abs(fv.distFrac - fv.prevDistFrac) < 0.25) {
+        visDistFrac = clamp(fv.prevDistFrac + (fv.distFrac - fv.prevDistFrac) * interpAlpha, 0.01, 0.99);
+      } else {
+        visDistFrac = clamp(fv.distFrac, 0.01, 0.99);
+      }
       const rawFrac = fd.entryAtStart ? visDistFrac : (1.0 - visDistFrac);
       const clampedFrac = clamp(rawFrac, 0.01, 0.99);
       const pos = samplePathAt(fd.pts, clampedFrac, worldW, worldH, 2);
@@ -5052,7 +5123,17 @@ export function createTrafficSim(animData) {
       const lane = lanes[cyc.laneIdx];
       if (!lane) continue;
       const L = lane.rd.length_m;
-      const sVis = (((cyc.s + cyc.v * subStepRem) % L) + L) % L;
+      let sVis = cyc.s;
+      if (!lastBracketedMode) {
+        sVis = (((cyc.s + cyc.v * subStepRem) % L) + L) % L;
+      } else if (interpAlpha < 0.999999 && cyc.prevS !== undefined) {
+        let ds = cyc.s - cyc.prevS;
+        if (ds < -L * 0.5) ds += L;
+        else if (ds > L * 0.5) ds -= L;
+        if (Math.abs(ds) < 4.0) {
+          sVis = (((cyc.prevS + ds * interpAlpha) % L) + L) % L;
+        }
+      }
       const frac = sVis / L;
       if (frac < 0.001 || frac > 0.999) continue;
       const base = samplePathAt(lane.rd.pts, frac, worldW, worldH, 3);

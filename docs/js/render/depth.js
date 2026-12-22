@@ -20,10 +20,29 @@ export function createDepthManager() {
   let waterH = 0;
   let cachedDepthConstants = null;
 
-  const vehScratch = document.createElement('canvas');
-  vehScratch.width = 512;
-  vehScratch.height = 384;
-  const vehScratchCtx = vehScratch.getContext('2d', { willReadFrequently: true });
+  const SCRATCH_BUCKETS = [32, 64, 128, 256, 512, 2048];
+  const scratchPool = new Map();
+  function getScratchSlot(w, h) {
+    let bw = 2048;
+    let bh = 2048;
+    for (let i = 0; i < SCRATCH_BUCKETS.length; i++) {
+      if (SCRATCH_BUCKETS[i] >= w) { bw = SCRATCH_BUCKETS[i]; break; }
+    }
+    for (let i = 0; i < SCRATCH_BUCKETS.length; i++) {
+      if (SCRATCH_BUCKETS[i] >= h) { bh = SCRATCH_BUCKETS[i]; break; }
+    }
+    const key = (bw << 12) | bh;
+    let slot = scratchPool.get(key);
+    if (!slot) {
+      const c = document.createElement('canvas');
+      c.width = bw;
+      c.height = bh;
+      const cctx = c.getContext('2d', { willReadFrequently: true });
+      slot = { canvas: c, ctx: cctx };
+      scratchPool.set(key, slot);
+    }
+    return slot;
+  }
 
   const depthFrameStats = { direct: 0, fullCull: 0, partial: 0 };
 
@@ -100,7 +119,7 @@ export function createDepthManager() {
     });
   }
 
-  function loadDepthMap(assetVer = '19.4') {
+  function loadDepthMap(assetVer = '19.5') {
     const relUrl = `assets/kilchberg_depth.png?v=${assetVer}`;
     const canWorker = (
       typeof Worker === 'function'
@@ -135,7 +154,7 @@ export function createDepthManager() {
 
       try {
         const absUrl = new URL(relUrl, document.baseURI || (typeof location !== 'undefined' ? location.href : '')).href;
-        const workerUrl = new URL('./depth_worker.js?v=19.4', import.meta.url);
+        const workerUrl = new URL('./depth_worker.js?v=19.5', import.meta.url);
         worker = new Worker(workerUrl);
         timerId = setTimeout(fallback, 15000);
         worker.onmessage = (ev) => {
@@ -447,43 +466,58 @@ export function createDepthManager() {
       }
     }
 
-    // Genuine partial occlusion: render to vehScratch capped at <= 1.0x world-pixel density
-    // (cuts getImageData/putImageData pixel count 4x-16x at 2x-4x zoom with zero visual loss).
+    // Genuine partial occlusion: clamp box to visible canvas & use tight bucketed scratch canvas
+    // so tiny walkers/cars never upload a 512x384 (786 KB) software surface per entity.
+    const canvasEl = ctx && ctx.canvas;
+    const cw = (canvasEl && canvasEl.width > 0) ? canvasEl.width : 99999;
+    const ch = (canvasEl && canvasEl.height > 0) ? canvasEl.height : 99999;
+    const cx0 = Math.max(0, x0);
+    const cy0 = Math.max(0, y0);
+    const cx1 = Math.min(cw, x1);
+    const cy1 = Math.min(ch, y1);
+    const cbw = cx1 - cx0;
+    const cbh = cy1 - cy0;
+    if (cbw <= 0 || cbh <= 0) {
+      return;
+    }
+
     depthFrameStats.partial++;
     const MAX_SCRATCH = 2048;
     const worldDensityCap = scale > 1.0 ? (1.0 / scale) : 1.0;
-    const scratchScale = Math.min(1.0, worldDensityCap, MAX_SCRATCH / Math.max(bw, bh));
-    const sw = Math.min(MAX_SCRATCH, Math.max(2, Math.ceil(bw * scratchScale)));
-    const sh = Math.min(MAX_SCRATCH, Math.max(2, Math.ceil(bh * scratchScale)));
-    if (sw > vehScratch.width) vehScratch.width = Math.min(MAX_SCRATCH, Math.max(vehScratch.width, sw + 64));
-    if (sh > vehScratch.height) vehScratch.height = Math.min(MAX_SCRATCH, Math.max(vehScratch.height, sh + 64));
+    const scratchScale = Math.min(1.0, worldDensityCap, MAX_SCRATCH / Math.max(cbw, cbh));
+    const sw = Math.min(MAX_SCRATCH, Math.max(2, Math.ceil(cbw * scratchScale)));
+    const sh = Math.min(MAX_SCRATCH, Math.max(2, Math.ceil(cbh * scratchScale)));
+    const slot = getScratchSlot(sw, sh);
+    const sCanvas = slot.canvas;
+    const sCtx = slot.ctx;
 
-    vehScratchCtx.clearRect(0, 0, sw, sh);
-    vehScratchCtx.save();
-    if (scratchScale < 1.0) vehScratchCtx.scale(scratchScale, scratchScale);
-    vehScratchCtx.translate(-x0, -y0);
-    drawFn(vehScratchCtx);
-    vehScratchCtx.restore();
+    sCtx.clearRect(0, 0, sw, sh);
+    sCtx.save();
+    if (scratchScale < 1.0) sCtx.scale(scratchScale, scratchScale);
+    sCtx.translate(-cx0, -cy0);
+    drawFn(sCtx);
+    sCtx.restore();
 
-    const imgData = vehScratchCtx.getImageData(0, 0, sw, sh);
+    const imgData = sCtx.getImageData(0, 0, sw, sh);
     const d = imgData.data;
     const u32 = new Uint32Array(d.buffer, d.byteOffset, sw * sh);
     const invScale = 1 / scale;
     const invScratch = 1 / scratchScale;
     let anyVisible = false;
+    let anyMasked = false;
 
     if (!drawDepthMasked._dxLut || drawDepthMasked._dxLut.length < sw) {
       drawDepthMasked._dxLut = new Int32Array(Math.max(sw, 512));
     }
     const dxLut = drawDepthMasked._dxLut;
     for (let lx = 0; lx < sw; lx++) {
-      const sx = x0 + (lx + 0.5) * invScratch;
+      const sx = cx0 + (lx + 0.5) * invScratch;
       const dx = Math.floor((sx - offsetX) * invWorldScaleX);
       dxLut[lx] = (dx >= 0 && dx < depthW) ? dx : -1;
     }
 
     for (let ly = 0; ly < sh; ly++) {
-      const sy = y0 + (ly + 0.5) * invScratch;
+      const sy = cy0 + (ly + 0.5) * invScratch;
       const dy = Math.floor((sy - offsetY) * invWorldScaleY);
       const wyPix = (sy - offsetY) * invScale;
       const dyW = (wyPix - wy) * wScaleInv;
@@ -502,6 +536,7 @@ export function createDepthManager() {
             const idx = rowOff + dx;
             if (occMask[idx] && rowD16 > depthU16[idx]) {
               d[p + 3] = 0;
+              anyMasked = true;
               continue;
             }
           }
@@ -510,14 +545,16 @@ export function createDepthManager() {
       }
     }
     if (anyVisible) {
-      vehScratchCtx.putImageData(imgData, 0, 0);
+      if (anyMasked) {
+        sCtx.putImageData(imgData, 0, 0, 0, 0, sw, sh);
+      }
       if (scratchScale < 1.0) {
         ctx.save();
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(vehScratch, 0, 0, sw, sh, x0, y0, sw * invScratch, sh * invScratch);
+        ctx.drawImage(sCanvas, 0, 0, sw, sh, cx0, cy0, sw * invScratch, sh * invScratch);
         ctx.restore();
       } else {
-        ctx.drawImage(vehScratch, 0, 0, sw, sh, x0, y0, bw, bh);
+        ctx.drawImage(sCanvas, 0, 0, sw, sh, cx0, cy0, cbw, cbh);
       }
     }
   }

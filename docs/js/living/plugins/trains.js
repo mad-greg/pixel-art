@@ -10,9 +10,9 @@
  *   - 'landmark': Dual-track SBB Typ L/N railway signals reacting to train proximity
  */
 
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=19.4';
-import { draw3DTrainUnit } from '../../render/vehicles.js?v=19.4';
-import { blitGlow, drawSwissClockDial } from '../draw.js?v=19.4';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=19.5';
+import { draw3DTrainUnit } from '../../render/vehicles.js?v=19.5';
+import { blitGlow, drawSwissClockDial } from '../draw.js?v=19.5';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -544,7 +544,8 @@ export function createTrainsPlugin() {
               : (isTrack0 ? 'Zürich HB → Kilchberg → Pfäffikon SZ' : 'Thalwil → Kilchberg → Zürich HB'));
           const speedMps = (spec && spec.periodicFallback && spec.periodicFallback.speedMps) || tr.speed_mps || 20;
 
-          const trainMeta = {
+          const buildInspectables = !(cam && cam.moving);
+          const trainMeta = buildInspectables ? {
             kind: 'train',
             id: serviceId,
             radiusCss: 18,
@@ -556,8 +557,8 @@ export function createTrainsPlugin() {
               ['Speed', `${Math.round(speedMps * trSt.speedRatio * 3.6)} km/h`],
               ['Track', isTrack0 ? 'Gleis 2 (NW · Seebahn)' : 'Gleis 1 (SE · Seebahn)'],
             ],
-          };
-          if (trSt.midFrac >= 0 && trSt.midFrac <= 1) {
+          } : null;
+          if (trainMeta && trSt.midFrac >= 0 && trSt.midFrac <= 1) {
             const midPos = samplePathAt(tr.pts, trSt.midFrac, worldW, worldH, 2);
             if (midPos) {
               inspectables.push({ ...trainMeta, wx: midPos.wx, wy: midPos.wy });
@@ -570,7 +571,9 @@ export function createTrainsPlugin() {
 
           for (let ui = 0; ui < units.length; ui++) {
             const u = units[ui];
-            inspectables.push({ ...trainMeta, wx: u.midWx, wy: u.midWy });
+            if (trainMeta) {
+              inspectables.push({ ...trainMeta, wx: u.midWx, wy: u.midWy });
+            }
 
             let hdx = Math.abs(u.pFront.wx - u.pRear.wx) * 0.5;
             let hdyUp = Math.abs(u.pFront.wy - u.pRear.wy) * 0.5;

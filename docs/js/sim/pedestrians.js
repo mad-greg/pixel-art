@@ -14,8 +14,8 @@
  *  - Diurnal density curve (night < sunset < day) & zoom-independent simStats telemetry
  */
 
-import { createRng, hashString } from './rng.js?v=19.4';
-import { metersToUv, uvToMeters } from './spatial.js?v=19.4';
+import { createRng, hashString } from './rng.js?v=19.5';
+import { metersToUv, uvToMeters } from './spatial.js?v=19.5';
 import {
   evalBusScheduleState,
   evalShipState,
@@ -23,9 +23,9 @@ import {
   formatRoadName,
   getDiurnalProfile,
   samplePathAt,
-} from './schedule.js?v=19.4';
-import { shadeHex } from '../render/vehicles.js?v=19.4';
-import { drawMiniPersonV2 } from '../living/draw.js?v=19.4';
+} from './schedule.js?v=19.5';
+import { shadeHex } from '../render/vehicles.js?v=19.5';
+import { drawMiniPersonV2 } from '../living/draw.js?v=19.5';
 
 export const PED_FIXED_DT = 0.05;
 const MAX_SIM_TIME = 1e9;
@@ -701,7 +701,8 @@ export function createPedestrianSim(animData) {
   let currentMode = 'day';
   let simTime = 0;
   let subStepRem = 0;
-  let lastTargetT = 0;
+  let lastTargetT = -1;
+  let lastPedBracketed = false;
   let rng = createRng('kilchberg-ped-v8:day:0');
   let agents = [];
   let occupiedCrosswalks = new Set();
@@ -1981,6 +1982,8 @@ export function createPedestrianSim(animData) {
       const ag = agents[i];
       ag.prevU = ag.u;
       ag.prevV = ag.v;
+      ag.prevTx = ag.tx;
+      ag.prevTy = ag.ty;
       ag.prevStride = ag.stridePhase;
       ag.prevState = ag.state;
       if (ag.pauseCooldown > 0) ag.pauseCooldown = Math.max(0, ag.pauseCooldown - dt);
@@ -2801,11 +2804,14 @@ export function createPedestrianSim(animData) {
       currentMode = normMode;
     }
 
-    const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= simTime - 1e-6);
+    const isDet = !!(clockSnapshot && clockSnapshot.clockMode === 'deterministic');
+    const useBracketed = !isDet;
+    const refPrevT = initialized && lastTargetT >= 0 ? lastTargetT : simTime;
+    const canLiveCatchup = !!(liveMode && initialized && normMode === currentMode && safeT >= refPrevT - 1e-6);
     const needReset = !initialized
       || normMode !== currentMode
-      || safeT < simTime - 1e-6
-      || (!canLiveCatchup && (safeT - simTime) > 2.0);
+      || safeT < refPrevT - 1e-6
+      || (!canLiveCatchup && (safeT - refPrevT) > 2.0);
 
     if (needReset) {
       const tStart = safeT <= 60 ? 0 : Math.floor(safeT - 60);
@@ -2816,26 +2822,50 @@ export function createPedestrianSim(animData) {
         step(PED_FIXED_DT, null);
         guard++;
       }
+      if (useBracketed && simTime < safeT - 1e-7) {
+        step(PED_FIXED_DT, transitSnapshot);
+      }
       resolveAllVehicleOverlaps();
     } else if (canLiveCatchup) {
       let guard = 0;
       const dtAhead = safeT - simTime;
-      const maxSubsteps = dtAhead > 0.06 ? 6 : 2;
-      while (simTime + PED_FIXED_DT <= safeT + 1e-9 && guard < maxSubsteps) {
-        step(PED_FIXED_DT, transitSnapshot);
-        guard++;
+      const maxSubsteps = dtAhead > 0.06 ? 6 : 4;
+      if (useBracketed) {
+        while (simTime < safeT - 1e-7 && guard < maxSubsteps) {
+          step(PED_FIXED_DT, transitSnapshot);
+          guard++;
+        }
+      } else {
+        while (simTime + PED_FIXED_DT <= safeT + 1e-9 && guard < 2) {
+          step(PED_FIXED_DT, transitSnapshot);
+          guard++;
+        }
       }
       if (safeT - simTime > (dtAhead > 0.06 ? 0.35 : 0.10)) {
         simTime = safeT;
       }
     } else {
       let guard = 0;
-      while (simTime + PED_FIXED_DT <= safeT + 1e-9 && guard < 80) {
-        step(PED_FIXED_DT, transitSnapshot);
-        guard++;
+      if (useBracketed) {
+        while (simTime < safeT - 1e-7 && guard < 80) {
+          step(PED_FIXED_DT, transitSnapshot);
+          guard++;
+        }
+      } else {
+        while (simTime + PED_FIXED_DT <= safeT + 1e-9 && guard < 80) {
+          step(PED_FIXED_DT, transitSnapshot);
+          guard++;
+        }
       }
     }
-    subStepRem = Math.max(0, Math.min(PED_FIXED_DT, safeT - simTime));
+    lastPedBracketed = useBracketed;
+    if (useBracketed) {
+      subStepRem = PED_FIXED_DT > 0
+        ? clamp(1.0 - (simTime - safeT) / PED_FIXED_DT, 0, 1) * PED_FIXED_DT
+        : PED_FIXED_DT;
+    } else {
+      subStepRem = Math.max(0, Math.min(PED_FIXED_DT, safeT - simTime));
+    }
     lastTargetT = safeT;
     return {
       occupiedCrosswalks: getOccupiedCrosswalks(),
@@ -2884,7 +2914,7 @@ export function createPedestrianSim(animData) {
     const visV0 = (-offsetY / Math.max(1, worldH * scale)) - padV;
     const visV1 = ((canvasH - offsetY) / Math.max(1, worldH * scale)) + padV;
 
-    const alpha = PED_FIXED_DT > 0 ? clamp(subStepRem / PED_FIXED_DT, 0, 1) : 0;
+    const alpha = PED_FIXED_DT > 0 ? clamp(subStepRem / PED_FIXED_DT, 0, 1) : 1;
     const wCond = weatherSnapshot ? weatherSnapshot.condition : null;
     const isRain = wCond === 'rain';
     const isSnowW = wCond === 'snow';
@@ -2901,15 +2931,38 @@ export function createPedestrianSim(animData) {
       if (ag.state === 'in_transit' || !(ag.presence > 0.01)) continue;
       let u = ag.u;
       let v = ag.v;
+      let tx = ag.tx;
+      let ty = ag.ty;
       let stridePhase = ag.stridePhase;
-      if (alpha > 0 && ag.prevU !== undefined && ag.prevState !== 'in_transit') {
+      if (!lastPedBracketed) {
+        if (alpha > 0 && ag.prevU !== undefined && ag.prevState !== 'in_transit') {
+          const du = ag.u - ag.prevU;
+          const dv = ag.v - ag.prevV;
+          if (Math.abs(du) < 0.003 && Math.abs(dv) < 0.003) {
+            u += du * alpha;
+            v += dv * alpha;
+            const dStride = ag.stridePhase - (ag.prevStride != null ? ag.prevStride : ag.stridePhase);
+            if (Math.abs(dStride) < 2.0) stridePhase += dStride * alpha;
+          }
+        }
+      } else if (alpha < 0.999999 && ag.prevU !== undefined && ag.prevState !== 'in_transit') {
         const du = ag.u - ag.prevU;
         const dv = ag.v - ag.prevV;
         if (Math.abs(du) < 0.003 && Math.abs(dv) < 0.003) {
-          u += du * alpha;
-          v += dv * alpha;
-          const dStride = ag.stridePhase - (ag.prevStride != null ? ag.prevStride : ag.stridePhase);
-          if (Math.abs(dStride) < 2.0) stridePhase += dStride * alpha;
+          u = ag.prevU + du * alpha;
+          v = ag.prevV + dv * alpha;
+          const prevS = ag.prevStride != null ? ag.prevStride : ag.stridePhase;
+          const dStride = ag.stridePhase - prevS;
+          if (Math.abs(dStride) < 2.0) stridePhase = prevS + dStride * alpha;
+          if (ag.prevTx !== undefined && ag.prevTy !== undefined) {
+            const itx = ag.prevTx + (ag.tx - ag.prevTx) * alpha;
+            const ity = ag.prevTy + (ag.ty - ag.prevTy) * alpha;
+            const imag = Math.hypot(itx, ity);
+            if (imag > 1e-4) {
+              tx = itx / imag;
+              ty = ity / imag;
+            }
+          }
         }
       }
       if (u < visU0 || u > visU1 || v < visV0 || v > visV1) continue;
@@ -2938,7 +2991,7 @@ export function createPedestrianSim(animData) {
         alpha: boardAlpha,
         role: ag.role,
         state: ag.state,
-        pos: { wx, wy, tx: ag.tx, ty: ag.ty, d16 },
+        pos: { wx, wy, tx, ty, d16 },
         bounds: {
           ex: (wide ? 7.5 : 4.5) * wScale,
           eyUp: 9.5 * wScale,
@@ -2975,19 +3028,28 @@ export function createPedestrianSim(animData) {
   }
 
   function getInspectablePedestrians(worldW, worldH) {
-    const alpha = PED_FIXED_DT > 0 ? clamp(subStepRem / PED_FIXED_DT, 0, 1) : 0;
+    const alpha = PED_FIXED_DT > 0 ? clamp(subStepRem / PED_FIXED_DT, 0, 1) : 1;
     const out = [];
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
       if (ag.state === 'in_transit' || !(ag.presence > 0.5)) continue;
       let u = ag.u;
       let v = ag.v;
-      if (alpha > 0 && ag.prevU !== undefined && ag.prevState !== 'in_transit') {
+      if (!lastPedBracketed) {
+        if (alpha > 0 && ag.prevU !== undefined && ag.prevState !== 'in_transit') {
+          const du = ag.u - ag.prevU;
+          const dv = ag.v - ag.prevV;
+          if (Math.abs(du) < 0.003 && Math.abs(dv) < 0.003) {
+            u += du * alpha;
+            v += dv * alpha;
+          }
+        }
+      } else if (alpha < 0.999999 && ag.prevU !== undefined && ag.prevState !== 'in_transit') {
         const du = ag.u - ag.prevU;
         const dv = ag.v - ag.prevV;
         if (Math.abs(du) < 0.003 && Math.abs(dv) < 0.003) {
-          u += du * alpha;
-          v += dv * alpha;
+          u = ag.prevU + du * alpha;
+          v = ag.prevV + dv * alpha;
         }
       }
       out.push({

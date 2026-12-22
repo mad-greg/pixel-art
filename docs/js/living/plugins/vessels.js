@@ -13,10 +13,10 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawShipEntity, shadeHex } from '../../render/vehicles.js?v=19.4';
-import { samplePathAt } from '../../sim/schedule.js?v=19.4';
-import { createVesselSim, MOORED_BOATS } from '../../sim/vessel_sim.js?v=19.4';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=19.4';
+import { drawShipEntity, shadeHex } from '../../render/vehicles.js?v=19.5';
+import { samplePathAt } from '../../sim/schedule.js?v=19.5';
+import { createVesselSim, MOORED_BOATS } from '../../sim/vessel_sim.js?v=19.5';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=19.5';
 
 function drawFerryPixelWake(targetCtx, drawCam, pos, speedMps, speedRatio, wScale, mode, tSec) {
   const safeSpeedMps = Number.isFinite(speedMps) ? speedMps : 0;
@@ -406,6 +406,8 @@ export function createVesselsPlugin() {
               const ang = Math.atan2(ty, tx);
               const px = Math.max(1.0, 1.15 * s);
 
+              const snap = !!(ctx.clock && ctx.clock.clockMode === 'deterministic');
+              const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
               if (speedMag > 0.08) {
                 targetCtx.fillStyle = `rgba(232,248,255,${(0.44 * speedMag).toFixed(2)})`;
                 for (let k = 0; k < 2; k++) {
@@ -413,7 +415,7 @@ export function createVesselsPlugin() {
                   const wxP = sx - tx * dist;
                   const wyP = sy - ty * dist;
                   const wLen = (2.8 - k * 0.7) * px;
-                  targetCtx.fillRect(Math.round(wxP - wLen * 0.5), Math.round(wyP - 0.5 * px), Math.max(2, Math.round(wLen)), Math.max(1, Math.round(1.0 * px)));
+                  targetCtx.fillRect(pxAt(wxP, -wLen * 0.5), pxAt(wyP, -0.5 * px), Math.max(2, Math.round(wLen)), Math.max(1, Math.round(1.0 * px)));
                 }
               }
 
@@ -512,14 +514,16 @@ export function createVesselsPlugin() {
               const ang = Math.atan2(ty, tx);
               const px = Math.max(1.0, 1.15 * s);
 
+              const snap = !!(ctx.clock && ctx.clock.clockMode === 'deterministic');
+              const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
               if (rSpeed > 0.08) {
                 targetCtx.fillStyle = `rgba(232, 248, 255, ${(0.44 * rSpeed).toFixed(2)})`;
                 for (let k = 1; k <= 3; k++) {
                   const dist = (4.8 + k * 2.5) * px;
                   const spr = (0.8 + k * 1.1) * px;
                   const sz = Math.max(1.2, Math.round((2.2 - k * 0.4) * px));
-                  targetCtx.fillRect(Math.round(rx - tx * dist + nx * spr), Math.round(ry - ty * dist + ny * spr), sz, Math.max(1, Math.round(0.9 * px)));
-                  targetCtx.fillRect(Math.round(rx - tx * dist - nx * spr), Math.round(ry - ty * dist - ny * spr), sz, Math.max(1, Math.round(0.9 * px)));
+                  targetCtx.fillRect(pxAt(rx, -tx * dist + nx * spr), pxAt(ry, -ty * dist + ny * spr), sz, Math.max(1, Math.round(0.9 * px)));
+                  targetCtx.fillRect(pxAt(rx, -tx * dist - nx * spr), pxAt(ry, -ty * dist - ny * spr), sz, Math.max(1, Math.round(0.9 * px)));
                 }
               }
 

@@ -5,7 +5,7 @@
  * bus ground contact shadow & tinted ZVV glazing.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=19.4';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=19.5';
 
 const spriteCache = {};
 
@@ -359,13 +359,20 @@ export function getVehicleSprite(type, variant, angleIdx, mode, angleSteps = 32)
   return spriteCache[key];
 }
 
+let _snapVehiclePixels = false;
+export function setDeterministicVehicleSnap(snap) {
+  _snapVehiclePixels = !!snap;
+}
+
 export function blitWorldSprite(targetCtx, cam, sp, wx, wy, wScale) {
   if (!sp || !sp.canvas) return;
   const { scale, offsetX, offsetY, width: canvasW, height: canvasH } = cam;
   const resScale = sp.resScale || 1;
   const drawScale = (scale * wScale) / resScale;
-  const sx = Math.round(offsetX + (wx - (sp.cx / resScale) * wScale) * scale);
-  const sy = Math.round(offsetY + (wy - (sp.cy / resScale) * wScale) * scale);
+  const rawSx = offsetX + (wx - (sp.cx / resScale) * wScale) * scale;
+  const rawSy = offsetY + (wy - (sp.cy / resScale) * wScale) * scale;
+  const sx = _snapVehiclePixels ? Math.round(rawSx) : rawSx;
+  const sy = _snapVehiclePixels ? Math.round(rawSy) : rawSy;
   const sw = Math.max(2, Math.round(sp.canvas.width * drawScale));
   const sh = Math.max(2, Math.round(sp.canvas.height * drawScale));
   if (sx + sw < -20 || sx > canvasW + 20 || sy + sh < -20 || sy > canvasH + 20) return;
@@ -375,8 +382,10 @@ export function blitWorldSprite(targetCtx, cam, sp, wx, wy, wScale) {
 
 export function drawPixelRectWorld(targetCtx, cam, wx, wy, pw, ph, fillStyle, wScale) {
   const { scale, offsetX, offsetY, width: canvasW, height: canvasH } = cam;
-  const sx = Math.round(offsetX + wx * scale);
-  const sy = Math.round(offsetY + wy * scale);
+  const rawSx = offsetX + wx * scale;
+  const rawSy = offsetY + wy * scale;
+  const sx = _snapVehiclePixels ? Math.round(rawSx) : rawSx;
+  const sy = _snapVehiclePixels ? Math.round(rawSy) : rawSy;
   if (sx < -20 || sx > canvasW + 20 || sy < -20 || sy > canvasH + 20) return;
   const sw = Math.max(1, Math.round(pw * wScale * scale));
   const sh = Math.max(1, Math.round(ph * wScale * scale));
@@ -384,7 +393,12 @@ export function drawPixelRectWorld(targetCtx, cam, wx, wy, pw, ph, fillStyle, wS
   targetCtx.fillRect(sx, sy, sw, sh);
 }
 
+const _shadeHexCache = new Map();
+
 export function shadeHex(hex, factor, mode) {
+  const key = `${hex}|${mode || 'day'}|${factor === 1 ? '1' : Number(factor).toFixed(4)}`;
+  const hit = _shadeHexCache.get(key);
+  if (hit !== undefined) return hit;
   let r = parseInt(hex.slice(1, 3), 16);
   let g = parseInt(hex.slice(3, 5), 16);
   let b = parseInt(hex.slice(5, 7), 16);
@@ -400,7 +414,10 @@ export function shadeHex(hex, factor, mode) {
   r = Math.max(0, Math.min(255, Math.round(r * factor)));
   g = Math.max(0, Math.min(255, Math.round(g * factor)));
   b = Math.max(0, Math.min(255, Math.round(b * factor)));
-  return `rgb(${r},${g},${b})`;
+  const res = `rgb(${r},${g},${b})`;
+  if (_shadeHexCache.size >= 4096) _shadeHexCache.clear();
+  _shadeHexCache.set(key, res);
+  return res;
 }
 
 export function makeScreenIsoBasis(cam, wx, wy, tx, ty, wScale) {
@@ -1714,10 +1731,12 @@ export function draw3DCyclist(targetCtx, cam, pos, colorIdx, wScale, mode, tSec)
 
   const pix = (l, w, z, pw, ph, col) => {
     const [x, y] = b.proj(l, w, z);
+    const ox = x - pw * 0.5 * pSz;
+    const oy = y - ph * 0.5 * pSz;
     targetCtx.fillStyle = col;
     targetCtx.fillRect(
-      Math.round(x - pw * 0.5 * pSz),
-      Math.round(y - ph * 0.5 * pSz),
+      _snapVehiclePixels ? Math.round(ox) : (b.cx + Math.round(ox - b.cx)),
+      _snapVehiclePixels ? Math.round(oy) : (b.cy + Math.round(oy - b.cy)),
       Math.max(1, Math.round(pw * pSz)),
       Math.max(1, Math.round(ph * pSz)),
     );

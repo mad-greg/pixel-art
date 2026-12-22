@@ -18,9 +18,9 @@
  * Emits spatial audio signals for `sound` worker: crickets, frogs, owls.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=19.4';
-import { createRng } from '../../sim/rng.js?v=19.4';
-import { drawWaterRipples } from '../draw.js?v=19.4';
+import { shadeHex } from '../../render/vehicles.js?v=19.5';
+import { createRng } from '../../sim/rng.js?v=19.5';
+import { drawWaterRipples } from '../draw.js?v=19.5';
 
 // Verified open-ground forest-edge Roe Deer (Reh) habitats
 const DEER_HERDS = [
@@ -305,35 +305,37 @@ export function createWildlifeLandPlugin() {
                   const sx = ctx.toX(du);
                   const sy = ctx.toY(dv);
                   if (!ctx.inView(sx, sy, 18)) return;
+                  const snap = !!(clock && clock.clockMode === 'deterministic');
+                  const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
                   const p = Math.max(0.85, s * (isFawn ? 0.72 : 1.0));
                   // 2-tier grounded contact shadow
                   targetCtx.fillStyle = 'rgba(14, 20, 24, 0.15)';
-                  targetCtx.fillRect(Math.round(sx - 1.9 * p), Math.round(sy + 0.8 * p), Math.max(3, Math.round(3.8 * p)), Math.max(1, Math.round(0.9 * p)));
+                  targetCtx.fillRect(pxAt(sx, -1.9 * p), pxAt(sy, 0.8 * p), Math.max(3, Math.round(3.8 * p)), Math.max(1, Math.round(0.9 * p)));
                   targetCtx.fillStyle = 'rgba(10, 16, 20, 0.28)';
-                  targetCtx.fillRect(Math.round(sx - 1.5 * p), Math.round(sy + 0.9 * p), Math.max(2, Math.round(3.0 * p)), Math.max(1, Math.round(0.65 * p)));
+                  targetCtx.fillRect(pxAt(sx, -1.5 * p), pxAt(sy, 0.9 * p), Math.max(2, Math.round(3.0 * p)), Math.max(1, Math.round(0.65 * p)));
                   // Slender legs
                   targetCtx.fillStyle = shadeHex(coatDark, 1.0, mode);
-                  targetCtx.fillRect(Math.round(sx - 1.1 * p), Math.round(sy - 0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.3 * p)));
-                  targetCtx.fillRect(Math.round(sx + 0.6 * p), Math.round(sy - 0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.3 * p)));
+                  targetCtx.fillRect(pxAt(sx, -1.1 * p), pxAt(sy, -0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.3 * p)));
+                  targetCtx.fillRect(pxAt(sx, 0.6 * p), pxAt(sy, -0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.3 * p)));
                   // Body
                   targetCtx.fillStyle = shadeHex(coatBase, 1.0, mode);
-                  targetCtx.fillRect(Math.round(sx - 1.5 * p), Math.round(sy - 1.4 * p), Math.max(2, Math.round(3.0 * p)), Math.max(1, Math.round(1.4 * p)));
+                  targetCtx.fillRect(pxAt(sx, -1.5 * p), pxAt(sy, -1.4 * p), Math.max(2, Math.round(3.0 * p)), Math.max(1, Math.round(1.4 * p)));
                   // White rump patch (Spiegel)
                   targetCtx.fillStyle = isNight ? '#cbd5e1' : '#f8fafc';
-                  targetCtx.fillRect(Math.round(sx - dir * 1.5 * p), Math.round(sy - 1.2 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(0.9 * p)));
+                  targetCtx.fillRect(pxAt(sx, -dir * 1.5 * p), pxAt(sy, -1.2 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(0.9 * p)));
                   // Neck & head (alert up vs grazing down)
                   targetCtx.fillStyle = shadeHex(coatBase, 1.0, mode);
                   if (alert) {
-                    targetCtx.fillRect(Math.round(sx + dir * 1.1 * p), Math.round(sy - 2.9 * p), Math.max(1, Math.round(0.75 * p)), Math.max(2, Math.round(1.7 * p)));
-                    targetCtx.fillRect(Math.round(sx + dir * 1.3 * p), Math.round(sy - 3.1 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.75 * p)));
+                    targetCtx.fillRect(pxAt(sx, dir * 1.1 * p), pxAt(sy, -2.9 * p), Math.max(1, Math.round(0.75 * p)), Math.max(2, Math.round(1.7 * p)));
+                    targetCtx.fillRect(pxAt(sx, dir * 1.3 * p), pxAt(sy, -3.1 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.75 * p)));
                   } else {
-                    targetCtx.fillRect(Math.round(sx + dir * 1.2 * p), Math.round(sy - 1.2 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(1.1 * p)));
+                    targetCtx.fillRect(pxAt(sx, dir * 1.2 * p), pxAt(sy, -1.2 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(1.1 * p)));
                   }
                   // Fawn white spots
                   if (isFawn && !isNight) {
                     targetCtx.fillStyle = '#fef3c7';
-                    targetCtx.fillRect(Math.round(sx - 0.5 * p), Math.round(sy - 1.1 * p), 1, 1);
-                    targetCtx.fillRect(Math.round(sx + 0.3 * p), Math.round(sy - 0.9 * p), 1, 1);
+                    targetCtx.fillRect(pxAt(sx, -0.5 * p), pxAt(sy, -1.1 * p), 1, 1);
+                    targetCtx.fillRect(pxAt(sx, 0.3 * p), pxAt(sy, -0.9 * p), 1, 1);
                   }
                 },
               });
@@ -543,21 +545,23 @@ export function createWildlifeLandPlugin() {
                 const sx = ctx.toX(su);
                 const sy = ctx.toY(sv);
                 if (!ctx.inView(sx, sy, 14)) return;
+                const snap = !!(clock && clock.clockMode === 'deterministic');
+                const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
                 const p = Math.max(0.85, s * 0.9);
                 const hop = nibbling ? 0 : Math.abs(Math.sin(tSec * 14.0 + si)) * 0.85 * p;
 
                 // Chestnut-rufous body
                 targetCtx.fillStyle = shadeHex('#b45309', 1.0, mode);
                 if (nibbling) {
-                  targetCtx.fillRect(Math.round(sx - 0.55 * p), Math.round(sy - 1.3 * p), Math.max(1, Math.round(1.1 * p)), Math.max(1, Math.round(1.4 * p)));
+                  targetCtx.fillRect(pxAt(sx, -0.55 * p), pxAt(sy, -1.3 * p), Math.max(1, Math.round(1.1 * p)), Math.max(1, Math.round(1.4 * p)));
                 } else {
-                  targetCtx.fillRect(Math.round(sx - 0.9 * p), Math.round(sy - 0.8 * p - hop), Math.max(2, Math.round(1.8 * p)), Math.max(1, Math.round(0.95 * p)));
+                  targetCtx.fillRect(pxAt(sx, -0.9 * p), pxAt(sy, -0.8 * p - hop), Math.max(2, Math.round(1.8 * p)), Math.max(1, Math.round(0.95 * p)));
                 }
                 // Curved upright bushy tail
                 targetCtx.fillStyle = shadeHex('#92400e', 1.0, mode);
-                targetCtx.fillRect(Math.round(sx - dir * 1.2 * p), Math.round(sy - 1.9 * p - hop), Math.max(1, Math.round(0.85 * p)), Math.max(2, Math.round(1.6 * p)));
+                targetCtx.fillRect(pxAt(sx, -dir * 1.2 * p), pxAt(sy, -1.9 * p - hop), Math.max(1, Math.round(0.85 * p)), Math.max(2, Math.round(1.6 * p)));
                 targetCtx.fillStyle = '#d97706';
-                targetCtx.fillRect(Math.round(sx - dir * 1.0 * p), Math.round(sy - 2.2 * p - hop), Math.max(1, Math.round(0.8 * p)), Math.max(1, Math.round(0.65 * p)));
+                targetCtx.fillRect(pxAt(sx, -dir * 1.0 * p), pxAt(sy, -2.2 * p - hop), Math.max(1, Math.round(0.8 * p)), Math.max(1, Math.round(0.65 * p)));
               },
             });
           }
@@ -685,24 +689,26 @@ export function createWildlifeLandPlugin() {
                 const sx = ctx.toX(cu);
                 const sy = ctx.toY(cv);
                 if (!ctx.inView(sx, sy, 14)) return;
+                const snap = !!(clock && clock.clockMode === 'deterministic');
+                const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
                 const p = Math.max(0.85, s * 0.92);
                 const tailSwish = Math.sin(tSec * 2.3 + cat.ph) * 0.7 * p;
 
                 // Shadow
                 targetCtx.fillStyle = 'rgba(18, 22, 28, 0.22)';
-                targetCtx.fillRect(Math.round(sx - 1.0 * p), Math.round(sy + 0.35 * p), Math.max(2, Math.round(2.1 * p)), Math.max(1, Math.round(0.55 * p)));
+                targetCtx.fillRect(pxAt(sx, -1.0 * p), pxAt(sy, 0.35 * p), Math.max(2, Math.round(2.1 * p)), Math.max(1, Math.round(0.55 * p)));
                 // Body
                 targetCtx.fillStyle = shadeHex(cat.coat, 1.0, mode);
-                targetCtx.fillRect(Math.round(sx - 1.0 * p), Math.round(sy - 0.85 * p), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.1 * p)));
+                targetCtx.fillRect(pxAt(sx, -1.0 * p), pxAt(sy, -0.85 * p), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.1 * p)));
                 // Chest/paw accent
                 targetCtx.fillStyle = shadeHex(cat.accent, 1.0, mode);
-                targetCtx.fillRect(Math.round(sx + dir * 0.35 * p), Math.round(sy - 0.3 * p), Math.max(1, Math.round(0.65 * p)), Math.max(1, Math.round(0.55 * p)));
+                targetCtx.fillRect(pxAt(sx, dir * 0.35 * p), pxAt(sy, -0.3 * p), Math.max(1, Math.round(0.65 * p)), Math.max(1, Math.round(0.55 * p)));
                 // Head & tiny ears
                 targetCtx.fillStyle = shadeHex(cat.coat, 1.0, mode);
-                targetCtx.fillRect(Math.round(sx + dir * 0.75 * p), Math.round(sy - 1.55 * p), Math.max(1, Math.round(0.95 * p)), Math.max(1, Math.round(0.9 * p)));
-                targetCtx.fillRect(Math.round(sx + dir * 0.85 * p), Math.round(sy - 1.9 * p), Math.max(1, Math.round(0.4 * p)), Math.max(1, Math.round(0.4 * p)));
+                targetCtx.fillRect(pxAt(sx, dir * 0.75 * p), pxAt(sy, -1.55 * p), Math.max(1, Math.round(0.95 * p)), Math.max(1, Math.round(0.9 * p)));
+                targetCtx.fillRect(pxAt(sx, dir * 0.85 * p), pxAt(sy, -1.9 * p), Math.max(1, Math.round(0.4 * p)), Math.max(1, Math.round(0.4 * p)));
                 // Gentle swishing tail
-                targetCtx.fillRect(Math.round(sx - dir * 1.45 * p), Math.round(sy - 1.35 * p + tailSwish * 0.35), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.25 * p)));
+                targetCtx.fillRect(pxAt(sx, -dir * 1.45 * p), pxAt(sy, -1.35 * p + tailSwish * 0.35), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.25 * p)));
               },
             });
           }

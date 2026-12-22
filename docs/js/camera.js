@@ -15,7 +15,7 @@ import {
   KILCHBERG_BOUNDS_POLY,
   isInsideKilchberg,
   clampUvToKilchberg,
-} from './render/surroundings.js?v=19.4';
+} from './render/surroundings.js?v=19.5';
 
 export {
   KILCHBERG_BOUNDS_POLY,
@@ -240,10 +240,19 @@ export function createCameraController(opts = {}) {
   let glideStartMs = 0; // wall-clock ms when glide launched
   let glideLastStepMs = 0; // wall-clock ms of previous glide integration step
 
-  // Smooth log-space wheel zoom & pinch state
+  // Smooth log-space wheel zoom, direct wheel/trackpad pan & pinch state
   let pinching = false;
   let directZoomUntilMs = 0;
+  let directPanUntilMs = 0;
+  let lastDirectPanMs = 0;
+  let lastStepNowMs = 0;
   let zoomActive = false;
+
+  function resolveClockNow(nowMs) {
+    if (Number.isFinite(nowMs) && nowMs > 0) return nowMs;
+    if (lastStepNowMs > 0) return lastStepNowMs;
+    return performance.now();
+  }
   let zoomAnchorX = 0;
   let zoomAnchorY = 0;
   let zoomAnchorWx = 0;
@@ -310,6 +319,8 @@ export function createCameraController(opts = {}) {
     dragging = false;
     pinching = false;
     directZoomUntilMs = 0;
+    directPanUntilMs = 0;
+    lastDirectPanMs = 0;
     dragTrail.length = 0;
     fly = null;
     glideActive = false;
@@ -324,11 +335,18 @@ export function createCameraController(opts = {}) {
     updateMovingFlag();
   }
 
-  function updateMovingFlag(nowMs = performance.now()) {
+  function updateMovingFlag(nowMs) {
+    const now = resolveClockNow(nowMs);
     const glideMoving = glideActive && Math.hypot(state.vx, state.vy) > GLIDE_STOP_PX_SEC;
     const keyMoving = heldKeys.size > 0 || Math.hypot(keyVx, keyVy) > GLIDE_STOP_PX_SEC;
-    const directZoomMoving = directZoomUntilMs > 0 && nowMs < directZoomUntilMs;
-    state.moving = dragging || pinching || zoomActive || directZoomMoving || !!fly || glideMoving || keyMoving;
+    const directZoomMoving = directZoomUntilMs > 0 && now < directZoomUntilMs;
+    const directPanMoving = directPanUntilMs > 0 && now < directPanUntilMs;
+    if (!directPanMoving && directPanUntilMs > 0 && !dragging && !glideActive) {
+      directPanUntilMs = 0;
+      state.vx = 0;
+      state.vy = 0;
+    }
+    state.moving = dragging || pinching || zoomActive || directZoomMoving || directPanMoving || !!fly || glideMoving || keyMoving;
     return state.moving;
   }
 
@@ -337,10 +355,12 @@ export function createCameraController(opts = {}) {
   }
 
   function isAnimating() {
+    const now = resolveClockNow();
     const glideMoving = glideActive && Math.hypot(state.vx, state.vy) > GLIDE_STOP_PX_SEC;
     const keyMoving = heldKeys.size > 0 || Math.hypot(keyVx, keyVy) > GLIDE_STOP_PX_SEC;
-    const directZoomMoving = directZoomUntilMs > 0 && performance.now() < directZoomUntilMs;
-    return zoomActive || directZoomMoving || !!fly || glideMoving || keyMoving;
+    const directZoomMoving = directZoomUntilMs > 0 && now < directZoomUntilMs;
+    const directPanMoving = directPanUntilMs > 0 && now < directPanUntilMs;
+    return zoomActive || directZoomMoving || directPanMoving || !!fly || glideMoving || keyMoving;
   }
 
   function getTargetScale() {
@@ -366,14 +386,29 @@ export function createCameraController(opts = {}) {
     updateMovingFlag();
   }
 
-  function panBy(dxDev, dyDev) {
+  function panBy(dxDev, dyDev, nowMs) {
     if (!Number.isFinite(dxDev) || !Number.isFinite(dyDev)) return;
+    const now = resolveClockNow(nowMs);
     fly = null;
     glideActive = false;
     glideElapsed = 0;
     glideStartMs = 0;
-    state.vx = 0;
-    state.vy = 0;
+    if (!isInstantMode() && (dxDev !== 0 || dyDev !== 0)) {
+      const dtMs = lastDirectPanMs > 0 ? Math.max(8, Math.min(80, now - lastDirectPanMs)) : 16.67;
+      const instVx = (dxDev / dtMs) * 1000;
+      const instVy = (dyDev / dtMs) * 1000;
+      state.vx = lastDirectPanMs > 0 && (now - lastDirectPanMs) < 120
+        ? (state.vx * 0.45 + instVx * 0.55)
+        : instVx;
+      state.vy = lastDirectPanMs > 0 && (now - lastDirectPanMs) < 120
+        ? (state.vy * 0.45 + instVy * 0.55)
+        : instVy;
+      lastDirectPanMs = now;
+      directPanUntilMs = now + 140;
+    } else {
+      state.vx = 0;
+      state.vy = 0;
+    }
     if (zoomActive) {
       zoomAnchorWx -= dxDev / Math.max(1e-6, state.scale);
       zoomAnchorWy -= dyDev / Math.max(1e-6, state.scale);
@@ -381,7 +416,7 @@ export function createCameraController(opts = {}) {
     state.offsetX += dxDev;
     state.offsetY += dyDev;
     clampOffsetsInternal();
-    updateMovingFlag();
+    updateMovingFlag(now);
   }
 
   function beginDrag(x, y, nowMs = performance.now()) {
@@ -765,6 +800,9 @@ export function createCameraController(opts = {}) {
   }
 
   function step(dt, nowMs = performance.now(), bounds = null) {
+    if (Number.isFinite(nowMs) && nowMs > 0) {
+      lastStepNowMs = nowMs;
+    }
     const b = resolveBounds(bounds);
     const safeDt = Math.max(0.0005, Math.min(0.06, dt || 0.016));
     let changed = false;

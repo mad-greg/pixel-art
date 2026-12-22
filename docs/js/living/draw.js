@@ -132,6 +132,11 @@ export function blitGlow(ctx, x, y, radius, colorKey = 'warm', alpha = 0.42, rad
  * Supports stride bounce, swinging arms, coat shading, hats/scarves,
  * umbrellas/sun parasols, shopping/Lindt gold bags, and subtle chatting cues.
  */
+let _snapPersonPixels = false;
+export function setDeterministicPersonSnap(snap) {
+  _snapPersonPixels = !!snap;
+}
+
 export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   const p = Math.max(0.75, s);
   const canvasW = opts.canvasW != null ? opts.canvasW : 4096;
@@ -156,8 +161,8 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   const isWaving = !!opts.isWaving;
   const facing = opts.facing != null ? (opts.facing >= 0 ? 1 : -1) : 1;
 
-  const rx = Math.round(x);
-  const ry = Math.round(y);
+  const rx = _snapPersonPixels ? Math.round(x) : x;
+  const ry = _snapPersonPixels ? Math.round(y) : y;
   const sinP = Math.sin(phase);
   const strideAmp = isJogger ? 1.15 : 0.85;
   const step = Math.round(sinP * strideAmp * p);

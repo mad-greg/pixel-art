@@ -414,8 +414,22 @@ function fillBayerBand(targetCtx, x, y, w, h, r, g, b, alpha, level, cellPx, off
 }
 
 // Overcast colour grade: desaturate harsh sunny contrast + cool slate multiply
-function applyOvercastGrade(targetCtx, width, height, isNight, isSunset, strength) {
+// In interactive 60fps mode, avoids non-separable PDF HSL 'saturation' full-framebuffer
+// CPU readback (~100-300ms on software/Skia Canvas2D) via hardware-fast source-over slate grade,
+// while preserving exact HSL saturation+multiply in deterministic (?t=) screenshot mode.
+function applyOvercastGrade(targetCtx, width, height, isNight, isSunset, strength, isDeterministic = false) {
   if (strength <= 0.01) return;
+  if (!isDeterministic) {
+    const prevAlpha = targetCtx.globalAlpha;
+    const a = Math.min(0.46, (isNight ? 0.20 : 0.24) * strength);
+    targetCtx.globalAlpha = 1;
+    targetCtx.fillStyle = isNight
+      ? `rgba(14, 22, 38, ${a.toFixed(3)})`
+      : (isSunset ? `rgba(64, 64, 92, ${a.toFixed(3)})` : `rgba(84, 100, 122, ${a.toFixed(3)})`);
+    targetCtx.fillRect(0, 0, width, height);
+    targetCtx.globalAlpha = prevAlpha;
+    return;
+  }
   const prevComp = targetCtx.globalCompositeOperation;
   const prevAlpha = targetCtx.globalAlpha;
   targetCtx.globalCompositeOperation = 'saturation';
@@ -672,6 +686,7 @@ export function createWeatherPlugin() {
       }
 
       const doy = resolvePluginDoy(weather, ctx && ctx.clock ? ctx.clock : null);
+      const isDetWeather = !!(ctx && ((ctx.fixedAnimTime !== undefined && ctx.fixedAnimTime !== null) || (ctx.clock && ctx.clock.clockMode === 'deterministic')));
       const { tSec, mode } = getTimeAndMode(ctx);
       const isNight = mode === 'night';
       const isSunset = mode === 'sunset';
@@ -739,7 +754,7 @@ export function createWeatherPlugin() {
             targetCtx.save();
 
             // Overcast desaturation + slate multiply grade + cool wet-atmosphere veil
-            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.85 + 0.25 * precipIntensity);
+            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.85 + 0.25 * precipIntensity, isDetWeather);
             targetCtx.fillStyle = isNight
               ? 'rgba(22, 34, 58, 0.17)'
               : (isSunset ? 'rgba(68, 74, 108, 0.19)' : 'rgba(92, 114, 142, 0.15)');
@@ -1087,7 +1102,7 @@ export function createWeatherPlugin() {
             const worldW = (ctx && Number.isFinite(ctx.worldW) && ctx.worldW > 0) ? ctx.worldW : 27971;
 
             // 1. Soft overcast desaturation + gentle atmospheric base veil
-            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.55 * veilZoomAtten);
+            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.55 * veilZoomAtten, isDetWeather);
             const veilAlpha = (isNight ? 0.22 : (isSunset ? 0.24 : 0.25)) * (0.35 + 0.65 * veilZoomAtten) * fogDensity;
             targetCtx.fillStyle = isNight
               ? `rgba(82, 106, 142, ${veilAlpha.toFixed(3)})`
@@ -1203,7 +1218,7 @@ export function createWeatherPlugin() {
             const camOffY = (cam && Number.isFinite(cam.offsetY)) ? cam.offsetY : 0;
 
             // 1. Half-strength overcast desaturation/multiply grade + Bayer-dithered top-sky overcast bands
-            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.50 * coverScale);
+            applyOvercastGrade(targetCtx, width, height, isNight, isSunset, 0.50 * coverScale, isDetWeather);
             targetCtx.fillStyle = isNight
               ? 'rgba(14, 22, 40, 0.08)'
               : (isSunset ? 'rgba(92, 82, 118, 0.07)' : 'rgba(128, 148, 174, 0.06)');
