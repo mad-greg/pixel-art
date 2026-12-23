@@ -19,8 +19,8 @@ class Fig(Mesh):
 mix = lambda a, b, w: np.asarray(a, float) * (1 - w) + np.asarray(b, float) * w
 
 
-def head(m, at, skin, hair, style='short', h=.006, look=0., smile=1., M=np.eye(3), brow=None, beard=False, glasses=None):
-    """at: the point between the ears. The face looks along the first column of M."""
+def head(m, at, skin, hair, style='short', h=.006, look=0., smile=1., M=np.eye(3), brow=None, beard=False, glasses=None, bold=1.):
+    """at: the point between the ears. The face looks along the first column of M. bold: how much larger than life eyes, brows and mouth are, for people seen from afar."""
     q = Fig(); T = lambda *p: np.array(p, float); H = HAIRS.get(hair, hair); blush = mix(skin, (232, 96, 84), .34)
     def face(v, c):
         for s in (1, -1): w = np.exp(-(((v - T(.085, .052 * s, -.034)) / [.05, .021, .016]) ** 2).sum(1)); c = c * (1 - .75 * w[:, None]) + blush * .75 * w[:, None]
@@ -29,11 +29,11 @@ def head(m, at, skin, hair, style='short', h=.006, look=0., smile=1., M=np.eye(3
     V = q.v[0]; V = V[V[:, 0] > 0]; on = lambda y, z, o=0.: T(V[np.argsort((V[:, 1] - y) ** 2 + (V[:, 2] - z) ** 2)[:3], 0].mean() + o, y, z)          # the face at this height, o in front of it
     q.body([(on(0, .006, -.004), on(0, -.018, .008), .0080, .0125), (on(.009, -.022, -.001), on(-.009, -.022, -.001), .0085, .0085)], h * .6, .006, mix(skin, (226, 120, 96), .20), 1.)
     for s in (1, -1):
-        q.body([(T(-.004, .098 * s, -.012), T(-.012, .104 * s, .016), .013, .018)], h * .7, .004, mix(skin, (226, 110, 90), .14), 1.); y = .0370 * s; g = look * .005
-        q.body([(on(y, .005, -.0095), on(y, .021, -.0095), .0158, .0155)], h * .5, .002, WHITE); q.body([(on(y + g, .008, .0010), on(y + g, .017, .0010), .0096, .0096)], h * .4, .002, INK); q.body([(on(y + g + .0032, .0185, .0088), on(y + g + .0033, .0190, .0088), .0030, .0030)], h * .3, .001, WHITE)
-        q.body(chain([on(y - .016 * s, .0475, .001), on(y, .0525, .001), on(y + .018 * s, .0445, .0)], [.0036, .0044, .0030]), h * .45, .003, brow or mix(H, (40, 30, 30), .35))
+        q.body([(T(-.004, .098 * s, -.012), T(-.012, .104 * s, .016), .013, .018)], h * .7, .004, mix(skin, (226, 110, 90), .14), 1.); y = (.0370 + .008 * (bold - 1)) * s; g = look * .005; b_ = bold
+        q.body([(on(y, .005, -.0095), on(y, .021, -.0095 + .006 * (b_ - 1)), .0158 * b_, .0155 * b_)], h * .5, .002, WHITE); q.body([(on(y + g, .008, .0010), on(y + g, .017, .0010 + .010 * (b_ - 1)), .0096 * b_ ** 1.2, .0096 * b_ ** 1.2)], h * .4, .002, INK); q.body([(on(y + g + .0032, .0185, .0088), on(y + g + .0033, .0190, .0088 + .016 * (b_ - 1)), .0030 * b_, .0030 * b_)], h * .3, .001, WHITE)
+        q.body(chain([on(y - .016 * s, .0475 + .014 * (b_ - 1), .001), on(y, .0525 + .014 * (b_ - 1), .001), on(y + .018 * s, .0445 + .014 * (b_ - 1), .0)], [.0036 * b_, .0044 * b_, .0030 * b_]), h * .45, .003, brow or mix(H, (40, 30, 30), .35))
         if glasses: a = np.linspace(0, 2 * np.pi, 19); add = lambda P, r: (lambda vf: q.add(vf[0], vf[1], col=np.tile(lin(*glasses), (len(vf[0]), 1))))(tube(np.array(P), r, 5)); add([on(y + .0235 * np.cos(u), .013 + .021 * np.sin(u), .010) for u in a], .0026); add([on(y + .0235 * s, .016, .010), [.0, .105 * s, .018]], .0024); s > 0 and add([on(.0135, .018, .011), on(-.0135, .018, .011)], .0024)
-    e = np.linspace(-1, 1, 9); w = .026 + .008 * smile; L = np.array([on(w * u, -.052 + .012 * smile * u * u, .0008) for u in e]); q.body(chain(L, .0034 + .0026 * (1 - e ** 2)), h * .4, .002, mix(skin, (176, 56, 56), .72)); smile > .6 and q.body(chain(L[1:8] + [.0026, 0, .0022], [.0018, .0030, .0036, .0038, .0036, .0030, .0018]), h * .35, .001, WHITE)
+    e = np.linspace(-1, 1, 9); w = .026 + .008 * smile; L = np.array([on(w * u, -.052 + .012 * smile * u * u, .0008) for u in e]); q.body(chain(L, (.0034 + .0026 * (1 - e ** 2)) * bold), h * .4, .002, mix(skin, (176, 56, 56), .72)); smile > .6 and bold < 1.2 and q.body(chain(L[1:8] + [.0026, 0, .0022], [.0018, .0030, .0036, .0038, .0036, .0030, .0018]), h * .35, .001, WHITE)
     if beard: q.body([(on(.012 * u, -.034, .002), on(.012 * u + .024 * u, -.045, .001), .0085, .0045) for u in (1, -1)], h * .6, .006, H); q.body([(on(.012, -.082, -.004), on(-.012, -.082, -.004), .016, .016), (on(0, -.085, .0), T(.075, 0, -.120), .016, .010)], h * .8, .008, H)
     lock = lambda v, c: c * (1 + .09 * np.sign(np.sin(np.arctan2(v[:, 1], v[:, 2] + .06) * 26 + v[:, 0] * 14) - .35))[:, None]
     top = [(T(-.036, 0, .050), T(.012, 0, .066), .096, .088), (T(-.050, 0, .010), T(-.052, 0, .040), .078, .090)]; fringe = [(T(.066, .040, .083), T(.052, -.052, .088), .024, .028)]; side = [(T(-.018, .086 * s, .030), T(-.012, .088 * s, .000), .026, .016) for s in (1, -1)]
@@ -68,7 +68,7 @@ def cuff(m, p, q, r, col, h=.004): m.body([(np.asarray(p, float), np.asarray(q, 
 
 
 ARMS = dict(stand=([.01, .235, 1.13], [.09, .235, .90]), hips=([-.07, .33, 1.16], [.05, .17, 1.02]), wave=([.03, .33, 1.52], [.06, .27, 1.75]), cheer=([.02, .34, 1.58], [.05, .36, 1.83]), phone=([.05, .235, 1.13], [.25, .10, 1.24]), leap=([.05, .43, 1.48], [.10, .66, 1.62]), run=([-.17, .24, 1.17], [.06, .20, 1.06]), run2=([.13, .25, 1.18], [.32, .16, 1.33]), strap=([.04, .26, 1.16], [.13, .13, 1.30]))
-def person(m, skin=0, hair='brown', style='short', top=(60, 120, 200), top2=None, legs=(60, 72, 96), shoes=(240, 242, 246), arms=('stand', 'stand'), kind='trousers', sleeve='short', stride=0., build=1., pack=None, bare=False, h=.012, turn=0., skip=(), tie=None, coat=None, glasses=None, beard=False, hat=None, apron=None, gait=None, faceless=False):
+def person(m, skin=0, hair='brown', style='short', top=(60, 120, 200), top2=None, legs=(60, 72, 96), shoes=(240, 242, 246), arms=('stand', 'stand'), kind='trousers', sleeve='short', stride=0., build=1., pack=None, bare=False, h=.012, turn=0., skip=(), tie=None, coat=None, glasses=None, beard=False, hat=None, apron=None, gait=None, faceless=False, bold=1.):
     """Adds one person. skip: forearms left out because they move by themselves; returns the elbow, the wrist and the way of the hand of both arms."""
     sk = TONES[skin]; Q = lambda *p: np.array(p, float); f = lambda p, s: np.array(p, float) * [1, s, 1]; J = {}
     stripe = (lambda v, c: np.where(((v[:, 2] * 16.) % 1. < .42)[:, None], np.array(top2, float), c)) if top2 else None; chest = [(Q(0, .100 * build, 1.335), Q(0, -.100 * build, 1.335), .092, .092), (Q(-.005, .055, 1.20), Q(-.005, -.055, 1.20), .100, .100), (Q(0, .045 * build, 1.03), Q(0, -.045 * build, 1.03), .100, .100)]
@@ -96,7 +96,7 @@ def person(m, skin=0, hair='brown', style='short', top=(60, 120, 200), top2=None
         lower(m, E, W, s, sk, cl if full else None, h, a)
     if pack: m.body([(Q(-.165, .07, 1.33), Q(-.165, -.07, 1.33), .075, .075), (Q(-.175, .075, 1.10), Q(-.175, -.075, 1.10), .085, .085)], h, .03, pack); [m.body(chain([[-.10, .10 * s, 1.40], [.0, .115 * s, 1.445], [.088, .105 * s, 1.36], [.095, .115 * s, 1.20]], [.018] * 4), h * .7, .006, mix(pack, (20, 20, 30), .4)) for s in (1, -1)]
     if faceless: return J
-    c, d = np.cos(turn), np.sin(turn); M = np.array([[c, -d, 0], [d, c, 0], [0, 0, 1.]]); at = Q(.018, 0, 1.628); head(m, at, sk, hair, 'cap' if hat else style, h * .6, M=M, glasses=glasses, beard=beard); q = Fig()
+    c, d = np.cos(turn), np.sin(turn); M = np.array([[c, -d, 0], [d, c, 0], [0, 0, 1.]]); at = Q(.018, 0, 1.628); head(m, at, sk, hair, 'cap' if hat else style, h * .6, M=M * (1 + .30 * (bold - 1)), glasses=glasses, beard=beard, bold=bold); q = Fig(); M = M * (1 + .30 * (bold - 1))
     if hat == 'driver': q.body([(Q(-.014, .012, .086), Q(-.014, -.012, .086), .098, .098)], .006, .01, (30, 46, 98)); q.body([(Q(-.012, .0, .108), Q(.012, 0, .118), .112, .104)], .006, .02, (34, 52, 108)); a = np.linspace(0, 2 * np.pi, 33); v, t = tube(np.stack([-.012 + .107 * np.cos(a), .113 * np.sin(a), .080 + .010 * np.cos(a)], 1), .014, 7)[:2]; q.add(v, t, col=np.tile(lin(208, 42, 44), (len(v), 1))); q.body([(Q(.090, .044, .078), Q(.090, -.044, .078), .012, .012), (Q(.120, .024, .070), Q(.120, -.024, .070), .009, .009)], .005, .012, (24, 28, 40)); q.body([(Q(.094, 0, .116), Q(.095, 0, .122), .013, .013)], .003, .002, (250, 210, 90))
     if hat == 'toque':
         a = np.linspace(0, 2 * np.pi, 15)[:-1]; q.body([(Q(-.014, .010, .092), Q(-.014, -.010, .135), .096, .099)], .006, .01, WHITE); q.body([(Q(-.016 + .070 * np.cos(u), .072 * np.sin(u), .190), Q(-.018 + .072 * np.cos(u), .076 * np.sin(u), .232), .040, .050) for u in a] + [(Q(-.016, 0, .15), Q(-.016, 0, .25), .080, .085)], .006, .006, WHITE, 0., lambda v, c: c * (1 - .10 * (np.cos(np.arctan2(v[:, 1], v[:, 0] + .016) * 14) < -.55))[:, None])

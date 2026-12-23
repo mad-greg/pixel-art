@@ -19,7 +19,9 @@ FIX = dict(carglass=(44, 68, 112), trainglass=(30, 44, 70), shipglass=(44, 86, 1
 _m = json.load(open(f'{BUILD}/{"px" if TRACK == "track" else TRACK}_mats.json')); CAT = np.zeros(256, np.int64); COL = np.zeros((256, 3)); BIKE = np.zeros(256, bool); FINE = np.zeros(256, bool)          # FINE: gets thin inner outlines as well
 RIGS = [str(q) for q in TR.get('rig', [])]; RIGOF = np.zeros(256, int)           # rigs: things with a motion of their own, named after the ~ of a material
 for q, (i, c, tint) in _m.items(): k, _, o = q.partition('~'); RIGOF[i] = RIGS.index(o) + 1 if o in RIGS else 0; CAT[i] = KIND.get(k, CAR if tint or k in ('hull', 'cardark', 'carchrome') else PLAIN); COL[i] = FIX.get(k, srgb(c)); BIKE[i] = k.startswith('bike') or k in ('glove', 'sleeve', 'screen')
-FINE |= BIKE; CARM = np.array([i for k, (i, c, t) in _m.items() if t or k in ('cardark', 'carglass', 'carchrome')])
+FINE |= BIKE; CALM = np.zeros(256, bool)                      # people we pass keep their faces: they smear much less than they would
+for q, (i, _, _) in _m.items(): CALM[i] = q.partition('~')[2] == 'folk' or q.partition('~')[2][:2] == 'wv'
+CARM = np.array([i for k, (i, c, t) in _m.items() if t or k in ('cardark', 'carglass', 'carchrome')])
 
 
 def rays(w, h): k = 1920 / w; y, x = np.mgrid[0:h, 0:w].astype(np.float64); X, Y = (x + .5) * k - 960, 540 - (y + .5) * k; r = np.hypot(X, Y) + 1e-6; s = r / K; c = np.sqrt(1 - s * s); return np.stack([2 * s * c * X / r, 2 * s * c * Y / r, 2 * s * s - 1], -1)
@@ -366,7 +368,7 @@ def finish(d, i, raw=False, motion=None, extra=None):
     else: Rj, ej, Ri, ei = ROT[j, 1], EYE[j, 1], ROT[i, 1], EYE[i, 1]; T = RB[j, 1] @ RB[i, 1].T; v = np.empty((H, W, 2), np.float32); mv = np.isin(m, CARM) & (k > 0) & (z < 90); mv &= SHOT[i] > 0; flow(CAM[::2, ::2] * 1., z, Rj.T @ Ri, Rj.T @ (ei - ej), Rj.T @ T @ Ri, Rj.T @ (T @ (ei - BP[i, 1]) + BP[j, 1] - ej), bk, mv, Rj.T @ carmove(i) * sg, v); f = (Rj.T @ Ri) @ np.array([0, 0, -1.])
     # The gaze holds on to what it looks at, so most of a turn of the head does not smear; and what crawls by less than two of the big pixels stays a crisp
     # pixel. Streaks belong to what really rushes past.
-    v[~bk] -= .75 * np.array([990 * f[0], -990 * f[1]], np.float32) * float(FOC[i]); L = np.hypot(v[..., 0], v[..., 1]); v *= ss(6, 30, L)[..., None].astype(np.float32)
+    v[~bk] -= .75 * np.array([990 * f[0], -990 * f[1]], np.float32) * float(FOC[i]); L = np.hypot(v[..., 0], v[..., 1]); v *= ss(6, 30, L)[..., None].astype(np.float32); v[CALM[m] & (k > 0)] *= .22
     big = cv2.resize(p / 255, (OW, OH), interpolation=cv2.INTER_NEAREST) ** 2.2; big *= 1 + .9 * ss(.80, 1., big.min(-1, keepdims=True)); o = np.empty_like(big, dtype=np.float32); smear(big.astype(np.float32), v, z.astype(np.float32), dominant(v), SHUTTER, o)
     q = cv2.resize(np.maximum(o - .62, 0), (OW // 4, OH // 4), interpolation=cv2.INTER_AREA); o = o + cv2.resize(.20 * cv2.GaussianBlur(q, (0, 0), 5) + .22 * cv2.GaussianBlur(q, (0, 0), 24), (OW, OH)); at = sunat(i)          # light spilling over bright edges, and a fan of rays when the sun is in the picture
     if at:

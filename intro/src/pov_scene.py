@@ -58,7 +58,7 @@ def rigs():
 
 def places():
     for k, kind in (('wood', 'plank'), ('trim', 'toon'), ('tower', 'stone')): obj(G.load('pov', k, MT.stone() if kind == 'stone' else mat(kind), False))
-    [obj(G.load('pov', k, mat('toon'), True), k) for k in ('folk_rail', 'folk_bath')]
+    [obj(G.load('pov', k, mat('toon~folk'), True), k) for k in ('folk_rail', 'folk_bath')]
     g = np.random.default_rng(8); lk = Raster(RS['lake'].astype(np.float32)); n = 0; hull = G.load('props', 'boat_hull', mat('hull'), True); mst = G.load('props', 'mast_boat', mat('steel')); m = Mesh()      # yachts under sail
     for x, y in ((735, -150), (790, -95), (850, -20), (700, 95), (640, 150), (880, 130), (560, 210), (600, 330), (520, 420), (930, -140), (720, 260), (455, 520), (820, 240)):
         if lk(x, y) < .99: continue
