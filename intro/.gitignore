@@ -1,0 +1,3 @@
+# the films: written by make.sh, too large for the repository
+*.mp4
+!kilchberg_intro_solo_web.mp4

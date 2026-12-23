@@ -1,0 +1,10 @@
+bpy==5.1.2
+numpy
+scipy
+numba
+opencv-python-headless
+OpenEXR
+scikit-image
+rasterio
+fiona
+networkx
