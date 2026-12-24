@@ -1,0 +1,234 @@
+"""Paint the whole model tile by tile at twice the final resolution and write the picture pyramid of the web app.
+
+    python -m pipeline.build_streets                                   # smooth streets, terrain (once)
+    python -m pipeline.render_tiles paint --presets day sunset night   # start several of these side by side
+    python -m pipeline.render_tiles finish                             # overviews, depth maps, manifests
+
+Picture sets written to docs/assets/tiles/:
+    day, sunset, night                  trees in leaf
+    {preset}_bare, {preset}_snow        bare trees; the same under fresh snow
+    class, class_bare                   what every pixel shows (surface code, tree number), for exact season colours
+Every painter claims free tiles by itself, so an interrupted run simply continues.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from .config import DOCS_DIR, RAW_CACHE_DIR, IsometricCamera
+
+MPP = 0.11
+SS = 2
+TILE = 1024
+GUARD = 64
+QUALITY = "90"
+DEPTH_DS = 4
+DEPTH_MIN, DEPTH_MAX = -2400.0, 2400.0
+TILES = Path(os.environ.get("KILCHBERG_TILES_DIR", DOCS_DIR / "assets" / "tiles"))
+WORK = RAW_CACHE_DIR / "tile_work"
+
+
+def save_webp(a: np.ndarray, path: Path, lossless: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if lossless:
+        tmp = path.with_suffix(".tmp")
+        Image.fromarray(a).save(tmp, "WEBP", lossless=True, quality=80, method=4, exact=True)
+        tmp.rename(path)
+        return
+    ppm = WORK / f"_{os.getpid()}.ppm"
+    Image.fromarray(a).save(ppm)
+    tmp = path.with_suffix(".tmp")
+    subprocess.run(["cwebp", "-quiet", "-q", QUALITY, "-sharp_yuv", "-m", "5", str(ppm), "-o", str(tmp)], check=True)
+    tmp.rename(path)
+    ppm.unlink()
+
+
+def shrink(a: np.ndarray, k: int) -> np.ndarray:
+    h, w = a.shape[0] // k * k, a.shape[1] // k * k
+    return a[:h, :w].reshape(h // k, k, w // k, k, -1).astype(np.float32).mean((1, 3))
+
+
+def to_u8(a: np.ndarray) -> np.ndarray:
+    return np.clip(a + 0.5, 0, 255).astype(np.uint8)
+
+
+def class_picture(surf: np.ndarray, obj: np.ndarray) -> np.ndarray:
+    """R: surface code, G: a number per tree so that every tree can turn at its own time."""
+    s = np.where(surf >= 64, 5, surf).astype(np.uint8)
+    out = np.zeros(s.shape + (3,), np.uint8)
+    out[:, :, 0] = s
+    tid = obj.astype(np.int64) - 100000
+    crown = (s >= 20) & (s < 40)
+    h = (tid * 2654435761) & 0xFFFFFFFF
+    out[:, :, 1] = np.where(crown, 1 + ((h >> 13) % 255), 0).astype(np.uint8)
+    return out
+
+
+def depth_blocks(z: np.ndarray, mat: np.ndarray, obj: np.ndarray, k: int) -> np.ndarray:
+    """Nearest solid thing per 0.44 m block, 16 bit in R and G; B says whether there is one."""
+    from . import pixel_shader as ps
+
+    h, w = z.shape[0] // k, z.shape[1] // k
+    thin = ((obj >= 310000) & (obj < 310200)) | ((obj >= 238000) & (obj < 245000))
+    solid = np.isin(mat, [ps.M_WALL, ps.M_ROOF, ps.M_WINDOW_DAY, ps.M_WINDOW_LIT, ps.M_TREE, ps.M_TRUNK, ps.M_BRIDGE, ps.M_HARBOR_OBJ]) & ~thin
+    blk = lambda a: a[: h * k, : w * k].reshape(h, k, w, k)
+    has = blk(solid).sum((1, 3)) >= k * k // 2
+    near = np.where(blk(solid), blk(z), 1e9).min((1, 3))
+    v = np.clip(np.round((near - DEPTH_MIN) / (DEPTH_MAX - DEPTH_MIN) * 65535.0), 0, 65535).astype(np.uint16)
+    out = np.zeros((h, w, 3), np.uint8)
+    out[:, :, 0] = np.where(has, v >> 8, 255); out[:, :, 1] = np.where(has, v & 255, 255); out[:, :, 2] = np.where(has, 255, 0)
+    return out
+
+
+def frame_layer(scene, cam, preset_key: str, W: int, H: int) -> tuple[np.ndarray, np.ndarray]:
+    """Museum frame, title and scale bar: drawn once on a plain backdrop, returned as (picture, changed) memmaps."""
+    from .pixel_shader import PRESETS, _draw_museum_cartouche_memmap
+
+    p = WORK / f"frame_{preset_key}.npy"
+    pm = WORK / f"frame_{preset_key}_mask.npy"
+    if not pm.exists() and not claim(f"frame_{preset_key}"):
+        while not pm.exists():                                        # another painter is drawing it
+            time.sleep(1.0)
+    if not pm.exists():
+        preset = PRESETS[preset_key]
+        gy = (np.arange(H, dtype=np.float32) / (H - 1))[:, None]
+        bg = to_u8((1 - gy) * np.array(preset.sky_top_rgb, np.float32) + gy * np.array(preset.sky_bot_rgb, np.float32))
+        full = np.broadcast_to(bg[:, None, :], (H, W, 3)).copy()
+        _draw_museum_cartouche_memmap(full, preset, cam, len(scene.buildings), len(scene.tree_e))
+        changed = np.zeros((H, W), bool)
+        for y in range(0, H, 512):
+            changed[y : y + 512] = (full[y : y + 512] != bg[y : y + 512, None, :]).any(2)
+        tag = f".{os.getpid()}.npy"
+        np.save(str(p) + tag, full); os.replace(str(p) + tag, p)
+        np.save(str(pm) + tag, changed); os.replace(str(pm) + tag, pm)
+    return np.load(p, mmap_mode="r"), np.load(pm, mmap_mode="r")
+
+
+def claim(name: str) -> bool:
+    try:
+        os.close(os.open(WORK / "claims" / name, os.O_CREAT | os.O_EXCL))
+        return True
+    except FileExistsError:
+        return False
+
+
+def paint(presets: list[str], seasons: list[str], only: list[str] | None) -> None:
+    from .pixel_shader import SceneData, compute_full_canvas_geometry, render_diorama
+
+    (WORK / "claims").mkdir(parents=True, exist_ok=True)
+    scene = SceneData()
+    cam1, *_, = compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)
+    W, H = compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)[3:5]
+    cam = IsometricCamera(mpp=MPP / SS, ss=SS)
+    no_shadow = np.zeros(scene.dem.shape, bool)                       # shade comes from the shadow map
+    cols, rows = math.ceil(W / TILE), math.ceil(H / TILE)
+    todo = [(c, r) for r in range(rows) for c in range(cols)]
+    if only:
+        todo = [tuple(map(int, o.split("_"))) for o in only]
+    for preset in presets:
+        frame, changed = frame_layer(scene, cam1, preset, W, H)
+        for season in seasons:
+            leaf = season == "leaf"
+            for c, r in todo:
+                if not claim(f"{preset}_{season}_{c}_{r}"):
+                    continue
+                t0 = time.time()
+                x0, y0 = c * TILE, r * TILE
+                x1, y1 = min(W, x0 + TILE), min(H, y0 + TILE)
+                gx0, gy0 = max(0, x0 - GUARD), max(0, y0 - GUARD)
+                gx1, gy1 = min(W, x1 + GUARD), min(H, y1 + GUARD)
+                buf = {"raw": True, "snow": not leaf}
+                render_diorama(scene, cam, preset_key=preset, viewport_win=(gx0 * SS, gy0 * SS, gx1 * SS, gy1 * SS),
+                               sun_shadow_override=no_shadow, out_depth_buf=buf, leaf_on=leaf)
+                cut = np.s_[(y0 - gy0) * SS : (y1 - gy0) * SS, (x0 - gx0) * SS : (x1 - gx0) * SS]
+                fr = np.asarray(frame[y0:y1, x0:x1]); fm = np.asarray(changed[y0:y1, x0:x1])
+                for key, name in (("rgb", preset if leaf else f"{preset}_bare"), ("rgb_snow", f"{preset}_snow")):
+                    if key not in buf:
+                        continue
+                    a = shrink(buf[key][cut], SS)
+                    a[fm] = fr[fm]
+                    save_webp(to_u8(a), TILES / name / f"{c}_{r}.webp")
+                    piece = WORK / "half" / name / f"{c}_{r}.npy"
+                    piece.parent.mkdir(parents=True, exist_ok=True)
+                    np.save(piece, to_u8(shrink(a, 2)))
+                if preset == "day":
+                    cls = class_picture(buf["surf"][cut][::SS, ::SS], buf["obj_buf"][cut][::SS, ::SS])
+                    cls[fm] = 0
+                    name = "class" if leaf else "class_bare"
+                    save_webp(cls, TILES / name / f"{c}_{r}.webp", lossless=True)
+                    d = depth_blocks(buf["zbuf"][cut], buf["mat_buf"][cut], buf["obj_buf"][cut], DEPTH_DS * SS)
+                    for nm, arr in ((name, cls[::2, ::2]), (f"depth_{season}", d)):
+                        piece = WORK / "half" / nm / f"{c}_{r}.npy"
+                        piece.parent.mkdir(parents=True, exist_ok=True)
+                        np.save(piece, arr)
+                del buf
+                scene.evict_mmaps()
+                print(f"{preset} {season} {c}_{r} {time.time() - t0:.1f}s", flush=True)
+
+
+def finish() -> None:
+    from .pixel_shader import SceneData, compute_full_canvas_geometry
+
+    scene = SceneData()
+    W, H = compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)[3:5]
+    cols, rows = math.ceil(W / TILE), math.ceil(H / TILE)
+    W2, H2 = W // 2, H // 2
+    for folder in sorted((WORK / "half").iterdir()):
+        name = folder.name
+        depth = name.startswith("depth_")
+        hw, hh, step = (W // DEPTH_DS, H // DEPTH_DS, TILE // DEPTH_DS) if depth else (W2, H2, TILE // 2)
+        full = np.zeros((hh, hw, 3), np.uint8)
+        missing = [f"{c}_{r}" for r in range(rows) for c in range(cols) if not (folder / f"{c}_{r}.npy").exists()]
+        if missing:
+            print(f"[tiles] {name}: {len(missing)} tiles missing, skipped")
+            continue
+        for r in range(rows):
+            for c in range(cols):
+                a = np.load(folder / f"{c}_{r}.npy")
+                a = a[: hh - r * step, : hw - c * step]
+                full[r * step : r * step + a.shape[0], c * step : c * step + a.shape[1]] = a
+        if depth:
+            out = DOCS_DIR / "assets" / ("kilchberg_depth.png" if name == "depth_leaf" else "kilchberg_depth_bare.png")
+            Image.fromarray(full).save(out, optimize=True)
+            print("[tiles]", out.name)
+            continue
+        cls = name.startswith("class")
+        z1c, z1r = math.ceil(W2 / TILE), math.ceil(H2 / TILE)
+        for r in range(z1r):
+            for c in range(z1c):
+                save_webp(full[r * TILE : (r + 1) * TILE, c * TILE : (c + 1) * TILE], TILES / name / "z1" / f"{c}_{r}.webp", lossless=cls)
+        if cls:
+            save_webp(full[: H2 // 2 * 2 : 2, : W2 // 2 * 2 : 2], DOCS_DIR / "assets" / f"diorama_{name}.webp", lossless=True)
+            print("[tiles]", name)
+            continue
+        save_webp(to_u8(shrink(full, 2)), DOCS_DIR / "assets" / f"diorama_{name}.webp")
+        manifest = {
+            "width": W, "height": H, "tileSize": TILE, "cols": cols, "rows": rows, "mpp": MPP, "preset": name,
+            "depthMin": DEPTH_MIN, "depthMax": DEPTH_MAX, "macroCols": cols, "macroRows": rows,
+            "z1": {"width": W2, "height": H2, "mpp": MPP * 2, "tileSize": TILE, "cols": z1c, "rows": z1r, "path": "z1"},
+        }
+        (TILES / name / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")))
+        print("[tiles]", name)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=["paint", "finish"])
+    ap.add_argument("--presets", nargs="+", default=["day", "sunset", "night"])
+    ap.add_argument("--seasons", nargs="+", default=["leaf", "bare"], choices=["leaf", "bare"])
+    ap.add_argument("--only", nargs="+", help="tiles as column_row")
+    a = ap.parse_args()
+    paint(a.presets, a.seasons, a.only) if a.what == "paint" else finish()
+
+
+if __name__ == "__main__":
+    main()

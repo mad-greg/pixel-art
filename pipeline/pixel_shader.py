@@ -1498,48 +1498,31 @@ def _sample_bilinear_05m(
     c0: int = 0,
     max_jump: float | None = None,
 ) -> np.ndarray:
-    """Fast vectorized bilinear interpolation of a 0.5m continuous grid (full or [r0:r1, c0:c1] slice)."""
-    h_a, w_a = arr.shape
-    fc = np.clip((ge - E_MIN) * (1.0 / GRID_RES) - 0.5 - c0, 0.0, float(w_a - 1))
-    fr = np.clip((N_MAX - gn) * (1.0 / GRID_RES) - 0.5 - r0, 0.0, float(h_a - 1))
-    c_lo = np.floor(fc).astype(np.int32)
-    r_lo = np.floor(fr).astype(np.int32)
-    c_hi = np.minimum(c_lo + 1, w_a - 1)
-    r_hi = np.minimum(r_lo + 1, h_a - 1)
-    wc = (fc - c_lo).astype(np.float32)
-    wr = (fr - r_lo).astype(np.float32)
-    v00 = arr[r_lo, c_lo].astype(np.float32)
-    v01 = arr[r_lo, c_hi].astype(np.float32)
-    v10 = arr[r_hi, c_lo].astype(np.float32)
-    v11 = arr[r_hi, c_hi].astype(np.float32)
-    out = (v00 * (1.0 - wc) + v01 * wc) * (1.0 - wr) + (v10 * (1.0 - wc) + v11 * wc) * wr
-    if max_jump is not None:
-        v_max = np.maximum(np.maximum(v00, v01), np.maximum(v10, v11))
-        v_min = np.minimum(np.minimum(v00, v01), np.minimum(v10, v11))
-        discont = (v_max - v_min) > max_jump
-        if discont.any():
-            rn = np.clip(np.round(fr[discont]).astype(np.int32), 0, h_a - 1)
-            cn = np.clip(np.round(fc[discont]).astype(np.int32), 0, w_a - 1)
-            out[discont] = arr[rn, cn].astype(np.float32)
-    return out
+    """Bilinear interpolation of a 0.5m continuous grid (full or [r0:r1, c0:c1] slice)."""
+    from .sampling import HALF, bilinear, bilinear_half
+
+    ge = np.asarray(ge, dtype=np.float64)
+    fc = np.atleast_1d((ge - E_MIN) * (1.0 / GRID_RES) - 0.5 - c0)
+    fr = np.atleast_1d((N_MAX - np.asarray(gn, dtype=np.float64)) * (1.0 / GRID_RES) - 0.5 - r0)
+    arr = np.asarray(arr)
+    out = np.empty(fc.size, dtype=np.float32)
+    jump = -1.0 if max_jump is None else float(max_jump)
+    if arr.dtype == np.float16:
+        bilinear_half(arr.view(np.uint16), HALF, fr.ravel(), fc.ravel(), jump, out)
+    else:
+        bilinear(arr, fr.ravel(), fc.ravel(), jump, out)
+    return out.reshape(ge.shape)
 
 
 def _sample_bilinear_rgb_05m(arr_rgb: np.ndarray, ge: np.ndarray, gn: np.ndarray) -> np.ndarray:
-    """Fast vectorized bilinear interpolation of a 0.5m RGB (H, W, 3) grid."""
-    h_a, w_a, _ = arr_rgb.shape
-    fc = np.clip((ge - E_MIN) * (1.0 / GRID_RES) - 0.5, 0.0, float(w_a - 1))
-    fr = np.clip((N_MAX - gn) * (1.0 / GRID_RES) - 0.5, 0.0, float(h_a - 1))
-    c_lo = np.floor(fc).astype(np.int32)
-    r_lo = np.floor(fr).astype(np.int32)
-    c_hi = np.minimum(c_lo + 1, w_a - 1)
-    r_hi = np.minimum(r_lo + 1, h_a - 1)
-    wc = (fc - c_lo).astype(np.float32)[:, None]
-    wr = (fr - r_lo).astype(np.float32)[:, None]
-    v00 = arr_rgb[r_lo, c_lo].astype(np.float32)
-    v01 = arr_rgb[r_lo, c_hi].astype(np.float32)
-    v10 = arr_rgb[r_hi, c_lo].astype(np.float32)
-    v11 = arr_rgb[r_hi, c_hi].astype(np.float32)
-    return (v00 * (1.0 - wc) + v01 * wc) * (1.0 - wr) + (v10 * (1.0 - wc) + v11 * wc) * wr
+    """Bilinear interpolation of a 0.5m RGB (H, W, 3) grid."""
+    from .sampling import bilinear_rgb
+
+    fc = (np.asarray(ge, dtype=np.float64) - E_MIN) * (1.0 / GRID_RES) - 0.5
+    fr = (N_MAX - np.asarray(gn, dtype=np.float64)) * (1.0 / GRID_RES) - 0.5
+    out = np.empty((fc.size, 3), dtype=np.float32)
+    bilinear_rgb(np.asarray(arr_rgb), fr.ravel(), fc.ravel(), out)
+    return out
 
 
 def compute_shadow_grid(
@@ -10517,6 +10500,7 @@ def render_diorama(
         if snow_pass:
             out_depth_buf["rgb"] = rgb_buf
             rgb_buf = snow_albedo
+        albedo = rgb_buf.copy() if exact_ground and preset_key in ("night", "sunset") else None
         active_px = mat_buf > M_DROP_SHADOW
         ay, ax = np.nonzero(active_px)
 
@@ -10589,6 +10573,10 @@ def render_diorama(
                 else:
                     shaded[is_cut_w] = base_f[is_cut_w] * 0.94
 
+            if exact_ground and preset_key == "sunset":                  # the evening sky lies on the lake
+                on_lake = m_here == M_WATER_LAKE
+                shaded[on_lake] = shaded[on_lake] * np.array([0.74, 0.68, 0.80], np.float32) + np.array([44.0, 34.0, 42.0], np.float32)
+
             # F6: Physically accurate scotopic Night Purkinje shift (attenuates Red, keeps Green softly muted, lifts Blue -> moonlit slate-emerald/Prussian-blue, ZERO muddy brown & ZERO neon green!)
             if preset.is_night:
                 is_veg_or_g = (m_here == M_GROUND) | (m_here == M_TREE)
@@ -10596,9 +10584,7 @@ def render_diorama(
                     sv = shaded[is_veg_or_g]
                     lum_v = (0.299 * sv[:, 0] + 0.587 * sv[:, 1] + 0.114 * sv[:, 2])[:, None]
                     sv = lum_v + 0.42 * (sv - lum_v)
-                    sv[:, 0] *= 0.80
-                    sv[:, 1] *= 0.92
-                    sv[:, 2] *= 1.15
+                    sv *= np.array([0.92, 1.02, 1.20] if exact_ground else [0.80, 0.92, 1.15], dtype=np.float32)
                     shaded[is_veg_or_g] = sv
                 # v13.0: Gently attenuate pale silver-birch M_TRUNK at night (~0.62) so trunks stay moonlit, never neon white
                 is_trunk_n = m_here == M_TRUNK
@@ -10704,6 +10690,12 @@ def render_diorama(
         # F7 + v10: World-Projected Warm Sodium-Amber Streetlamp Ground Pools + Lantern-Head Air Bloom (scaled by px_scale!)
         if preset_key in ("night", "sunset") and len(scene.lamp_e) > 0:
             pool_scale = 1.0 if preset.is_night else 0.32
+            if exact_ground:
+                from .sunlight import lamp_light
+
+                k_lamp = 1.25 if preset.is_night else 0.28
+                lamp_light(scene, camera, shift_x, shift_y, zbuf, mat_buf, norm_buf, albedo,
+                           [1.12 * k_lamp, 0.80 * k_lamp, 0.44 * k_lamp], rgb_buf)
             px_lb, py_lb, pd_lb = camera.project(scene.lamp_e, scene.lamp_n, scene.lamp_z)
             sx_lb = px_lb + shift_x
             sy_lb = py_lb + shift_y
@@ -10736,7 +10728,7 @@ def render_diorama(
                     x1_p = min(W, int(math.ceil(cx_l + rx_p)) + 1)
                     y0_p = max(0, int(math.floor(cy_l - ry_p)))
                     y1_p = min(H, int(math.ceil(cy_l + ry_p)) + 1)
-                    if x1_p > x0_p and y1_p > y0_p:
+                    if x1_p > x0_p and y1_p > y0_p and not exact_ground:
                         gx_p, gy_p = np.meshgrid(
                             np.arange(x0_p, x1_p, dtype=np.float32) - cx_l,
                             np.arange(y0_p, y1_p, dtype=np.float32) - cy_l,
@@ -11190,7 +11182,7 @@ def _draw_museum_cartouche(
         sub = f"{plate_subtitle}  |  {preset.name.upper()}  |  {mpp_lbl} m/px  |  256-COLOR SVGA"
     else:
         sub = (
-            f"256-COLOR SVGA PALETTE  |  {preset.name.upper()}  |  {mpp_lbl} m/px  |  "
+            f"{preset.name.upper()}  |  {mpp_lbl} m/px  |  "
             f"{n_bldgs:,} LOD2 3D BUILDINGS  ·  {n_trees:,} 3D TREES  ·  SWISSTOPO GIS"
         )
     tx = sx0 + sw + int(round(18 * cs))
@@ -11317,7 +11309,7 @@ def _draw_museum_cartouche_memmap(
     mpp_lbl = f"{camera.mpp:.3f}".rstrip("0").rstrip(".")
     title = "KILCHBERG ZH  —  90s 3D ISOMETRIC PIXEL ART DIORAMA"
     sub = (
-        f"256-COLOR SVGA PALETTE  |  {preset.name.upper()}  |  {mpp_lbl} m/px  |  "
+        f"{preset.name.upper()}  |  {mpp_lbl} m/px  |  "
         f"{n_bldgs:,} LOD2 3D BUILDINGS  ·  {n_trees:,} 3D TREES  ·  SWISSTOPO GIS"
     )
     tx = sx0 + sw + int(round(18 * cs))

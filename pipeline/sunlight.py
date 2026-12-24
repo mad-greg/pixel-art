@@ -240,3 +240,65 @@ def weather_roofs(gx, gy, ss, roof, rgb):
         else:
             v = 1.0 + 0.5 * (v - 1.0)
             rgb[i, 0] = r * v; rgb[i, 1] = g * v; rgb[i, 2] = b * v
+
+
+@njit(cache=True, parallel=True)
+def _lamps(le, ln, lz, order, start, cell, gw, gh, e0, n0, sx, sy, mpp, er, ed, ce, cn, sp, cp, zex, base_z, reach,
+           zbuf, mat, norm, albedo, tint, rgb):
+    H, W = zbuf.shape
+    r2max = reach * reach
+    for y in prange(H):
+        yu = (sy - y) * mpp
+        for x in range(W):
+            m = mat[y, x]
+            if m < 5 or m == 9 or m == 10:
+                continue
+            dep = zbuf[y, x]
+            d = yu * sp + dep * cp
+            z = base_z + (yu * cp - dep * sp) / zex
+            u = (x - sx) * mpp
+            e = ce + u * er[0] + d * ed[0]; n = cn + u * er[1] + d * ed[1]
+            ci = int((e - e0) / cell); ri = int((n - n0) / cell)
+            s = 0.0
+            for r in range(max(0, ri - 1), min(gh, ri + 2)):
+                for c in range(max(0, ci - 1), min(gw, ci + 2)):
+                    k = r * gw + c
+                    for q in range(start[k], start[k + 1]):
+                        i = order[q]
+                        a = le[i] - e; b = ln[i] - n; h = lz[i] - z
+                        r2 = a * a + b * b + h * h
+                        if h < 0.15 or r2 > r2max:
+                            continue
+                        r1 = math.sqrt(r2)
+                        if m == 11 or m == 12:
+                            f = 0.55
+                        else:
+                            f = (a * norm[y, x, 0] + b * norm[y, x, 1] + h * norm[y, x, 2]) / r1
+                        if f <= 0.0:
+                            continue
+                        t = 1.0 - r2 / r2max
+                        s += f * math.sqrt(h / r1) / (r2 + 5.0) * t * t
+            if s > 0.0:
+                s = 1.0 - math.exp(-30.0 * s)
+                for k in range(3):
+                    rgb[y, x, k] = min(255.0, rgb[y, x, k] + s * tint[k] * albedo[y, x, k])
+
+
+def lamp_light(scene, camera, shift_x, shift_y, zbuf, mat, norm, albedo, tint, rgb) -> None:
+    """Street lamps light whatever stands below them: ground, walls, trees, by distance and angle."""
+    reach = 17.0
+    grid = scene.__dict__.get("_lamp_cells")
+    if grid is None:
+        kind = np.asarray(scene.lamp_kind)
+        le = np.asarray(scene.lamp_e, np.float64); ln = np.asarray(scene.lamp_n, np.float64)
+        lz = np.asarray(scene.lamp_z, np.float64) + np.where(kind <= 1, 4.8, np.where(kind == 2, 4.2, 3.6))
+        e0, n0 = le.min() - 1, ln.min() - 1
+        gw = int((le.max() - e0) / reach) + 2; gh = int((ln.max() - n0) / reach) + 2
+        key = ((ln - n0) / reach).astype(int) * gw + ((le - e0) / reach).astype(int)
+        order = np.argsort(key, kind="stable")
+        start = np.searchsorted(key[order], np.arange(gw * gh + 1))
+        grid = scene._lamp_cells = (le, ln, lz, order, start, gw, gh, e0, n0)
+    le, ln, lz, order, start, gw, gh, e0, n0 = grid
+    er, ed, sp, cp = camera.basis
+    _lamps(le, ln, lz, order, start, reach, gw, gh, e0, n0, float(shift_x), float(shift_y), camera.mpp, er, ed, camera.center_e,
+           camera.center_n, sp, cp, camera.z_exag, camera.base_z, reach, zbuf, mat, norm, albedo, np.asarray(tint, np.float64), rgb)
