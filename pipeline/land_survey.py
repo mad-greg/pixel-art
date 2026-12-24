@@ -1,10 +1,10 @@
 """Ground of the official survey: yards, car parks, garden walls, stairs and pools exactly where the surveyors put them.
 
-    python3 -m pipeline.land_survey            # about a minute; then: python3 -m pipeline.build_streets terrain
+    python3 -m pipeline.land_survey            # after: build_streets fields; then: build_streets terrain
 
 Source: Amtliche Vermessung, canton Zurich, open data (https://maps.zh.ch/wfs/OGDZHWFS), kept in <cache>/survey/.
-Streets and paths are drawn from their own centre lines (road_network.py); what is surveyed as street only fills the
-gaps between those and the yards.
+Streets and paths are drawn from their own centre lines (road_network.py); what is surveyed as street or pavement beyond
+them (wide pavements, squares, mouths of streets) is paved in smooth pieces here.
 """
 
 from __future__ import annotations

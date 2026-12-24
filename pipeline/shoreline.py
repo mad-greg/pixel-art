@@ -1,6 +1,6 @@
 """The outline of the lake as the surveyors drew it: straight quay walls, sharp harbour corners, reed belts in the water.
 
-    python3 -m pipeline.shoreline              # a few seconds; run after pipeline.land_survey
+    python3 -m pipeline.shoreline              # a few seconds
 
 Writes <cache>/scene_streets/lake_sdf.npy: 0.5 on the shore line, 1 out in the water, 0 on land, from exact distances to
 the surveyed edges. Where survey and terrain disagree by more than a metre (landfill, boat ramps) the terrain holds.
@@ -92,6 +92,7 @@ def main() -> None:
     keep = ndimage.gaussian_filter(ndimage.binary_dilation(size[lab] >= 8, iterations=5).astype(np.float32), 1.5)
     keep = np.clip(keep * 1.6, 0, 1)
     out = out * (1 - keep) + soft * keep
+    OUT.mkdir(parents=True, exist_ok=True)
     np.save(OUT / "lake_sdf.npy", out.astype(np.float16))
     print(f"[shore] {len(shore)} pieces of shore line, {int((size >= 8).sum())} places as in the terrain", flush=True)
     for i in np.argsort(-size)[: int((size >= 8).sum())]:

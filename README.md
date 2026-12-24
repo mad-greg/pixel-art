@@ -60,9 +60,10 @@ python -m pipeline.facade_survey photos             # then: lean, walls (see the
 python -m pipeline.facade_profiles                  # one record per house
 python -m pipeline.roof_survey                      # roofs
 python -m pipeline.tree_survey                      # kinds of trees
-python -m pipeline.land_survey                      # yards, walls, pools
 python -m pipeline.shoreline                        # quays and harbours
-python -m pipeline.build_streets                    # streets, terrain
+python -m pipeline.build_streets fields             # streets, paths, rails
+python -m pipeline.land_survey                      # yards, pavements, walls, pools
+python -m pipeline.build_streets terrain            # levels streets into the terrain
 python -m pipeline.piers                            # jetties
 python -m pipeline.harbour_boats                    # boats at their berths
 

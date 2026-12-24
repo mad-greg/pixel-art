@@ -11,7 +11,7 @@ always a clean geometric shape. No photo pixels are copied into the picture.
 ## Pipeline
 
 ```
-fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► land_survey ─► shoreline ─► build_streets ─► piers
+fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► shoreline ─► build_streets fields ─► land_survey ─► build_streets terrain ─► piers
                                                                                                                                                  │
                        docs/ ◄─ render_tiles publish ◄─ surroundings ◄─ render_tiles finish ◄─ render_tiles paint ◄──────────────────────────────┘
 ```
@@ -20,10 +20,10 @@ fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─�
 |---|---|
 | `road_network.py`, `smooth_ground.py`, `build_streets.py` | Street network from centre lines, its distance fields, kerbs, markings, zebra crossings; terrain levelled under it |
 | `bridges.py`, `cutaway.py` | Bridges and viaducts as swept shapes with parapets, piers and arches; the cut edge of the model |
-| `land_survey.py` | Yards, car parks, garden walls, stairs and pools from the official cadastral survey |
+| `land_survey.py` | Yards, car parks, garden walls, stairs and pools from the official cadastral survey; also pavements, squares and street mouths beyond the drawn streets |
 | `shoreline.py` | The shore as the surveyors drew it: straight quays, sharp harbour corners, reed belts |
 | `piers.py` | Jetties and landing stages with straight edges |
-| `solids.py`, `town_objects.py` | Small things as solid shapes: parked cars, benches, fences, lamps, gravestones; carports, bus shelters and fountains of the survey |
+| `solids.py`, `town_objects.py` | Small things as solid shapes: parked cars, benches, fences, lamps, gravestones; carports, bus shelters, fountains and noise barriers of the survey |
 | `harbour_boats.py` | Where boats lie in the harbours and at the buoys, from the aerial photographs (`docs/js/sim/harbour_boats.js`) |
 | `facade_survey.py` | Straightens the leaning walls of eight aerial surveys into front views and measures their colour |
 | `facade_profiles.py`, `facades.py` | One record per house (colour, storeys, kind, balconies, chimneys, dormers), and the painter that draws it |
