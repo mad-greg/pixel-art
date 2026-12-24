@@ -1,132 +1,83 @@
-# Project: Kilchberg Pixel-Art Diorama v16 — Seasons & Weather Visual Perfection
+# Project: Kilchberg Pixel-Art Diorama v20 — Everything Redrawn as Clean Shapes
 
-## Architecture
-Kilchberg v16 upgrades all four seasons (**Spring, Summer, Autumn, Winter**) and all five weather phenomena (**Sunny, Cloudy, Rain, Snow, Fog**) across all three lighting modes (**Day, Alpenglow/Sunset, Night**) and all zoom levels (**Fit, Medium 1.2×, Close 2.5× / 4×**) to razor-sharp, museum-grade 90s SVGA pixel art on top of the finalized `0.11 m/px` (`27,971 × 12,294`) WebP tile pyramid.
+The whole model was redrawn: streets and bridges are smooth vector shapes, every house follows its real counterpart in
+colour and structure, trees are small sculptures, seasons are painted instead of tinted, and weather lives in the model.
+The camera, the canvas (`27,971 × 12,294 px` at `0.11 m/px`) and all coordinates are those of v16–v19, so data, landmarks
+and paths stay valid.
 
-### Rendering Pipeline & Data Flow
+**The one rule of style:** photographs and surveys only decide *what* is there and in *which colour*. What is drawn is
+always a clean geometric shape. No photo pixels are copied into the picture.
+
+## Pipeline
+
 ```
-Overview (diorama_{mode}.webp) + 2-Tier WebP Tile Pyramid (z1, l2)
-        │
-        ▼ tileTransform(bmp, key, u0, v0, u1, v1)
-Unified 1:1 Pixel-Level Seasonal & Snow Tile Shader (docs/js/render/seasons.js)
-  ├─ Day-reference / mode-calibrated surface classification (Water, Grass, Road, Roof [terracotta + flat/grey], Tree Canopy, Baked Blossoms)
-  ├─ Native 1:1 Spring (fresh greens + crisp pixel cherry blossoms), Summer (0.0 ms no-op), Autumn (multi-hue foliage + golden meadows), Winter (dormant/frost + crisp Bayer-dithered dusting)
-  └─ Native 1:1 Snow (distinct crisp whites: alpine grass, cool silver roads, warm-ivory roofs, frosted crowns across Day / Alpenglow / Night)
-        │
-        ▼
-Blurred Surroundings Continuation (docs/js/render/surroundings.js — synced seasonal + fog/cloudy/rain/snow haze)
-        │
-        ▼
-LivingEngine 8-Layer Pipeline (docs/js/living/engine.js)
-  ├─ water_fx: shoreline.js (attenuate sunlit caustics in Cloudy/Rain/Snow/Fog) + weather_fx (Lake Zurich rain ripples)
-  ├─ air: wildlife.js (spring petals, autumn leaves)
-  └─ overlay: night_lights.js → street_lighting.js → atmosphere.js (crisp dithered cloud shadows) → weather_fx (crisp 90s pixel-art Fog/Hochnebel bands, Cloudy overcast grade, Rain benchmark, crisp pixel Snowflakes — ZERO per-frame radial gradients)
+fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► land_survey ─► build_streets
+                                                                                                                    │
+                          docs/assets/tiles ◄─ render_tiles publish ◄─ render_tiles finish ◄─ render_tiles paint ◄──┘
 ```
 
-### Non-Negotiable Guardrails (Carried Forward from v8–v15)
-1. **Zero static tile re-renders**: Preserve all finalized `0.11 m/px` `day`/`sunset`/`night` WebP tiles and `pipeline/verify_quality.py` (10/10 `[ok]`).
-2. **Opaque train & bus roofs**: Preserve `depth.js` `depthSlopeVert` and `extraVertPx` (`trains: 7.5`, `buses: 6.5`, `ships: 6.0`, `cars: 3.0`, `cyclists/peds: 2.0`).
-3. **Bahnhof NW board/clock behind passing trains**: Render NW departure board & SBB Mondaine clocks in `'pre_rail'` strictly before `'rail'`.
-4. **No paragliders; slow SUPs (`1.5–1.8 m/s`, 0 at night); 4-petal white-flower Kilchberg municipal flag; clock-free St. Elisabeth & Gemeindehaus**.
-5. **DEM-exact edge-to-edge roads & footpaths**: Zero roof walking, zero trackbed walking.
-6. **60 fps budget**: Single `rAF` loop, **zero per-frame radial gradients**, zero DOM layout thrash, `updateMs < 50`, `drawMs < 50`.
-7. **Shore-strict spatial audio**: Preserve `CHANNEL_MAX_RANGE.lake_waves = 0.042` + `waveZoomGate`.
-8. **100% seeded determinism under `?t=`**: Zero `Math.random()`, pixel-identical `?t=<sec>` snapshots, `/?t=<num>` without `&mode=` locks deterministically to `day` + `summer`/`sunny` (zero network calls).
-9. **Backwards-compatible E2E & module contracts**: Preserve `window.__dioramaDebug` (`livingRegistry`, `simStats`, `livingCounts`, `audioGains`, `depthStats`, `frameStats`, `weather`, `seasons`), `docs/js/sim/{traffic,pedestrians}.js` exports, and `docs/js/render/vignettes.js` regex anchors.
-10. **Zero `localhost` URLs** in any user-facing text, and **never commit `.agents/`** metadata into git.
+| Module | What it does |
+|---|---|
+| `road_network.py`, `smooth_ground.py`, `build_streets.py` | Street network from centre lines, its distance fields, kerbs, markings, zebra crossings; terrain levelled under it |
+| `bridges.py`, `cutaway.py` | Bridges and viaducts as swept shapes with parapets, piers and arches; the cut edge of the model |
+| `land_survey.py` | Yards, car parks, garden walls, stairs and pools from the official cadastral survey |
+| `facade_survey.py` | Straightens the leaning walls of eight aerial surveys into front views and measures their colour |
+| `facade_profiles.py`, `facades.py` | One record per house (colour, storeys, kind, balconies, chimneys, dormers), and the painter that draws it |
+| `roof_survey.py` | Covering and colour of every roof slope, solar panels, roof windows, terraces, planted roofs |
+| `tree_survey.py`, `trees.py` | Conifer, copper beech or ordinary tree; crowns as bunches of leafy spheres, bare branch skeletons for winter |
+| `sunlight.py`, `snow.py` | One sun-shadow map for everything; snow that lies where it would lie |
+| `pixel_shader.py` | Puts it all together: rasteriser, materials, light, outlines |
+| `render_tiles.py` | `paint` (several processes side by side, resumable), `finish` (overviews, depth, manifests), `publish` (into `docs/`) |
 
----
+Things a photograph cannot settle are kept as short hand-checked lists in the code (`BY_HAND`, `PIPES`, `SOLAR_SEEN`,
+`SOLAR_TILES` in `roof_survey.py`, `RUNNING_TRACKS` and the landmark colours in `pixel_shader.py`).
 
-## Feature Inventory
-Every Survey feature is assigned a milestone (0 unassigned).
+## Picture sets
 
-| # | Feature | Description | Milestone | Source |
-|---|---------|-------------|-----------|--------|
-| F1 | Unified 1:1 Pixel-Level 4-Season Tile Shader | Upgrade Spring, Summer, Autumn, Winter to native 1:1 pixel-level `tileTransform` in `seasons.js`; retire blurry stretched `1748×768` `colorCanvas`/`accentCanvas` overlay and fix Winter double-compositing | M1 | survey_1, survey_2 |
-| F2 | Lighting-Mode-Aware Snow & Surface Classification | Fix `getSnowTile()` RGB classification bug in Sunset/Night (using day-reference masks / mode-calibrated classification), cover both pitched terracotta and flat/grey roofs, and use crisp Bayer-dithered dusting for partial winter snow (`0.16..0.45`) | M1 | survey_1, survey_2 |
-| F3 | Overview Transform Performance & Mask Audit | Verify `depth.js` `occMask`/`waterMask` accessors in `seasons.js`; optimize overview transform so Fit zoom never stalls main thread on 21.5M px or bloats tile LRU; preserve Summer+Sunny 0.0 ms no-op | M1 | survey_1, survey_3 |
-| F4 | First-Class Fog (`fog`) Weather Mode & Pixel-Art Hochnebel | Add `'fog'` to `VALID_WEATHER_MODES`, UI Sky override panel, `surroundings.js` misty horizon, and `plugins/weather.js`; render crisp Bayer-dithered horizontal pixel-art fog bands grounded to Lake Zurich / low elevation across Day/Alpenglow/Night | M2 | survey_2, survey_3 |
-| F5 | Crisp 90s Pixel-Art Cloudy Sky & Overcast Atmosphere | Replace stretched blurry `getMistSprite` and `cachedCloudShadowSprites` radial gradients with quantized/Bayer-dithered pixel-art cloud shadows and authentic overcast grading; attenuate sunlit `shoreline.js` caustics in Cloudy/Rain/Snow/Fog | M2 | survey_1, survey_2 |
-| F6 | Crisp 90s Pixel-Art Snowflakes & Guardrail #6 Fix | Replace blurry `getSnowSprite` radial halos with crisp 1×1 / 2×2 / 3×3 pixel-cross snowflakes (2-tone ice-blue/white, zoom-aware); remove per-frame `createRadialGradient` vignette (`weather.js:335`) | M2 | survey_1, survey_2 |
-| F7 | Rain Benchmark Preservation, Sunny Clarity & Inspection URL Params | Preserve Rain streaks/splashes/ripples/umbrellas/wet-road reflections (suppressing only sunlit caustics); polish Sunny clarity; add optional `?season=` and `?weather=` URL params in `app.js` (keeping default `?t=` parity) | M2 | survey_2, survey_3 |
-| F8 | Opaque-Box 4-Tier Visual & Functional E2E Suite | Create `TEST_INFRA.md`, automated 180-combo headless Chrome capture + Pillow contact-sheet generator, and `tests/tier2_v16_seasons_weather_visual.mjs` (Tiers 1–4); register in `tests/run_e2e.py`; publish `TEST_READY.md` | E2E | survey_3 |
-| F9 | Exhaustive Visual Audit, Refinement & Tier 5 Hardening | Capture and visually inspect all 180 combinations (9 contact sheets + close-ups), refine any remaining visual defects until every season & weather is museum-grade crisp 90s pixel art, pass 100% E2E Tiers 1–4, complete Tier 5 Adversarial Hardening, push to `origin/main` | M3 | survey_1, survey_2, survey_3 |
-| F10 | Outside-World Seamless Continuation (Cliff Removal & ~50m Progressive Blur) | Completely mask/cover the brown geological cake-slice cliff & sharp rectangular Lake Zürich cutout edge starting from the top terrain/ground/lake lip (0m); synthesize plausible season/snow/lighting-matched meadows, trees, suburban roofs, Lake Zürich water, and continuing roads/SBB rail that blur smoothly over ~50m into soft surroundings while keeping zoom/pan clamped to Kilchberg | M2B | user_request_2026-12-04T14:36:48Z |
+Everything is painted at twice the final resolution and averaged down.
 
----
+| Set in `docs/assets/tiles/` | Content | Encoding |
+|---|---|---|
+| `day`, `sunset`, `night` | trees in leaf | WebP, quality 78, sharp YUV |
+| `{light}_bare`, `{light}_snow` | bare trees; the same under fresh snow | the same |
+| `class`, `class_bare` | what each pixel shows: surface code in red, a number per tree in green | lossless |
 
-## Milestones
+Each set has `{column}_{row}.webp` (28 × 13 tiles of 1024 px), the half-size level `z1/` and, for pictures, `manifest.json`.
+Next to them: `diorama_{set}.webp` (overviews), `kilchberg_depth.png` and `kilchberg_depth_bare.png` (occlusion for moving
+things), `kilchberg_surface.png` (surface codes at 0.88 m), `docs/data/kilchberg_lights.json` (lamps and lit windows).
 
-| # | Name | Scope | Dependencies | Status |
-|---|------|-------|-------------|--------|
-| M1 | Native 1:1 Pixel-Level 4-Season & Snow Tile Renderer | F1, F2, F3 | none | DONE (5/5 unanimous, Iter 2; pushed `a80c7e1`) |
-| E2E | E2E Testing Track (180-Combo Visual Harness + Suite + `TEST_READY.md`) | F8 | none | DONE (5/5 unanimous, Iter 2; pushed `a80c7e1`) |
-| M2 | Weather & Sky Overhaul (Fog, Cloudy, Crisp Snowflakes, Rain/Sunny Polish, URL Params) | F4, F5, F6, F7 | M1 | DONE (5/5 unanimous, Iter 1; pushed `c312c2b`) |
-| M2B | Outside-World Seamless Continuation (Cliff Removal & ~50m Progressive Blur) | F10 | M2 | DONE (5/5 unanimous, Iter 3; pushed `f73834c`) |
-| M3 | Final Milestone (180-Combo Visual Inspection & Refinement + Tiers 1–4 Pass + Tier 5 Hardening) | F9 | M2, M2B, E2E | DONE (180/180 visual 0 defects, 17/17 E2E 100% PASS, Tier 5 NO_GAPS, Whole-Project Auditor CLEAN) |
+Surface codes: 0 outside, 1 lawn, 3 forest floor, 4 vines, 5 road and parking, 6 pavement, walls, steps, 7 path, 8 rail,
+9 lake, 10 turf, 11 hard court, 12 pool, 13 harbour, 14 brook, 19 trunk, 20–27 leafy crown by species, 30–37 bare branches,
+40 hedge, 41 roof, 42 wall and window, 43 other objects.
 
----
+## Seasons: a look is a day with a snow depth
 
-## Interface Contracts
+`docs/js/render/seasons.js` turns a date, a snow cover and a wetness into a *look*. Most looks are exactly one painted set
+and are shown as they are. The others are put together per pixel in web workers from the painted sets and the class tile:
+every tree flushes and sheds at its own time, leaf colour is multiplied onto the baked light, snow melts from streets first
+and from roofs last, wet streets hold puddles. A look is a pure function of date, snow and world position, so tiles meet
+without seams. The live site uses the real date and the measured snow depth (Open-Meteo).
 
-### 1. `SeasonOverlay` (`docs/js/render/seasons.js`)
-```js
-export function createSeasonOverlay(opts = {})
-// Methods:
-// - initFromDayImage(img, depthMgr)
-// - buildMasks(depthMgr)
-// - getSeasonalTile(srcImg, key, season, snowCover, lightingMode, u0, v0, u1, v1, depthMgr): HTMLCanvasElement | ImageBitmap
-// - getSnowTile(srcImg, key, snowCover, lightingMode, u0, v0, u1, v1, depthMgr) // backwards-compatible alias delegating to getSeasonalTile
-// - draw(ctx, rect, weatherSnap, lightingMode) // no-op when 1:1 tileTransform handles all seasons (keeps API compatibility)
-// - getDebugState(): { ready, tileTransformActive, lastSeason, lastSnowBucket, lastMode, cacheSize, ... }
-```
-- **Contract**: When `season === 'summer' && snowCover <= 0.02`, `getSeasonalTile` returns `srcImg` directly (0.0 ms no-op, preserving `?t=` E2E parity).
-- **Contract**: Surface classification MUST work accurately in `day`, `sunset`, AND `night` lighting modes (never relying solely on daytime RGB thresholds against darkened night tiles).
+## Weather belongs to the model
 
-### 2. `WeatherService` (`docs/js/living/weather.js`)
-```js
-export const VALID_WEATHER_MODES = new Set(['live', 'sunny', 'cloudy', 'rain', 'snow', 'fog']);
-export const VALID_SEASON_MODES  = new Set(['auto', 'spring', 'summer', 'autumn', 'winter']);
-```
-- **Contract**: `mapWmoToCondition` maps WMO `45`/`48` to `'fog'` (priority: `snow > rain > fog > cloudy > sunny`).
-- **Contract**: `synthesizeOverrideMetrics('fog', season)` sets `condition: 'fog'`, `wmoCode: 45`, `cloudCoverPct: 92`, `windSpeedKmh: 6`, `precipMm: 0`, `visibilityM: 350`.
-- **Contract**: `window.__dioramaDebug.weather.setWeatherOverride('fog')` works identically to `'sunny'|'cloudy'|'rain'|'snow'|'live'`.
+`docs/js/living/plugins/weather.js`: every raindrop and snowflake has its own spot on the ground, comes down to it along one
+fixed slant and ends there. Panning and zooming move the weather together with the houses, and nothing sways. Clouds cast
+their shadows on the ground they are over; fog lies on the lake and in the low ground.
 
-### 3. URL Parameters & Debug Hooks (`docs/app.js`)
-- Preserve all existing URL parameters (`?t=`, `?mode=`, `?zoom=`, `?u=`, `?v=`, `?landmark=`, `?pins=0`, `?cinema=1`).
-- Add optional `?season=spring|summer|autumn|winter` and `?weather=sunny|cloudy|rain|snow|fog` (when omitted under `?t=`, defaults remain `summer` + `sunny` + `day`).
+## Guardrails
 
-### 4. Visual Render-Ready Contract (for E2E & Visual Inspection)
-- `window.__dioramaDebug.seasons.ready === true`
-- `window.__dioramaDebug.waterMaskReady === true`
-- `window.__dioramaDebug.frameStats.tileInflight === 0` (and `tilesLoaded > 0` when `zoom >= 0.5`)
-- 0 `consoleErrors`, 0 `exceptions`, 0 `localHttpErrors`, 0 `localLoadFailures`.
+1. **Determinism**: `?t=<seconds>` gives the same picture every time, with no network calls and no `Math.random()`. `?t=` without
+   other parameters is a day in summer, sunny. `date=YYYY-MM-DD` and `time=HH:MM` choose another moment.
+2. **Opaque train and bus roofs** through the depth map (`depthSlopeVert`, `extraVertPx`).
+3. **Station boards and clocks** are drawn before passing trains.
+4. No paragliders; slow SUPs, none at night; the four-petal municipal flag; no clock on St. Elisabeth or the Gemeindehaus.
+5. **60 fps**: one animation loop, no radial gradients per frame, heavy work in workers.
+6. **Spatial audio** stays bound to the shore.
+7. `window.__dioramaDebug` and the exports of `docs/js/sim/` are used by the tests.
+8. **Sizes**: every tile under 500 KB, `docs/` under 600 MB (GitHub Pages allows 1 GB).
+9. No `localhost` addresses in anything a visitor reads; never commit `.agents/`.
 
----
-
-## Code Layout (Exclusive Ownership per Milestone)
-- **M1**:
-  - `docs/js/render/seasons.js`
-  - `docs/js/render/depth.js` (read/expose mask accessors if needed)
-  - `docs/js/tiles.js`
-  - `docs/app.js` (tileTransform wiring for all seasons + overview transform optimization)
-- **M2**:
-  - `docs/js/living/weather.js`
-  - `docs/js/living/plugins/weather.js`
-  - `docs/js/living/plugins/atmosphere.js`
-  - `docs/js/living/plugins/shoreline.js`
-  - `docs/js/render/surroundings.js`
-  - `docs/index.html` (Fog button in Weather HUD)
-  - `docs/styles.css` (Fog button/pill styling if needed)
-  - `docs/app.js` (Fog UI wiring + `?season=`/`?weather=` URL params)
-- **E2E Track**:
-  - `TEST_INFRA.md`
-  - `TEST_READY.md`
-  - `tests/tier2_v16_seasons_weather_visual.mjs` (new)
-  - `tests/capture_season_weather_matrix.mjs` (new reusable headless Chrome capture + Pillow contact-sheet helper)
-  - `tests/run_e2e.py` (register new suite)
-- **M3 (Final Milestone)**:
-  - Targeted visual polish edits across `docs/js/render/seasons.js`, `docs/js/living/plugins/weather.js`, `docs/js/living/plugins/atmosphere.js`, `docs/js/render/surroundings.js` based on visual contact-sheet inspection & Tier 5 adversarial findings.
+GitHub Pages serves `docs/` from `main`: a push to `main` is live within minutes.
 
 ---
 

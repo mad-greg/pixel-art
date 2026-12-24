@@ -20,6 +20,7 @@ from tests.lib.assets_helper import (
     DATA_DIR,
     DOCS_DIR,
     LINDT_HOC_ID,
+    MAX_DOCS_BYTES,
     OVERVIEW_H,
     OVERVIEW_W,
     PRESETS,
@@ -99,49 +100,27 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
             f"Night island luma {island_means['night']:.2f} outside [20, 65]",
         )
 
-    @test_meta("T2.FA1.02", "Per-preset curated 256-color CLUTs (night>=120, overlap<0.70)")
-    def test_02_per_preset_cluts(self) -> None:
-        m_day = load_manifest("day")
-        cols_n, rows_n = int(m_day["cols"]), int(m_day["rows"])
-        cx, cy = cols_n // 2, rows_n // 2
-        sample_tiles = (
-            (max(0, cx - 1), cy),
-            (cx, max(0, cy - 1)),
-            (min(cols_n - 1, cx + 1), cy),
-            (cx, cy),
-        )
-        palettes = {}
+    @test_meta("T2.FA1.02", "Season pictures differ where they should and nowhere else (snow white on lawn, bare crowns, same walls)")
+    def test_02_season_pictures(self) -> None:
+        m = load_manifest("day")
+        cols, rows = int(m["cols"]), int(m["rows"])
         for preset in PRESETS:
-            cols = []
-            for c, r in sample_tiles:
-                arr = load_tile_rgb(preset, c, r)
-                packed = (
-                    (arr[..., 0].astype(np.uint32) << 16)
-                    | (arr[..., 1].astype(np.uint32) << 8)
-                    | arr[..., 2].astype(np.uint32)
-                )
-                cols.append(np.unique(packed))
-            pal = set(np.unique(np.concatenate(cols)).tolist())
-            self.assertLessEqual(len(pal), 256, f"{preset} central tile union has {len(pal)} > 256 colors")
-            palettes[preset] = pal
-
-        self.assertGreaterEqual(
-            len(palettes["night"]),
-            120,
-            f"Night preset palette under-utilized: {len(palettes['night'])} < 120 colors (F6)",
-        )
-        ov_ds = len(palettes["day"] & palettes["sunset"]) / max(1, min(len(palettes["day"]), len(palettes["sunset"])))
-        ov_dn = len(palettes["day"] & palettes["night"]) / max(1, min(len(palettes["day"]), len(palettes["night"])))
-        self.assertLess(
-            ov_ds,
-            0.70,
-            f"day/sunset CLUT overlap {ov_ds:.3f} >= 0.70 (shared palette instead of per-preset CLUT; F6)",
-        )
-        self.assertLess(
-            ov_dn,
-            0.70,
-            f"day/night CLUT overlap {ov_dn:.3f} >= 0.70 (shared palette instead of per-preset CLUT; F6)",
-        )
+            lawn, crown, wall, walls_seen = [], [], [], 0
+            for c, r in ((cols // 2, rows // 2), (cols // 3, rows // 3), (cols * 2 // 3, rows // 3)):
+                leaf, bare, snow = (rec709_luma(load_tile_rgb(f"{preset}{s}", c, r)) for s in ("", "_bare", "_snow"))
+                a, b = load_tile_rgb("class", c, r)[..., 0], load_tile_rgb("class_bare", c, r)[..., 0]
+                both = (a == 1) & (b == 1)
+                lawn.append(np.stack([bare[both], snow[both]], 1))
+                gone = (a >= 20) & (a < 28) & (a != 21) & (b < 20)
+                crown.append(np.abs(leaf[gone] - bare[gone]))
+                same = (a == 42) & (b == 42)
+                wall.append(np.abs(leaf[same] - bare[same])); walls_seen += int(same.sum())
+            lawn, crown, wall = np.concatenate(lawn), np.concatenate(crown), np.concatenate(wall)
+            self.assertGreater(min(len(lawn), len(crown), walls_seen), 10_000, f"{preset}: too few pixels to compare")
+            gain = float(np.median(lawn[:, 1] - lawn[:, 0]))
+            self.assertGreater(gain, 20.0 if preset == "night" else 60.0, f"{preset}: snow does not whiten lawns ({gain:.0f})")
+            self.assertGreater(float(crown.mean()), 5.0, f"{preset}: leafless crowns look like leafy ones")
+            self.assertLess(float(np.median(wall)), 6.0, f"{preset}: walls change with the leaves")
 
     @test_meta("T2.FA1.03", "Tile seam continuity (boundary_MAD / interior_MAD < 1.35)")
     def test_03_tile_seam_continuity(self) -> None:
@@ -585,7 +564,7 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
             f"Central tiles mean 2x2 block duplication ratio {mean_nn:.3f} >= 0.55 (suspected 2x NN upscale)",
         )
 
-    @test_meta("T2.FA1.12", "v10 GitHub Pages & asset footprint budget (<300MB docs, <500KB tiles, <650KB anim, <10MB depth, zero >90MB)")
+    @test_meta("T2.FA1.12", "v10 GitHub Pages & asset footprint budget (<600MB docs, <500KB tiles, <650KB anim, <10MB depth, zero >90MB)")
     def test_12_v10_asset_footprint_budget(self) -> None:
         total_docs_bytes = 0
         oversized_files = []
@@ -603,8 +582,8 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
         )
         self.assertLess(
             total_docs_bytes,
-            300 * 1024 * 1024,
-            f"Total docs/ size {total_docs_bytes / (1024 * 1024):.1f} MB >= 300 MB budget",
+            MAX_DOCS_BYTES,
+            f"Total docs/ size {total_docs_bytes / (1024 * 1024):.1f} MB >= 600 MB budget",
         )
 
         oversized_tiles = []

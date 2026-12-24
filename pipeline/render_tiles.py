@@ -3,8 +3,9 @@
     python -m pipeline.build_streets                                   # smooth streets, terrain (once)
     python -m pipeline.render_tiles paint --presets day sunset night   # start several of these side by side
     python -m pipeline.render_tiles finish                             # overviews, depth maps, manifests
+    python -m pipeline.render_tiles publish                            # the same tiles at half the size, into docs/
 
-Picture sets written to docs/assets/tiles/:
+KILCHBERG_TILES_DIR and KILCHBERG_ASSETS_DIR say where the masters go. Picture sets:
     day, sunset, night                  trees in leaf
     {preset}_bare, {preset}_snow        bare trees; the same under fresh snow
     class, class_bare                   what every pixel shows (surface code, tree number), for exact season colours
@@ -17,6 +18,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -31,7 +33,8 @@ MPP = 0.11
 SS = 2
 TILE = 1024
 GUARD = 64
-QUALITY = "90"
+QUALITY = "90"                                                       # masters
+WEB_QUALITY = "78"                                                   # as published: no visible difference, half the bytes
 DEPTH_DS = 4
 DEPTH_MIN, DEPTH_MAX = -2400.0, 2400.0
 ASSETS = Path(os.environ.get("KILCHBERG_ASSETS_DIR", DOCS_DIR / "assets"))
@@ -267,15 +270,52 @@ def finish(draft: bool = False) -> None:
         print("[tiles]", name)
 
 
+def _publish_one(job: tuple[Path, Path]) -> int:
+    src, dst = job
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.suffix != ".webp" or "class" in src.relative_to(TILES).parts[0]:
+        shutil.copyfile(src, dst)
+        return dst.stat().st_size
+    ppm = WORK / f"_{os.getpid()}.ppm"
+    Image.open(src).convert("RGB").save(ppm)
+    subprocess.run(["cwebp", "-quiet", "-q", WEB_QUALITY, "-sharp_yuv", "-m", "6", str(ppm), "-o", str(dst)], check=True)
+    ppm.unlink()
+    return dst.stat().st_size
+
+
+def publish() -> None:
+    """Masters to docs/assets/tiles, colour pictures re-encoded smaller; tiles of picture sets that no longer exist go."""
+    from multiprocessing import Pool
+
+    target = DOCS_DIR / "assets" / "tiles"
+    assert TILES.resolve() != target.resolve(), "the masters must lie outside docs/ (KILCHBERG_TILES_DIR)"
+    jobs = [(f, target / f.relative_to(TILES)) for f in sorted(TILES.rglob("*")) if f.is_file()]
+    want = {d for _, d in jobs}
+    for f in sorted(target.rglob("*")):
+        if f.is_file() and f not in want:
+            f.unlink()
+    with Pool(os.cpu_count()) as pool:
+        size = sum(pool.imap_unordered(_publish_one, jobs, chunksize=8))
+    if ASSETS.resolve() != (DOCS_DIR / "assets").resolve():
+        for f in [*ASSETS.glob("diorama_*.webp"), *ASSETS.glob("kilchberg_*.png")]:
+            shutil.copyfile(f, DOCS_DIR / "assets" / f.name)
+    print(f"[tiles] published {len(jobs)} files, {size / 1e6:.0f} MB")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["paint", "finish"])
+    ap.add_argument("what", choices=["paint", "finish", "publish"])
     ap.add_argument("--presets", nargs="+", default=["day", "sunset", "night"])
     ap.add_argument("--seasons", nargs="+", default=["leaf", "bare"], choices=["leaf", "bare"])
     ap.add_argument("--draft", action="store_true", help="finish: also with tiles missing")
     ap.add_argument("--only", nargs="+", help="tiles as column_row")
     a = ap.parse_args()
-    paint(a.presets, a.seasons, a.only) if a.what == "paint" else finish(a.draft)
+    if a.what == "paint":
+        paint(a.presets, a.seasons, a.only)
+    elif a.what == "finish":
+        finish(a.draft)
+    else:
+        publish()
 
 
 if __name__ == "__main__":

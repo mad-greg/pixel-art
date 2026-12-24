@@ -276,7 +276,10 @@ def check_grid_hole_and_speckle_guard(img_rgb: np.ndarray, label: str = "image")
 
 
 MAX_TILE_BYTES = 500_000
-MAX_DOCS_MB = 300.0
+MAX_DOCS_MB = 600.0                     # GitHub Pages allows 1 GB
+PRESETS = ("day", "sunset", "night")
+PICTURE_SETS = tuple(f"{p}{s}" for p in PRESETS for s in ("", "_bare", "_snow"))   # in leaf, bare trees, fresh snow
+CLASS_SETS = ("class", "class_bare")    # what every pixel shows; must be lossless
 MAX_STIPPLE_ALT_Y = 0.14
 MAX_STIPPLE_CHK_FLAT = 5.15  # Calibrated for v19.2 crisp 1px diagonal vector-SDF edges (alt_y < 0.14 stays strict)
 MIN_BOTANICAL_FOLIAGE_COLORS = 10
@@ -409,6 +412,35 @@ def check_bridge_junctions_and_parapets(
     return f"12_6(barriers=0, seam_px={seam_px}, max_cc={max_cc}{scene_note})"
 
 
+def audit_picture_sets(tiles: Path) -> tuple[list[str], int, float]:
+    """Every tile of every picture set and of both class sets: there, of the right size and encoding, not too heavy."""
+    mf = json.loads((tiles / "day" / "manifest.json").read_text())
+    bad, count, total = [], 0, 0.0
+    for name in PICTURE_SETS + CLASS_SETS:
+        want = b"VP8L" if name in CLASS_SETS else b"VP8 "
+        for folder, m in ((tiles / name, mf), (tiles / name / "z1", mf["z1"])):
+            w, h, ts = int(m["width"]), int(m["height"]), int(m["tileSize"])
+            for r in range(int(m["rows"])):
+                for c in range(int(m["cols"])):
+                    f = folder / f"{c}_{r}.webp"
+                    where = f"{f.relative_to(tiles)}"
+                    count += 1
+                    if not f.is_file():
+                        bad.append(f"{where} missing")
+                        continue
+                    size = f.stat().st_size
+                    total += size
+                    if not 0 < size < MAX_TILE_BYTES:
+                        bad.append(f"{where} {size / 1e3:.0f} KB")
+                    with open(f, "rb") as fh:
+                        if fh.read(16)[12:16] != want:
+                            bad.append(f"{where} not {want.decode()}")
+                    with Image.open(f) as im:
+                        if im.size != (min(ts, w - c * ts), min(ts, h - r * ts)):
+                            bad.append(f"{where} is {im.size}")
+    return bad, count, total / 1e6
+
+
 def verify_all(skip_stipple: bool = False, skip_grid_guard: bool = False, skip_bridge_guard: bool = False) -> None:
     mf_day = None
     for mode in ("day", "sunset", "night"):
@@ -439,7 +471,7 @@ def verify_all(skip_stipple: bool = False, skip_grid_guard: bool = False, skip_b
         assert len(existing_tiles) == n_tiles, f"Expected {n_tiles} tiles in {tdir}, found {len(existing_tiles)}"
         max_l2_bytes = max((tp.stat().st_size for tp in existing_tiles), default=0)
         assert max_l2_bytes < MAX_TILE_BYTES, (
-            f"Lossless VP8L L2 tile exceeded 500 KB in {mode}: max={max_l2_bytes/1e3:.1f} KB"
+            f"Tile exceeded 500 KB in {mode}: max={max_l2_bytes/1e3:.1f} KB"
         )
         tiles_mb = sum(tp.stat().st_size for tp in existing_tiles) / 1e6
 
@@ -454,19 +486,11 @@ def verify_all(skip_stipple: bool = False, skip_grid_guard: bool = False, skip_b
             )
             max_z1_bytes = max((tp.stat().st_size for tp in z1_existing), default=0)
             assert max_z1_bytes < MAX_TILE_BYTES, (
-                f"Lossless VP8L z1 tile exceeded 500 KB in {mode}: max={max_z1_bytes/1e3:.1f} KB"
+                f"z1 tile exceeded 500 KB in {mode}: max={max_z1_bytes/1e3:.1f} KB"
             )
             tiles_mb += sum(tp.stat().st_size for tp in z1_existing) / 1e6
 
-        # F6: Strict <= 256-color SVGA hardware CLUT verification on dynamic interior center tiles
         cx, cy = int(mf["cols"]) // 2, int(mf["rows"]) // 2
-        for tile_name in (f"{cx}_{cy}.webp", f"{max(0, cx - 1)}_{cy}.webp"):
-            tp_chk = tdir / tile_name
-            if tp_chk.exists():
-                t_arr = np.asarray(Image.open(tp_chk).convert("RGB"))
-                packed = (t_arr[:, :, 0].astype(np.uint32) << 16) | (t_arr[:, :, 1].astype(np.uint32) << 8) | t_arr[:, :, 2].astype(np.uint32)
-                n_uniq = int(len(np.unique(packed)))
-                assert n_uniq <= 256, f"SVGA palette exceeded 256 colors ({n_uniq}) in {mode}/{tile_name}"
 
         # v12: Anti-stipple smoothness guard on interior center tile across all 3 presets (day, sunset, night)
         stipple_note = ""
@@ -538,6 +562,9 @@ def verify_all(skip_stipple: bool = False, skip_grid_guard: bool = False, skip_b
     docs_bytes = sum(fp.stat().st_size for fp in DOCS_DIR.rglob("*") if fp.is_file())
     docs_mb = docs_bytes / 1e6
     assert docs_mb < MAX_DOCS_MB, f"docs/ directory exceeded {MAX_DOCS_MB:.0f} MB limit: {docs_mb:.2f} MB"
+    bad, n_all, all_mb = audit_picture_sets(DOCS_DIR / "assets" / "tiles")
+    assert not bad, f"{len(bad)} faulty tiles: {', '.join(bad[:6])}"
+    print(f"[ok] picture sets: {len(PICTURE_SETS)} pictures + {len(CLASS_SETS)} class sets, {n_all} tiles, {all_mb:.0f} MB")
     print(f"[ok] docs/ size: {docs_mb:.2f} MB (< {MAX_DOCS_MB:.0f} MB limit)")
 
     # Depth map check (required for live web viewer occlusion)

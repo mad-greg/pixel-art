@@ -22,6 +22,7 @@ TILES_DIR = ASSETS_DIR / "tiles"
 RENDERS_CROPS_DIR = REPO_ROOT / "renders" / "crops"
 
 PRESETS = ("day", "sunset", "night")
+MAX_DOCS_BYTES = 600 * 1024 * 1024  # GitHub Pages allows 1 GB per site
 
 OBSOLETE_DETAIL_PLATES = (
     "01_lindt_home_of_chocolate.webp",
@@ -147,9 +148,25 @@ def load_tile_rgb(preset: str, col: int, row: int) -> np.ndarray:
         return np.asarray(im.convert("RGB"), dtype=np.uint8)
 
 
+def crop_class(name: str, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
+    """Surface codes (class picture, red channel) of a pixel box."""
+    return crop_master_rgb_from(name, load_manifest("day"), x0, y0, x1, y1)[..., 0]
+
+
+@functools.lru_cache(maxsize=1)
+def tile_audit() -> Tuple[list, int, float]:
+    """All tiles of all picture sets, checked once per run by the pipeline's own quality gate."""
+    from pipeline.verify_quality import audit_picture_sets
+
+    return audit_picture_sets(TILES_DIR)
+
+
 def crop_master_rgb(preset: str, x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
     """Stitch an exact pixel box [y0:y1, x0:x1] across enclosing 1024px master tiles."""
-    mf = load_manifest(preset)
+    return crop_master_rgb_from(preset, load_manifest(preset), x0, y0, x1, y1)
+
+
+def crop_master_rgb_from(preset: str, mf: Dict[str, Any], x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
     W, H, ts = int(mf["width"]), int(mf["height"]), int(mf.get("tileSize", 1024))
     if not (math.isfinite(x0) and math.isfinite(y0) and math.isfinite(x1) and math.isfinite(y1)):
         raise ValueError(f"Non-finite crop bounds: ({x0}, {y0}, {x1}, {y1})")

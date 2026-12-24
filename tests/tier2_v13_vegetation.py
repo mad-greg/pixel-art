@@ -16,6 +16,7 @@ if str(REPO_ROOT) not in sys.path:
 from tests.lib.assets_helper import (
     DATA_DIR,
     DOCS_DIR,
+    MAX_DOCS_BYTES,
     PRESETS,
     TILES_DIR,
     count_unique_rgb_colors,
@@ -25,12 +26,10 @@ from tests.lib.assets_helper import (
     load_manifest,
     load_tile_rgb,
     rec709_luma,
-    webp_encoding_type,
+    tile_audit,
 )
 from tests.lib.report import parse_cli_args_for_module, run_unittest_module, test_meta
 
-MAX_TILE_BYTES = 500_000
-MAX_DOCS_BYTES = 300 * 1024 * 1024
 MAX_ANIM_JSON_BYTES = 650 * 1024
 
 WOODED_ZONES = (
@@ -195,12 +194,6 @@ class TestTier2V13Vegetation(unittest.TestCase):
         for c, r in tile_coords:
             arr = load_tile_rgb("day", c, r)
             n_uniq = count_unique_rgb_colors(arr)
-            self.assertLessEqual(
-                n_uniq,
-                256,
-                f"Foliage-heavy day tile ({c},{r}) exceeds 256-color SVGA CLUT budget: {n_uniq} unique RGBs",
-            )
-
             alt_y = _measure_tile_alt_y(arr)
             cb_mean, smooth_frac, e_grad, s_edge = _measure_tile_cb_and_edges(arr)
             self.assertGreater(
@@ -321,7 +314,7 @@ class TestTier2V13Vegetation(unittest.TestCase):
             f"Night foliage collapsed to flat black/monotone: std_luma={nit_std_luma:.2f} < 4.0",
         )
 
-    @test_meta("T2.V13.V04", "v13+ asset budget (<500 KB VP8L tiles, <300 MB docs/, <650 KB animations) & ASSET_VER >= 13.0 sync")
+    @test_meta("T2.V13.V04", "v13+ asset budget (<500 KB tiles, <600 MB docs/, <650 KB animations) & ASSET_VER >= 13.0 sync")
     def test_04_v13_asset_budget_and_cache_bust_integrity(self) -> None:
         # 1. Cache-bust version checks in docs/app.js and docs/index.html (accepts 13.0, 14.0, ...)
         app_js_path = DOCS_DIR / "app.js"
@@ -361,57 +354,16 @@ class TestTier2V13Vegetation(unittest.TestCase):
             f"Expected ASSET_VER major version >= 13 (e.g. '13.0' or '14.0'), got '{asset_ver}'",
         )
 
-        # 2. All L2 and z1 tiles across day/sunset/night strictly < 500,000 bytes and lossless VP8L
-        missing: list[str] = []
-        oversized: list[str] = []
-        non_vp8l: list[str] = []
-        total_checked = 0
+        # 2. All tiles of all picture sets
+        bad, _, _ = tile_audit()
+        self.assertEqual(bad, [], f"{len(bad)} faulty tiles: {', '.join(bad[:6])}")
 
-        for preset in PRESETS:
-            manifest = load_manifest(preset)
-            preset_dir = TILES_DIR / preset
-            for r in range(int(manifest["rows"])):
-                for c in range(int(manifest["cols"])):
-                    tp = preset_dir / f"{c}_{r}.webp"
-                    total_checked += 1
-                    if not tp.is_file():
-                        missing.append(f"{preset}/{c}_{r}.webp")
-                        continue
-                    sz = tp.stat().st_size
-                    if sz <= 0 or sz >= MAX_TILE_BYTES:
-                        oversized.append(f"{preset}/{c}_{r}.webp ({sz / 1000:.1f} KB)")
-                    enc = webp_encoding_type(tp)
-                    if enc != "VP8L":
-                        non_vp8l.append(f"{preset}/{c}_{r}.webp ({enc})")
-
-            z1_meta = manifest.get("z1")
-            self.assertIsInstance(z1_meta, dict, f"{preset}/manifest.json missing z1 metadata")
-            z1_dir = preset_dir / str(z1_meta.get("path", "z1"))
-            for r in range(int(z1_meta["rows"])):
-                for c in range(int(z1_meta["cols"])):
-                    tp = z1_dir / f"{c}_{r}.webp"
-                    total_checked += 1
-                    if not tp.is_file():
-                        missing.append(f"{preset}/z1/{c}_{r}.webp")
-                        continue
-                    sz = tp.stat().st_size
-                    if sz <= 0 or sz >= MAX_TILE_BYTES:
-                        oversized.append(f"{preset}/z1/{c}_{r}.webp ({sz / 1000:.1f} KB)")
-                    enc = webp_encoding_type(tp)
-                    if enc != "VP8L":
-                        non_vp8l.append(f"{preset}/z1/{c}_{r}.webp ({enc})")
-
-        self.assertGreater(total_checked, 0, "No pyramid tiles checked")
-        self.assertEqual(missing, [], f"Missing pyramid tiles ({len(missing)}): {', '.join(missing[:6])}")
-        self.assertEqual(non_vp8l, [], f"Non-VP8L tiles ({len(non_vp8l)}): {', '.join(non_vp8l[:6])}")
-        self.assertEqual(oversized, [], f"Tiles >= 500,000 bytes ({len(oversized)}): {', '.join(oversized[:6])}")
-
-        # 3. Total docs/ directory size < 300 MB
+        # 3. Total docs/ directory size < 600 MB
         docs_bytes = sum(fp.stat().st_size for fp in DOCS_DIR.rglob("*") if fp.is_file())
         self.assertLess(
             docs_bytes,
             MAX_DOCS_BYTES,
-            f"docs/ total size {docs_bytes / (1024 * 1024):.2f} MB >= 300.00 MB limit",
+            f"docs/ total size {docs_bytes / (1024 * 1024):.2f} MB >= 600 MB limit",
         )
 
         # 4. docs/data/kilchberg_animations.json exists and < 650 KB

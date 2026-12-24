@@ -29,7 +29,7 @@ ANIMATIONS_PATH = DATA_DIR / "kilchberg_animations.json"
 GENERATOR_PATH = PIPELINE_DIR / "generate_citizens.py"
 POSTAL_SPEC_PATH = JS_DIR / "specs" / "postal_kilchberg.js"
 
-MAX_DOCS_BYTES = 300 * 1024 * 1024
+MAX_DOCS_BYTES = 600 * 1024 * 1024  # GitHub Pages allows 1 GB
 MAX_CITIZENS_JSON_BYTES = 15 * 1024 * 1024
 
 _JS_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
@@ -810,7 +810,7 @@ class TestV15CitizensData(unittest.TestCase):
             f"Forbidden Math.random() calls found in simulation/render JS modules: {violations}",
         )
 
-    @test_meta("T1.V15.12", "docs/ total size < 300 MB and kilchberg_citizens.json < 15 MB")
+    @test_meta("T1.V15.12", "docs/ total size < 600 MB and kilchberg_citizens.json < 15 MB")
     def test_12_size_guardrails(self) -> None:
         self.assertTrue(CITIZENS_PATH.is_file(), f"Missing {CITIZENS_PATH}")
         citizens_bytes = CITIZENS_PATH.stat().st_size
@@ -828,7 +828,7 @@ class TestV15CitizensData(unittest.TestCase):
         self.assertLess(
             total_bytes,
             MAX_DOCS_BYTES,
-            f"docs/ total size exceeds 300 MB guardrail: {total_bytes / (1024 * 1024):.2f} MB",
+            f"docs/ total size exceeds 600 MB guardrail: {total_bytes / (1024 * 1024):.2f} MB",
         )
 
 

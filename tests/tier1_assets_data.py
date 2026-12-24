@@ -57,7 +57,7 @@ from tests.lib.assets_helper import (
     load_overview_rgb,
     load_tile_rgb,
     uv_pixel_distance,
-    webp_encoding_type,
+    tile_audit,
 )
 from tests.lib.report import parse_cli_args_for_module, run_unittest_module, test_meta
 
@@ -133,64 +133,13 @@ class TestTier1FA1Assets(unittest.TestCase):
             self.assertEqual(z1_rows, math.ceil(z1_h / z1_ts), f"{preset} z1.rows {z1_rows} != ceil({z1_h}/{z1_ts})")
             self.assertEqual(z1.get("path"), "z1", f"{preset} z1.path {z1.get('path')!r} != 'z1'")
 
-    @test_meta("T1.FA1.03", "All lossless VP8L WebP tiles (L2 + optional z1 pyramid) decode with exact edge dims")
-    def test_03_all_234_tiles(self) -> None:
-        l2_tasks = []
-        z1_tasks = []
-        expected_l2 = 0
-        expected_z1 = 0
-
-        for preset in PRESETS:
-            m = load_manifest(preset)
-            W = int(m["width"])
-            H = int(m["height"])
-            ts = int(m["tileSize"])
-            cols = int(m["cols"])
-            rows = int(m["rows"])
-            tdir = TILES_DIR / preset
-            expected_l2 += cols * rows
-            for c in range(cols):
-                exp_w = ts if c < cols - 1 else (W - (cols - 1) * ts)
-                for r in range(rows):
-                    exp_h = ts if r < rows - 1 else (H - (rows - 1) * ts)
-                    l2_tasks.append((f"{preset}/{c}_{r}.webp", tdir / f"{c}_{r}.webp", exp_w, exp_h))
-
-            z1 = m.get("z1")
-            if isinstance(z1, dict):
-                z1_w = int(z1["width"])
-                z1_h = int(z1["height"])
-                z1_ts = int(z1.get("tileSize", 1024))
-                z1_cols = int(z1["cols"])
-                z1_rows = int(z1["rows"])
-                z1_dir = tdir / str(z1.get("path", "z1"))
-                expected_z1 += z1_cols * z1_rows
-                for c in range(z1_cols):
-                    exp_w = z1_ts if c < z1_cols - 1 else (z1_w - (z1_cols - 1) * z1_ts)
-                    for r in range(z1_rows):
-                        exp_h = z1_ts if r < z1_rows - 1 else (z1_h - (z1_rows - 1) * z1_ts)
-                        z1_tasks.append((f"{preset}/z1/{c}_{r}.webp", z1_dir / f"{c}_{r}.webp", exp_w, exp_h))
-
-        def _verify_tile(task: tuple[str, Path, int, int]) -> str | None:
-            label, tp, exp_w, exp_h = task
-            if not tp.is_file():
-                return f"Missing tile: {label}"
-            enc = webp_encoding_type(tp)
-            if enc != "VP8L":
-                return f"Tile {label} is {enc}, expected lossless VP8L"
-            with Image.open(tp) as im:
-                if im.size != (exp_w, exp_h):
-                    return f"Tile {label} size {im.size} != ({exp_w}, {exp_h})"
-                im.load()
-            return None
-
-        all_tasks = l2_tasks + z1_tasks
-        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-            errors = [err for err in pool.map(_verify_tile, all_tasks) if err is not None]
-
-        self.assertEqual(errors, [], f"Tile validation failures ({len(errors)}): {'; '.join(errors[:5])}")
-        self.assertEqual(len(l2_tasks), expected_l2)
-        if expected_z1 > 0:
-            self.assertEqual(len(z1_tasks), expected_z1)
+    @test_meta("T1.FA1.03", "Every tile of all 9 picture sets (lossy) and both class sets (lossless) is there with exact dims, <500 KB")
+    def test_03_all_tiles(self) -> None:
+        bad, count, _ = tile_audit()
+        self.assertEqual(bad, [], f"{len(bad)} faulty tiles: {'; '.join(bad[:6])}")
+        m = load_manifest("day")
+        per_set = int(m["cols"]) * int(m["rows"]) + int(m["z1"]["cols"]) * int(m["z1"]["rows"])
+        self.assertEqual(count, per_set * 11)
 
     @test_meta("T1.FA1.04", "Depth PNG matches day overview dims & exact (B==255)<=>(d16<65535) invariant")
     def test_04_depth_map(self) -> None:
@@ -250,69 +199,30 @@ class TestTier1FA1Assets(unittest.TestCase):
             f"Obsolete detail plate PNGs still exist in renders/crops/: {', '.join(leftover_crops)}",
         )
 
-    @test_meta("T1.FA1.06", "Lossless master tiles & landmark tiles strictly <= 256 SVGA colors")
-    def test_06_svga_256_color_budget(self) -> None:
-        m_day = load_manifest("day")
-        cols, rows = int(m_day["cols"]), int(m_day["rows"])
-        wf, hf, ts = int(m_day["width"]), int(m_day["height"]), int(m_day.get("tileSize", 1024))
-        cx, cy = cols // 2, rows // 2
-        sample_tiles = (
-            (max(0, cx - 1), cy),
-            (cx, max(0, cy - 1)),
-            (min(cols - 1, cx + 1), cy),
-            (cx, cy),
-        )
-
-        # Also include tiles covering key landmarks (Lindt HoC & St. Elisabeth)
-        inter = load_interactive_json()
-        lm_by_id = {lm["id"]: lm for lm in inter.get("landmarks", [])}
-        landmark_tiles: list[tuple[str, int, int]] = []
-        for lid in ("lindt_hoc", "st_elisabeth", "reformierte_kirche"):
-            if lid in lm_by_id:
-                u, v = get_landmark_uv(lm_by_id[lid])
-                tc = max(0, min(cols - 1, int((u * wf) // ts)))
-                tr = max(0, min(rows - 1, int((v * hf) // ts)))
-                landmark_tiles.append((lid, tc, tr))
-
-        def _unique_packed_u32(arr: np.ndarray) -> np.ndarray:
-            # Fast O(N) RGB->uint32 packing + 1D np.unique on strided/contiguous uint32
-            packed = (
-                (arr[..., 0].astype(np.uint32) << 16)
-                | (arr[..., 1].astype(np.uint32) << 8)
-                | arr[..., 2].astype(np.uint32)
-            ).ravel()
-            # Use 24-bit boolean LUT bitmap when N is large (>500k pixels) for O(N) unique
-            if packed.size >= 500_000:
-                lut = np.zeros(1 << 24, dtype=np.bool_)
-                lut[packed] = True
-                return np.flatnonzero(lut).astype(np.uint32)
-            return np.unique(packed)
-
-        def _check_preset(preset: str) -> tuple[str, list[tuple[int, int, int]], int]:
-            tile_counts = []
-            uniques = []
-            for c, r in sample_tiles:
-                u = _unique_packed_u32(load_tile_rgb(preset, c, r))
-                tile_counts.append((c, r, int(u.size)))
-                uniques.append(u)
-            n_union = int(np.unique(np.concatenate(uniques)).size)
-            return preset, tile_counts, n_union
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-            preset_results = list(pool.map(_check_preset, PRESETS))
-
-        for preset, tile_counts, n_union in preset_results:
-            for c, r, n_tile in tile_counts:
-                self.assertLessEqual(n_tile, 256, f"Tile {preset}/{c}_{r}.webp has {n_tile} > 256 colors")
-            self.assertLessEqual(n_union, 256, f"Preset '{preset}' tile union has {n_union} > 256 colors")
-
-        for lid, c, r in landmark_tiles:
-            n_lm_tile = int(_unique_packed_u32(load_tile_rgb("day", c, r)).size)
-            self.assertLessEqual(
-                n_lm_tile,
-                256,
-                f"Landmark '{lid}' tile day/{c}_{r}.webp has {n_lm_tile} > 256 colors",
-            )
+    @test_meta("T1.FA1.06", "Class pictures name only known surfaces and lie exactly on the painted picture")
+    def test_06_class_pictures(self) -> None:
+        known = {0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, *range(20, 44)}
+        m = load_manifest("day")
+        cols, rows = int(m["cols"]), int(m["rows"])
+        px = {k: [] for k in ("lawn", "lake", "crown")}
+        for c, r in ((cols // 2, rows // 2), (cols // 3, rows // 3), (cols // 2, rows * 2 // 3), (cols * 2 // 3, rows // 3)):
+            day = load_tile_rgb("day", c, r).astype(np.int16)
+            for name in ("class", "class_bare"):
+                cls = load_tile_rgb(name, c, r)
+                self.assertEqual(cls.shape, day.shape)
+                odd = set(np.unique(cls[..., 0]).tolist()) - known
+                self.assertFalse(odd, f"{name}/{c}_{r}.webp holds unknown surface codes {sorted(odd)}")
+                crown = (cls[..., 0] >= 20) & (cls[..., 0] < 40)
+                self.assertTrue(np.array_equal(cls[..., 1] > 0, crown), f"{name}/{c}_{r}.webp: tree numbers off the crowns")
+            s = load_tile_rgb("class", c, r)[..., 0]
+            px["lawn"].append(day[s == 1]); px["lake"].append(day[s == 9]); px["crown"].append(day[(s >= 20) & (s < 28) & (s != 26)])
+        lawn, lake, crown = (np.concatenate(px[k]) for k in ("lawn", "lake", "crown"))
+        for name, p in (("lawn", lawn), ("lake", lake), ("crown", crown)):
+            self.assertGreater(len(p), 20_000, f"too few {name} pixels sampled")
+        green = lambda p: float(((p[:, 1] > p[:, 0]) & (p[:, 1] > p[:, 2])).mean())
+        self.assertGreater(green(lawn), 0.95, "lawn in the class picture is not green in the day picture")
+        self.assertGreater(green(crown), 0.90, "leafy crowns in the class picture are not green in the day picture")
+        self.assertGreater(float((lake[:, 2] > lake[:, 0] + 15).mean()), 0.95, "lake in the class picture is not blue in the day picture")
 
     @test_meta("T1.FA1.07", "index.html asset versions synced, zero CDN scripts, 550.5m stat")
     def test_07_index_html_contract(self) -> None:
@@ -421,7 +331,7 @@ class TestTier1FA1Assets(unittest.TestCase):
             f"Expected >=3 ES modules under docs/js/, found {len(js_modules)}",
         )
 
-    @test_meta("T1.FA1.10", "All 16 landmark regions cropped directly from 0.11 m/px day master tiles valid & <=256 colors")
+    @test_meta("T1.FA1.10", "All 16 landmark regions cropped directly from 0.11 m/px day master tiles valid")
     def test_10_all_10_detail_plates_v9(self) -> None:
         m_day = load_manifest("day")
         mpp = float(m_day.get("mpp", 999.0))
@@ -442,11 +352,6 @@ class TestTier1FA1Assets(unittest.TestCase):
             )
             n_colors = count_unique_rgb_colors(crop)
             self.assertGreater(n_colors, 4, f"Landmark '{lid}' master tile region appears blank ({n_colors} colors)")
-            self.assertLessEqual(
-                n_colors,
-                256,
-                f"Landmark '{lid}' master tile region has {n_colors} colors > 256 SVGA cap",
-            )
 
     @test_meta("T1.FA1.11", "0.11 m/px resolution contract (<=0.115mpp, >=27500x12000, JSON/manifest/z1 parity & shift_y)")
     def test_11_v10_resolution_contract(self) -> None:
