@@ -23,9 +23,9 @@ RAMPS = np.array([
     [[34, 60, 38], [48, 82, 42], [68, 108, 48], [94, 136, 56], [122, 162, 68], [154, 184, 90]],
 ], dtype=np.float64)
 
-BARK = np.array([[104, 86, 72], [92, 72, 60], [214, 210, 200], [126, 104, 78], [104, 88, 74], [98, 78, 70], [92, 80, 78],
+BARK = np.array([[104, 86, 72], [92, 72, 60], [150, 143, 130], [126, 104, 78], [104, 88, 74], [98, 78, 70], [92, 80, 78],
                  [108, 92, 78]], dtype=np.float64)
-TWIG = np.array([[126, 106, 90], [92, 72, 60], [150, 118, 108], [176, 146, 82], [132, 112, 92], [128, 98, 92],
+TWIG = np.array([[126, 106, 90], [92, 72, 60], [134, 110, 98], [176, 146, 82], [132, 112, 92], [128, 98, 92],
                  [116, 92, 92], [132, 112, 92]], dtype=np.float64)
 
 MAXB = 20
@@ -251,11 +251,15 @@ def paint_trees(px, py, pd, dem_dummy, h, rad, sp, tid, er, ed, sps, cps, zex, m
         _seg(px[q], py[q], pd[q] - 0.1, px[q], py[q] - tt * vz, pd[q] - sps * zex * tt, w0 / mpp, 0.7 * w0 / mpp, out,
              -1.0 if L[0] < 0 else 1.0, zbuf, rgb, mat, obj, surf, norm, 12, oid, 19, 0)
         if s == 2:                                                    # birch bark marks
-            for j in range(5):
-                yy = int(py[q] - (0.12 + 0.17 * j + 0.05 * _hash(t, j)) * tt * vz)
-                for xx in range(int(px[q] - 0.3 * w0 / mpp), int(px[q] + 0.35 * w0 / mpp) + 1):
-                    if 0 <= yy < H and 0 <= xx < W and obj[yy, xx] == oid and _hash(xx, yy + t) < 0.7:
-                        rgb[yy, xx, 0] *= 0.42; rgb[yy, xx, 1] *= 0.42; rgb[yy, xx, 2] *= 0.42
+            n = max(4, int(tt * 2.6))
+            for j in range(n):
+                yy = int(py[q] - (j + 0.25 + 0.5 * _hash(t, j)) / n * tt * vz)
+                side = _hash(t, j + 50)
+                xa = px[q] + (-0.5 if side < 0.5 else -0.1) * w0 / mpp; xb = xa + (0.45 + 0.25 * _hash(t, j + 90)) * w0 / mpp
+                for yk in range(yy, yy + 1 + (j + t) % 2):
+                    for xx in range(int(xa), int(xb) + 1):
+                        if 0 <= yk < H and 0 <= xx < W and obj[yk, xx] == oid and surf[yk, xx] == 19:
+                            rgb[yk, xx, 0] *= 0.50; rgb[yk, xx, 1] *= 0.50; rgb[yk, xx, 2] *= 0.52
         elif s != 1 and s != 4 and hh > 4.0:                         # a few limbs reaching into the crown
             for j in range(4):
                 a = 6.283 * (j + _hash(t, j)) / 4.0

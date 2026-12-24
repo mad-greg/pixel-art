@@ -302,7 +302,8 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
                     a = _sstep(0.42, 0.24, d + 0.25 * (vnoise(e[i] * 1.6, n[i] * 1.6) - 0.5))
                     if a > 0.5:
                         cls[i] = 6
-                        rgb[i, 0] = 96.0 + v; rgb[i, 1] = 132.0 + v; rgb[i, 2] = 62.0
+                        for q in range(3):                          # the meadow around, a little taller
+                            rgb[i, q] = rgb[i, q] * 0.93 + 0.4 * v
                         continue
                 rgb[i, 0] = rr; rgb[i, 1] = gg; rgb[i, 2] = bb
                 cls[i] = 4
