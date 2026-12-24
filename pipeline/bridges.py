@@ -234,6 +234,10 @@ def build_bridges(scene) -> dict | None:
     if arr is None:
         return None
     v, a, mat, nrm, ob = arr
+    ground = np.asarray(scene.diorama_mask, np.float32)                                # bridges of the neighbours stay out
+    info = [i for i in info if _sample(ground, *i["pts"].T).max() > 0.5]
+    keep = np.isin(ob, [i["obj"] for i in info])
+    v, a, mat, nrm, ob = v[keep], a[keep], mat[keep], nrm[keep], ob[keep]
     kinds = {i["obj"]: i["kind"] for i in info}
     kd = np.array([kinds[o] for o in ob])
     return dict(v=v, a=a, m=mat, n=nrm, o=ob, k=kd, info=info)

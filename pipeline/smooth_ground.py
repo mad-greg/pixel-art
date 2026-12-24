@@ -14,8 +14,8 @@ import numpy as np
 from numba import njit, prange
 from scipy import ndimage
 
-from .config import E_MIN, N_MAX, N_MIN, RAW_CACHE_DIR
-from .road_network import FIELD_RES, KIND_ID, KINDS, PATH_KINDS, load_strokes
+from .config import E_MIN, N_MAX, RAW_CACHE_DIR
+from .road_network import FIELD_RES, load_strokes
 
 STREET_DIR = RAW_CACHE_DIR / "scene_streets"
 
