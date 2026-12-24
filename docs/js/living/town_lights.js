@@ -25,7 +25,7 @@ function build(raw) {
 /** The lights, or null while they load. */
 export function townLights() {
   if (!state && !pending && typeof fetch === 'function') {
-    pending = fetch('data/kilchberg_lights.json?v=19.5')
+    pending = fetch('data/kilchberg_lights.json?v=20.0')
       .then((r) => (r.ok ? r.json() : null))
       .then((raw) => { if (raw) state = build(raw); })
       .catch(() => {});

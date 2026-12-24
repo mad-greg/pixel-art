@@ -7,8 +7,8 @@
  * A pure function of the clock and the window's number: the same moment always looks the same.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=19.5';
-import { eachWindow, townLights } from '../town_lights.js?v=19.5';
+import { hashCoords } from '../../sim/rng.js?v=20.0';
+import { eachWindow, townLights } from '../town_lights.js?v=20.0';
 
 const LATEST = { winter: 16.6, spring: 19.2, summer: 20.8, autumn: 18.2 }; // about when the first lights come on
 const PRESET_HOUR = { night: 21.25, sunset: 19.6 };

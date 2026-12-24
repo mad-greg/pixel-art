@@ -21,16 +21,16 @@
  * Counts reported under livingCounts (vineyardWorkers, fireflies, laundryLines), NEVER simStats.pedestrians.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=19.5';
-import { townLights } from '../town_lights.js?v=19.5';
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=19.5';
+import { hashCoords } from '../../sim/rng.js?v=20.0';
+import { townLights } from '../town_lights.js?v=20.0';
+import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=20.0';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
   drawWaterRipples,
-} from '../draw.js?v=19.5';
+} from '../draw.js?v=20.0';
 
 const depthTo16 = (d) => Math.round(((d + 2400) / 4800) * 65535);
 

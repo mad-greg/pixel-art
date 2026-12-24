@@ -136,7 +136,7 @@ export function createDepthManager() {
       };
       timerId = setTimeout(() => finish(null), 15000);
       try {
-        worker = new Worker(new URL('./depth_worker.js?v=19.5', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./depth_worker.js?v=20.0', import.meta.url), { type: 'module' });
         worker.onmessage = (ev) => finish(ev.data && ev.data.ok ? ev.data.result : null);
         worker.onerror = () => finish(null);
         worker.postMessage({ url: new URL(relUrl, document.baseURI).href, kind });
@@ -147,7 +147,7 @@ export function createDepthManager() {
   }
 
   /** Depth of everything that can hide a vehicle or a person: with trees in leaf, or (bare) seen through the branches. */
-  function loadDepthMap(assetVer = '19.5', bare = false) {
+  function loadDepthMap(assetVer = '20.0', bare = false) {
     if (depthBare === bare) return Promise.resolve();
     depthBare = bare;
     return readPicture(`assets/kilchberg_depth${bare ? '_bare' : ''}.png?v=${assetVer}`, 'depth').then((d) => {
@@ -160,7 +160,7 @@ export function createDepthManager() {
   }
 
   /** What the picture shows at every point (surface codes of the renderer: 0 outside, 5 street, 9 lake, ...). */
-  function loadSurface(assetVer = '19.5') {
+  function loadSurface(assetVer = '20.0') {
     return readPicture(`assets/kilchberg_surface.png?v=${assetVer}`, 'surface').then((s) => {
       if (!s) return;
       surface = s.codes;

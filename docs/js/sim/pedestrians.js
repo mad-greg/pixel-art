@@ -14,8 +14,8 @@
  *  - Diurnal density curve (night < sunset < day) & zoom-independent simStats telemetry
  */
 
-import { createRng, hashString } from './rng.js?v=19.5';
-import { metersToUv, uvToMeters } from './spatial.js?v=19.5';
+import { createRng, hashString } from './rng.js?v=20.0';
+import { metersToUv, uvToMeters } from './spatial.js?v=20.0';
 import {
   evalBusScheduleState,
   evalShipState,
@@ -23,9 +23,9 @@ import {
   formatRoadName,
   getDiurnalProfile,
   samplePathAt,
-} from './schedule.js?v=19.5';
-import { shadeHex } from '../render/vehicles.js?v=19.5';
-import { drawMiniPersonV2 } from '../living/draw.js?v=19.5';
+} from './schedule.js?v=20.0';
+import { shadeHex } from '../render/vehicles.js?v=20.0';
+import { drawMiniPersonV2 } from '../living/draw.js?v=20.0';
 
 export const PED_FIXED_DT = 0.05;
 const MAX_SIM_TIME = 1e9;

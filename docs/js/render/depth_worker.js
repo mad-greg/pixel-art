@@ -2,7 +2,7 @@
  * Reads the depth map and the surface map off the main thread and hands the arrays over without copying.
  *   in: { url, kind: 'depth' | 'surface' }   out: { ok, result } (see unpackPicture in depth.js)
  */
-import { unpackPicture } from './depth.js?v=19.5';
+import { unpackPicture } from './depth.js?v=20.0';
 
 self.onmessage = async (ev) => {
   try {
