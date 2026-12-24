@@ -20,6 +20,7 @@ PROFILES = RAW_CACHE_DIR / "facades" / "profiles.npz"
 # materials of a wall
 PLASTER, BOARDS, PLANKS, BRICK, CONCRETE, SHEET = range(6)
 # materials of added geometry
+ROW = 3                                                              # a dormer that stands in a row
 SLAB, BARS, GLASS, PANEL, SHAFT, CAP, TILES, UNIT, DORMER_WALL, TIMBER_RAIL, DORMER_FRONT = range(20, 31)
 
 
@@ -68,7 +69,7 @@ class Facades:
         self._colours(z["rgb"], z["sure"])
         self._columns()
         self._platforms(z["balconies"])
-        self.roof_objects = z["roof_objects"]
+        self.roof_objects = self._rows(z["roof_objects"].copy())
 
     # -- colours --------------------------------------------------------------------------------------------------------
 
@@ -233,7 +234,7 @@ class Facades:
 
     # -- geometry -------------------------------------------------------------------------------------------------------
 
-    def geometry(self, roof_tone):
+    def geometry(self, roof_tone, pitched):
         """Triangles of balconies and roof objects: corners, normals, house, material, colour, and u, v of every corner."""
         P, M, C, B, U = [], [], [], [], []
 
@@ -285,10 +286,12 @@ class Facades:
         per: dict[int, int] = {}
         for b, what, e, n_, z, peak, we, wn, gx, gy, wide in sorted(self.roof_objects.tolist(), key=lambda r: -r[5]):
             b = int(b)
-            if not self.mine[b]:
+            if what == ROW and not pitched[b]:
+                what = 0
+            if not self.mine[b] and what != ROW:
                 continue
-            per[b] = per.get(b, 0) + 1
-            if per[b] > (9 if self.kind[b] in (WORKS, PUBLIC) else 4):
+            per[b] = per.get(b, 0) + (what != ROW)
+            if what != ROW and per[b] > (9 if self.kind[b] in (WORKS, PUBLIC) else 4):
                 continue
             # objects stand square to the longest wall of their house
             ks = np.nonzero(W[:, 0] == b)[0]
@@ -315,6 +318,20 @@ class Facades:
         nrm = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
         nrm /= np.maximum(1e-9, np.linalg.norm(nrm, axis=1, keepdims=True))
         return P, nrm, np.array(B, np.int64), np.array(M, np.int64), np.array(C, float).reshape(-1, 3), np.array(U, float).reshape(-1, 3, 2)
+
+    @staticmethod
+    def _rows(o):
+        """Four or more small things at one height on a slope are a row of dormers, however small; no house has such a row of chimneys."""
+        for b in np.unique(o[:, 0]):
+            i = np.nonzero((o[:, 0] == b) & (o[:, 1] != 1) & (np.hypot(o[:, 8], o[:, 9]) > 0.25) & (o[:, 5] > 0.7) & (o[:, 5] < 2.4))[0]
+            for z in np.sort(o[i, 4]):
+                q = i[(o[i, 4] >= z) & (o[i, 4] < z + 0.45)]
+                if len(q) >= 4 and (o[q, 1] == 2).sum() + (o[q, 1] == 0).sum() == len(q):
+                    o[q, 1] = ROW
+                    o[q, 5] = np.median(o[q, 5])
+                    o[q, 10] = np.clip(o[q, 10], 1.35, None)
+                    i = np.setdiff1d(i, q)
+        return o
 
     def _dormer(self, quad, b, c, s, g, z, peak, w, tone) -> None:
         """Dormer on a slope: c its middle, s the way down, g the slope, w its width."""
@@ -739,7 +756,7 @@ class Roofs:
             if c[1] - c[0] > 3 and c[1] - c[2] > 12:
                 self.kind[b] = GREEN
                 self.tone[b] = np.clip(y * 0.92 + d * 1.9, 20, 200)
-            elif pitched[b] and y > 186 and c[0] - c[1] < 12:         # light sheet or membrane
+            elif pitched[b] and y > 186 and warm < 12:         # light sheet or membrane
                 self.kind[b] = METAL
                 self.tone[b] = np.clip(y * 0.96 + d * 1.2, 26, 226)
             elif pitched[b] and warm >= 13:
@@ -753,8 +770,8 @@ class Roofs:
                 self.tone[b] = np.clip(float(np.clip(y * 0.80 - 14, 54, 150)) + d * 1.5, 24, 218)
             else:
                 self.kind[b] = METAL if y > 192 else GRAVEL
-                k = min(1.0, max(0.0, (warm - 8) / 14.0)) * min(1.0, max(0.0, (165 - y) / 15.0))            # beds of stonecrop: russet, not olive
-                self.tone[b] = np.clip(float(np.clip(y * 0.94, 84, 212)) + d * 1.45 + k * np.array([9.0, -7.0, -5.0]), 26, 226)
+                k = min(1.0, max(0.0, (warm - 15) / 10.0)) * min(1.0, max(0.0, (165 - y) / 15.0))            # beds of stonecrop: russet, not olive
+                self.tone[b] = np.clip(float(np.clip(y * 0.94, 84, 212)) + d * (1.0 + 0.045 * min(warm, 10.0) * (warm > 15) + 0.1 * (warm < 0)) + k * np.array([9.0, -7.0, -5.0]), 26, 226)
 
     def colour(self, b, e, n):
         """Clean colour of roof points, and how much of it is something lying on the roof (0..1, 2 = solar panel)."""
@@ -833,6 +850,29 @@ def _roof(B, E, N, IDX, ORG, DATA, RAW, GAIN, TONE, KIND, THINGS, FIRST, out, bu
                     out[i, 0], out[i, 1], out[i, 2] = 70.0 * g, 106.0 * g, 140.0 * g
                 if not beside:
                     busy[i] = 1.0
+            elif T[0] == 6.0:                                        # silver pipes side by side, on feet
+                a, q = a - (T[3] * ux + T[4] * uy) + T[5], q - (-T[3] * uy + T[4] * ux) + T[6]
+                if a < 0.0 or q < 0.0 or a > 2.0 * T[5] or q > 2.0 * T[6]:
+                    beside = True
+                else:
+                    t = (q * T[7] / (2.0 * T[6])) % 1.0
+                    s = 0.34 if t < 0.16 or t > 0.92 else 1.0 - 0.42 * abs(t - 0.40)
+                    s *= 0.80 if a % 3.0 < 0.18 else 1.0
+                    out[i, 0], out[i, 1], out[i, 2] = 226.0 * s, 230.0 * s, 234.0 * s
+                    busy[i] = 1.0
+            elif T[0] == 7.0:                                        # a white hall: low vaults with sickle-shaped roof lights between them
+                a, q = a - (T[3] * ux + T[4] * uy) + T[5], (q - (-T[3] * uy + T[4] * ux)) / T[6]
+                if a < 0.0 or abs(q) > 1.0 or a > 2.0 * T[5]:
+                    beside = True
+                else:
+                    t = (a * T[7] / (2.0 * T[5])) % 1.0
+                    slot = 0.30 * (1.0 - q * q)
+                    if t < slot:
+                        out[i, 0], out[i, 1], out[i, 2] = 46.0, 54.0, 66.0
+                    else:
+                        s = 1.0 - 0.13 * t - (0.05 if ((q + 1.0) * T[6]) % 0.9 < 0.12 else 0.0) - (0.08 if t < slot + 0.05 else 0.0)
+                        out[i, 0], out[i, 1], out[i, 2] = 236.0 * s, 238.0 * s, 240.0 * s
+                    busy[i] = 1.0
             else:                                                    # a roof window: frame, dark glass, a gleam of sky at the top
                 a, q = abs(a - (T[3] * ux + T[4] * uy)), q - (-T[3] * uy + T[4] * ux)
                 if a > T[5] or abs(q) > T[6]:
@@ -880,7 +920,7 @@ def _roof(B, E, N, IDX, ORG, DATA, RAW, GAIN, TONE, KIND, THINGS, FIRST, out, bu
         o0, o1, o2 = out[i, 0], out[i, 1], out[i, 2]
         s0, s1, s2 = s0 * GAIN[b], s1 * GAIN[b], s2 * GAIN[b]
         ys = 0.30 * s0 + 0.59 * s1 + 0.11 * s2
-        other = max(0.0, min(1.0, (abs(dy) - 14.0) / 12.0))                # a covering of its own, not a shade of the main one
+        other = max(0.0, min(1.0, (max(abs(dy), 0.8 * abs(d0 - d2) - 8.0) - 14.0) / 12.0))                # a covering of its own, not a shade of the main one
         t0, t1, t2 = ys * 0.92 + 1.15 * (s0 - ys), ys * 0.92 + 1.15 * (s1 - ys), ys * 0.92 + 1.15 * (s2 - ys)
         dy = 15.0 * round(dy / 15.0)                                  # few tones, as drawn
         f = 0.9 if dy > 0 else 0.86

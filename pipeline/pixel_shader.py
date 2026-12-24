@@ -465,6 +465,15 @@ def _mmap_store_npy(out_dir: Path, name: str, arr: np.ndarray) -> np.ndarray:
     return mm
 
 
+# Measured on the orthophoto: start, end, metres before and after them, half width, lanes, colour
+RUNNING_TRACKS = (
+    ((2683470.6, 1241561.8), (2683518.8, 1241483.5), 27.0, 1.6, 2.4, 4, (172.0, 74.0, 62.0)),       # 100 m
+    ((2683481.7, 1241578.5), (2683508.6, 1241594.1), 0.0, 0.0, 1.8, 3, (172.0, 74.0, 62.0)),        # long jump
+    ((2683508.6, 1241594.1), (2683515.2, 1241597.9), 0.0, 0.0, 2.0, 0, (222.0, 204.0, 164.0)),      # its sand
+    ((2683467.6, 1241586.5), (2683481.4, 1241575.5), 0.5, 1.9, 1.25, 0, (180.0, 80.0, 66.0)),       # high jump
+)
+
+
 class SceneData:
     """Loaded Kilchberg 0.5m rasters, 3D bridges/viaducts, 25cm parapet masks, 3D LOD2 buildings, sports & trees."""
 
@@ -1117,7 +1126,7 @@ class SceneData:
         low[[self.lm_idx[k] for k in ("hallenbad_pool_1448", "hallenbad_entry_1628") if k in self.lm_idx]] = True
         self.bldg_is_pitched = np.asarray(self.bldg_is_pitched) & ~low
         self.roofs = _facades.Roofs(self.bldg_is_pitched, self.facades.walls)
-        P, N, B, M, C, U = self.facades.geometry(self.roofs.tone)
+        P, N, B, M, C, U = self.facades.geometry(self.roofs.tone, self.bldg_is_pitched)
         self.part_mat, self.part_rgb = M, C.astype(np.float32)
         self.part_z0 = P[:, :, 2].min(1).astype(np.float32)
         self.part_h = (P[:, :, 2].max(1) - P[:, :, 2].min(1)).astype(np.float32)
@@ -2664,6 +2673,38 @@ def _shade_drawn_ground_90s(
             gcol[ai] = mcol
             if exact:
                 surf_out[ai] = 11
+
+    # 3b. The running track, the runways and the sand pit beside the school's playing field
+    if ge_min_b < 2683520 and ge_max_b > 2683450 and gn_min_b < 1241600 and gn_max_b > 1241480:
+        near = np.nonzero((np.abs(ge - 2683487.0) < 40.0) & (np.abs(gn - 1241541.0) < 64.0) & (~glake))[0]
+        yard = np.array([(473.5, 587.5), (483.5, 589.8), (486.2, 588.0), (489.0, 590.3), (489.5, 587.5), (486.5, 586.5), (485.8, 584.2), (477.5, 581.0)])
+        if len(near):
+            import shapely
+
+            inside = shapely.contains_xy(shapely.Polygon(yard + [2683000.0, 1241000.0]), ge[near], gn[near])
+            gcol[near[inside]] = [176.0, 170.0, 158.0]
+            if exact:
+                surf_out[near[inside]] = 7
+        for (e0, n0), (e1, n1), before, after, half, lanes, tone in RUNNING_TRACKS:
+            if not len(near):
+                break
+            size = math.hypot(e1 - e0, n1 - n0)
+            du, dv = (e1 - e0) / size, (n1 - n0) / size
+            along, side = (ge[near] - e0) * du + (gn[near] - n0) * dv, (gn[near] - n0) * du - (ge[near] - e0) * dv
+            on = (along > -before) & (along < size + after) & (np.abs(side) < half)
+            q, al, sd = near[on], along[on], side[on]
+            if not len(q):
+                continue
+            col = np.full((len(q), 3), tone, dtype=np.float32)
+            col[p_hash[q] < 48] += [5.0, 4.0, 3.0]
+            if lanes:
+                wide = 2.0 * half / lanes
+                line = np.abs((sd + half + wide / 2) % wide - wide / 2) < 0.13
+                line |= (lanes == 4) & (np.abs((al + before - 6.0 + 12.5) % 25.0 - 12.5) < 0.16)
+                col[line] = [238.0, 234.0, 228.0]
+            gcol[q] = col
+            if exact:
+                surf_out[q] = 11 if lanes or tone[0] < 190 else 7
 
     # 4. Streams (G_STREAM — Dorfbach): natural mossy stone-banked Swiss alpine brook (no neon cyan!)
     is_str = gsem == G_STREAM
@@ -8237,6 +8278,17 @@ def render_diorama(
                     f_mat[wi[ow]] = np.where(ok_ == 2, M_WINDOW_LIT, np.where(ok_ == 1, M_WINDOW_DAY, M_WALL))
                     w_sty = w_sty.copy()
                     w_sty[ow] = 99
+
+                # the energy building beside the Home of Chocolate: its north block is of red brick with a coral edge
+                red_n = np.nonzero(w_bi == id_lindt_brick_n)[0]
+                if red_n.size:
+                    x_, y_ = w_e[red_n] - 2684142.0, w_n[red_n] - 1241384.0
+                    a_, c_ = 0.8137 * x_ + 0.5812 * y_, 0.8137 * y_ - 0.5812 * x_
+                    red_n = red_n[(np.abs(a_) < 9.6) & (np.abs(c_) < 11.4)]
+                    row = ((w_z[red_n] * 2.4) % 1.0) < 0.16
+                    w_base[red_n] = [176.0, 80.0, 64.0]
+                    w_base[red_n[row]] = [160.0, 70.0, 56.0]
+                    w_base[red_n[top_dist[red_n] < 0.55]] = [214.0, 92.0, 74.0]
 
                 # Buff-brick Lindt smokestack (43.6m Hochkamin) + v9.0 iron tension rings & climbing ladder
                 is_chimney = w_bi == id_lindt_chim

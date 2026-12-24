@@ -32,6 +32,24 @@ BY_HAND = {
         ("hatch", 9.0, 14.4, 48.4, 49.8),
     ],
 }
+# On the roofs of its energy building and of the factory: bundles of silver pipes (number of pipes, width, corners) and the
+# white hall with sickle-shaped roof lights (minus the number of vaults).
+PIPES = {
+    (2684151.2, 1241372.3): [
+        (2, 0.9, (2684146.5, 1241388.2), (2684157.0, 1241373.2)),
+        (4, 2.2, (2684145.0, 1241365.8), (2684150.5, 1241366.2), (2684163.2, 1241376.2), (2684169.0, 1241369.5), (2684174.0, 1241373.2)),
+    ],
+    (2684208.3, 1241374.1): [
+        (3, 1.6, (2684180.6, 1241368.4), (2684201.2, 1241343.4), (2684227.0, 1241362.0), (2684234.5, 1241353.0), (2684237.0, 1241353.0), (2684247.0, 1241336.0)),
+        (-7, 15.8, (2684188.5, 1241374.2), (2684207.9, 1241351.1)),
+    ],
+}
+# Solar roofs seen on the newest photographs by eye: not in the register, or larger than it says.
+SOLAR_SEEN = (
+    (2683236.3, 1242622.6), (2683555.0, 1241735.4), (2683249.3, 1242626.0), (2683294.0, 1242220.7), (2683796.5, 1241832.7), (2684252.9, 1241110.2), (2683447.5, 1242127.4),
+    (2683533.3, 1243050.5), (2683532.4, 1240571.0),
+)
+SOLAR_TILES = ((2683529.8, 1241393.5),)                          # the whole roof is made of them
 WINDS = {w: 45 * i for i, w in enumerate(("Norden", "Nordost", "Osten", "Südost", "Süden", "Südwest", "Westen", "Nordwest"))}
 USE = ["z2024", "z2026", "f2025"]                     # the three latest: what has been built or fitted since is there
 _job: dict = {}
@@ -143,6 +161,9 @@ def _load_join(names, V, Nrm, st, order, cut) -> None:
         p = d.reshape(-1, 4)[::23]
         typical.append(np.log(np.maximum(np.percentile(p[p[:, 3] > 0][:, :3], 68, axis=0), 8.0)))
     _job["typical"] = np.array(typical, np.float32)
+    _job["pipes"] = {int(np.hypot(*(where - k).T).argmin()): p for k, p in PIPES.items()}
+    _job["solar_tiles"] = {int(np.hypot(*(where - k).T).argmin()) for k in SOLAR_TILES}
+    _job["seen_solar"] = {int(np.hypot(*(where - k).T).argmin()) for k in SOLAR_SEEN} | _job["solar_tiles"]
     _job.update(more=[f["data"] for f in more], objects=boxes, plants=solar_plants(files[0]["index"], org, V, st, order, cut), index=files[0]["index"], D=D, curves=curves, V=V, Nrm=Nrm, st=st, order=order, cut=cut)
 
 
@@ -220,7 +241,7 @@ def _rectangles(cell, least: int, most: int):
     return out
 
 
-def _panels(raw, seen, inside, face, newest: int, area: float, dark, north):
+def _panels(raw, seen, inside, face, newest: int, area: float, dark, north, sure=0):
     """Where the panels lie: dark blue rectangles in the newest survey, up to the area the register gives.
 
     Houses the register does not know get only what cannot be anything else (warm-water collectors, mostly).
@@ -253,8 +274,16 @@ def _panels(raw, seen, inside, face, newest: int, area: float, dark, north):
         fill = size / (np.ptp(r[:, 0]) * np.ptp(r[:, 1]) * STEP * STEP + 1e-6)
         if area:
             found.append((float(np.median(blue[sl][q])) + 14 * fill, size, sl, q))
-        elif 3.0 < size < 40 and fill > 0.72 and before[sl][q].mean() > 0.7 and not np.isin(face[sl][q], (0, 7)).mean() > 0.3:
+        elif fill > 0.72 and size < 40 and before[sl][q].mean() > 0.7 and not np.isin(face[sl][q], (0, 7)).mean() > 0.3 and size > 3.0:
             out[sl] |= q
+        elif sure and 9 <= size < 260 and fill > 0.66:
+            here = np.zeros_like(inside)
+            here[sl] = q
+            rest = inside & (face < 8) & ~here
+            if rest.sum() > 0.25 * inside.sum():
+                more = [_blueness(p, here, face, j) - _blueness(p, rest, face, j) for j, p in enumerate(raw)]
+                if more[newest] > 0.12 and sum(more) > 0.32:         # only this part of the roof is blue
+                    out |= here
     left = 1.25 * area
     for score, size, sl, q in sorted(found, key=lambda f: -f[0]):
         if left < 1.0:
@@ -265,7 +294,32 @@ def _panels(raw, seen, inside, face, newest: int, area: float, dark, north):
             size = left
         out[sl] |= q
         left -= size
+    free = inside & ~dark & (face < 8) & ~out
+    if area > 8 and out.sum() * STEP * STEP < 0.4 * area and free.any():   # glinting in the sun: the register knows size and direction
+        blue = np.zeros(inside.shape, np.float32)
+        for i in range(len(raw)):
+            if i == newest or i == len(raw) - 1:
+                q = np.log(np.maximum(np.stack([ndi.uniform_filter(raw[i][:, :, c].astype(np.float32), 9) for c in (0, 2)], 2), 8.0))
+                blue += (q[:, :, 1] - q[:, :, 0]) - (_job["slopes"][face, i, 2] - _job["slopes"][face, i, 0])
+        room = ndi.binary_erosion(free, iterations=4)
+        want = int(0.88 * area / STEP / STEP)
+        if room.sum() > 200:
+            q = room & (blue >= np.quantile(blue[room], max(0.0, 1 - want / room.sum()))) & (blue > 0.10)
+            if sure == 2:
+                q = room
+            q = ndi.binary_opening(ndi.binary_closing(q, np.ones((9, 9))) & room, np.ones((13, 13)))
+            rest = inside & (face < 8) & ~q
+            if q.any() and rest.any():
+                more = [_blueness(p, q, face, j) - _blueness(p, rest, face, j) for j, p in enumerate(raw)]
+                if sure or (more[newest] > 0.07 and more[-1] > 0.25):    # but the photographs must show it
+                    out |= q
     return out
+
+
+def _blueness(p, r, face, survey) -> float:
+    """How much bluer a part of a roof is than the typical slope of the town that faces the same way."""
+    c = np.log(np.maximum(np.median(p[r], 0), 8.0)) - _job["slopes"][int(np.bincount(face[r]).argmax()), survey]
+    return float(c[2] - c[0])
 
 
 def _sunlit(p, seen, usable, face) -> np.ndarray:
@@ -348,6 +402,21 @@ def _join_one(b):
             for i in range(len(v)):
                 if i not in keep:
                     v[i], seen[i] = v[new], seen[new]
+    if fresh and keep == [new]:                                      # bare concrete and planks: a building site. The model is the old house
+        grey = np.array([0.30, 0.59, 0.11], np.float32)
+        bright = np.array([float(np.median((p[inside & s] if (inside & s).any() else p[inside]) @ grey)) for p, s in zip(views, full)])
+        if bright[new] > 185 and np.median(np.delete(bright, new)) < 172:
+            print(f"[roofs] house {b} is a building site", flush=True)
+            fresh = False
+            old = [i for i in range(3) if i != new]
+            for i in old:
+                p = _job["D"][i][a0 : a0 + h * w * 4].reshape(h, w, 4)
+                seen[i] = p[:, :, 3] > 0
+                for c in range(3):
+                    v[i, :, :, c] = _job["curves"][i][c][p[:, :, c]]
+            v[new], seen[new] = v[old[-1]], seen[old[-1]]
+            views, full, raw = list(views), list(full), list(raw)
+            views[new], full[new], raw[new] = views[old[-1]], full[old[-1]], raw[old[-1]]
     n_ok = seen.sum(0)
     lo, hi = v.min(0), np.where(seen[..., None], v, -1).max(0)
     m = np.where((n_ok == 3)[..., None], v.sum(0) - v.min(0) - v.max(0), np.where((n_ok == 0)[..., None], 128.0, hi))
@@ -360,8 +429,15 @@ def _join_one(b):
         bar |= (face < 8) & (np.cos(np.radians(way)) > 0.35)
     if winds:                                                        # the register knows which way they face
         off = np.min([np.abs((way - w + 180) % 360 - 180) if w >= 0 else np.full(way.shape, 180.0) for w in winds], 0)
-        bar |= (face < 8) & (off > 62)
-    solar = _panels(raw, seen, inside, face, USE.index("z2026"), area, bar, (face < 8) & (np.cos(np.radians(way)) > 0.2) & (not winds))
+        wrong = (face < 8) & (off > 62)
+        seen_there = b in _job["seen_solar"]
+        if b in _job["solar_tiles"]:
+            bar[:] = False
+        elif seen_there and not (inside & (face < 8) & ~wrong).any():      # the register has the wrong direction
+            bar |= (face < 8) & (np.cos(np.radians(way)) > 0.35)
+        else:
+            bar |= wrong
+    solar = _panels(raw, seen, inside, face, USE.index("z2026"), area, bar, (face < 8) & (np.cos(np.radians(way)) > 0.2) & (not winds), (b in _job["seen_solar"]) + (b in _job["solar_tiles"]))
     plan = _job["by_hand"].get(b)
     if plan:
         drawn, solar = _by_hand(plan, inside, *_square(8, face, n, inside), (x0, y1))
@@ -379,11 +455,30 @@ def _join_one(b):
     q = inside & ~green & ~solar
     tone = np.median(m[q], 0) if q.sum() > 60 else (np.median(m[inside & ~solar], 0) if (inside & ~solar).sum() > 60 else np.array([120.0, 112, 108]))
     alpha = inside * np.uint8(255)
-    windows = _roof_windows(m, med, inside, face, n, solar, green, (x0, y1), _job["objects"].get(b, ()))
+    # glass shines in one photograph and is black in the next: each has a vote
+    votes = []
+    for i, p in enumerate([m, *views]):
+        p = p.astype(np.float32)
+        own = med if i == 0 else {f: np.median(p[inside & (face == f)], 0) for f in med if f < 8}
+        votes += [(i, *r) for r in _roof_windows(p, own, inside, face, n, solar, green, (x0, y1), _job["objects"].get(b, ()))]
+    windows, left = [], votes
+    while left:
+        near = lambda r, q: np.hypot(r[2][3] - q[2][3], r[2][4] - q[2][4]) < 0.62
+        best = max(left, key=lambda r: len({q[0] for q in left if near(r, q)}))
+        group = [q for q in left if near(best, q)]
+        if len({q[0] for q in group if q[0]}) >= 2:
+            one = sorted(group, key=lambda q: q[2][5] * q[2][6])[len(group) // 2][1:]
+            if not any(np.hypot(one[1][3] - w[1][3], one[1][4] - w[1][4]) < max(one[1][6] + w[1][6], one[1][5] + w[1][5]) + 0.25 for w in windows):
+                windows.append(one)                                  # the photographs lean a little: no second one beside it
+        left = [q for q in left if not near(best, q)]
+    windows = _in_rows(windows)
+    plane = _planes(who, _job["V"][k], _job["Nrm"][k])
     m, things = _calm(m, zz, inside & ~solar, face, n, tone, green, (x0, y1))
+    _materials(m, views, full, keep if fresh else range(len(views)), plane, face, inside & ~solar, green, tone)
     things = things + windows + _panel_grids(solar, inside, face, n, (x0, y1))
     if plan:
         things = drawn
+    things = things + _pipes(_job["pipes"].get(b, ()), inside, (x0, y1))
     m = np.clip(m, 0, 255).astype(np.uint8)
     for i, (area, _) in enumerate(things[:255]):                           # pixels a drawn thing may cover: its number and a mark
         alpha[area] = 128
@@ -531,16 +626,92 @@ def _calm(m, zz, on, face, n, tone, green, origin) -> tuple[np.ndarray, list]:
                 continue
             found.append((la * ld, where & on, (4.0, uv[0][0], uv[0][1], ce, cs, la / 2, ld / 2, 0.0)))
         things += [(o, row) for _, o, row in sorted(found, key=lambda f: -f[0])[:8]]
-    for f in range(8):                                               # slopes roofed in another material
-        lab, k = ndi.label(on & (face == f))
-        for j, sl in enumerate(ndi.find_objects(lab), 1):
-            b = (lab[sl] == j) & ~green[sl]
-            if b.sum() * STEP * STEP < 6.0:
-                continue
-            c = np.median(s[sl][b], 0)
-            if abs(float(c[0] - c[2]) / max(float(c @ w), 12.0) - warm0) > 0.17:
-                out[sl][lab[sl] == j] = c * min(1.6, y0 / max(float(c @ w), 12.0))
     return out, things
+
+
+def _face_colours(b):
+    """Colour of every slope of a house by direction in every photograph (9 directions, photographs, 3), as logarithms."""
+    a0, h, w = _job["index"][b]
+    out = np.full((9, len(_job["D"]) + len(_job["more"]), 3), np.nan, np.float32)
+    p = plan_of(b, _job["V"], _job["st"], _job["order"], _job["cut"]) if h else None
+    if p is None:
+        return out
+    n = _job["Nrm"][p[2]][np.maximum(p[1], 0)]
+    face = np.where(np.abs(n[:, :, 2]) > 0.965, 8, (np.degrees(np.arctan2(n[:, :, 0], n[:, :, 1])) // 45).astype(int) % 8)
+    for i, d in enumerate((*_job["D"], *_job["more"])):
+        q = d[a0 : a0 + h * w * 4].reshape(h, w, 4)
+        for f in range(9):
+            r = (p[1] >= 0) & (face == f) & (q[:, :, 3] > 0)
+            if r.sum() > 800:
+                out[f, i] = np.log(np.maximum(np.median(q[r][:, :3], 0), 8.0))
+    return out
+
+
+def _materials(out, views, full, use, plane, face, on, green, tone) -> None:
+    """Slopes roofed in another material than the sunlit main slope. Every plane of the roof is measured in every photograph
+    against the typical slope of the town that faces the same way, so that sun, shade and haze cancel out."""
+    seen = []
+    for f in np.unique(plane[on]):
+        q = on & (plane == f) & ~green
+        if q.sum() * STEP * STEP < 8.0:
+            continue
+        way = int(np.bincount(face[q]).argmax())
+        l = [np.log(np.maximum(np.median(p[q & s], 0), 8.0)) - _job["slopes"][way, i] for i, (p, s) in enumerate(zip(views, full)) if i in use and (q & s).sum() > 0.7 * q.sum()]
+        if len(l) >= min(3, len(use)):
+            sun = np.mean([np.median(p[q & s], 0).sum() for p, s in zip(views, full) if (q & s).any()])
+            seen.append((f, q.sum(), sun, np.median(l, 0), way))
+    if len(seen) < 2:
+        return
+    big = max(k[1] for k in seen)
+    main = max((k for k in seen if k[1] > 0.4 * big), key=lambda k: k[2] + 900 * (k[4] < 8))
+    w = np.array([0.30, 0.59, 0.11])
+    true = lambda k: np.exp(k[3] + _job["slopes"][3 if k[4] < 8 else 8, -2:].mean(0))         # as if it lay in the sun
+    level = float(tone @ w) / max(float(true(main) @ w), 12.0)
+    for k in seen:
+        a, b = np.log(np.maximum(true(k), 6)), np.log(np.maximum(true(main), 6))
+        d = a - b
+        if k[4] < 8 and (abs(d[0] - d[2]) > 0.20 or abs(d[1] - (d[0] + d[2]) / 2) > 0.14):
+            out[(plane == k[0]) & (face < 8)] = np.clip(np.exp(a - d.mean() + np.clip(d.mean(), -0.45, 0.45)) * level, 0, 250)
+
+
+def _planes(who, V, N) -> np.ndarray:
+    """Number of the roof plane under every pixel; triangles of one plane share it."""
+    used = np.unique(who[who >= 0])
+    number, planes = np.full(who.max() + 2, -1), []
+    for t in used:
+        n = N[t] * (1 if N[t][2] >= 0 else -1)
+        c = V[t].mean(0)
+        for i, (a, p) in enumerate(planes):
+            if a @ n > 0.9975 and abs((c - p) @ a) < 0.12:
+                number[t] = i
+                break
+        else:
+            number[t] = len(planes)
+            planes.append((n, c))
+    return np.where(who >= 0, number[who], -1)
+
+
+def _in_rows(windows) -> list:
+    """Windows of one row have one size and stand on one line."""
+    left, out = list(windows), []
+    while left:
+        area, r = left.pop(0)
+        row = [(area, r)] + [q for q in left if q[1][1] == r[1] and q[1][2] == r[2] and abs((q[1][3] - r[3]) * -r[2] + (q[1][4] - r[4]) * r[1]) < 1.0]
+        left = [q for q in left if not any(q is w for w in row)]
+        if len(row) >= 3:
+            d = np.array([-r[2], r[1]])
+            line, half, tall = (np.median([f(q[1]) for q in row]) for f in (lambda q: q[3] * d[0] + q[4] * d[1], lambda q: q[5], lambda q: q[6]))
+            taken = []
+            for a, q in row:
+                along = q[3] * q[1] + q[4] * q[2]
+                if any(abs(along - o) < 2 * half + 0.15 for o in taken):
+                    continue
+                taken.append(along)
+                off = line - (q[3] * d[0] + q[4] * d[1])
+                out.append((a, (q[0], q[1], q[2], q[3] + d[0] * off, q[4] + d[1] * off, half, tall, 0.0)))
+        else:
+            out += row
+    return out
 
 
 def _square(face_id, face, n, inside):
@@ -592,6 +763,22 @@ def _by_hand(plan, inside, u, v, origin) -> tuple[list, np.ndarray]:
             row = (5.0 if what == "glass" else 4.0, u[0], u[1], *centre, (a2 - a1) / 2, (d2 - d1) / 2, 0.0)
         out.append((area, row))
     return out, cover
+
+
+def _pipes(bundles, inside, origin) -> list:
+    """The pipes of one roof from its entry in PIPES, piece by piece."""
+    gy, gx = np.mgrid[: inside.shape[0], : inside.shape[1]]
+    ge, gs = origin[0] + (gx + 0.5) * STEP, origin[1] - (gy + 0.5) * STEP
+    out = []
+    for count, wide, *corners in bundles:
+        for p, q in zip(corners[:-1], corners[1:]):
+            p, q = np.array(p), np.array(q)
+            size = float(np.hypot(*(q - p)))
+            u, c = (q - p) / size, (p + q) / 2
+            la, lq = size / 2 + wide * 0.32 * (count > 0), wide / 2                # the pieces overlap at the bends
+            area = inside & (np.abs((ge - c[0]) * u[0] + (gs - c[1]) * u[1]) < la) & (np.abs((gs - c[1]) * u[0] - (ge - c[0]) * u[1]) < lq)
+            out.append((area, (6.0 if count > 0 else 7.0, u[0], u[1], *c, la, lq, float(abs(count)))))
+    return out
 
 
 def _panel_grids(solar, inside, face, n, origin) -> list:
@@ -692,6 +879,11 @@ def join() -> None:
     lit, pitched = np.zeros((n, len(USE) + len(ALSO), 3), np.float32), np.zeros(n, bool)
     _load_join(USE, V, Nrm, st, order, cut)
     with Pool(3) as pool:                                            # the pictures are shared with the children
+        with np.errstate(all="ignore"):
+            slopes = np.nanmedian(list(pool.imap(_face_colours, range(0, n, 3), chunksize=16)), 0)
+    _job["slopes"] = np.where(np.isnan(slopes), np.nanmedian(slopes[:8], 0), slopes)
+    print("[roofs] typical slopes, red against blue:", np.round(_job["slopes"][:, :, 0] - _job["slopes"][:, :, 2], 2).tolist())
+    with Pool(3) as pool:
         for b, a, o, c, colour, t in pool.imap(_join_one, range(n), chunksize=16):
             if a is None:
                 continue
