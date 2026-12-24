@@ -2551,12 +2551,8 @@ def _shade_drawn_ground_90s(
         u_row = u_perp % pitch_v
         row_id = np.floor(u_perp / pitch_v)
         on_vine = u_row < 0.85
-        vine_sh = (u_row >= 0.85) & (u_row < 1.25)
-        # v17.5 (#154): Warm sunlit Lake Zurich vineyard rows — lighter earth, wider grassy inter-rows, bright grapevine foliage
-        vcol = np.full((len(vi), 3), [138.0, 118.0, 90.0], dtype=np.float32)
-        cover_crop = (u_row >= 1.15) & (u_row <= (pitch_v - 0.18))
-        vcol[cover_crop] = [102.0, 138.0, 62.0]
-        vcol[vine_sh] *= 0.84
+        vcol = np.full((len(vi), 3), [122.0, 146.0, 74.0], dtype=np.float32)      # grass in the lanes
+        vcol[u_row < 0.98] = [92.0, 116.0, 58.0]                     # and in the shade at the foot of the vines
         # Smooth deterministic world-space trellised grapevine leaf clusters (3-step cel-shaded)
         clump_v = 0.5 + 0.5 * np.sin(v_along * 2.2 + row_id * 1.7) * np.cos(u_row * 3.2 - 0.6)
         vine_leaf = np.where(
@@ -2565,24 +2561,19 @@ def _shade_drawn_ground_90s(
             np.where(((u_row < 0.68) & (clump_v > 0.28))[:, None], [70.0, 116.0, 44.0], [48.0, 86.0, 34.0]),
         ).astype(np.float32)
         if winter:                                                    # pruned vines: brown canes above dormant grass
-            vcol[cover_crop] = [122.0, 128.0, 82.0]
+            vcol[:] = [122.0, 128.0, 82.0]
+            vcol[u_row < 0.98] = [108.0, 110.0, 74.0]
             vine_leaf = np.where((clump_v > 0.62)[:, None], [120.0, 96.0, 74.0], [92.0, 76.0, 62.0]).astype(np.float32)
             on_vine = on_vine & (np.abs(u_row - 0.36) < 0.20)
         vcol[on_vine] = vine_leaf[on_vine]
         # Crisp wooden trellis end-posts every 11m
         on_post = ((v_along % 11.0) < 0.38) & (u_row >= 0.22) & (u_row <= 0.62)
         vcol[on_post] = [118.0, 86.0, 56.0]
-        # Jura dry-stone terrace retaining walls on sloped vineyard contours (smooth world-space blocks, zero noise)
-        on_terrace = ((gnz[vi] < 0.975) & ((gz[vi] % 2.8) < 0.38)) | (is_gm_v & (np.abs(vn_v - 1242258.0) < 0.65))
-        if on_terrace.any():
-            stone_hi = np.sin(v_along[on_terrace] * 1.4) >= 0.0
-            vcol[on_terrace] = np.where(stone_hi[:, None], [168.0, 160.0, 144.0], [146.0, 138.0, 124.0]).astype(np.float32)
         gcol[vi] = vcol
         if exact:
-            surf_out[vi] = np.where(on_vine, 4, np.where(on_terrace, 6, 1))
-        gz[vi[on_vine & (~on_terrace)]] += 0.95
-        gz[vi[on_post & (~on_terrace)]] += 0.30
-        gz[vi[on_terrace]] += 0.55
+            surf_out[vi] = np.where(on_vine, 4, 1)
+        gz[vi[on_vine]] += 0.95
+        gz[vi[on_post]] += 0.30
 
     # 3. MUSEUM-GRADE VECTOR SPORTS FIELDS: Football Pitches, Roland-Garros Tennis Courts & Multi-Sport Courts!
     # First give any fallback G_PITCH cell clean lush turf, then paint exact vector markings for every extracted entity!
