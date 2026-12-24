@@ -1324,7 +1324,7 @@ export function drawKilchbergDetails(
   // 4. SEEBAD KILCHBERG — Pool Swimmers, Beach Umbrellas, Jetty Bathers & Lake Swimmers
   // =========================================================================
   const seebadPool = (vig.seebad_kilchberg && vig.seebad_kilchberg.pool) || [0.40901, 0.70921];
-  const seebadJetty = (vig.seebad_kilchberg && vig.seebad_kilchberg.jetty) || [[0.4126, 0.71361], [0.4216, 0.7232]];
+  const seebadJetty = (vig.seebad_kilchberg && vig.seebad_kilchberg.jetty) || [[0.4126, 0.7143], [0.4223, 0.7280]];
   if (boxInView(0.390, 0.672, seebadJetty[1][0] + 0.008, seebadJetty[1][1] + 0.010)) {
     const poolX = toX(seebadPool[0]);
     const poolY = toY(seebadPool[1]);

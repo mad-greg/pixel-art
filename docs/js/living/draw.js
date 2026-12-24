@@ -127,16 +127,31 @@ export function blitGlow(ctx, x, y, radius, colorKey = 'warm', alpha = 0.42, rad
   ctx.restore();
 }
 
-/**
- * Crisp isometric pixel-art villager/commuter/visitor v2.
- * Supports stride bounce, swinging arms, coat shading, hats/scarves,
- * umbrellas/sun parasols, shopping/Lindt gold bags, and subtle chatting cues.
- */
 let _snapPersonPixels = false;
 export function setDeterministicPersonSnap(snap) {
   _snapPersonPixels = !!snap;
 }
 
+const tones = new Map();
+/** Side of a coloured thing that is turned away from the sun. */
+function darker(colour, f = 0.78) {
+  const key = colour + f;
+  let t = tones.get(key);
+  if (t) return t;
+  let m = /^#([0-9a-f]{6})$/i.exec(colour);
+  let rgb = m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
+  if (!rgb) { m = /^rgba?\(([^)]+)\)$/.exec(colour); rgb = m ? m[1].split(',').slice(0, 3).map(Number) : null; }
+  t = rgb ? `rgb(${rgb.map((v) => Math.round(v * f)).join(',')})` : colour;
+  if (tones.size > 800) tones.clear();
+  tones.set(key, t);
+  return t;
+}
+
+/**
+ * A small person of rounded shapes, 6.4 units of `s` tall, feet at (x, y): legs and arms swing with the stride, the shadow
+ * falls the way the painted shadows fall. Options: coat, trousers, hair, hat, scarf, sweatband, bag, umbrella; jogging,
+ * chatting, waving; facing (-1 left, 1 right).
+ */
 export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   const p = Math.max(0.75, s);
   const canvasW = opts.canvasW != null ? opts.canvasW : 4096;
@@ -146,143 +161,89 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
 
   const isNight = !!opts.isNight;
   const isSunset = !!opts.isSunset;
-  const overcast = !!opts.overcast;
-  const coatCol = opts.coatCol || '#2b6cb0';
-  const pantsCol = opts.pantsCol || '#243040';
-  const hairCol = opts.hairCol || '#3a3430';
+  const coat = opts.coatCol || '#2b6cb0';
+  const pants = opts.pantsCol || '#243040';
   const phase = Number.isFinite(opts.phase) ? opts.phase : (Number.isFinite(opts.stridePhase) ? opts.stridePhase : 0);
-  const bagCol = opts.bagCol || opts.bag || null;
-  const umbrellaCol = opts.umbrellaCol || opts.parasolCol || null;
-  const hatCol = opts.hatCol || null;
-  const scarfCol = opts.scarfCol || null;
-  const sweatbandCol = opts.sweatbandCol || null;
-  const isJogger = !!opts.isJogger;
-  const isChatting = !!opts.isChatting;
-  const isWaving = !!opts.isWaving;
-  const facing = opts.facing != null ? (opts.facing >= 0 ? 1 : -1) : 1;
+  const bag = opts.bagCol || opts.bag || null;
+  const umbrella = opts.umbrellaCol || opts.parasolCol || null;
+  const { hatCol, scarfCol, sweatbandCol } = opts;
+  const jogging = !!opts.isJogger;
+  const facing = opts.facing != null && opts.facing < 0 ? -1 : 1;
+  const skin = isNight ? '#a88c72' : '#ecc29c';
 
-  const rx = _snapPersonPixels ? Math.round(x) : x;
-  const ry = _snapPersonPixels ? Math.round(y) : y;
-  const sinP = Math.sin(phase);
-  const strideAmp = isJogger ? 1.15 : 0.85;
-  const step = Math.round(sinP * strideAmp * p);
-  const bounce = Math.round(Math.abs(sinP) * (isJogger ? 0.55 : 0.25) * p);
-  const armSwing = Math.round(-sinP * (isJogger ? 0.95 : 0.65) * p);
-
-  // 2-tier grounded walker shadow: directional cast shadow (fair day/sunset) + tight pixel-snapped foot contact core
-  if (!isNight && !overcast) {
-    ctx.fillStyle = isSunset ? 'rgba(18, 20, 32, 0.22)' : 'rgba(18, 24, 34, 0.24)';
+  const swing = Math.sin(phase);
+  const px = _snapPersonPixels ? Math.round(x) : x;
+  const py = _snapPersonPixels ? Math.round(y) : y;
+  const up = Math.abs(swing) * (jogging ? 0.55 : 0.2) * p;                // the body rises between two steps
+  const reach = swing * (jogging ? 1.15 : 0.8) * p;
+  const line = (x0, y0, x1, y1, w, colour) => {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = w;
     ctx.beginPath();
-    ctx.ellipse(
-      rx + Math.round(0.65 * p),
-      ry + Math.round(0.45 * p),
-      Math.max(1.5, 1.85 * p),
-      Math.max(0.75, 0.72 * p),
-      0,
-      0,
-      Math.PI * 2,
-    );
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  };
+  const cap = ctx.lineCap;
+  ctx.lineCap = 'round';
+
+  if (!isNight && !opts.overcast) line(px, py, px + 2.4 * p, py - 2.9 * p * (isSunset ? 0.75 : 1), 1.5 * p, isSunset ? 'rgba(22, 20, 36, 0.20)' : 'rgba(18, 26, 48, 0.24)');
+  ctx.fillStyle = isNight ? 'rgba(6, 10, 20, 0.40)' : 'rgba(14, 18, 30, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(px, py, 1.25 * p, 0.55 * p, 0, 0, 6.2832);
+  ctx.fill();
+
+  const hip = py - 2.5 * p - up; const neck = py - 4.45 * p - up;
+  const hand = -reach * 0.75;
+  line(px + 0.25 * p, hip, px - reach, py - 0.35 * p, 0.85 * p, darker(pants));
+  line(px - 0.25 * p, hip, px + reach, py - 0.35 * p, 0.85 * p, pants);
+  line(px + 0.85 * p, neck + 0.45 * p, px + 0.95 * p - hand, neck + 2.0 * p, 0.62 * p, darker(coat));
+
+  if (bag) {
+    const bx = px + facing * 1.25 * p; const by = hip - 0.45 * p;
+    ctx.fillStyle = bag;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx - 0.6 * p, by, 1.2 * p, 1.5 * p, 0.3 * p); else ctx.rect(bx - 0.6 * p, by, 1.2 * p, 1.5 * p);
     ctx.fill();
   }
-  const coreW = Math.max(2, Math.round(2.4 * p));
-  const coreH = Math.max(1, Math.round(0.95 * p));
-  ctx.fillStyle = isNight ? 'rgba(6, 10, 20, 0.54)' : 'rgba(14, 18, 26, 0.48)';
-  ctx.fillRect(rx - Math.round(coreW * 0.5), ry - Math.floor(coreH * 0.35), coreW, coreH);
 
-  // Legs (alternating stride)
-  ctx.fillStyle = pantsCol;
-  const legW = Math.max(1, Math.round(0.95 * p));
-  const legH = Math.max(1, Math.round(2.2 * p));
-  ctx.fillRect(rx - Math.round(0.85 * p) + step, ry - Math.round(2.2 * p), legW, legH);
-  ctx.fillRect(rx + Math.round(0.05 * p) - step, ry - Math.round(2.2 * p), legW, legH);
+  // body: lit from the left
+  line(px + 0.12 * p, neck + 0.5 * p, px + 0.12 * p, hip - 0.25 * p, 1.95 * p, darker(coat, 0.86));
+  line(px - 0.22 * p, neck + 0.45 * p, px - 0.22 * p, hip - 0.35 * p, 1.35 * p, coat);
+  const lift = opts.isWaving ? 3.1 + 0.5 * Math.sin(phase * 2.4) : (opts.isChatting ? 0.9 : 0);
+  line(px - 0.95 * p, neck + 0.45 * p, px - 1.1 * p + hand, neck + (2.0 - lift) * p, 0.62 * p, darker(coat, 0.93));
+  if (scarfCol) line(px - 0.45 * p, neck + 0.05 * p, px + 0.45 * p, neck + 0.05 * p, 0.6 * p, scarfCol);
 
-  // Back arm
-  const torsoTop = ry - Math.round(4.6 * p) - bounce;
-  const torsoH = Math.max(2, Math.round(2.5 * p));
-  const armW = Math.max(1, Math.round(0.65 * p));
-  const armH = Math.max(1, Math.round(1.8 * p));
-  ctx.fillStyle = coatCol;
-  ctx.fillRect(rx - Math.round(1.35 * p), torsoTop + Math.round(0.3 * p) - armSwing, armW, armH);
+  // head
+  const hx = px + (opts.isChatting ? Math.sin(phase * 1.4) * 0.3 * p : 0); const hy = neck - 0.85 * p;
+  ctx.fillStyle = skin;
+  ctx.beginPath();
+  ctx.arc(hx, hy, 0.82 * p, 0, 6.2832);
+  ctx.fill();
+  ctx.fillStyle = hatCol || opts.hairCol || '#3a3430';
+  ctx.beginPath();
+  ctx.arc(hx, hy - 0.12 * p, 0.9 * p, 3.0, 6.42);
+  ctx.closePath();
+  ctx.fill();
+  if (hatCol) line(hx - 0.95 * p, hy - 0.2 * p, hx + 0.95 * p, hy - 0.2 * p, 0.42 * p, darker(hatCol));
+  else if (sweatbandCol) line(hx - 0.65 * p, hy - 0.2 * p, hx + 0.65 * p, hy - 0.2 * p, 0.34 * p, sweatbandCol);
 
-  // Torso / coat with subtle shoulder highlight
-  const torsoW = Math.max(2, Math.round(2.1 * p));
-  ctx.fillStyle = coatCol;
-  ctx.fillRect(rx - Math.round(1.0 * p), torsoTop, torsoW, torsoH);
-  if (p >= 1.1) {
-    ctx.fillStyle = isNight ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.22)';
-    ctx.fillRect(rx - Math.round(0.9 * p), torsoTop, Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(0.6 * p)));
-  }
-
-  // Front arm (swinging, waving, or slightly raised while chatting)
-  const waveLift = isWaving ? Math.round((1.2 + 0.5 * Math.sin(phase * 2.4)) * p) : (isChatting ? Math.round(0.6 * p) : 0);
-  ctx.fillStyle = coatCol;
-  ctx.fillRect(rx + Math.round(0.9 * p), torsoTop + Math.round(0.3 * p) + armSwing - waveLift, armW, armH);
-
-  // Optional scarf
-  if (scarfCol && p >= 0.95) {
-    ctx.fillStyle = scarfCol;
-    ctx.fillRect(rx - Math.round(0.95 * p), torsoTop - Math.round(0.15 * p), Math.max(2, Math.round(1.9 * p)), Math.max(1, Math.round(0.55 * p)));
-  }
-
-  // Optional shopping / Lindt gold bag
-  if (bagCol) {
-    const bx = rx + Math.round(facing * 1.1 * p);
-    const by = ry - Math.round(3.1 * p) - bounce + Math.round(armSwing * 0.4);
-    ctx.fillStyle = bagCol;
-    ctx.fillRect(bx, by, Math.max(1, Math.round(1.15 * p)), Math.max(1, Math.round(1.55 * p)));
-    if (p >= 1.2) {
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fillRect(bx, by, Math.max(1, Math.round(0.9 * p)), Math.max(1, Math.round(0.4 * p)));
-    }
-  }
-
-  // Head (subtle chat head-turn offset)
-  const headTurn = isChatting ? Math.round(Math.sin(phase * 1.4) * 0.35 * p) : 0;
-  const headY = ry - Math.round(5.9 * p) - bounce;
-  ctx.fillStyle = isNight ? '#a88c72' : '#ecc29c';
-  ctx.fillRect(rx - Math.round(0.7 * p) + headTurn, headY, Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(1.3 * p)));
-
-  // Hair / hat / jogger sweatband
-  if (hatCol) {
-    ctx.fillStyle = hatCol;
-    ctx.fillRect(rx - Math.round(1.05 * p) + headTurn, headY - Math.round(0.55 * p), Math.max(2, Math.round(2.1 * p)), Math.max(1, Math.round(0.75 * p)));
-    ctx.fillRect(rx - Math.round(0.7 * p) + headTurn, headY - Math.round(1.05 * p), Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(0.6 * p)));
-  } else {
-    ctx.fillStyle = hairCol;
-    ctx.fillRect(rx - Math.round(0.75 * p) + headTurn, headY - Math.round(0.5 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(0.75 * p)));
-    if (sweatbandCol && p >= 0.95) {
-      ctx.fillStyle = sweatbandCol;
-      ctx.fillRect(rx - Math.round(0.75 * p) + headTurn, headY + Math.round(0.05 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(0.4 * p)));
-    }
-  }
-
-  // Optional open umbrella / sun parasol
-  if (umbrellaCol) {
-    const ux = rx + Math.round(facing * 0.3 * p);
-    const uy = headY - Math.round(1.7 * p);
-    ctx.strokeStyle = isNight ? '#64748b' : '#334155';
-    ctx.lineWidth = Math.max(0.7, 0.55 * p);
+  if (umbrella) {
+    const ux = px + facing * 0.35 * p; const uy = hy - 1.15 * p;
+    line(px + facing * 0.9 * p, neck + 1.3 * p, ux, uy - 1.1 * p, 0.28 * p, isNight ? '#64748b' : '#334155');
+    ctx.fillStyle = darker(umbrella, 0.84);
     ctx.beginPath();
-    ctx.moveTo(rx + Math.round(facing * 0.8 * p), torsoTop + Math.round(0.5 * p));
-    ctx.lineTo(ux, uy);
-    ctx.stroke();
-
-    ctx.fillStyle = umbrellaCol;
+    ctx.ellipse(ux, uy, 2.7 * p, 1.75 * p, 0, Math.PI, 6.2832);
+    ctx.fill();
+    ctx.fillStyle = umbrella;                                            // the panels towards the sun
     ctx.beginPath();
-    ctx.ellipse(ux, uy, Math.max(2.2, 2.6 * p), Math.max(1.2, 1.35 * p), 0, Math.PI, 0);
+    ctx.moveTo(ux - 2.7 * p, uy);
+    ctx.ellipse(ux, uy, 2.7 * p, 1.75 * p, 0, Math.PI, 4.7124);
+    ctx.quadraticCurveTo(ux + 0.9 * p, uy - 0.9 * p, ux + 0.7 * p, uy);
     ctx.closePath();
     ctx.fill();
-    if (p >= 1.0) {
-      ctx.fillStyle = isSunset ? 'rgba(255, 226, 178, 0.38)' : 'rgba(255, 255, 255, 0.34)';
-      ctx.fillRect(Math.round(ux - 1.15 * p), Math.round(uy - 1.05 * p), Math.max(1, Math.round(1.3 * p)), Math.max(1, Math.round(0.5 * p)));
-      ctx.fillRect(Math.round(ux), Math.round(uy - 1.45 * p), 1, 1);
-    }
-  } else if (!isNight && !overcast && p >= 1.0) {
-    // Crisp 1px sunlit crown/hat/shoulder specular glint pixel in Day & Sunset
-    ctx.fillStyle = isSunset ? 'rgba(255, 224, 172, 0.42)' : 'rgba(255, 255, 255, 0.36)';
-    const crownY = hatCol ? (headY - Math.round(1.05 * p)) : (headY - Math.round(0.5 * p));
-    ctx.fillRect(rx - Math.round(0.65 * p) + headTurn, crownY, 1, 1);
   }
+  ctx.lineCap = cap;
 }
 
 /**

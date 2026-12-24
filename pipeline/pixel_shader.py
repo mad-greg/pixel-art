@@ -626,6 +626,11 @@ class SceneData:
             self.yard_kind = np.load(streets_dir / "yard_kind.npy", mmap_mode="r")
             self.parking_lot = np.load(streets_dir / "parking_lot.npy", mmap_mode="r")
             self.parking_table = np.load(streets_dir / "parking_table.npy")
+            # jetties with straight edges (pipeline/piers.py)
+            if (streets_dir / "pier_sdf.npy").exists():
+                self.pier_sdf_05m = np.load(streets_dir / "pier_sdf.npy", mmap_mode="r")
+                self.pier_only_mask_05m = np.load(streets_dir / "pier_mask.npy", mmap_mode="r")
+                self.pier_deck_h_05m = np.load(streets_dir / "pier_deck.npy", mmap_mode="r")
 
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
@@ -3186,29 +3191,39 @@ def _shade_drawn_ground_90s(
             we_w = ge[wi]
             wn_w = gn[wi]
 
-            # Gentle open-water isometric wavelets (strictly deeper water >= 2.2m, ramped smoothly over 2.2..4.0m)
+            # Wave crests on open water: tapered strokes of varied length, thrown at random into cells, denser where the
+            # wind touches the lake (deeper water only, coming in softly between 2.2 and 4 m)
             u_iso = we_w * 0.2079 + wn_w * 0.9781
             v_iso = -we_w * 0.9781 + wn_w * 0.2079
             w_fade = np.clip((depth_m - 2.2) / 1.8, 0.0, 1.0)
-            row_id = np.floor(v_iso * 0.75).astype(np.int32)
-            u_stag = (u_iso + (row_id & 1) * 3.1) * 0.22
-            col_id = np.floor(u_stag).astype(np.int32)
-            w_hash = ((col_id * 73856093) ^ (row_id * 19349663)) & 0xFF
-            v_frac = (v_iso * 0.75) % 1.0
-            dash_u = u_stag % 1.0
-            in_dash = v_frac < 0.24
-            crest = in_dash & (w_hash < 34) & (dash_u >= 0.14) & (dash_u <= 0.74) & (depth_m >= 2.2)
-            trough = (v_frac >= 0.24) & (v_frac < 0.44) & (w_hash < 34) & (dash_u >= 0.18) & (dash_u <= 0.70) & (depth_m >= 2.2)
+            row_v = np.floor(v_iso / 1.7)
+            col_u = np.floor((u_iso + 2.7 * (row_v % 2)) / 6.0)
+
+            def cell_rand(salt):
+                k = (row_v.astype(np.int64) * 73856093 + col_u.astype(np.int64) * 19349663 + salt * 83492791) & 0xFFFFFFFF
+                k = ((k ^ (k >> 16)) * 0x45D9F3B) & 0xFFFFFFFF
+                k = ((k ^ (k >> 16)) * 0x45D9F3B) & 0xFFFFFFFF
+                return ((k ^ (k >> 16)) & 0xFFFF) / 65536.0
+
+            wind = 0.5 + 0.25 * np.sin(u_iso * 0.031 + 1.7 * np.sin(v_iso * 0.017)) + 0.25 * np.sin(v_iso * 0.043 - u_iso * 0.012 + 2.1)
+            w_there = cell_rand(1) < 0.05 + 0.24 * wind
+            w_half = 0.7 + 1.7 * cell_rand(2)
+            u_mid = (col_u + 0.5) * 6.0 - 2.7 * (row_v % 2) + (cell_rand(3) - 0.5) * 2.0
+            v_mid = (row_v + 0.5) * 1.7 + (cell_rand(4) - 0.5) * 0.7
+            taper = 1.0 - ((u_iso - u_mid) / w_half) ** 2
+            v_off = v_iso - v_mid + 0.10 * (1.0 - taper)
+            crest = w_there & (taper > 0.0) & (np.abs(v_off) < 0.17 * taper) & (depth_m >= 2.2)
+            trough = w_there & (taper > 0.0) & (v_off >= 0.17 * taper) & (v_off < 0.17 * taper + 0.26 * taper) & (depth_m >= 2.2)
             crest_sky = (
                 np.array([26.0, 40.0, 64.0], dtype=np.float32)
                 if preset_key == "night"
                 else (np.array([66.0, 118.0, 142.0], dtype=np.float32) if preset_key == "day" else np.array([56.0, 74.0, 96.0], dtype=np.float32))
             )
             if crest.any():
-                c_mix = (0.18 * w_fade[crest])[:, None]
+                c_mix = (0.24 * w_fade[crest])[:, None]
                 w_col[crest] = (1.0 - c_mix) * w_col[crest] + c_mix * crest_sky
             if trough.any():
-                w_col[trough] *= (1.0 - 0.05 * w_fade[trough])[:, None]
+                w_col[trough] *= (1.0 - 0.06 * w_fade[trough])[:, None]
 
             # Clean bilinear shoreline contact rim (tracks smooth lake_sdf >= 0.50 curve with zero 0.5m staircase!)
             if lake_sdf is not None:
@@ -5409,10 +5424,10 @@ def _render_3d_harbor_and_boats(
 
     bend_in_view = _in_box_am(2684061.0, 1242076.0, ins=0.5) or _in_box_am(2684046.0, 1242070.0, ins=0.5)
     if bend_in_view:
-        # 6 heavy lake-side timber fender pilings with white safety caps (leaving 3.5m steamer boarding gap)
+        # timber fender piles with white caps along both sides of the platform
         for fe_f, fn_f in (
-            (2684069.6, 1242065.0), (2684069.8, 1242070.0), (2684069.8, 1242078.8),
-            (2684069.6, 1242085.6), (2684056.5, 1242064.6), (2684056.5, 1242086.2),
+            (2684071.7, 1242066.7), (2684069.0, 1242074.3), (2684066.4, 1242081.8),
+            (2684063.7, 1242089.4), (2684058.7, 1242062.1), (2684050.7, 1242084.8),
         ):
             if _in_box_am(fe_f, fn_f):
                 _draw_3d_box_column(
@@ -5423,65 +5438,7 @@ def _render_3d_harbor_and_boats(
                     camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
                     fe_f, fn_f, 408.55, 408.85, 0.25, (226.0, 224.0, 218.0), 255200, M_HARBOR_OBJ,
                 )
-        # Solid 3D isometric weathered-timber approach walkway deck (Steg) — zero wire-cage grid holes!
-        ge0, ge1 = 2684036.8, 2684055.3
-        gn0, gn1 = 1242065.6, 1242074.7
-        gz_bot, gz_top = 407.18, 407.72
-        # 0. Flush warm-stone shore threshold sill meeting the paved footpath cleanly (zero grey concrete blob!)
-        se0, se1 = 2684035.8, 2684036.9
-        sn0, sn1 = 1242065.6, 1242068.2
-        sz_top = 407.56
-        for sf_pts, sf_n in (
-            ([(se0, sn0, gz_bot), (se1, sn0, gz_bot), (se1, sn0, sz_top), (se0, sn0, sz_top)], (0.0, -1.0, 0.0)),
-            ([(se0, sn1, gz_bot), (se0, sn0, gz_bot), (se0, sn0, sz_top), (se0, sn1, sz_top)], (-1.0, 0.0, 0.0)),
-        ):
-            _fill_3d_poly(
-                camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                sf_pts, [142.0, 138.0, 128.0], 255201, mat_id=M_HARBOR_OBJ, norm=sf_n,
-            )
-        _fill_3d_poly(
-            camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-            [(se0, sn0, sz_top), (se1, sn0, sz_top), (se1, sn1, sz_top), (se0, sn1, sz_top)],
-            [176.0, 170.0, 158.0], 255201, mat_id=M_HARBOR_OBJ, norm=(0.0, 0.0, 1.0),
-        )
-        # 1. Soft water contact shadow directly beneath gangway
-        _fill_3d_poly(
-            camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-            [(ge0, gn0 - 0.5, LAKE_SURFACE_Z + 0.02), (ge1, gn0 - 0.5, LAKE_SURFACE_Z + 0.02),
-             (ge1, gn1 + 0.5, LAKE_SURFACE_Z + 0.02), (ge0, gn1 + 0.5, LAKE_SURFACE_Z + 0.02)],
-            [0.0, 0.0, 0.0], 255201, mat_id=M_HARBOR_OBJ, is_shadow=True, shadow_mat_only=M_WATER_LAKE, shadow_mul=0.76,
-        )
-        # 2. 4 pairs of solid timber support pilings beneath gangway
-        for pe_st in (2684040.5, 2684045.0, 2684049.5, 2684053.8):
-            for pn_st in (1242066.0, 1242074.3):
-                if _in_box_am(pe_st, pn_st, ins=0.5):
-                    _draw_3d_box_column(
-                        camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                        pe_st, pn_st, LAKE_SURFACE_Z - 0.15, 407.25, 0.18, (82.0, 66.0, 50.0), 255200, M_HARBOR_OBJ,
-                    )
-        # 3. Solid vertical timber side fascia beams
-        for f_pts, f_col, f_n in (
-            ([(ge0, gn0, gz_bot), (ge1, gn0, gz_bot), (ge1, gn0, gz_top), (ge0, gn0, gz_top)], [102.0, 86.0, 68.0], (0.0, -1.0, 0.0)),
-            ([(ge1, gn0, gz_bot), (ge1, gn1, gz_bot), (ge1, gn1, gz_top), (ge1, gn0, gz_top)], [118.0, 100.0, 80.0], (1.0, 0.0, 0.0)),
-            ([(ge0, gn1, gz_bot), (ge0, gn0, gz_bot), (ge0, gn0, gz_top), (ge0, gn1, gz_top)], [118.0, 100.0, 80.0], (-1.0, 0.0, 0.0)),
-            ([(ge1, gn1, gz_bot), (ge0, gn1, gz_bot), (ge0, gn1, gz_top), (ge1, gn1, gz_top)], [102.0, 86.0, 68.0], (0.0, 1.0, 0.0)),
-        ):
-            _fill_3d_poly(
-                camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                f_pts, f_col, 255201, mat_id=M_HARBOR_OBJ, norm=f_n,
-            )
-        # 4. Solid planked top timber deck (global LV95 plank seams, zero grid gaps!)
-        _fill_3d_poly(
-            camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-            [(ge0, gn0, gz_top), (ge1, gn0, gz_top), (ge1, gn1, gz_top), (ge0, gn1, gz_top)],
-            [166.0, 146.0, 118.0], 255201, mat_id=M_HARBOR_OBJ, norm=(0.0, 0.0, 1.0),
-            plank_e_step=0.65, plank_col=[138.0, 120.0, 96.0], plank_seam_w=0.09,
-        )
-        # 5. Crisp 1px galvanized safety railings on thin-pole oid=244957 (excluded from fat Stage 5 outlines!)
-        for rn_r in (1242065.6, 1242074.7):
-            _draw_harbor_seg(2684037.1, rn_r, 408.55, 2684055.0, rn_r, 408.55, [178.0, 184.0, 190.0], oid=244957)
-            for re_p in np.linspace(2684037.5, 2684054.5, 6):
-                _draw_harbor_seg(float(re_p), rn_r, 407.68, float(re_p), rn_r, 408.55, [142.0, 148.0, 156.0], oid=244957)
+        # the footbridge to the landing stage comes from the survey (pipeline/bridges.py)
         # Warm corner pier lantern globe at SE corner
         if _in_box_am(2684068.8, 1242066.0):
             _draw_harbor_seg(2684068.8, 1242066.0, 407.8, 2684068.8, 1242066.0, 410.4, [72.0, 76.0, 84.0], oid=255202)
@@ -5494,33 +5451,13 @@ def _render_3d_harbor_and_boats(
                     rgb_buf[ty_l, tx_l] = [255.0, 222.0, 138.0] if is_night else [234.0, 236.0, 232.0]
                     mat_buf[ty_l, tx_l] = M_WINDOW_LIT if is_night else M_HARBOR_OBJ
                     obj_buf[ty_l, tx_l] = 255202
-        # v11: ZVV info pylon, timetable board, lifebuoy, bench & hinged gangplank (roof-clipping stripe & buried pillars removed)
+        # info pylon and timetable board
         if _in_box_am(2684054.5, 1242073.5, ins=2.0):
             _draw_harbor_seg(2684054.5, 1242073.5, 407.7, 2684054.5, 1242073.5, 409.9, [22.0, 72.0, 154.0], oid=244955, thick=True)
             _draw_harbor_seg(2684054.5, 1242073.5, 409.45, 2684054.5, 1242073.5, 409.85, [244.0, 246.0, 248.0], mat_c=M_WINDOW_LIT if is_night else M_HARBOR_OBJ, oid=244955, thick=True)
         if _in_box_am(2684056.2, 1242071.0, ins=2.0):
             _draw_harbor_seg(2684056.2, 1242071.0, 407.7, 2684056.2, 1242071.0, 409.5, [24.0, 56.0, 124.0], oid=255204, thick=True)
             _draw_harbor_seg(2684056.3, 1242071.0, 408.35, 2684056.3, 1242071.0, 409.15, [244.0, 246.0, 248.0], mat_c=M_WINDOW_LIT if is_night else M_HARBOR_OBJ, oid=255204)
-        if _in_box_am(2684052.5, 1242065.5, ins=2.0):
-            px_b, py_b, pd_b = camera.project(np.array([2684052.5]), np.array([1242065.5]), np.array([408.25]))
-            bx_p, by_p = int(round(float(px_b[0] + shift_x))), int(round(float(py_b[0] + shift_y)))
-            db = float(pd_b[0]) - 0.15
-            for ox_b, oy_b, cb_rgb in (
-                (-1, 0, [234.0, 94.0, 34.0]), (1, 0, [234.0, 94.0, 34.0]),
-                (0, -1, [244.0, 244.0, 240.0]), (0, 1, [244.0, 244.0, 240.0]),
-            ):
-                tx_b, ty_b = bx_p + ox_b, by_p + oy_b
-                if 0 <= tx_b < W and 0 <= ty_b < H and db < zbuf[ty_b, tx_b]:
-                    zbuf[ty_b, tx_b] = db
-                    rgb_buf[ty_b, tx_b] = cb_rgb
-                    mat_buf[ty_b, tx_b] = M_HARBOR_OBJ
-                    obj_buf[ty_b, tx_b] = 255205
-        if _in_box_am(2684059.0, 1242075.5, ins=2.0):
-            _draw_harbor_seg(2684059.0, 1242073.5, 408.20, 2684059.0, 1242077.5, 408.20, [166.0, 118.0, 72.0], oid=255206, thick=True)
-        if _in_box_am(2684069.8, 1242074.4, ins=2.0):
-            _draw_harbor_seg(2684068.5, 1242074.4, 407.85, 2684071.2, 1242074.4, 407.25, [168.0, 174.0, 182.0], oid=255207, thick=True)
-            _draw_harbor_seg(2684068.5, 1242073.9, 408.45, 2684071.2, 1242073.9, 407.85, [196.0, 202.0, 210.0], oid=255207)
-            _draw_harbor_seg(2684068.5, 1242074.9, 408.45, 2684071.2, 1242074.9, 407.85, [196.0, 202.0, 210.0], oid=255207)
 
     # Bendlikon Pavilion (real ZSG Schiffstation Kilchberg-Bendlikon, Seestrasse 157.1):
     # harbor stone steps, twin bright-blue ZSG timetable boards, silver station sign post, railings & east boarding ramps
@@ -5543,29 +5480,61 @@ def _render_3d_harbor_and_boats(
             _draw_harbor_seg(rpe, rpn, 407.6, rpe + 2.4, rpn + 0.8, 407.0, [168.0, 174.0, 182.0], oid=255213, thick=True)
 
     # Seebad Kilchberg 3 Wooden Jetties: stainless swim ladders + south diving board + v9.0 Floss swim raft & buoy line!
-    seebad_jetties = (
-        (2684329.5, 1241522.0, 406.70),  # North jetty tip
-        (2684344.2, 1241499.0, 406.80),  # Center jetty tip
-        (2684330.2, 1241470.0, 406.95),  # South swim jetty tip
-    )
-    for ji_s, (je_t, jn_t, jz_t) in enumerate(seebad_jetties):
+    # (foot of the ladder on the outer edge, direction along that edge, height of the deck)
+    for ji_s, (je_t, jn_t, ex_t, nx_t, jz_t) in enumerate((
+        (2684334.6, 1241528.9, 0.478, -0.878, 406.70),   # north jetty
+        (2684343.9, 1241510.1, -0.470, 0.882, 406.80),   # centre jetty
+        (2684330.9, 1241474.3, -0.465, 0.885, 406.95),   # south jetty
+    )):
         if not _in_box_am(je_t, jn_t):
             continue
         oid_j = 255300 + ji_s
-        for dn_l in (-0.28, 0.28):
-            _draw_harbor_seg(je_t, jn_t + dn_l, LAKE_SURFACE_Z - 0.10, je_t, jn_t + dn_l, jz_t + 0.85, [206.0, 212.0, 220.0], oid=oid_j)
-        _draw_harbor_seg(je_t, jn_t - 0.28, jz_t + 0.32, je_t, jn_t + 0.28, jz_t + 0.32, [206.0, 212.0, 220.0], oid=oid_j)
-        _draw_harbor_seg(je_t, jn_t - 0.28, jz_t + 0.72, je_t, jn_t + 0.28, jz_t + 0.72, [206.0, 212.0, 220.0], oid=oid_j)
-        if ji_s == 2 and _in_box_am(je_t, jn_t - 1.2, ins=2.0):
-            # M3.5 3D 3m Sprungturm diving tower (1m & 3m platforms, ladder, white tubular railings, oid=244956 excluded from occ_m!)
-            for dn_sp in (-0.42, 0.42):
-                _draw_harbor_seg(je_t - 0.5, jn_t - 1.2 + dn_sp, jz_t, je_t - 0.5, jn_t - 1.2 + dn_sp, jz_t + 3.15, [236.0, 240.0, 244.0], oid=244956)
-                _draw_harbor_seg(je_t - 0.5, jn_t - 1.2 + dn_sp, jz_t + 2.95, je_t + 0.5, jn_t - 1.2 + dn_sp, jz_t + 3.85, [236.0, 240.0, 244.0], oid=244956)
-            for rung_k in range(1, 7):
-                zr_sp = jz_t + rung_k * 0.45
-                _draw_harbor_seg(je_t - 0.5, jn_t - 1.62, zr_sp, je_t - 0.5, jn_t - 0.78, zr_sp, [224.0, 228.0, 234.0], oid=244956)
-            _draw_harbor_seg(je_t - 0.5, jn_t - 1.2, jz_t + 1.05, je_t + 1.0, jn_t - 1.2, jz_t + 1.10, [244.0, 242.0, 236.0], oid=244956, thick=True)
-            _draw_harbor_seg(je_t - 0.5, jn_t - 1.2, jz_t + 2.95, je_t + 1.3, jn_t - 1.2, jz_t + 3.02, [244.0, 242.0, 236.0], oid=244956, thick=True)
+        for d_l in (-0.28, 0.28):
+            le_t, ln_t = je_t + ex_t * d_l, jn_t + nx_t * d_l
+            _draw_harbor_seg(le_t, ln_t, LAKE_SURFACE_Z - 0.10, le_t, ln_t, jz_t + 0.85, [206.0, 212.0, 220.0], oid=oid_j)
+        for z_l in (LAKE_SURFACE_Z + 0.25, LAKE_SURFACE_Z + 0.60, jz_t + 0.32, jz_t + 0.72):
+            _draw_harbor_seg(je_t - ex_t * 0.28, jn_t - nx_t * 0.28, z_l, je_t + ex_t * 0.28, jn_t + nx_t * 0.28, z_l, [206.0, 212.0, 220.0], oid=oid_j)
+    if _in_box_am(2684328.0, 1241472.7, ins=2.0):
+        # diving tower on the south jetty: four legs, platform at 3 m with rails, springboards at 1 and 3 m, ladder behind
+        be_t, bn_t, ae_t, an_t, z_t = 2684327.6, 1241472.5, 0.885, 0.465, 406.80
+
+        def _at(along: float, across: float, up: float) -> tuple[float, float, float]:
+            return be_t + ae_t * along - an_t * across, bn_t + an_t * along + ae_t * across, z_t + up
+
+        def _slab(a0: float, a1: float, half: float, up: float, thick_m: float, top, edge) -> None:
+            ring = [(a0, -half), (a1, -half), (a1, half), (a0, half)]
+            for q in range(4):
+                (l0, w0), (l1, w1) = ring[q], ring[(q + 1) % 4]
+                ne, nn = [(an_t, -ae_t), (ae_t, an_t), (-an_t, ae_t), (-ae_t, -an_t)][q]
+                _fill_3d_poly(
+                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                    [_at(l0, w0, up - thick_m), _at(l1, w1, up - thick_m), _at(l1, w1, up), _at(l0, w0, up)],
+                    edge, 244956, mat_id=M_HARBOR_OBJ, norm=(ne, nn, 0.0),
+                )
+            _fill_3d_poly(
+                camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                [_at(l, w, up) for l, w in ring], top, 244956, mat_id=M_HARBOR_OBJ, norm=(0.0, 0.0, 1.0),
+            )
+
+        for l_t in (-0.75, 0.75):
+            for w_t in (-0.6, 0.6):
+                pe_t, pn_t, _ = _at(l_t, w_t, 0.0)
+                _draw_3d_box_column(
+                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                    pe_t, pn_t, z_t, z_t + 3.0, 0.07, (150.0, 160.0, 172.0), 244956, M_HARBOR_OBJ,
+                )
+        _slab(-0.4, 4.6, 0.24, 1.0, 0.09, [238.0, 240.0, 240.0], [150.0, 160.0, 172.0])
+        _slab(-0.95, 0.95, 0.80, 3.0, 0.16, [210.0, 214.0, 216.0], [120.0, 150.0, 178.0])
+        _slab(0.0, 4.9, 0.24, 3.12, 0.09, [244.0, 246.0, 246.0], [60.0, 130.0, 186.0])
+        for w_t in (-0.76, 0.76):
+            for up in (3.5, 4.0):
+                _draw_harbor_seg(*_at(-0.9, w_t, up), *_at(0.9, w_t, up), [232.0, 236.0, 240.0], oid=244956)
+            for l_t in (-0.9, 0.0, 0.9):
+                _draw_harbor_seg(*_at(l_t, w_t, 3.0), *_at(l_t, w_t, 4.0), [232.0, 236.0, 240.0], oid=244956)
+        for w_t in (-0.25, 0.25):
+            _draw_harbor_seg(*_at(-1.02, w_t, 0.0), *_at(-1.02, w_t, 4.0), [214.0, 220.0, 226.0], oid=244956)
+        for k_t in range(1, 8):
+            _draw_harbor_seg(*_at(-1.02, -0.25, k_t * 0.38), *_at(-1.02, 0.25, k_t * 0.38), [214.0, 220.0, 226.0], oid=244956)
 
     # Floating wooden swim raft (Floss) offshore at Seebad — solid 3D polygon deck box (zero 15x15 point-splat gaps!)
     fl_e, fl_n = 2684356.0, 1241484.0

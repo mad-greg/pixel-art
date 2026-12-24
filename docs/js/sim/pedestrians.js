@@ -659,7 +659,7 @@ export function createPedestrianSim(animData) {
   const bpPax = (vig.bendlikon_pier && vig.bendlikon_pier.pax) || [0.58359, 0.57841];
   const pierHeadPoi = poiById.get('poi_bendlikon_pier') || { u: 0.57942, v: 0.57238, d16: 29749 };
   const gangplankLand = [bpPax[0], bpPax[1]];
-  const gangplankBoat = [0.5855, 0.5841];
+  const gangplankBoat = [0.5857, 0.5839];
 
   const lindtPlaza = (vig.lindt_hoc && vig.lindt_hoc.plaza) || [0.37800, 0.65101];
 
@@ -2929,6 +2929,7 @@ export function createPedestrianSim(animData) {
     for (let i = 0; i < agents.length; i++) {
       const ag = agents[i];
       if (ag.state === 'in_transit' || !(ag.presence > 0.01)) continue;
+      if (ag.state === 'walk_gangplank') continue;                       // under the roof of the landing stage, behind the ship
       let u = ag.u;
       let v = ag.v;
       let tx = ag.tx;

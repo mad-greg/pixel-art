@@ -61,6 +61,7 @@ python -m pipeline.roof_survey                      # roofs
 python -m pipeline.tree_survey                      # kinds of trees
 python -m pipeline.land_survey                      # yards, walls, pools
 python -m pipeline.build_streets                    # streets, terrain
+python -m pipeline.piers                            # jetties
 
 export KILCHBERG_TILES_DIR=/path/to/masters
 python -m pipeline.render_tiles paint               # start it several times side by side

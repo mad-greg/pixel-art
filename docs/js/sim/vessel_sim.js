@@ -453,7 +453,7 @@ export function createVesselSim(animData, specs = null) {
         patrolLenM = Math.max(20, Math.hypot(patrolP1.xM - patrolP0.xM, patrolP1.yM - patrolP0.yM));
       }
 
-      // Pre-allocated shifted pts buffer for drawShipEntity when laterally offset
+      // Pre-allocated shifted pts buffer for drawing when laterally offset
       let renderPts = null;
       let renderShip = null;
       if (animShip && Array.isArray(animShip.pts)) {

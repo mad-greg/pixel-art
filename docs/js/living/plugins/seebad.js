@@ -77,7 +77,7 @@ export function createSeebadPlugin() {
       const safeTSec = Number.isFinite(tSec) ? tSec : 0;
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       const seebadPool = (vig.seebad_kilchberg && vig.seebad_kilchberg.pool) || [0.40901, 0.70921];
-      const seebadJetty = (vig.seebad_kilchberg && vig.seebad_kilchberg.jetty) || [[0.4126, 0.71361], [0.4216, 0.7232]];
+      const seebadJetty = (vig.seebad_kilchberg && vig.seebad_kilchberg.jetty) || [[0.4126, 0.7143], [0.4223, 0.7280]];
       const isWater = (u, v) => (!depthMgr || !depthMgr.isWaterMaskReady || !depthMgr.isWaterMaskReady() || depthMgr.isWaterUV(u, v));
       const isStrictWater = (u, v) => (!depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v));
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
@@ -250,22 +250,29 @@ export function createSeebadPlugin() {
         if (leisure.seebadDiver) {
         // Cycle: 0..0.28 walkout -> 0.28..0.40 bounce -> 0.40..0.56 parabolic dive -> 0.56..0.78 splash & ripples -> 0.78..1.00 swim back
         const diveCycle = (((safeTSec / 11.5) % 1) + 1) % 1;
-        const boardStartU = seebadJetty[0][0] + (seebadJetty[1][0] - seebadJetty[0][0]) * 0.80;
-        const boardStartV = seebadJetty[0][1] + (seebadJetty[1][1] - seebadJetty[0][1]) * 0.80;
-        const boardTipU = seebadJetty[1][0];
-        const boardTipV = seebadJetty[1][1];
-        const splashU = 0.4222;
-        const splashV = 0.7235;
+        // the painted tower on the south jetty: ladder foot, platform at 3 m, tip of the board, and where the dive ends
+        const [walkU, walkV] = [0.40790, 0.72113];
+        const [footU, footV] = [0.41002, 0.72405];
+        const [topU, topV] = [0.41045, 0.72239];
+        const [boardTipU, boardTipV] = [0.41145, 0.72364];
+        const [ladderU, ladderV] = [0.41124, 0.72627];
+        const splashU = 0.41230;
+        const splashV = 0.72790;
         const splashInWater = isWater(splashU, splashV);
 
         let diverU = boardTipU;
         let diverV = boardTipV;
         let diverStage = 'Preparing on 3m Sprungturm';
 
-        if (diveCycle < 0.28) {
-          const p = diveCycle / 0.28;
-          diverU = boardStartU + (boardTipU - boardStartU) * p;
-          diverV = boardStartV + (boardTipV - boardStartV) * p;
+        const between = (u0, v0, u1, v1, p) => { diverU = u0 + (u1 - u0) * p; diverV = v0 + (v1 - v0) * p; };
+        if (diveCycle < 0.10) {
+          between(walkU, walkV, footU, footV, diveCycle / 0.10);
+          diverStage = 'Walking along the south jetty';
+        } else if (diveCycle < 0.19) {
+          between(footU, footV, topU, topV, (diveCycle - 0.10) / 0.09);
+          diverStage = 'Climbing the diving tower';
+        } else if (diveCycle < 0.28) {
+          between(topU, topV, boardTipU, boardTipV, (diveCycle - 0.19) / 0.09);
           diverStage = 'Walking out onto 3m diving board';
         } else if (diveCycle < 0.40) {
           diverU = boardTipU;
@@ -282,8 +289,7 @@ export function createSeebadPlugin() {
           diverStage = 'Splashdown in Lake Zurich';
         } else {
           const p = (diveCycle - 0.78) / 0.22;
-          diverU = splashU + (boardTipU + 0.0005 - splashU) * p;
-          diverV = splashV + (boardTipV + 0.0005 - splashV) * p;
+          between(splashU, splashV, ladderU, ladderV, p);
           diverStage = 'Swimming back to Seebad jetty';
         }
 
@@ -323,10 +329,7 @@ export function createSeebadPlugin() {
             extraVertPx: 2.0,
             draw(targetCtx) {
               const bx = ctx.toX(diverU);
-              const by = ctx.toY(diverV) - (2.4 + bouncePx) * s;
-              // Crisp springboard plank tip highlight
-              targetCtx.fillStyle = '#e2e8f0';
-              targetCtx.fillRect(Math.round(ctx.toX(boardTipU) - 1.2 * s), Math.round(ctx.toY(boardTipV) - 1.8 * s), Math.max(2, Math.round(3.4 * s)), Math.max(1, Math.round(1.0 * s)));
+              const by = ctx.toY(diverV) - bouncePx * s;
               drawMiniPersonV2(targetCtx, bx, by, s * 0.90, {
                 coatCol: shadeHex('#e11d48', 1.0, mode),
                 pantsCol: '#0f172a',
@@ -341,7 +344,7 @@ export function createSeebadPlugin() {
         } else if (diveCycle < 0.56) {
           // Parabolic mid-air dive arc
           const p = (diveCycle - 0.40) / 0.16;
-          const arcLiftPx = ((1 - p) * 3.8 + Math.sin(p * Math.PI) * 5.2) * s;
+          const arcLiftPx = Math.sin(p * Math.PI) * 5.2 * s;
           drawables.push({
             layer: 'landmark',
             sortY: diverV * worldH,

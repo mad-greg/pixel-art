@@ -2001,7 +2001,7 @@ def export_animations(mpp_full: float = 0.11) -> Path:
 
     # 3. Lake Zurich ZSG Passenger Steamer (Edge-to-Edge NE -> SW docking at canonical Badweg 1.1) & Leisure Vessels
     ships_out = []
-    dock_pt = (2684074.4, 1242080.2)  # +8.5 m lakeward along outer pier normal of Badweg 1.1
+    dock_pt = (2684071.2, 1242079.1)  # alongside the platform of the landing stage (pipeline/piers.py)
     steamer_ctrl = [
         (2683825.0, 1243358.0),  # NE Lake Zurich aquarium cut-edge entry
         (2683910.0, 1243040.0),  # Offshore Mönchhof / Horn
@@ -2211,9 +2211,9 @@ def export_animations(mpp_full: float = 0.11) -> Path:
             "plaza": proj_uv(2684129.0, 1241412.0, 413.9),
         },
         "bendlikon_pier": {
-            "pier": proj_uv(2684061.0, 1242076.0, 410.2),
-            "pax": proj_uv(2684054.3, 1242075.8, 407.2),
-            "beacon": proj_uv(2684057.0, 1242086.0, 407.5),
+            "pier": proj_uv(2684071.2, 1242067.1, 410.2),
+            "pax": proj_uv(2684048.6, 1242071.7, 407.2),
+            "beacon": proj_uv(2684064.2, 1242086.7, 409.6),
         },
         "bahnhof_kilchberg": {
             "plat_sw": proj_uv(2683866.6, 1242011.4, 424.6),
@@ -2227,10 +2227,10 @@ def export_animations(mpp_full: float = 0.11) -> Path:
         "seebad_kilchberg": {
             "pool": proj_uv(2684287.7, 1241476.0, 405.7),
             "jetty": [
-                proj_uv(2684303.3, 1241484.0, 406.5),
-                proj_uv(2684334.6, 1241505.7, 406.5),
+                proj_uv(2684300.9, 1241485.0, 406.5),
+                proj_uv(2684343.4, 1241506.4, 406.5),
             ],
-            "beacon": proj_uv(2684337.0, 1241507.1, 407.0),
+            "beacon": proj_uv(2684343.0, 1241507.6, 407.0),
         },
         "sportplatz_hochweid": hoch_vignette,
         "tc_kilchberg": tc_vignettes,

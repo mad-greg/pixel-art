@@ -28,6 +28,7 @@
 
 import { hashString } from '../../sim/rng.js?v=20.0';
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
+import { drawSpringboard } from '../../render/boats.js?v=20.0';
 import { drawWaterRipples } from '../draw.js?v=20.0';
 
 // ── Time Windows (seconds of Europe/Zurich day) ────────────────────────────────
@@ -54,12 +55,7 @@ const SHIMMER_START_SEC = 11 * 3600;                 // 11:00 (39600)
 const SHIMMER_END_SEC = 14 * 3600 + 30 * 60;         // 14:30 (52200)
 
 // ── Verified Kilchberg UV Coordinates ──────────────────────────────────────────
-const SEEBAD_RAFT_CANDIDATES = [
-  [0.4175, 0.7325],
-  [0.4195, 0.7340],
-  [0.4155, 0.7345],
-  [0.4235, 0.7320],
-];
+const SEEBAD_RAFT = [0.41597, 0.7346];               // the bathing raft of the picture; it carries the springboard
 const SEEBAD_BOARD_TIP_DU = 0.0014;
 const SEEBAD_BOARD_TIP_DV = 0.0010;
 const SEEBAD_SPLASH_DU = 0.0024;
@@ -344,72 +340,6 @@ export function evalMicroMagicState(clockSnap, weatherSnap, mode, fallbackTSec =
 }
 
 // ── Pixel-Art Drawing Primitives ───────────────────────────────────────────────
-function drawSeebadRaftAndBoard(ctx, rx, ry, bx, by, s, mode, simSec, boardFlexPx) {
-  const safeS = (Number.isFinite(s) && s > 0) ? s : 1;
-  const p = Math.max(1.0, safeS);
-  const px = (n) => Math.max(1, Math.round(n * p));
-  const ix = Math.round(rx);
-  const iy = Math.round(ry);
-
-  // Gentle water ripples lapping around the floating raft
-  drawWaterRipples(ctx, ix, iy + px(1), safeS, simSec, {
-    count: 2,
-    speed: 0.32,
-    minR: 4.5,
-    maxR: 9.0,
-    isNight: mode === 'night',
-    isSunset: mode === 'sunset',
-    alpha: 0.34,
-  });
-
-  // Raft water shadow
-  ctx.fillStyle = 'rgba(10, 32, 46, 0.36)';
-  ctx.fillRect(ix - px(6), iy + px(2), px(13), px(3));
-
-  // Blue flotation pontoons underneath
-  ctx.fillStyle = shadeHex('#2563eb', 0.9, mode);
-  ctx.fillRect(ix - px(5.5), iy + px(1), px(11), px(1.5));
-
-  // Wooden Badi raft deck planks (sun-bleached Swiss larch)
-  ctx.fillStyle = shadeHex('#92623a', 1.0, mode);
-  ctx.fillRect(ix - px(6), iy - px(2), px(12), px(3.5));
-  ctx.fillStyle = shadeHex('#c49a6c', 1.04, mode);
-  ctx.fillRect(ix - px(5.5), iy - px(2), px(11), px(2.2));
-
-  // Plank seam lines
-  ctx.fillStyle = shadeHex('#784c28', 1.0, mode);
-  ctx.fillRect(ix - px(5.5), iy - px(0.8), px(11), Math.max(1, Math.round(0.45 * p)));
-
-  // Chrome side ladder on SW edge of raft
-  ctx.fillStyle = '#e2e8f0';
-  ctx.fillRect(ix - px(6.5), iy - px(2.5), Math.max(1, Math.round(0.6 * p)), px(4.5));
-  ctx.fillRect(ix - px(5.2), iy - px(2.5), Math.max(1, Math.round(0.6 * p)), px(4.5));
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillRect(ix - px(6.5), iy - px(0.8), px(1.8), Math.max(1, Math.round(0.5 * p)));
-  ctx.fillRect(ix - px(6.5), iy + px(0.6), px(1.8), Math.max(1, Math.round(0.5 * p)));
-
-  // 1m Springboard pedestal & flexing plank extending SE toward (bx, by)
-  const pedX = ix + px(2);
-  const pedY = iy - px(3.5);
-  ctx.fillStyle = shadeHex('#64748b', 1.0, mode);
-  ctx.fillRect(pedX, pedY, px(1.6), px(2.4));
-
-  const tipX = Math.round(bx);
-  const tipY = Math.round(by - 2.6 * p + boardFlexPx);
-  ctx.save();
-  ctx.strokeStyle = shadeHex('#f8fafc', 1.0, mode);
-  ctx.lineWidth = Math.max(1.2, 1.5 * p);
-  ctx.beginPath();
-  ctx.moveTo(pedX, pedY);
-  ctx.lineTo(tipX, tipY);
-  ctx.stroke();
-  ctx.restore();
-
-  // Blue grip pad at springboard tip
-  ctx.fillStyle = '#0284c7';
-  ctx.fillRect(tipX - px(0.8), tipY - px(0.5), px(1.6), px(1.0));
-}
-
 function drawDiverFigure(ctx, x, y, s, suitCol, capCol, tucked) {
   const p = Math.max(0.9, s);
   const ix = Math.round(x);
@@ -779,22 +709,18 @@ export function createMicroMagicPlugin() {
   }
 
   function resolveSeebadRaftUV(depthMgr) {
-    for (let i = 0; i < SEEBAD_RAFT_CANDIDATES.length; i++) {
-      const [ru, rv] = SEEBAD_RAFT_CANDIDATES[i];
-      const su = ru + SEEBAD_SPLASH_DU;
-      const sv = rv + SEEBAD_SPLASH_DV;
-      if (isStrictWater(depthMgr, ru, rv) && isStrictWater(depthMgr, su, sv)) {
-        return {
-          raftU: ru,
-          raftV: rv,
-          boardU: ru + SEEBAD_BOARD_TIP_DU,
-          boardV: rv + SEEBAD_BOARD_TIP_DV,
-          splashU: su,
-          splashV: sv,
-        };
-      }
-    }
-    return null;
+    const [ru, rv] = SEEBAD_RAFT;
+    const su = ru + SEEBAD_SPLASH_DU;
+    const sv = rv + SEEBAD_SPLASH_DV;
+    if (!isStrictWater(depthMgr, su, sv)) return null;
+    return {
+      raftU: ru,
+      raftV: rv,
+      boardU: ru + SEEBAD_BOARD_TIP_DU,
+      boardV: rv + SEEBAD_BOARD_TIP_DV,
+      splashU: su,
+      splashV: sv,
+    };
   }
 
   return {
@@ -894,7 +820,7 @@ export function createMicroMagicPlugin() {
               ],
             });
 
-            // Water layer: raft, board, water shadow, 5-frame splash, return swim
+            // Water layer: springboard, water shadow, 5-frame splash, return swim
             drawables.push({
               layer: 'water',
               sortY: spot.raftV * safeWorldH,
@@ -909,7 +835,7 @@ export function createMicroMagicPlugin() {
                 const boardFlex = (stage === 'bounce')
                   ? Math.sin(prog * Math.PI * 4) * 1.1 * safeS
                   : 0;
-                drawSeebadRaftAndBoard(targetCtx, rx, ry, bx, by, safeS, mode, simSec, boardFlex);
+                drawSpringboard(targetCtx, [rx, ry - 0.3 * safeS], [bx, by], 4 * safeS, mode, boardFlex);
 
                 if (stage === 'dive') {
                   // Water shadow tracking beneath mid-air diver

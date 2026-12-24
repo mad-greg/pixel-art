@@ -203,7 +203,7 @@ def outline_of_model(name: str, cellars: list[np.ndarray]) -> dict | None:
     mask = (ndi.uniform_filter(mask.astype(np.float32), 3) > 0.5).astype(np.uint8)
     model = [shape(g) for g, v in rasterio.features.shapes(mask, mask > 0) if v]
     model = max(model, key=lambda g: g.area)
-    model = shapely.Polygon(model.exterior, [h for h in model.interiors if shapely.Polygon(h).area > 60])
+    model = shapely.Polygon(model.exterior)                           # the model has no holes
     model = shapely.make_valid(shapely.simplify(model, 0.75).buffer(-0.5, join_style="mitre"))
     model = shapely.transform(max(polygons(model), key=lambda g: g.area), lambda p: p * half)
     shapely.prepare(model)

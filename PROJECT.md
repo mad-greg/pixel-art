@@ -11,9 +11,9 @@ always a clean geometric shape. No photo pixels are copied into the picture.
 ## Pipeline
 
 ```
-fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► land_survey ─► build_streets
-                                                                                                                    │
-                       docs/ ◄─ render_tiles publish ◄─ surroundings ◄─ render_tiles finish ◄─ render_tiles paint ◄──┘
+fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► land_survey ─► build_streets ─► piers
+                                                                                                                                   │
+                       docs/ ◄─ render_tiles publish ◄─ surroundings ◄─ render_tiles finish ◄─ render_tiles paint ◄────────────────┘
 ```
 
 | Module | What it does |
@@ -21,6 +21,7 @@ fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─�
 | `road_network.py`, `smooth_ground.py`, `build_streets.py` | Street network from centre lines, its distance fields, kerbs, markings, zebra crossings; terrain levelled under it |
 | `bridges.py`, `cutaway.py` | Bridges and viaducts as swept shapes with parapets, piers and arches; the cut edge of the model |
 | `land_survey.py` | Yards, car parks, garden walls, stairs and pools from the official cadastral survey |
+| `piers.py` | Jetties and landing stages with straight edges |
 | `facade_survey.py` | Straightens the leaning walls of eight aerial surveys into front views and measures their colour |
 | `facade_profiles.py`, `facades.py` | One record per house (colour, storeys, kind, balconies, chimneys, dormers), and the painter that draws it |
 | `roof_survey.py` | Covering and colour of every roof slope, solar panels, roof windows, terraces, planted roofs |
@@ -42,6 +43,13 @@ fade into the distance into one small picture (`docs/assets/surroundings_relief.
 model from the class tiles and measures the colour of the painted lake over its depth, so that the water runs on without a
 seam. `docs/js/render/towns.js` paints the shapes in pieces of 512 px for the current zoom, light and look in a worker, and cuts
 the model's outline out; `surroundings.js` keeps the pieces and lays them over the picture.
+
+## Boats
+
+`docs/js/render/boats.js` holds the paddle steamer, the motor ship, sailing boats, the mahogany runabout, the rowing boat and
+the paddle boards as small solid models in metres. Each is lit by the sun of the pictures, seen by the same camera and painted
+once per heading (64), light and variant; wake, bow wave, smoke, flags, oars and lamps are drawn live. Boats and jetties share
+the scale of the picture, so a ship lies alongside the landing stage. Far away, small boats are drawn up to 2.2 times larger.
 
 ## Picture sets
 

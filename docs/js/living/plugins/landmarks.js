@@ -7,7 +7,7 @@
  *       * Katholische Kirche St. Elisabeth (clock-free white concrete campanile uplight — ZERO clock!)
  *       * Lindt Home of Chocolate (9m golden chocolate fountain + warm chocolate-aroma steam wisps + Schokoladenplatz)
  *       * Lindt & Sprüngli historic factory (rooftop gold glow + modest wall clock)
- *       * Bendlikon ZSG Pier (animated gangplank, swaying festoon lanterns, piling ripples, vitrine)
+ *       * Bendlikon ZSG Pier (swaying festoon lanterns, ripples)
  *       * C.F. Meyer-Haus (Arbeitszimmer study glow, gate/pergola lanterns, courtyard fountain)
  *       * Bahnhof Kilchberg (warm platform lamps & station windows)
  *       * Sanatorium Kilchberg (conservatory glints, Haus A veranda sconces, pergola/greenhouse glows)
@@ -28,7 +28,6 @@
  * 100% deterministic seeded rendering, cached glow sprites, pure vector/pixel geometry.
  */
 
-import { evalWithStationStop } from '../../sim/schedule.js?v=20.0';
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import {
   blitGlow,
@@ -570,61 +569,16 @@ export function createLandmarksPlugin() {
         }
       }
 
-      // ── 5. BENDLIKON ZSG PIER (Gangplank, Festoon Lights, Piling Ripples, Vitrine) ──
+      // ── 5. BENDLIKON ZSG PIER (Festoon Lights, Ripples) ──
       const bpPax = (vig.bendlikon_pier && vig.bendlikon_pier.pax) || [0.58359, 0.57841];
       if (ctx.boxInView(bpPax[0] - 0.006, bpPax[1] - 0.006, bpPax[0] + 0.007, bpPax[1] + 0.009)) {
-        let shipDocked = false;
-        let dwellProg = 0;
-        const vesselSim = ctx.shared && ctx.shared.vesselSim;
-        if (vesselSim && typeof vesselSim.getPierDockState === 'function') {
-          const dockSt = vesselSim.getPierDockState('bendlikon');
-          shipDocked = !!(dockSt && dockSt.docked);
-          dwellProg = (dockSt && Number.isFinite(dockSt.dwellProg)) ? dockSt.dwellProg : 0;
-        } else {
-          for (const sh of ((animData && animData.ships) || [])) {
-            if (sh.kind === 'zsg_steamer') {
-              const st = evalWithStationStop(tSec, sh.length_m, sh.speed_mps, sh.stop_frac, sh.dwell_sec, sh.phase || 0, 5.0, 6.0);
-              if (st.isDwelling) {
-                shipDocked = true;
-                dwellProg = st.dwellProgress;
-              }
-            }
-          }
-        }
-        const bpPier = (vig.bendlikon_pier && vig.bendlikon_pier.pier) || [0.5841, 0.57859];
-        const bpBeacon = (vig.bendlikon_pier && vig.bendlikon_pier.beacon) || [0.587, 0.57838];
+        const bpPier = (vig.bendlikon_pier && vig.bendlikon_pier.pier) || [0.5823, 0.5837];
+        const bpBeacon = (vig.bendlikon_pier && vig.bendlikon_pier.beacon) || [0.5878, 0.5799];
 
         drawables.push({
           layer: 'landmark',
           sortY: bpPier[1] * worldH,
           draw(targetCtx) {
-            if (shipDocked) {
-              const gpExt = dwellProg < 0.15 ? (dwellProg / 0.15) : (dwellProg > 0.85 ? (1.0 - dwellProg) / 0.15 : 1.0);
-              const gpU0 = 0.5846;
-              const gpV0 = 0.5805;
-              const gpU1 = gpU0 + (0.5856 - gpU0) * gpExt;
-              const gpV1 = gpV0 + (0.5844 - gpV0) * gpExt;
-              const x0 = ctx.toX(gpU0);
-              const y0 = ctx.toY(gpV0);
-              const x1 = ctx.toX(gpU1);
-              const y1 = ctx.toY(gpV1);
-              targetCtx.strokeStyle = isNight ? '#5c4228' : '#8c6239';
-              targetCtx.lineWidth = Math.max(2.2, 3.2 * s);
-              targetCtx.lineCap = 'butt';
-              targetCtx.beginPath();
-              targetCtx.moveTo(x0, y0);
-              targetCtx.lineTo(x1, y1);
-              targetCtx.stroke();
-              targetCtx.strokeStyle = isNight ? '#94a3b8' : '#dce2ea';
-              targetCtx.lineWidth = Math.max(0.8, 0.9 * s);
-              for (const hOff of [-1.4 * s, 1.4 * s]) {
-                targetCtx.beginPath();
-                targetCtx.moveTo(x0 + hOff, y0 - 1.5 * s);
-                targetCtx.lineTo(x1 + hOff, y1 - 1.5 * s);
-                targetCtx.stroke();
-              }
-            }
-
             if ((isSunset || isNight) && s >= 0.30) {
               for (let bi = 0; bi < 5; bi++) {
                 const f = bi / 4;
@@ -637,7 +591,7 @@ export function createLandmarksPlugin() {
             if (s >= 0.32) {
               for (let pk = 0; pk < 3; pk++) {
                 const pu = bpPier[0] + 0.0008 + pk * 0.0010;
-                const pv = bpPier[1] + 0.0018 + pk * 0.0004;
+                const pv = bpPier[1] + 0.0058 + pk * 0.0004;
                 if (!isWater(pu, pv)) continue;
                 drawWaterRipples(targetCtx, ctx.toX(pu), ctx.toY(pv), s * 0.85, tSec, {
                   count: 2,
@@ -651,11 +605,11 @@ export function createLandmarksPlugin() {
               }
             }
             if (fineAlpha > 0.01 && (isSunset || isNight)) {
-              drawLanternGlow(targetCtx, ctx.toX(0.5836), ctx.toY(0.5789), 4.5 * s, isNight, '255,240,178', '#fffbeb', 0.88 * fineAlpha);
+              drawLanternGlow(targetCtx, ctx.toX(0.58164), ctx.toY(0.58269), 4.5 * s, isNight, '255,240,178', '#fffbeb', 0.88 * fineAlpha);
             }
-            if ((isSunset || isNight) && isWater(bpPier[0] + 0.0016, bpPier[1] + 0.0024)) {
+            if ((isSunset || isNight) && isWater(bpPier[0] + 0.0016, bpPier[1] + 0.0060)) {
               const rx = ctx.toX(bpPier[0] + 0.0016);
-              const ry = ctx.toY(bpPier[1] + 0.0024);
+              const ry = ctx.toY(bpPier[1] + 0.0060);
               const sh = 0.72 + 0.28 * Math.sin(tSec * 2.9);
               targetCtx.fillStyle = `rgba(255, 220, 140, ${((isNight ? 0.28 : 0.16) * sh).toFixed(2)})`;
               targetCtx.fillRect(Math.round(rx - 1.4 * s), Math.round(ry - 1.0 * s), Math.max(2, Math.round(2.8 * s)), Math.max(4, Math.round(6.0 * s)));
