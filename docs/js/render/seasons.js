@@ -130,8 +130,8 @@ export function setName(mode, set) {
 
 // Mean colour of each species as painted by day (measured on the finished tiles)
 const PAINTED = [
-  [82.6, 123.7, 59.5], [55.2, 96.2, 67.2], [110.2, 146.1, 72.8], [98, 133, 82],
-  [63.6, 105.6, 63.9], [99.7, 138.9, 67.9], [105, 59.7, 63.8], [92.3, 135.7, 65.3],
+  [80.4, 121.0, 58.8], [55.6, 96.5, 67.6], [108.0, 143.8, 71.9], [101.9, 131.2, 83.4],
+  [58.7, 95.6, 58.8], [98.7, 137.4, 67.6], [89.1, 48.4, 57.4], [88.7, 131.0, 63.7],
 ];
 
 // Autumn: first day a species turns, days until it is done, and its colours (share of trees up to which each applies)
