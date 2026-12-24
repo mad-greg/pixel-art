@@ -30,6 +30,7 @@ from scipy import ndimage
 
 from . import facades as _facades
 from . import signage as _signage
+from . import town_objects
 from .config import (
     E_MAX,
     E_MIN,
@@ -4658,76 +4659,6 @@ def _render_3d_sports_details(
             pen.box((le_s, ln_s), (0.2079, 0.9781), 0.24, 0.20, z_h - 0.16, z_h, [255.0, 232.0, 148.0] if glows else [226.0, 228.0, 224.0], 238000 + li_s, mat=M_WINDOW_LIT if glows else None)
             pen.box((le_s, ln_s), (0.2079, 0.9781), 0.30, 0.25, z_h, z_h + 0.09, (84, 90, 98), 238000 + li_s)
 
-    # 8. F14c: Reformierte Kirche Cemetery Jura-Stone Perimeter Wall (strictly clipped, skipping road/footpath gates!)
-    for j in range(len(CEMETERY_POLY_LV95) - 1):
-        ce0, cn0 = CEMETERY_POLY_LV95[j]
-        ce1, cn1 = CEMETERY_POLY_LV95[j + 1]
-        seg_l = math.hypot(ce1 - ce0, cn1 - cn0)
-        n_sub = max(1, int(math.ceil(seg_l / 6.0)))
-        for ks in range(n_sub):
-            f0, f1 = ks / n_sub, (ks + 1) / n_sub
-            se0, sn0 = ce0 + (ce1 - ce0) * f0, cn0 + (cn1 - cn0) * f0
-            se1, sn1 = ce0 + (ce1 - ce0) * f1, cn0 + (cn1 - cn0) * f1
-            me, mn = 0.5 * (se0 + se1), 0.5 * (sn0 + sn1)
-            rc_m = int(np.clip((N_MAX - mn) / GRID_RES, 0, GRID_H - 1))
-            cc_m = int(np.clip((me - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            # Skip vehicle/pedestrian entrance gates where road or footpath crosses wall
-            if scene.sem[rc_m, cc_m] in (G_STREET_MAIN, G_STREET_MINOR, G_FOOTPATH) or scene.bldg_roof_mask[rc_m, cc_m]:
-                continue
-            zb_w = 0.5 * (_sample_dem(se0, sn0) + _sample_dem(se1, sn1))
-            _draw_3d_panel(
-                se0, sn0, se1, sn1, zb_w, zb_w + 1.15,
-                col_body=np.array([134.0, 130.0, 122.0], dtype=np.float32),
-                col_top=np.array([168.0, 164.0, 156.0], dtype=np.float32),
-                oid=236000, mesh_only=False,
-            )
-
-    # 9. F14c: Deterministic Swiss Micro-Props (ZVV Bus Shelters, Lakeside Promenade Benches, Pasture Fences & Hay Bales!)
-    # 9a. 5 Verified Sidewalk ZVV Bus Shelters (strictly off road centerlines, glowing ceiling strip at Night!)
-    zvv_shelters = (
-        (2684042.8, 1241842.8, -78.1),  # Bendlikon
-        (2683878.2, 1242113.2, -77.8),  # Bahnhof Kilchberg
-        (2684106.8, 1241506.2,  21.7),  # Lindt & Sprüngli
-        (2684269.2, 1241357.8, -48.5),  # Schooren
-        (2683402.2, 1241316.2, -179.2), # Kirche
-    )
-    for bi_z, (be_z, bn_z, bang_deg) in enumerate(zvv_shelters):
-        if not _prop_ok(be_z, bn_z, inset=2.0, allow_sidewalk=True):
-            continue
-        bz_z = _sample_dem(be_z, bn_z)
-        rad_z = math.radians(bang_deg)
-        ux_z, uy_z = math.cos(rad_z), math.sin(rad_z)
-        vx_z, vy_z = -uy_z, ux_z
-        oid_z = 237000 + bi_z
-        # Anthracite steel posts + glazed back panel + cantilevered flat roof + interior bench
-        e_l, n_l = be_z - 1.65 * ux_z, bn_z - 1.65 * uy_z
-        e_r, n_r = be_z + 1.65 * ux_z, bn_z + 1.65 * uy_z
-        _draw_3d_panel(e_l, n_l, e_r, n_r, bz_z + 0.15, bz_z + 2.25, np.array([118.0, 148.0, 168.0], dtype=np.float32), oid=oid_z, mesh_only=True)
-        _draw_3d_seg(e_l, n_l, bz_z, e_l, n_l, bz_z + 2.35, [52.0, 56.0, 64.0], oid=oid_z, thick=True)
-        _draw_3d_seg(e_r, n_r, bz_z, e_r, n_r, bz_z + 2.35, [52.0, 56.0, 64.0], oid=oid_z, thick=True)
-        # Cantilevered solid roof deck quad (zero slatted-bar gaps!)
-        zvv_roof_pts = [
-            (e_l - 0.35 * vx_z, n_l - 0.35 * vy_z, bz_z + 2.36),
-            (e_r - 0.35 * vx_z, n_r - 0.35 * vy_z, bz_z + 2.36),
-            (e_r + 0.85 * vx_z, n_r + 0.85 * vy_z, bz_z + 2.36),
-            (e_l + 0.85 * vx_z, n_l + 0.85 * vy_z, bz_z + 2.36),
-        ]
-        _fill_3d_poly(
-            camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-            zvv_roof_pts, [66.0, 72.0, 80.0], oid_z, mat_id=M_BRIDGE, norm=(0.0, 0.0, 1.0),
-            rib_col=[162.0, 168.0, 174.0], edge_frame_w=0.14,
-        )
-        # Warm interior timber bench
-        _draw_3d_seg(e_l + 0.35 * vx_z + 0.3 * ux_z, n_l + 0.35 * vy_z + 0.3 * uy_z, bz_z + 0.50, e_r + 0.35 * vx_z - 0.3 * ux_z, n_r + 0.35 * vy_z - 0.3 * uy_z, bz_z + 0.50, [146.0, 104.0, 68.0], oid=oid_z, thick=True)
-        # Iconic ZVV blue/white bus-stop pole sign
-        pe_z, pn_z = e_r + 0.45 * ux_z + 0.35 * vx_z, n_r + 0.45 * uy_z + 0.35 * vy_z
-        _draw_3d_seg(pe_z, pn_z, bz_z, pe_z, pn_z, bz_z + 2.15, [132.0, 138.0, 146.0], oid=oid_z)
-        _draw_3d_seg(pe_z, pn_z, bz_z + 2.15, pe_z, pn_z, bz_z + 2.55, [26.0, 94.0, 174.0], oid=oid_z, thick=True)
-        _draw_3d_seg(pe_z, pn_z, bz_z + 2.55, pe_z, pn_z, bz_z + 2.75, [240.0, 242.0, 244.0], oid=oid_z, thick=True)
-        # Night glowing ceiling strip
-        if is_night:
-            _draw_3d_seg(e_l + 0.35 * vx_z + 0.25 * ux_z, n_l + 0.35 * vy_z + 0.25 * uy_z, bz_z + 2.18, e_r + 0.35 * vx_z - 0.25 * ux_z, n_r + 0.35 * vy_z - 0.25 * uy_z, bz_z + 2.18, [255.0, 224.0, 152.0], mat_c=M_WINDOW_LIT, oid=oid_z, thick=True)
-
     # 9b. 20 Lakeside Promenade Wooden Benches facing ESE toward Lake Zurich (incl. Morfanlage)
     prom_benches = (
         (2684017.2, 1242062.8), (2684024.8, 1242058.8), (2684040.8, 1242048.2),
@@ -4742,31 +4673,7 @@ def _render_3d_sports_details(
         if _prop_ok(be_b, bn_b, inset=2.0) and pen.seen(be_b, bn_b, 407.0, 3.0):
             pen.bench(be_b, bn_b, _sample_dem(be_b, bn_b), scene.towards_lake(be_b, bn_b), 237200 + bi_b)
 
-    # 9c. Upper Meadow Swiss Wooden Pasture Fences & Golden Round Hay Bales (02_kirche, 06_sanatorium, 10_stockengut)
-    pasture_fences = (
-        (2683512.0, 1241180.0, 2683584.0, 1241215.0),
-        (2683512.0, 1241180.0, 2683508.0, 1241248.0),
-        (2683372.0, 1242395.0, 2683432.0, 1242388.0),
-        (2683175.0, 1242050.0, 2683225.0, 1242095.0),
-        (2683225.0, 1242095.0, 2683285.0, 1242075.0),
-        (2683165.0, 1241980.0, 2683180.0, 1242045.0),
-    )
-    for fi_p, (fe0, fn0, fe1, fn1) in enumerate(pasture_fences):
-        flen = math.hypot(fe1 - fe0, fn1 - fn0)
-        n_posts = max(2, int(round(flen / 3.2)))
-        oid_f = 237400 + fi_p
-        for kp in range(n_posts):
-            t0 = kp / n_posts
-            t1 = (kp + 1) / n_posts
-            pe0, pn0 = fe0 + (fe1 - fe0) * t0, fn0 + (fn1 - fn0) * t0
-            pe1, pn1 = fe0 + (fe1 - fe0) * t1, fn0 + (fn1 - fn0) * t1
-            if not (_prop_ok(pe0, pn0, inset=2.0) and _prop_ok(pe1, pn1, inset=2.0)):
-                continue
-            z0_p, z1_p = _sample_dem(pe0, pn0), _sample_dem(pe1, pn1)
-            _draw_3d_seg(pe0, pn0, z0_p, pe0, pn0, z0_p + 1.15, [112.0, 86.0, 62.0], oid=oid_f, thick=True)
-            _draw_3d_seg(pe0, pn0, z0_p + 0.55, pe1, pn1, z1_p + 0.55, [132.0, 104.0, 76.0], oid=oid_f)
-            _draw_3d_seg(pe0, pn0, z0_p + 1.05, pe1, pn1, z1_p + 1.05, [138.0, 110.0, 80.0], oid=oid_f)
-
+    # 9c. Hay bales on the upper meadows
     hay_bales = (
         (2683535.0, 1241240.0), (2683546.0, 1241226.0), (2683558.0, 1241248.0),
         (2683524.0, 1241205.0), (2683572.0, 1241195.0),
@@ -4780,243 +4687,20 @@ def _render_3d_sports_details(
         if pen.seen(he_b, hn_b, hz_b, 3.0):
             pen.bale(he_b, hn_b, hz_b, 0.7 + 0.9 * hi_b, oid_h)
 
-    # 9d. v9.0 Museum-Grade Village, Civic & Estate 3D Props (all strictly _prop_ok(..., inset=2.0)!)
-    # 1. Lindt Forecourt: granite bollards (oid=244910), boxwood planters (237700..237703), golden entrance totem (244911)
-    for kb in range(6):
-        tb = kb / 5.0
-        be_l = 2684136.0 + 6.0 * tb
-        bn_l = 1241404.0 + 20.0 * tb
-        if _prop_ok(be_l, bn_l, inset=2.0, allow_sidewalk=True):
-            zl = _sample_dem(be_l, bn_l)
-            _draw_3d_seg(be_l, bn_l, zl, be_l, bn_l, zl + 0.85, [154.0, 152.0, 146.0], oid=244910)
-            _draw_3d_seg(be_l, bn_l, zl + 0.85, be_l, bn_l, zl + 0.98, [214.0, 212.0, 206.0], oid=244910)
-    for pi_l, (pe_l, pn_l) in enumerate(((2684131.0, 1241407.0), (2684133.0, 1241417.0), (2684126.0, 1241402.0), (2684130.0, 1241424.0))):
-        if _prop_ok(pe_l, pn_l, inset=2.0, allow_sidewalk=True):
-            zp_l = _sample_dem(pe_l, pn_l)
-            _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, pe_l, pn_l, zp_l, zp_l + 0.65, 0.45, (186.0, 178.0, 164.0), 237700 + pi_l, M_BRIDGE)
-            _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, pe_l, pn_l, zp_l + 0.65, zp_l + 1.25, 0.40, (46.0, 98.0, 48.0), 237700 + pi_l, M_BRIDGE)
-    if _prop_ok(2684139.0, 1241413.5, inset=2.0, allow_sidewalk=True):
-        zt_l = _sample_dem(2684139.0, 1241413.5)
-        _draw_3d_seg(2684139.0, 1241413.5, zt_l, 2684139.0, 1241413.5, zt_l + 3.2, [54.0, 46.0, 42.0], oid=244911, thick=True)
-        _draw_3d_seg(2684139.0, 1241413.5, zt_l + 2.0, 2684139.0, 1241413.5, zt_l + 2.9, [236.0, 192.0, 68.0], mat_c=M_WINDOW_LIT if is_night else M_BRIDGE, oid=244911, thick=True)
-    # M3.5 Enea-landscaped Schokoladenplatz Jura-stone benches & NE café parasols
-    for bni_l, (bne_l, bnn_l) in enumerate(((2684134.5, 1241404.0), (2684137.0, 1241419.5), (2684129.0, 1241428.0))):
-        if _prop_ok(bne_l, bnn_l, inset=2.0, allow_sidewalk=True):
-            zbn_l = _sample_dem(bne_l, bnn_l)
-            if pen.seen(bne_l, bnn_l, zbn_l, 3.0):
-                pen.box((bne_l, bnn_l), (0.95, 0.31), 0.95, 0.24, zbn_l, zbn_l + 0.45, (196, 190, 178), 237705 + bni_l)
+    # 10. The parasols of the café in front of the chocolate museum
     if not is_night:
-        for upe_l, upn_l in ((2684124.5, 1241427.0), (2684127.5, 1241430.5)):
-            if _prop_ok(upe_l, upn_l, inset=2.0, allow_sidewalk=True):
-                zup_l = _sample_dem(upe_l, upn_l)
-                if pen.seen(upe_l, upn_l, zup_l, 4.0):
-                    pen.table(upe_l + 0.4, upn_l - 0.3, zup_l, (206, 204, 196), 237708)
-                    pen.parasol(upe_l, upn_l, zup_l, 1.4, (238, 232, 218), (226, 218, 202), 237708, h=2.2)
+        for pe, pn in ((2684129.6, 1241407.8), (2684133.1, 1241408.0), (2684140.3, 1241407.8), (2684137.8, 1241405.7), (2684133.5, 1241405.2)):
+            z_p = _sample_dem(pe, pn)
+            if pen.seen(pe, pn, z_p, 5.0):
+                pen.table(pe + 0.5, pn - 0.4, z_p, (206, 204, 196), 237708)
+                pen.parasol(pe, pn, z_p, 1.6, (240, 236, 226), (230, 225, 214), 237708, h=2.3)
 
-    # 2. Reformierte Kirche & Cemetery: stone gate pillars, cypress spires, 3D Dorfbrunnen, Thomas Mann/C.F. Meyer memorial
-    for gi_c, (ge_c, gn_c) in enumerate(((2683438.0, 1241305.0), (2683442.0, 1241306.0), (2683463.0, 1241276.0), (2683464.0, 1241272.0))):
-        if _prop_ok(ge_c, gn_c, inset=2.0, allow_sidewalk=True):
-            zg_c = _sample_dem(ge_c, gn_c)
-            _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, ge_c, gn_c, zg_c, zg_c + 1.65, 0.35, (186.0, 178.0, 164.0), 237720 + gi_c, M_BRIDGE)
-            _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, ge_c, gn_c, zg_c + 1.65, zg_c + 1.88, 0.40, (214.0, 208.0, 196.0), 237720 + gi_c, M_BRIDGE)
-    if _prop_ok(2683436.0, 1241298.0, inset=2.0, allow_sidewalk=True):
-        zdb = _sample_dem(2683436.0, 1241298.0)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb, zdb + 0.85, 0.95, (178.0, 172.0, 162.0), 237730, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb + 0.72, zdb + 0.88, 0.72, (52.0, 88.0, 98.0), 237730, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb + 0.85, zdb + 2.15, 0.22, (194.0, 188.0, 176.0), 237730, M_BRIDGE)
-    if _prop_ok(2683434.0, 1241222.0, inset=2.0):
-        zmm = _sample_dem(2683434.0, 1241222.0)
-        # C.F. Meyer tall dark-granite obelisk beside south church wall
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683434.0, 1241222.0, zmm, zmm + 1.65, 0.34, (56.0, 58.0, 62.0), 237731, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683434.0, 1241222.0, zmm + 1.65, zmm + 2.05, 0.22, (74.0, 76.0, 82.0), 237731, M_BRIDGE)
-        _draw_3d_seg(2683434.34, 1241222.0, zmm + 0.65, 2683434.34, 1241222.0, zmm + 1.15, [196.0, 192.0, 182.0], oid=237731)
-    if _prop_ok(2683428.0, 1241236.0, inset=2.0):
-        ztm = _sample_dem(2683428.0, 1241236.0)
-        # M3.5 Distinct Thomas Mann family grave: light-granite ledger slab + dark upright headstone + boxwood border
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683428.0, 1241236.0, ztm, ztm + 0.32, 0.85, (212.0, 208.0, 200.0), 237732, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683427.3, 1241236.0, ztm + 0.25, ztm + 1.15, 0.28, (64.0, 66.0, 72.0), 237732, M_BRIDGE)
-        _draw_3d_seg(2683427.1, 1241235.0, ztm + 0.22, 2683428.9, 1241235.0, ztm + 0.22, [44.0, 88.0, 48.0], oid=237732, thick=True)
+    # 11. Open shelters and fountains of the official survey
+    def _at(grid, e, n):
+        r_o, c_o = int((N_MAX - n) / GRID_RES), int((e - E_MIN) / GRID_RES)
+        return 0 <= r_o < GRID_H and 0 <= c_o < GRID_W and bool(grid[r_o, c_o])
 
-    # 3. Navillepark terraced stone wall & fountain + Sanatorium Park balustrade, pergola & benches
-    if _prop_ok(2684242.0, 1241428.0, inset=2.0):
-        znf = _sample_dem(2684242.0, 1241428.0)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2684242.0, 1241428.0, znf, znf + 0.72, 0.85, (186.0, 180.0, 168.0), 237741, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2684242.0, 1241428.0, znf + 0.62, znf + 0.76, 0.62, (52.0, 88.0, 98.0), 237741, M_BRIDGE)
-    if _prop_ok(2683546.0, 1242455.0, inset=2.0) and _prop_ok(2683552.0, 1242486.0, inset=2.0):
-        zsn = 0.5 * (_sample_dem(2683546.0, 1242455.0) + _sample_dem(2683552.0, 1242486.0))
-        _draw_3d_panel(2683546.0, 1242455.0, 2683552.0, 1242486.0, zsn, zsn + 1.05, np.array([186.0, 180.0, 168.0], dtype=np.float32), np.array([224.0, 220.0, 210.0], dtype=np.float32), oid=237746)
-    if _prop_ok(2683514.0, 1242442.0, inset=2.0):
-        zpg = _sample_dem(2683514.0, 1242442.0)
-        for de_p, dn_p in ((-1.8, -1.2), (1.8, -1.2), (-1.8, 1.2), (1.8, 1.2)):
-            _draw_3d_seg(2683514.0 + de_p, 1242442.0 + dn_p, zpg, 2683514.0 + de_p, 1242442.0 + dn_p, zpg + 2.6, [118.0, 84.0, 56.0], oid=237747, thick=True)
-        for dn_b in (-1.2, -0.4, 0.4, 1.2):
-            _draw_3d_seg(2683514.0 - 1.9, 1242442.0 + dn_b, zpg + 2.6, 2683514.0 + 1.9, 1242442.0 + dn_b, zpg + 2.6, [132.0, 96.0, 64.0], oid=237747)
-    for sb_i, (sbe, sbn) in enumerate(((2683518.0, 1242458.0), (2683490.0, 1242432.0), (2683505.0, 1242402.0), (2683476.0, 1242462.0))):
-        if _prop_ok(sbe, sbn, inset=2.0):
-            zsb = _sample_dem(sbe, sbn)
-            if pen.seen(sbe, sbn, zsb, 3.0):
-                pen.bench(sbe, sbn, zsb, scene.towards_lake(sbe, sbn), 237748 + sb_i)
-    # M3.5 Sanatorium Portier-Loge entrance gate pillars + signboard (oid=244957 excluded) & historic Sodbrunnen wellhead
-    for ple_s, pln_s in ((2683556.5, 1242456.0), (2683559.5, 1242460.0)):
-        if _prop_ok(ple_s, pln_s, inset=2.0, allow_sidewalk=True):
-            zpl_s = _sample_dem(ple_s, pln_s)
-            _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, ple_s, pln_s, zpl_s, zpl_s + 1.9, 0.35, (206.0, 200.0, 188.0), 237752, M_BRIDGE)
-    if _prop_ok(2683558.0, 1242458.0, inset=2.0, allow_sidewalk=True):
-        zps_s = _sample_dem(2683558.0, 1242458.0)
-        _draw_3d_seg(2683557.2, 1242457.0, zps_s + 1.45, 2683558.8, 1242459.0, zps_s + 1.45, [34.0, 74.0, 52.0], oid=244957, thick=True)
-        _draw_3d_seg(2683557.4, 1242457.3, zps_s + 1.52, 2683558.6, 1242458.7, zps_s + 1.52, [236.0, 198.0, 88.0], oid=244957)
-    if _prop_ok(2683486.0, 1242402.0, inset=2.0):
-        zsd_s = _sample_dem(2683486.0, 1242402.0)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683486.0, 1242402.0, zsd_s, zsd_s + 0.95, 0.72, (178.0, 172.0, 160.0), 237753, M_BRIDGE)
-        _draw_3d_seg(2683485.4, 1242402.0, zsd_s + 0.95, 2683485.4, 1242402.0, zsd_s + 2.15, [52.0, 56.0, 62.0], oid=244957)
-        _draw_3d_seg(2683486.6, 1242402.0, zsd_s + 0.95, 2683486.6, 1242402.0, zsd_s + 2.15, [52.0, 56.0, 62.0], oid=244957)
-        _draw_3d_seg(2683485.4, 1242402.0, zsd_s + 2.15, 2683486.6, 1242402.0, zsd_s + 2.15, [52.0, 56.0, 62.0], oid=244957)
-    # M3.5 St. Elisabeth SE forecourt terraced white concrete steps
-    if _prop_ok(2683520.0, 1241625.0, inset=2.0, allow_sidewalk=True):
-        zse_f = _sample_dem(2683520.0, 1241625.0)
-        for st_e in range(3):
-            _draw_3d_seg(2683518.5 + st_e * 0.5, 1241622.5, zse_f + 0.22 * (3 - st_e), 2683520.5 + st_e * 0.5, 1241627.5, zse_f + 0.22 * (3 - st_e), [224.0, 222.0, 216.0], oid=237756, thick=True)
-
-    # 4. C.F. Meyer-Haus (Alte Landstrasse 170): rustic dark-grey fieldstone garden retaining wall, wrought-iron gate, pergola & fountain
-    if _prop_ok(2683724.0, 1241428.0, inset=2.0) and _prop_ok(2683730.0, 1241454.0, inset=2.0):
-        zcm1 = _sample_dem(2683726.0, 1241434.0)
-        zcm2 = _sample_dem(2683728.5, 1241448.0)
-        _draw_3d_panel(2683724.0, 1241428.0, 2683726.8, 1241439.5, zcm1, zcm1 + 1.25, np.array([128.0, 124.0, 116.0], dtype=np.float32), np.array([176.0, 172.0, 162.0], dtype=np.float32), oid=237760)
-        _draw_3d_panel(2683727.4, 1241442.2, 2683730.0, 1241454.0, zcm2, zcm2 + 1.25, np.array([128.0, 124.0, 116.0], dtype=np.float32), np.array([176.0, 172.0, 162.0], dtype=np.float32), oid=237760)
-        for gp_e, gp_n in ((2683726.8, 1241439.5), (2683727.4, 1241442.2)):
-            zgp = _sample_dem(gp_e, gp_n)
-            _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, gp_e, gp_n, zgp, zgp + 1.75, 0.30, (156.0, 152.0, 144.0), 237761, M_BRIDGE)
-        _draw_3d_seg(2683726.8, 1241439.5, zcm1 + 1.35, 2683727.4, 1241442.2, zcm2 + 1.35, [44.0, 48.0, 54.0], oid=237762)
-        _draw_3d_seg(2683726.8, 1241439.5, zcm1 + 0.65, 2683727.4, 1241442.2, zcm2 + 0.65, [44.0, 48.0, 54.0], oid=237762)
-    if _prop_ok(2683702.0, 1241426.0, inset=2.0):
-        zcp = _sample_dem(2683702.0, 1241426.0)
-        for de_p, dn_p in ((-1.6, -1.1), (1.6, -1.1), (-1.6, 1.1), (1.6, 1.1)):
-            _draw_3d_seg(2683702.0 + de_p, 1241426.0 + dn_p, zcp, 2683702.0 + de_p, 1241426.0 + dn_p, zcp + 2.5, [112.0, 80.0, 54.0], oid=237763)
-        for dn_b in (-1.0, 0.0, 1.0):
-            _draw_3d_seg(2683700.3, 1241426.0 + dn_b, zcp + 2.55, 2683703.7, 1241426.0 + dn_b, zcp + 2.55, [54.0, 108.0, 52.0], oid=237763, thick=True)
-    if _prop_ok(2683720.0, 1241434.0, inset=2.0):
-        zcf = _sample_dem(2683720.0, 1241434.0)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683720.0, 1241434.0, zcf, zcf + 0.72, 0.78, (186.0, 180.0, 168.0), 237764, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683720.0, 1241434.0, zcf + 0.62, zcf + 0.76, 0.54, (52.0, 88.0, 98.0), 237764, M_BRIDGE)
-        # M3.5 Auf Brunnen carved stone spring spout column
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683719.6, 1241434.0, zcf + 0.72, zcf + 1.55, 0.18, (204.0, 198.0, 186.0), 237764, M_BRIDGE)
-
-    # 5. Gemeindehaus Forecourt: formal limestone steps + dual 3D flagpoles (oid=244900, 244901 EXCLUDED from occ_m!)
-    if _prop_ok(2683642.0, 1242099.0, inset=2.0, allow_sidewalk=True):
-        zgs = _sample_dem(2683642.0, 1242099.0)
-        for step_k in range(3):
-            off_s = step_k * 0.55
-            _draw_3d_seg(2683640.0 + off_s, 1242094.0, zgs + 0.25 * (3 - step_k), 2683644.0 + off_s, 1242104.0, zgs + 0.25 * (3 - step_k), [194.0, 188.0, 176.0], oid=237780, thick=True)
-    for fp_i, (fpe, fpn, is_swiss) in enumerate(((2683646.0, 1242086.0, True), (2683648.5, 1242091.0, False))):
-        if _prop_ok(fpe, fpn, inset=2.0, allow_sidewalk=True):
-            zfp = _sample_dem(fpe, fpn)
-            oid_fp = 244900 + fp_i
-            _draw_3d_seg(fpe, fpn, zfp, fpe, fpn, zfp + 7.5, [218.0, 222.0, 226.0], oid=oid_fp)
-            if is_swiss:
-                _draw_3d_seg(fpe, fpn, zfp + 6.7, fpe + 1.25, fpn + 0.4, zfp + 6.9, [218.0, 38.0, 38.0], oid=oid_fp, thick=True)
-                _draw_3d_seg(fpe + 0.45, fpn + 0.14, zfp + 6.8, fpe + 0.78, fpn + 0.24, zfp + 6.84, [246.0, 246.0, 242.0], oid=oid_fp)
-            else:
-                # M3.5 Authentic Kilchberg Wappen flag: azure #1a5fb4 + 4-petal white flower + gold center
-                _draw_3d_seg(fpe, fpn, zfp + 6.75, fpe + 1.25, fpn + 0.4, zfp + 6.95, [26.0, 95.0, 180.0], oid=oid_fp, thick=True)
-                _draw_3d_seg(fpe + 0.40, fpn + 0.13, zfp + 6.84, fpe + 0.85, fpn + 0.27, zfp + 6.88, [244.0, 246.0, 248.0], oid=oid_fp)
-                _draw_3d_seg(fpe + 0.58, fpn + 0.18, zfp + 6.85, fpe + 0.66, fpn + 0.21, zfp + 6.87, [242.0, 196.0, 48.0], oid=oid_fp)
-
-    # 6. Stockengut: stone courtyard wall, Hofladen farm stand + crates & horned Swiss Grauvieh cattle
-    if _prop_ok(2683226.0, 1242016.0, inset=2.0) and _prop_ok(2683254.0, 1242018.0, inset=2.0):
-        zsw = 0.5 * (_sample_dem(2683226.0, 1242016.0) + _sample_dem(2683254.0, 1242018.0))
-        _draw_3d_panel(2683226.0, 1242016.0, 2683254.0, 1242018.0, zsw, zsw + 1.15, np.array([170.0, 164.0, 152.0], dtype=np.float32), np.array([208.0, 202.0, 190.0], dtype=np.float32), oid=237790)
-    if _prop_ok(2683222.0, 1242024.0, inset=2.0):
-        zhl = _sample_dem(2683222.0, 1242024.0)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683222.0, 1242024.0, zhl, zhl + 1.25, 0.95, (146.0, 102.0, 66.0), 237791, M_BRIDGE)
-        _draw_3d_seg(2683221.0, 1242023.0, zhl + 2.25, 2683223.2, 1242025.0, zhl + 2.25, [82.0, 60.0, 44.0], oid=237792, thick=True)
-        _draw_3d_seg(2683221.3, 1242023.3, zhl + 2.32, 2683222.9, 1242024.7, zhl + 2.32, [114.0, 84.0, 58.0], oid=237792)
-        # Wooden Hofladen produce crates with apples
-        for cr_e, cr_n, cr_top in ((2683223.8, 1242023.2, (198.0, 54.0, 46.0)), (2683224.5, 1242024.1, (92.0, 146.0, 62.0))):
-            if _prop_ok(cr_e, cr_n, inset=2.0):
-                zcr_s = _sample_dem(cr_e, cr_n)
-                _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, cr_e, cr_n, zcr_s, zcr_s + 0.45, 0.34, (156.0, 114.0, 68.0), 237793, M_BRIDGE)
-                _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, cr_e, cr_n, zcr_s + 0.45, zcr_s + 0.58, 0.28, cr_top, 237793, M_BRIDGE)
-    # M3.5 Grazing horned Swiss Grauvieh cattle (silvery-grey/taupe) on open upland meadow NW of Stockengut
-    if not is_night:
-        for gv_e, gv_n in ((2683162.0, 1242094.0), (2683154.0, 1242102.0), (2683170.0, 1242106.0), (2683148.0, 1242092.0)):
-            if _prop_ok(gv_e, gv_n, inset=2.0):
-                zgv = _sample_dem(gv_e, gv_n)
-                _draw_3d_seg(gv_e - 0.65, gv_n - 0.15, zgv + 0.85, gv_e + 0.65, gv_n + 0.15, zgv + 0.85, [155.0, 150.0, 142.0], oid=237794, thick=True)
-                _draw_3d_seg(gv_e - 0.5, gv_n - 0.12, zgv, gv_e - 0.5, gv_n - 0.12, zgv + 0.72, [110.0, 105.0, 98.0], oid=237794)
-                _draw_3d_seg(gv_e + 0.5, gv_n + 0.12, zgv, gv_e + 0.5, gv_n + 0.12, zgv + 0.72, [110.0, 105.0, 98.0], oid=237794)
-                _draw_3d_seg(gv_e + 0.65, gv_n + 0.15, zgv + 1.05, gv_e + 0.85, gv_n + 0.25, zgv + 1.20, [224.0, 220.0, 210.0], oid=237794)
-
-    # 7. v11 Broelberggut south-garden round fountain, KGS-13500465 6-column colonnade pergola & walled-garden boxwoods
-    if _prop_ok(2683770.0, 1241223.0, inset=1.5):
-        zbf = _sample_dem(2683770.0, 1241223.0)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683770.0, 1241223.0, zbf, zbf + 0.45, 1.35, (192.0, 188.0, 178.0), 237800, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683770.0, 1241223.0, zbf + 0.36, zbf + 0.48, 1.05, (52.0, 88.0, 98.0), 237800, M_BRIDGE)
-    if _prop_ok(2683775.5, 1241196.6, inset=1.5):
-        zbp = _sample_dem(2683775.5, 1241196.6)
-        _draw_3d_panel(2683773.2, 1241193.8, 2683777.8, 1241199.4, zbp, zbp + 1.20, np.array([168.0, 162.0, 150.0], dtype=np.float32), np.array([186.0, 182.0, 172.0], dtype=np.float32), oid=237802)
-        for de_c in (-1.4, 0.0, 1.4):
-            for dn_c in (-1.6, 1.6):
-                _draw_3d_seg(2683775.5 + de_c, 1241196.6 + dn_c, zbp + 1.20, 2683775.5 + de_c, 1241196.6 + dn_c, zbp + 4.00, [162.0, 160.0, 152.0], oid=244960, thick=True)
-        for dn_b in (-1.6, 0.0, 1.6):
-            _draw_3d_seg(2683773.8, 1241196.6 + dn_b, zbp + 4.05, 2683777.2, 1241196.6 + dn_b, zbp + 4.05, [92.0, 108.0, 86.0], oid=244960, thick=True)
-    for bhe, bhn in ((2683731.0, 1241251.0), (2683736.0, 1241248.0)):
-        if _prop_ok(bhe, bhn, inset=2.0):
-            zbh = _sample_dem(bhe, bhn)
-            _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, bhe, bhn, zbh, zbh + 0.65, 1.05, (46.0, 86.0, 48.0), 237801, M_BRIDGE)
-
-    # 8. v11 Hallenbad Kilchberg outdoor cold-plunge pool (Hochweidstr. 10 wellness terrace) & Sportanlage Hochweid floodlight masts
-    if _prop_ok(2683226.0, 1241556.0, inset=2.0):
-        zhp = _sample_dem(2683226.0, 1241556.0)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683226.0, 1241556.0, zhp, zhp + 0.45, 1.75, (194.0, 196.0, 194.0), 237805, M_BRIDGE)
-        _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683226.0, 1241556.0, zhp + 0.36, zhp + 0.48, 1.42, (76.0, 168.0, 182.0), 237805, M_WINDOW_LIT if (is_night or preset_key == "sunset") else M_BRIDGE)
-    for fl_i, (fle, fln) in enumerate(((2683138.0, 1241482.0), (2683194.0, 1241492.0), (2683148.0, 1241428.0), (2683204.0, 1241438.0))):
-        if _prop_ok(fle, fln, inset=2.0):
-            zfl = _sample_dem(fle, fln)
-            oid_fl = 244940 + fl_i
-            _draw_3d_seg(fle, fln, zfl, fle, fln, zfl + 14.0, [74.0, 80.0, 88.0], oid=oid_fl)
-            _draw_3d_seg(fle - 0.85, fln, zfl + 14.0, fle + 0.85, fln, zfl + 14.0, [252.0, 246.0, 218.0], mat_c=M_WINDOW_LIT if (is_night or preset_key == "sunset") else M_BRIDGE, oid=oid_fl, thick=True)
-
-    # 9. v11 TC Kilchberg court-side emerald-green parasols & 2 all-weather LED court floodlights (oid=244946..244948 excluded!)
-    if not is_night:
-        for tpi, (tpe, tpn, tp_c) in enumerate(((2683398.0, 1240907.0, [30.0, 140.0, 76.0]), (2683384.0, 1240904.0, [34.0, 148.0, 82.0]))):
-            if _prop_ok(tpe, tpn, inset=2.0):
-                ztp = _sample_dem(tpe, tpn)
-                _draw_3d_seg(tpe, tpn, ztp, tpe, tpn, ztp + 2.1, [88.0, 76.0, 62.0], oid=244946)
-                _draw_3d_seg(tpe - 1.1, tpn, ztp + 2.15, tpe + 1.1, tpn, ztp + 2.15, tp_c, oid=237808, thick=True)
-                _draw_3d_seg(tpe, tpn - 1.1, ztp + 2.15, tpe, tpn + 1.1, ztp + 2.15, tp_c, oid=237808, thick=True)
-    for tfl_i, (tfle, tfln) in enumerate(((2683404.0, 1240864.0), (2683424.0, 1240868.0))):
-        if _prop_ok(tfle, tfln, inset=2.0):
-            ztfl = _sample_dem(tfle, tfln)
-            oid_tfl = 244947 + tfl_i
-            _draw_3d_seg(tfle, tfln, ztfl, tfle, tfln, ztfl + 8.5, [76.0, 82.0, 90.0], oid=oid_tfl)
-            _draw_3d_seg(tfle - 0.55, tfln, ztfl + 8.5, tfle + 0.55, tfln, ztfl + 8.5, [252.0, 248.0, 226.0], mat_c=M_WINDOW_LIT if (is_night or preset_key == "sunset") else M_BRIDGE, oid=oid_tfl, thick=True)
-
-    # 10. v19.0 Swiss Anthracite-Steel Pedestrian Plaza Bollards (oid=244850..244865 excluded from occ_m & building outlines!)
-    _bollard_coords = (
-        (2683631.2, 1242110.2), (2683632.2, 1242104.8),  # Gemeindehaus Alte Landstrasse forecourt edge
-        (2683404.8, 1241317.2), (2683406.5, 1241313.5),  # Reformierte Kirche Dorfplatz cobble threshold
-        (2684137.8, 1241424.8), (2684140.8, 1241419.2),  # Lindt Schokoladenplatz pedestrian border
-    )
-    for bl_i, (ble, bln) in enumerate(_bollard_coords):
-        if _prop_ok(ble, bln, inset=1.5):
-            r_bl = int(np.clip((N_MAX - bln) / GRID_RES, 0, GRID_H - 1))
-            c_bl = int(np.clip((ble - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            if (
-                (float(scene.road_dist[r_bl, c_bl]) - float(scene.road_hw[r_bl, c_bl])) >= 0.30
-                and not scene.bldg_roof_mask[r_bl, c_bl]
-                and not scene.hedge_mask[r_bl, c_bl]
-                and not scene.lake_mask[r_bl, c_bl]
-            ):
-                zbl = _sample_dem(ble, bln)
-                oid_bl = 244850 + bl_i
-                _draw_3d_box_column(
-                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    ble, bln, zbl, zbl + 0.66, 0.11, (52.0, 58.0, 68.0), oid_bl, M_BRIDGE,
-                )
-                _draw_3d_box_column(
-                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    ble, bln, zbl + 0.66, zbl + 0.78, 0.11, (226.0, 230.0, 236.0), oid_bl, M_BRIDGE,
-                )
+    town_objects.draw(pen, _sample_dem, lambda e, n: _at(scene.bldg_roof_mask, e, n), lambda e, n: _at(amask, e, n) and _at(scene.diorama_mask, e, n))
 
     scene.prop_shadows = pen.casters
 
@@ -5155,12 +4839,20 @@ def _render_3d_harbor_and_boats(
         for tbe, tbn in ((2684153.0, 1241898.3), (2684154.6, 1241898.8)):
             _draw_harbor_seg(tbe, tbn, 406.9, tbe, tbn, 408.65, [196.0, 202.0, 208.0], oid=255211)
             _draw_harbor_seg(tbe - 0.5, tbn, 407.45, tbe + 0.5, tbn, 408.55, [26.0, 112.0, 198.0], mat_c=M_WINDOW_LIT if is_night else M_HARBOR_OBJ, oid=255211, thick=True)
-        # Galvanized silver tubular railings along concrete ZSG pier edges
-        _draw_harbor_seg(2684150.0, 1241894.0, 407.95, 2684172.0, 1241901.5, 407.95, [186.0, 192.0, 198.0], oid=255212)
-        _draw_harbor_seg(2684152.0, 1241902.5, 407.95, 2684173.5, 1241910.0, 407.95, [186.0, 192.0, 198.0], oid=255212)
-        # Twin hinged boarding ramps at east concrete pier tip
-        for rpe, rpn in ((2684172.5, 1241904.5), (2684174.0, 1241909.5)):
-            _draw_harbor_seg(rpe, rpn, 407.6, rpe + 2.4, rpn + 0.8, 407.0, [168.0, 174.0, 182.0], oid=255213, thick=True)
+        # the landing stage itself, two fingers of concrete, with a railing along both sides
+        deck = float(scene.dem[int((N_MAX - 1241898.0) / GRID_RES), int((2684158.0 - E_MIN) / GRID_RES)]) + 0.02
+        stage = np.array([(160.3, 904.9), (162.0, 905.5), (168.9, 908.0), (170.2, 903.2), (163.4, 901.3), (163.7, 900.3), (170.4, 902.2), (171.4, 898.8), (162.7, 896.4)]) + (2684000.0, 1241000.0)
+        town_objects.slab(pen, [stage], deck, 0.55, (186, 183, 175), 255212, edge=(150, 148, 142))
+        for q in ((169.0, 907.6), (170.0, 903.5), (170.2, 901.9), (171.2, 899.1)):
+            pen.bar((2684000.0 + q[0], 1241000.0 + q[1], 405.0), (2684000.0 + q[0], 1241000.0 + q[1], deck + 0.9), 0.24, (126, 102, 78), 255213)
+        for line in (((149.3, 890.5), (163.2, 894.4), (162.9, 896.7), (171.0, 898.9)), ((157.2, 903.5), (162.0, 905.3), (168.6, 907.7))):
+            for (ae, an), (be, bn) in zip(line, line[1:]):
+                k = max(1, round(math.hypot(be - ae, bn - an) / 1.6))
+                pts = [(2684000.0 + ae + (be - ae) * t / k, 1241000.0 + an + (bn - an) * t / k) for t in range(k + 1)]
+                for q in pts:
+                    pen.bar((*q, deck), (*q, deck + 1.0), 0.07, (186, 192, 198), 255214)
+                for h in (0.5, 1.0):
+                    pen.bar((*pts[0], deck + h), (*pts[-1], deck + h), 0.06, (186, 192, 198), 255214)
 
     # Seebad Kilchberg 3 Wooden Jetties: stainless swim ladders + south diving board + v9.0 Floss swim raft & buoy line!
     # (foot of the ladder on the outer edge, direction along that edge, height of the deck)
@@ -5268,57 +4960,11 @@ def _render_3d_harbor_and_boats(
             bcol_y = [226.0, 48.0, 48.0] if (bi_y % 2 == 0) else [242.0, 242.0, 238.0]
             _draw_harbor_seg(bye, byn, LAKE_SURFACE_Z + 0.05, bye, byn, LAKE_SURFACE_Z + 0.25, bcol_y, oid=255311, thick=True)
 
-    # Mönchhof & Horn, Sulzergut & Morfanlage lakeside slipways, balustrade, bathing steps & lantern bollards
-    # Mönchhof slipways & seawall steps
-    if _in_box_am(2683597.0, 1243018.0, ins=2.0):
-        for dn_s in (-0.8, 0.8):
-            _draw_harbor_seg(2683593.0, 1243016.0 + dn_s, 406.5, 2683601.0, 1243020.0 + dn_s, LAKE_SURFACE_Z - 0.1, [122.0, 92.0, 62.0], oid=255406, thick=True)
-    if _in_box_am(2683584.0, 1242994.0, ins=2.0):
-        for sk_m in range(3):
-            _draw_harbor_seg(2683583.0 + sk_m * 0.5, 1242992.5, 407.1 - sk_m * 0.35, 2683583.0 + sk_m * 0.5, 1242995.5, 407.1 - sk_m * 0.35, [190.0, 184.0, 172.0], oid=255407, thick=True)
-    for lb_i, (lbe, lbn) in enumerate(((2683578.0, 1242992.0), (2683586.0, 1243004.0), (2683598.0, 1243024.0), (2683570.0, 1243028.0), (2683556.0, 1243046.0), (2683542.0, 1243064.0))):
-        if _in_box_am(lbe, lbn, ins=2.0):
-            rr_lb = int(np.clip((N_MAX - lbn) / GRID_RES, 0, GRID_H - 1))
-            cc_lb = int(np.clip((lbe - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            if (not scene.lake_mask[rr_lb, cc_lb]) and (not scene.bldg_roof_mask[rr_lb, cc_lb]):
-                zlb = float(scene.dem[rr_lb, cc_lb])
-                _draw_harbor_seg(lbe, lbn, zlb, lbe, lbn, zlb + 0.95, [52.0, 56.0, 62.0], oid=244920 + lb_i)
-                _draw_harbor_seg(lbe, lbn, zlb + 0.95, lbe, lbn, zlb + 1.18, [255.0, 224.0, 142.0] if is_night else [232.0, 234.0, 228.0], mat_c=M_WINDOW_LIT if is_night else M_HARBOR_OBJ, oid=244920 + lb_i, thick=True)
-    # v11 Mönchhof am See lakeside beer-garden natural straw/thatch parasols (SE of boat_825) & mooring bollards
+    # straw parasols of the beer garden at Mönchhof, benches in the park of Sulzergut
     if not is_night:
-        for pe_m, pn_m in ((2683599.5, 1243006.0), (2683601.5, 1243002.0), (2683603.5, 1242998.0), (2683605.0, 1242994.0)):
-            if _in_box_am(pe_m, pn_m, ins=2.0):
-                rr_pm = int(np.clip((N_MAX - pn_m) / GRID_RES, 0, GRID_H - 1))
-                cc_pm = int(np.clip((pe_m - E_MIN) / GRID_RES, 0, GRID_W - 1))
-                if (not scene.lake_mask[rr_pm, cc_pm]) and (not scene.bldg_roof_mask[rr_pm, cc_pm]):
-                    zpm = float(scene.dem[rr_pm, cc_pm])
-                    _draw_harbor_seg(pe_m, pn_m, zpm, pe_m, pn_m, zpm + 2.1, [112.0, 82.0, 56.0], oid=244926)
-                    _draw_harbor_seg(pe_m - 1.2, pn_m, zpm + 2.15, pe_m + 1.2, pn_m, zpm + 2.15, [198.0, 174.0, 124.0], oid=255408, thick=True)
-                    _draw_harbor_seg(pe_m, pn_m - 1.2, zpm + 2.15, pe_m, pn_m + 1.2, zpm + 2.15, [198.0, 174.0, 124.0], oid=255408, thick=True)
-    for mbe, mbn in ((2683586.0, 1242996.0), (2683589.5, 1243001.5), (2683593.0, 1243007.0), (2683596.5, 1243012.5)):
-        if _in_box_am(mbe, mbn, ins=2.0):
-            rr_mb = int(np.clip((N_MAX - mbn) / GRID_RES, 0, GRID_H - 1))
-            cc_mb = int(np.clip((mbe - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            if not scene.bldg_roof_mask[rr_mb, cc_mb]:
-                zmb = max(LAKE_SURFACE_Z + 0.35, float(scene.dem[rr_mb, cc_mb]))
-                _draw_harbor_seg(mbe, mbn, zmb, mbe, mbn, zmb + 0.65, [56.0, 60.0, 66.0], oid=244927, thick=True)
-
-    # v11 Sulzergut Park: northern curved stone lakeside seawall, kleine Steintreppe bathing steps, park benches & 2 subtle path lamps
-    for (we0, wn0, we1, wn1) in (
-        (2684468.5, 1241199.0, 2684474.5, 1241190.0),
-        (2684474.5, 1241190.0, 2684478.0, 1241182.5),
-    ):
-        if _in_box_am(0.5 * (we0 + we1), 0.5 * (wn0 + wn1), ins=2.0):
-            _draw_harbor_seg(we0, wn0, 407.15, we1, wn1, 407.15, [174.0, 170.0, 162.0], oid=255424, thick=True)
-            _draw_harbor_seg(we0, wn0, 406.75, we1, wn1, 406.75, [138.0, 134.0, 126.0], oid=255424)
-    if _in_box_am(2684479.5, 1241180.0, ins=2.0):
-        for st_sz in range(3):
-            z_st_sz = 407.05 - st_sz * 0.36
-            _draw_harbor_seg(
-                2684478.6 + st_sz * 0.55, 1241178.7, z_st_sz,
-                2684478.6 + st_sz * 0.55, 1241181.3, z_st_sz,
-                [202.0, 196.0, 184.0], oid=255425, thick=True,
-            )
+        for pe, pn in ((2683603.3, 1243013.9), (2683604.8, 1243012.0), (2683606.1, 1243009.7)):
+            if pen.seen(pe, pn, 407.0, 5.0):
+                pen.parasol(pe, pn, float(scene.dem[int((N_MAX - pn) / GRID_RES), int((pe - E_MIN) / GRID_RES)]), 1.25, (206, 180, 126), (192, 164, 110), 255408, h=2.0, sides=12)
     for bze, bzn in ((2684474.5, 1241172.0), (2684488.5, 1241143.5), (2684447.0, 1241184.5)):
         if _in_box_am(bze, bzn, ins=2.0):
             rr_bz = int(np.clip((N_MAX - bzn) / GRID_RES, 0, GRID_H - 1))
@@ -5326,15 +4972,6 @@ def _render_3d_harbor_and_boats(
             if (not scene.lake_mask[rr_bz, cc_bz]) and (not scene.bldg_roof_mask[rr_bz, cc_bz]):
                 zbz = float(scene.dem[rr_bz, cc_bz])
                 pen.bench(bze, bzn, zbz, scene.towards_lake(bze, bzn), 255426)
-    for ml_i, (mle, mln) in enumerate(((2684448.0, 1241152.0), (2684473.0, 1241173.0))):
-        if _in_box_am(mle, mln, ins=2.0):
-            rr_ml = int(np.clip((N_MAX - mln) / GRID_RES, 0, GRID_H - 1))
-            cc_ml = int(np.clip((mle - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            if (not scene.lake_mask[rr_ml, cc_ml]) and (not scene.bldg_roof_mask[rr_ml, cc_ml]):
-                zml = float(scene.dem[rr_ml, cc_ml])
-                _draw_harbor_seg(mle, mln, zml, mle, mln, zml + 1.15, [54.0, 58.0, 64.0], oid=244930 + ml_i)
-                _draw_harbor_seg(mle, mln, zml + 1.15, mle, mln, zml + 1.38, [255.0, 224.0, 142.0] if is_night else [232.0, 234.0, 228.0], mat_c=M_WINDOW_LIT if is_night else M_HARBOR_OBJ, oid=244930 + ml_i, thick=True)
-
     # Water gates of the boathouses of Mönchhof
     for b_bh, (e_bh, n_bh, hl_bh, hw_bh, u_bh, _z0, z1_bh, _z2) in BOATHOUSES.items():
         if not pen.seen(e_bh, n_bh, 408.0, 10.0):
@@ -5396,14 +5033,6 @@ def _render_3d_harbor_and_boats(
                     continue
                 zlg = float(scene.dem[rr_lg, cc_lg])
                 pen.lounger(lge, lgn, zlg, scene.towards_lake(lge, lgn), 255312 + lg_i)
-            if _in_box_am(2684318.0, 1241488.0, ins=2.0):
-                rr_sh = int(np.clip((N_MAX - 1241488.0) / GRID_RES, 0, GRID_H - 1))
-                cc_sh = int(np.clip((2684318.0 - E_MIN) / GRID_RES, 0, GRID_W - 1))
-                if (not scene.lake_mask[rr_sh, cc_sh]) and (not scene.bldg_roof_mask[rr_sh, cc_sh]):
-                    zsh = float(scene.dem[rr_sh, cc_sh])
-                    _draw_harbor_seg(2684318.0, 1241488.0, zsh, 2684318.0, 1241488.0, zsh + 2.4, [206.0, 212.0, 220.0], oid=255320)
-                    _draw_harbor_seg(2684318.0, 1241488.0, zsh + 1.9, 2684318.0, 1241488.0, zsh + 2.35, [224.0, 48.0, 48.0], oid=255320, thick=True)
-
             # v11 Seebad Kiosk white square parasols + Chez Fritz (1660) 1960s Riviera cream/forest-green terrace parasols
             for tp_i, (tpe, tpn, tp_a, tp_b) in enumerate((
                 (2684274.0, 1241446.0, [242.0, 242.0, 238.0], [234.0, 234.0, 230.0]),

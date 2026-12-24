@@ -1,0 +1,218 @@
+"""Open shelters and fountains of the official survey as solid shapes.
+
+The survey knows every carport, covered walk, bus shelter and fountain by outline. Height comes from the laser survey, the
+tone of a roof from the aerial photograph (one tone for each roof). Nothing here is placed by hand.
+"""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+
+import cv2
+import numpy as np
+from numba import njit
+
+from .config import E_MIN, N_MAX, RAW_CACHE_DIR
+
+SHELTER_ID, FOUNTAIN_ID = 236100, 236500
+STONE, STONE_TOP, WATER, WET = (172, 168, 158), (204, 200, 190), (92, 160, 172), (104, 108, 108)
+POST = (92, 96, 102)
+
+
+@njit(cache=True)
+def _flat(x, y, d, start, rgb, mat, oid, Z, RGB, MAT, OBJ, NRM, SHD):
+    """Fills a level face of any outline, with holes; `start` holds where each ring begins and, last, the length."""
+    H, W = Z.shape
+    best = 0.0; ib = 1; ic = 2                                       # the plane through the face
+    n0 = start[1]
+    for i in range(1, n0):
+        for j in range(i + 1, n0, max(1, n0 // 24)):
+            c = abs((x[i] - x[0]) * (y[j] - y[0]) - (x[j] - x[0]) * (y[i] - y[0]))
+            if c > best:
+                best = c; ib = i; ic = j
+    if best < 1e-6:
+        return
+    det = (x[ib] - x[0]) * (y[ic] - y[0]) - (x[ic] - x[0]) * (y[ib] - y[0])
+    gx = ((d[ib] - d[0]) * (y[ic] - y[0]) - (d[ic] - d[0]) * (y[ib] - y[0])) / det
+    gy = ((x[ib] - x[0]) * (d[ic] - d[0]) - (x[ic] - x[0]) * (d[ib] - d[0])) / det
+    cut = np.empty(len(x))
+    for yy in range(max(0, int(np.ceil(y.min()))), min(H - 1, int(np.floor(y.max()))) + 1):
+        k = 0
+        for r in range(len(start) - 1):
+            a, b = start[r], start[r + 1]
+            for i in range(a, b):
+                j = i + 1 if i + 1 < b else a
+                if (y[i] <= yy) != (y[j] <= yy):
+                    cut[k] = x[i] + (yy - y[i]) * (x[j] - x[i]) / (y[j] - y[i]); k += 1
+        cut[:k].sort()
+        for q in range(0, k - 1, 2):
+            for xx in range(max(0, int(np.ceil(cut[q]))), min(W - 1, int(np.floor(cut[q + 1]))) + 1):
+                v = d[0] + gx * (xx - x[0]) + gy * (yy - y[0])
+                if v < Z[yy, xx]:
+                    Z[yy, xx] = v
+                    for c in range(3):
+                        RGB[yy, xx, c] = rgb[c]
+                    NRM[yy, xx, 0] = 0.0; NRM[yy, xx, 1] = 0.0; NRM[yy, xx, 2] = 1.0
+                    MAT[yy, xx] = mat; OBJ[yy, xx] = oid; SHD[yy, xx] = False
+
+
+def _area(r) -> float:
+    r = r - r[0]
+    return 0.5 * float(np.sum(r[:, 0] * np.roll(r[:, 1], -1) - np.roll(r[:, 0], -1) * r[:, 1]))
+
+
+def _pieces(rings):
+    """The outline cut into strips between the heights of its corners: what the shadow map needs."""
+    rows = np.unique(np.concatenate([r[:, 1] for r in rings]).round(2))
+    out = []
+    for lo, hi in zip(rows, rows[1:]):
+        if hi - lo < 0.02:
+            continue
+        m, cut = (lo + hi) / 2, []
+        for r in rings:
+            for a, b in zip(r, np.roll(r, -1, 0)):
+                if (a[1] <= m) != (b[1] <= m):
+                    s = (b[0] - a[0]) / (b[1] - a[1])
+                    cut.append((a[0] + (m - a[1]) * s, a[0] + (lo - a[1]) * s, a[0] + (hi - a[1]) * s))
+        cut.sort()
+        for p, q in zip(cut[::2], cut[1::2]):
+            out += [((p[1], lo), (q[1], lo), (q[2], hi)), ((p[1], lo), (q[2], hi), (p[2], hi))]
+    return out
+
+
+def slab(pen, rings, z, thick, rgb, oid, edge=None):
+    """Level plate of any outline with an edge of `thick` metres."""
+    flat = np.concatenate(rings)
+    x, y, d = pen.cam.project(flat[:, 0], flat[:, 1], np.full(len(flat), float(z)))
+    start = np.cumsum([0] + [len(r) for r in rings]).astype(np.int64)
+    _flat(x + pen.sx, y + pen.sy, d, start, np.asarray(rgb, np.float64), pen.mat, oid, *pen.b)
+    for t in _pieces(rings):
+        pen.casters.append(np.array([(*p, z) for p in t], np.float64))
+    for i, r in enumerate(rings):
+        s = 1.0 if (_area(r) > 0) == (i == 0) else -1.0              # which side of the ring is outside
+        for a, b in zip(r, np.roll(r, -1, 0)):
+            t = b - a
+            pen.face([(*a, z - thick), (*b, z - thick), (*b, z), (*a, z)], rgb if edge is None else edge, (s * t[1], -s * t[0], 0.0), oid, cast=False)
+
+
+def _features(kind):
+    for f in json.loads((RAW_CACHE_DIR / "survey" / "einzelobjekte_f.json").read_text())["features"]:
+        if f["properties"].get("artzh") == kind:
+            rings = [np.asarray(r, float)[:, :2] for r in f["geometry"]["coordinates"]]
+            yield [r[:-1] if np.allclose(r[0], r[-1]) else r for r in rings]
+
+
+def _cells(rings, res, shape):
+    """Window of a grid of `res` metres and the cells inside the outline."""
+    p = [np.stack([(r[:, 0] - E_MIN) / res, (N_MAX - r[:, 1]) / res], 1) for r in rings]
+    x0, y0 = np.floor(p[0].min(0)).astype(int)
+    x1, y1 = np.ceil(p[0].max(0)).astype(int) + 1
+    if x0 < 0 or y0 < 0 or x1 > shape[1] or y1 > shape[0]:
+        return None
+    m = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    cv2.fillPoly(m, [np.round((q - [x0, y0]) * 16 - 8).astype(np.int32) for q in p], 1, cv2.LINE_8, 4)
+    return (slice(y0, y1), slice(x0, x1)), m > 0
+
+
+@lru_cache(maxsize=1)
+def shelters():
+    """[(outline, height above ground, tone)] of the open roofs that no building model covers."""
+    chm = np.load(RAW_CACHE_DIR / "scene_05m" / "chm.npy", mmap_mode="r")
+    house = np.load(RAW_CACHE_DIR / "scene_05m_derived" / "bldg_roof_mask.npy", mmap_mode="r")
+    ortho = np.load(RAW_CACHE_DIR / "ortho_10cm.npy", mmap_mode="r")
+    out = []
+    for rings in _features("Unterstand"):
+        c = _cells(rings, 0.5, chm.shape)
+        if c is None or not c[1].any() or (np.asarray(house[c[0]])[c[1]] > 0).mean() > 0.5:
+            continue
+        lo, mid, hi = np.percentile(np.asarray(chm[c[0]])[c[1]], (25, 50, 75))
+        if mid < 1.7:                                                # the laser saw nothing there
+            continue
+        h = float(np.clip(mid if hi - lo < 1.5 else max(lo, 2.4), 2.1, 6.5))
+        c = _cells(rings, 0.1, ortho.shape[:2])
+        px = np.asarray(ortho[c[0]])[c[1]][:, :3].astype(float)
+        y = px @ (0.299, 0.587, 0.114)
+        lit = px[y > 78]
+        tone = np.median(lit, 0) if len(lit) > max(30, 0.15 * len(px)) else np.array([150.0, 151.0, 150.0])
+        y = float(tone @ (0.299, 0.587, 0.114))
+        hue = tone - y
+        hue *= min(1.0, 34.0 / max(1.0, hue.max() - hue.min()))
+        out.append((rings, h, np.clip(np.clip(y, 104, 196) + hue, 40, 220)))
+    return out
+
+
+@lru_cache(maxsize=1)
+def fountains():
+    """[(basin outline, round?, spout post or None, direction of the jet)]"""
+    out = []
+    for rings in _features("Brunnen"):
+        r = rings[0]
+        a = abs(_area(r))
+        if a > 25 or a < 0.5:
+            continue
+        around = float(np.linalg.norm(r - np.roll(r, -1, 0), axis=1).sum())
+        mid = (r.min(0) + r.max(0)) / 2
+        if 4 * np.pi * a / around**2 > 0.87 and len(r) > 12:
+            out.append((r, True, mid, np.array([1.0, 0.0])))
+            continue
+        (cx, cy), (w, h), ang = cv2.minAreaRect((r - mid).astype(np.float32))
+        t = np.radians(ang)
+        u, v = np.array([np.cos(t), np.sin(t)]), np.array([-np.sin(t), np.cos(t)])
+        if w < h:
+            w, h, u, v = h, w, v, -u
+        c = mid + (cx, cy)
+        box = np.array([c + i * w / 2 * u + j * h / 2 * v for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        s = -1.0 if u[0] > 0 else 1.0                                # the post stands at the far end from the viewer
+        out.append((box, False, c + s * (w / 2 - 0.16) * u, -s * u))
+    return out
+
+
+def _posts(rings, house):
+    """Places for posts: the corners, and in between where an edge is long."""
+    for ring in rings:
+        r = cv2.approxPolyDP((ring - ring[0]).astype(np.float32).reshape(-1, 1, 2), 0.45, True).reshape(-1, 2) + ring[0]
+        if len(r) < 3:
+            continue
+        mid = r.mean(0)
+        for a, b in zip(r, np.roll(r, -1, 0)):
+            n = max(1, round(float(np.linalg.norm(b - a)) / 5.5))
+            for k in range(n):
+                p = a + (b - a) * k / n
+                p = p + (mid - p) * min(0.2, 0.18 / max(0.2, float(np.linalg.norm(mid - p))))
+                if not house(*p):
+                    yield p
+
+
+def draw(pen, dem, house, on_model):
+    """Draws all of them that are in the picture. `dem(e, n)`: ground; `house(e, n)`: is there a building?"""
+    for i, (rings, h, tone) in enumerate(shelters()):
+        r = rings[0]
+        mid, reach = (r.min(0) + r.max(0)) / 2, float(np.ptp(r, 0).max()) / 2
+        if not on_model(*mid) or not pen.seen(*mid, dem(*mid), reach + 8.0):
+            continue
+        ground = [dem(*p) for p in r[:: max(1, len(r) // 12)]]
+        z = float(np.median(ground)) + h
+        for p in _posts(rings, house):
+            g = dem(*p)
+            if g < z - 1.2:
+                pen.bar((*p, g), (*p, z - 0.1), 0.14, POST, SHELTER_ID + i)
+        slab(pen, rings, z, 0.22, tone, SHELTER_ID + i, edge=np.minimum(tone * 1.12 + 8, 236))
+    for i, (r, ring, post, way) in enumerate(fountains()):
+        mid = (r.min(0) + r.max(0)) / 2
+        if not on_model(*mid) or not pen.seen(*mid, dem(*mid), 6.0):
+            continue
+        oid = FOUNTAIN_ID + i
+        z, size = max(dem(*p) for p in r), float(np.ptp(r, 0).max())
+        top = z + (0.42 if ring else 0.58)
+        slab(pen, [r], top, top - min(dem(*p) for p in r) + 0.2, STONE_TOP, oid, edge=STONE)
+        half = np.linalg.norm(r - mid, axis=1).mean()
+        rim = min(0.30, 0.20 * half)
+        for shrink, tone, up in ((rim, WET, 0.02), (rim * 1.25, WATER, 0.03)):
+            slab(pen, [mid + (r - mid) * (1 - shrink / half * 1.15)], top + up, 0.0, tone, oid)
+        if ring:
+            pen.bar((*post, top), (*post, top + 0.75), 0.30, STONE, oid)
+            pen.bar((*post, top + 0.80), (*post, top + 0.88), min(1.0, size * 0.28), STONE_TOP, oid)
+        else:
+            pen.box(post, way, 0.15, 0.17, top - 0.1, top + 0.85, STONE, oid, top=STONE_TOP)
+            pen.bar((*(post + way * 0.15), top + 0.62), (*(post + way * 0.45), top + 0.56), 0.07, (70, 74, 78), oid)

@@ -9,7 +9,7 @@
  *       * Red Squirrels (Eichhörnchen) scurrying & nibbling in Kilchberg parks (daytime)
  *       * Village Cats (Hauskatzen) lounging & prowling on sunny garden walls (day/sunset, dry)
  *   - 'water' / 'ground_y':
- *       * Green Pond Frogs (Wasserfrosch) on lily pads at Morfanlage, Sulzergut & Sanatorium ponds (spring–summer)
+ *       * Green Pond Frogs (Wasserfrosch) on the lily pads at Morfanlage & Sulzergut (spring–summer)
  *   - 'air':
  *       * Butterflies (Zitronenfalter, Tagpfauenauge, Bläuling) & Honeybees in spring/summer meadows (batched)
  *       * Pipistrelle Bats (Zwergfledermaus) hawking insects at dusk & night (spring–autumn, dry)
@@ -21,6 +21,7 @@
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { createRng } from '../../sim/rng.js?v=20.0';
 import { drawWaterRipples } from '../draw.js?v=20.0';
+import { drawFrogs, planted } from '../../render/reeds.js?v=20.0';
 
 // Verified open-ground forest-edge Roe Deer (Reh) habitats
 const DEER_HERDS = [
@@ -63,11 +64,10 @@ const VILLAGE_CATS = [
   { id: 'cat:kirchhuegel', u: 0.3030, v: 0.3440, zGnd: 460.0, coat: '#ea580c', accent: '#ffedd5', ph: 5.2, name: 'Marmalade Cat · Kirchhügel Wall' },
 ];
 
-// Green Pond Frogs (Wasserfrosch) at reed & park ponds
+// Green Pond Frogs (Wasserfrosch) among the reeds
 const FROG_PONDS = [
-  { id: 'frog:morfanlage', u: 0.6685, v: 0.5087, isLake: true, zGnd: 406.0, count: 3, ph: 0.3, loc: 'Morfanlage Reed Shallows' },
-  { id: 'frog:sulzergut', u: 0.3380, v: 0.7983, isLake: true, zGnd: 406.0, count: 3, ph: 2.2, loc: 'Sulzergut Reed Pond' },
-  { id: 'frog:sanatorium', u: 0.6625, v: 0.3000, isLake: false, zGnd: 466.0, count: 2, ph: 4.1, loc: 'Sanatorium Park Pond' },
+  { id: 'frog:morfanlage', u: 0.6685, v: 0.5087, count: 3, loc: 'Morfanlage Reed Shallows' },
+  { id: 'frog:sulzergut', u: 0.3380, v: 0.7983, count: 3, loc: 'Sulzergut Reed Shallows' },
 ];
 
 // Verified open-ground winter park songbirds (Rotkehlchen robins & Amseln blackbirds)
@@ -719,10 +719,13 @@ export function createWildlifeLandPlugin() {
       if ((season === 'spring' || season === 'summer') && condition !== 'snow') {
         for (let pi = 0; pi < FROG_PONDS.length; pi++) {
           const pond = FROG_PONDS[pi];
-          if (pond.isLake && !isWater(pond.u, pond.v)) continue;
+          let stand = null;                                            // the nearest reeds with lily pads
+          for (const r of planted) if (r.pads.length > 2 && (!stand || Math.hypot(r.u - pond.u, r.v - pond.v) < Math.hypot(stand.u - pond.u, stand.v - pond.v))) stand = r;
+          if (!stand || Math.hypot(stand.u - pond.u, stand.v - pond.v) > 0.06) continue;
           counts.frogs += pond.count;
-          const wx = pond.u * worldW;
-          const wy = pond.v * worldH;
+          const seat = stand.pads.find((q) => !q.bloom) || stand.pads[0];
+          const wx = (stand.u + seat.x / (0.11 * 27971)) * worldW;
+          const wy = (stand.v + seat.y / (0.11 * 12294)) * worldH;
 
           inspectables.push({
             kind: 'wildlife',
@@ -740,53 +743,19 @@ export function createWildlifeLandPlugin() {
             ],
           });
 
-          const d16 = pond.isLake ? 0 : evalD16(wx, wy, pond.zGnd);
           drawables.push({
-            layer: pond.isLake ? 'water' : 'ground_y',
+            layer: 'water',
             sortY: wy,
-            depthMasked: !pond.isLake,
+            depthMasked: false,
             wx,
             wy,
-            bounds: { ex: 6.0 * wScale, eyUp: 4.0 * wScale, eyDn: 4.0 * wScale },
-            d16,
+            bounds: { ex: 24 * wScale, eyUp: 14 * wScale, eyDn: 14 * wScale },
+            d16: 0,
             extraVertPx: 1.5,
             draw(targetCtx) {
-              const bx = ctx.toX(pond.u);
-              const by = ctx.toY(pond.v);
-              if (!ctx.inView(bx, by, 24)) return;
-              const p = Math.max(0.85, s * 0.95);
-
-              // Draw small pond water oval for park pond
-              if (!pond.isLake) {
-                targetCtx.fillStyle = isNight ? '#172e3c' : '#2a6f7f';
-                targetCtx.fillRect(Math.round(bx - 4.2 * p), Math.round(by - 2.2 * p), Math.max(4, Math.round(8.4 * p)), Math.max(3, Math.round(4.4 * p)));
-              }
-
-              for (let f = 0; f < pond.count; f++) {
-                const fx = bx + (f - 1) * 2.8 * p;
-                const fy = by + (f % 2 === 0 ? -0.9 : 0.9) * p;
-                // Lily pad
-                targetCtx.fillStyle = isNight ? '#166534' : '#22c55e';
-                targetCtx.fillRect(Math.round(fx - 1.1 * p), Math.round(fy - 0.6 * p), Math.max(2, Math.round(2.2 * p)), Math.max(1, Math.round(1.3 * p)));
-
-                const hopCycle = wrapPos(tSec * 0.14 + pond.ph + f * 0.37, 1);
-                if (hopCycle < 0.10) {
-                  // Splash hop into water!
-                  const hp = hopCycle / 0.10;
-                  drawWaterRipples(targetCtx, fx + 1.2 * p, fy, p * 0.45, hp, {
-                    count: 2, speed: 1.0, minR: 0.7, maxR: 2.8, isNight, isSunset, alpha: 0.55,
-                  });
-                } else {
-                  // Tiny emerald frog sitting on lily pad
-                  targetCtx.fillStyle = isNight ? '#4ade80' : '#15803d';
-                  targetCtx.fillRect(Math.round(fx - 0.45 * p), Math.round(fy - 0.85 * p), Math.max(1, Math.round(0.95 * p)), Math.max(1, Math.round(0.85 * p)));
-                  // Pulsing pale vocal sac at dusk/night
-                  if ((isNight || isSunset) && Math.sin(tSec * 4.5 + f * 2.1 + pi) > 0.35) {
-                    targetCtx.fillStyle = '#dcfce7';
-                    targetCtx.fillRect(Math.round(fx + 0.35 * p), Math.round(fy - 0.65 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(0.55 * p)));
-                  }
-                }
-              }
+              drawFrogs(targetCtx, stand, pond.count, { toX: ctx.toX, toY: ctx.toY, k: 4 * s, tSec, mode: isNight ? 'night' : (isSunset ? 'sunset' : 'day') }, (x, y, hp) => {
+                drawWaterRipples(targetCtx, x, y, s * 0.6, hp, { count: 2, speed: 1.0, minR: 0.7, maxR: 2.8, isNight, isSunset, alpha: 0.55 });
+              });
             },
           });
         }
@@ -919,13 +888,12 @@ export function createWildlifeLandPlugin() {
         );
       }
 
-      // Spring & summer dusk/night frog chorus at Morfanlage, Sulzergut & Sanatorium ponds
+      // Spring & summer dusk/night frog chorus at Morfanlage & Sulzergut
       if ((ctx.isNight || ctx.isSunset) && (season === 'spring' || season === 'summer') && condition !== 'snow') {
         const fw = ctx.isNight ? 0.82 : 0.62;
         sigs.push(
           { channel: 'frogs', u: 0.6685, v: 0.5087, weight: fw, offscreenRange: 0.22, sumMode: 'max' },
           { channel: 'frogs', u: 0.3380, v: 0.7983, weight: fw, offscreenRange: 0.22, sumMode: 'max' },
-          { channel: 'frogs', u: 0.6625, v: 0.3000, weight: fw * 0.8, offscreenRange: 0.20, sumMode: 'max' },
         );
       }
 

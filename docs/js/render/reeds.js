@@ -23,6 +23,9 @@ const REED = {
 const TINT = { day: [1, 1, 1], sunset: [0.98, 0.76, 0.68], night: [0.24, 0.32, 0.50] };
 const css = (rgb, t) => `rgb(${rgb.map((v, i) => Math.round(v * t[i])).join(',')})`;
 
+/** The stands of the town, for whoever lives on their lily pads. */
+export const planted = [];
+
 /** Stands along the shore stations [{u, v, nx, ny, tx, ty}]; n points to the lake. */
 export function plantReeds(stations, isWater) {
   const out = [];
@@ -63,6 +66,7 @@ export function plantReeds(stations, isWater) {
       out.push({ u: st.u + (nx * at) / W, v: st.v + (ny * at) / H, long, leaves, pads });
     }
   });
+  planted.splice(0, planted.length, ...out);
   return out;
 }
 
@@ -104,4 +108,24 @@ export function drawReeds(g, stands, { toX, toY, k, width, height, tSec, mode, s
       }
     }
   }
+}
+
+/** Water frogs on the pads without a flower: a squat body, two eyes, and now and then a leap into the water. */
+export function drawFrogs(g, stand, count, { toX, toY, k, tSec, mode }, ripples) {
+  const t = TINT[mode] || TINT.day;
+  const seats = stand.pads.filter((p) => !p.bloom).slice(0, count);
+  seats.forEach((p, i) => {
+    const x = toX(stand.u) + p.x * k; const y = toY(stand.v) + (p.y + Math.sin(tSec * 1.3 + p.ph) * 0.015) * k;
+    const beat = tSec * 0.07 + p.ph; const leap = beat - Math.floor(beat);
+    if (leap < 0.05) { ripples(x + p.r * 1.5 * k, y, leap / 0.05); return; }
+    if (leap < 0.30) return;                                           // still in the water
+    const r = 0.17 * k; const left = i % 2 ? -1 : 1;
+    const oval = (dx, dy, a, b, rgb) => { g.fillStyle = css(rgb, t); g.beginPath(); g.ellipse(x + dx * r * left, y + dy * r, a * r, b * r, 0, 0, 6.2832); g.fill(); };
+    oval(-0.45, -0.10, 0.62, 0.42, [44, 108, 44]);                     // thigh
+    oval(0, -0.42, 0.95, 0.62, [86, 160, 58]);                         // body
+    oval(0.35, -0.24, 0.55, 0.32, [206, 222, 150]);                    // pale throat
+    oval(0.50, -1.00, 0.24, 0.24, [86, 160, 58]);
+    oval(0.55, -1.02, 0.11, 0.13, [24, 28, 20]);
+    if (mode !== 'day' && Math.sin(tSec * 4.5 + i * 2.1) > 0.35) oval(1.0, -0.36, 0.42, 0.42, [226, 234, 206]);   // it croaks
+  });
 }
