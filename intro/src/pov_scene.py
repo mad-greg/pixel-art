@@ -32,8 +32,9 @@ def rigs():
     P['cab'] = [part('cab', 'pov', k, 'toon', smooth=k != 'cab') for k in ('cab', 'cabhand', 'cabarm')]
     P['boat'] = [part('boat', 'pov', 'deck', 'plank')] + [part('boat', 'pov', k, 'toon', smooth=k not in ('jack', 'hull')) for k in ('hull', 'fit', 'jack', 'boathand', 'boatarm')]; P['wake'] = [wake('wake', 2.6, -26, .8, 7.5, .02)]; P['skip'] = [part('skip', 'pov', 'skipper', 'toon')]; P['wheel'] = [part('wheel', 'pov', 'wheel', 'toon')]
     if 'main_a' in RIG:
-        P['boat'] = [part('boat', 'sail', 'hull', 'toon', smooth=False)]; P.update({f'rope_{k}': [part(f'rope_{k}', 'sail', f'rope_{q}', 'toon')] for k, q in ('ar', 'bl')}); P['wake'] = [wake('wake', 1.9, -26, .30, 5.2, .02)]
-        for k in 'ab': P.update({f'{q}_{k}': [part(f'{q}_{k}', 'sail', f'{q}_{dict(a="r", b="l")[k]}', 'cloth' if q in ('main', 'gen') else 'toon', smooth=q in ('crew', 'mate', 'helm'))] for q in ('main', 'gen', 'crew', 'mate', 'helm')})
+        S_ = 'yacht' if os.environ.get('RIDE_BOAT') == 'yacht' else 'sail'
+        P['boat'] = [part('boat', S_, 'hull', 'toon', smooth=False)]; P.update({f'rope_{k}': [part(f'rope_{k}', S_, f'rope_{q}', 'toon')] for k, q in ('ar', 'bl')}); P['wake'] = [wake('wake', 2.6 if S_ == 'yacht' else 1.9, -26, .55 if S_ == 'yacht' else .30, 5.2, .02)]
+        for k in 'ab': P.update({f'{q}_{k}': [part(f'{q}_{k}', S_, f'{q}_{dict(a="r", b="l")[k]}', 'cloth' if q in ('main', 'gen') else 'toon', smooth=q in ('crew', 'mate', 'helm'))] for q in ('main', 'gen', 'crew', 'mate', 'helm') if S_ == 'sail' or q in ('main', 'gen')})
     P['kite'] = [part('kite', 'pov', k, 'feather') for k in ('torso', 'head')] + [part('kite', 'pov', 'beak', 'toon')]
     for k in 'lr': P['wi_' + k] = [part('wi_' + k, 'pov', 'wing_in', 'feather')]; P['wo_' + k] = [part('wo_' + k, 'pov', 'wing_out', 'feather')]; P['arm_' + k] = [part('arm_' + k, 'pov', 'arm' if k == 'l' else 'armr', 'toon')]; P['leg_' + k] = [part('leg_' + k, 'pov', 'leg', 'toon')]; P['up_' + k] = [part('up_' + k, 'pov', 'uparm', 'toon')]
     for k in ('run', 'leap'): P['guy_' + k] = [part('guy_' + k, 'pov', 'guy_' + k, 'toon')]; P['guy_' + k][0].visible_camera = False       # only its shadow shows

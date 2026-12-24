@@ -1,15 +1,16 @@
 # Down the Dorfstrasse
 
 A bicycle ride through Kilchberg ZH, seen through the rider's eyes: from the Reformed Church on the hill, over the railway viaduct, to the
-harbour at Bendlikon. It is the same village, built from the same swisstopo open data, as the live diorama at kilchberg.glowaty.pl, here ridden as a film. There are two, and an intro in three cuts:
+harbour at Bendlikon. It is the same village, built from the same swisstopo open data, as the live diorama at kilchberg.glowaty.pl, here ridden as a film. There are two, and an intro in four cuts:
 
 - **`kilchberg_ride_pixel.mp4`** (64 s) - in the world of the diorama: pixel art in its own colours, with motion blur, and flights over the living diorama itself.
 - **`kilchberg_ride.mp4`** (46 s) - the same ride, path-traced as if it were real.
 - **`kilchberg_intro.mp4`** (52 s) - the pixel world in six pairs of eyes: cyclist, train driver, chocolate maker, boat driver, a red kite round the church tower, and somebody taking a run-up at the Seebad.
 - **`kilchberg_intro_sail.mp4`** (52 s) - the same, with a racing skiff in place of the motorboat: one on the wire, a red gennaker, and a gybe in front of the Alps.
 - **`kilchberg_intro_solo.mp4`** (52 s) - the same skiff with nobody to be seen on it.
+- **`kilchberg_intro_yacht.mp4`** (52 s) - the cut to use: a classic little sloop with a white hull, a varnished deck and two cream sails. The chocolate maker's arm is whole here.
 
-All 1920 x 1080, 24 fps, stereo; `make.sh` writes them here. Only the finished intro is kept in the repository, in a size for the web: `kilchberg_intro_solo_web.mp4`. Times below are those of `kilchberg_ride.mp4`.
+All 1920 x 1080, 24 fps, stereo; `make.sh` writes them here. Only the finished intro is kept in the repository, in a size for the web: `kilchberg_intro_yacht_web.mp4`. Times below are those of `kilchberg_ride.mp4`.
 
 | | Passage | What happens |
 |---|---|---|
@@ -60,7 +61,7 @@ It falls out of the sky over the whole diorama on to a rider on Alte Landstrasse
 - `geo_alte.py` builds that stretch (carriageway, bays, wall and pavilion), the Alps behind the lake in finer steps, and the cyclist seen from outside, with legs that turn. The highest peaks stand a third taller than in nature.
 - `people.py` makes everybody in the film, from the crowd on the platform to the hands on the handlebar: faces with eyes, brows, nose, lips and ears, five-fingered hands, hair, clothes and hats. Skin and chocolate get tones of their own beside the 256 colours of the diorama.
 - `geo_choc.py` builds the chocolate maker's shop, with fountains, pralines, two customers and a window. The shop is invented and stands nowhere: we get there and away through nothing but blur, and the view is only a hint of a lake. First we look at the chocolatier, then through their eyes.
-- `geo_sail.py` builds the skiff. `./make.sh sail` puts it in place of the motorboat and renders only the pictures with a boat in them; `./make.sh solo` does so without crew and hands.
+- `geo_sail.py` builds the skiff. `./make.sh sail` puts it in place of the motorboat and renders only the pictures with a boat in them; `./make.sh solo` does so without crew and hands. `geo_yacht.py` builds the sloop; `./make.sh yacht` sails with it.
 - `pov.py` is the performance. Everything that moves by itself is a *rig* with a pose per frame; the takes also meet each other: the boat passes the steamer, and the jumper sees the boat and the kite.
 - `pov_scene.py` draws the fact pictures, `px_pov.py` paints them with the brushes of the pixel version; each rig smears along its own motion.
 - `pov_path.py` and `px_dio.js` film the diorama for the whips and the way up; `pov_film.py` paints the same models into it in its own projection, adds spray, splash, the lake from below and the title, and cuts it all together.

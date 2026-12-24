@@ -9,7 +9,7 @@ def flat(p): x, y, _ = I.proj(np.asarray(p, float)); return np.stack([x, y], -1)
 def pose(name, take, end, dt):
     """A rig carried on in a straight line before the first or after the last frame of its take."""
     a, b = START[IX[take]], START[IX[take] + 1]; P, M = (BK['bike'], BK['Rb']) if name == 'bike' else RIG[name][:2]; k, d = (a, P[a + 1] - P[a]) if end == 0 else (b - 1, P[b - 1] - P[b - 2]); return P[k] + d * FPS * dt, M[k]
-VESSEL = ('solo_a', 'solo_b') if SOLO else ('skiff_a', 'skiff_b') if SAIL else ('boat', 'boat')
+VESSEL = ('yacht_a', 'yacht_b') if YACHT else ('solo_a', 'solo_b') if SOLO else ('skiff_a', 'skiff_b') if SAIL else ('boat', 'boat')
 def actors(kind, take, end, dt):
     """[(mesh, place, axes)] and the point to look at."""
     if kind == 's8':

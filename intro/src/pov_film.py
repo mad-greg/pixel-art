@@ -32,12 +32,13 @@ def model(kind):
     def put(d, k, c=None, mv=(0, 0, 0), flip=1): v = d[k + '_v'] * [1, flip, 1] + mv; f = tri(d[k + '_f']); q = d[k + '_a_col'][f].mean(1) ** (1 / 2.2) * 255 if c is None else np.tile(np.array(c, float), (len(f), 1)) if not callable(c) else c(d[k + '_uv'][f].mean(1)); L.append((v, f, q))
     if kind == 'boat': put(A, 'deck', (176, 88, 42)); [put(A, k) for k in ('hull', 'fit', 'jack', 'skipper')]
     elif kind[:-2] in ('skiff', 'solo'): put(np.load(f'{GEO}/sail.npz'), dict(skiff='mini_', solo='solo_')[kind[:-2]] + 'rl'[kind[-1] == 'b'])
+    elif kind[:-2] == 'yacht': put(np.load(f'{GEO}/yacht.npz'), 'yacht_' + 'rl'[kind[-1] == 'b'])
     elif kind == 'kite': [put(A, k, (150, 80, 48)) for k in ('torso',)]; put(A, 'head', (206, 200, 190)); wing = lambda u: np.where(u[:, 1:] > 2, (52, 44, 46), np.where(u[:, 1:] > 1, (206, 190, 170), (150, 82, 50))).astype(float); [(put(A, 'wing_in', wing, (0, s * .035, .05), s), put(A, 'wing_out', wing, (0, s * .44, .10), s)) for s in (1, -1)]
     elif kind in ('coach', 'cabcar'):
         k = 'coach' if kind == 'coach' else 'cab'; q = lambda u: (u[:, 1:] - .5) / 4.1; put(B, k + '_body', lambda u: np.where(q(u) < .12, (52, 62, 78), np.where((q(u) > .40) & (q(u) < .5), (28, 78, 168), np.where(q(u) > .86, (150, 158, 170), (244, 247, 250)))).astype(float)); put(B, k + '_glass', (30, 44, 70))
     else: put(np.load(f'{GEO}/alte.npz') if kind == 'cyc' else A, kind)
     n = np.cumsum([0] + [len(v) for v, _, _ in L]); return np.concatenate([v for v, _, _ in L]), np.concatenate([f + a for (_, f, _), a in zip(L, n)]), np.concatenate([c for _, _, c in L])
-SIZE = dict(cyc=1.7, guy_run=1.7, kite=3., boat=1.25, skiff_a=1.25, skiff_b=1.25, solo_a=1.25, solo_b=1.25); LT = unit(-.55 * np.r_[I.ER, 0] - .30 * np.r_[I.ED, 0] + [0, 0, .8])
+SIZE = dict(cyc=1.7, guy_run=1.7, kite=3., boat=1.25, skiff_a=1.25, skiff_b=1.25, solo_a=1.25, solo_b=1.25, yacht_a=1.35, yacht_b=1.35); LT = unit(-.55 * np.r_[I.ER, 0] - .30 * np.r_[I.ED, 0] + [0, 0, .8])
 def paintin(w, f):
     """Paint the actors of path entry f into the world picture w (560, 960, 3), behind what stands in front of them."""
     img = np.zeros((IH_, IW_, 4)); zb = np.full((IH_, IW_), 1e9); sc = f['sc']; to = lambda p: (lambda X, Y, Z: np.stack([(X - f['cx']) * sc + IW_ / 2, (Y - f['cy']) * sc + IH_ / 2, Z], 1))(*I.proj(p))
@@ -45,7 +46,7 @@ def paintin(w, f):
         c = to(np.array([P], float))[0]
         if not (-300 < c[0] < IW_ + 300 and -300 < c[1] < IH_ + 300): continue
         v, t, col = model(kind); M = np.array(M); p = v * SIZE.get(kind, 1.) @ M.T + P; q = to(p); n = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]); n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12; see = n @ (-np.r_[I.ED * I.CP, 0] + [0, 0, I.SP]); n = n * np.where(see < 0, -1, 1)[:, None]; l = n @ LT
-        if kind in ('boat', 'skiff_a', 'skiff_b', 'solo_a', 'solo_b') and sc > .2:                     # a wake on the water
+        if kind in ('boat', 'skiff_a', 'skiff_b', 'solo_a', 'solo_b', 'yacht_a', 'yacht_b') and sc > .2:                     # a wake on the water
             g = np.random.default_rng(int(f['t'] * 12)); u = g.random(900); s = np.where(g.random(900) < .5, 1, -1); b = np.stack([2.2 - 24 * u, s * (.9 + 6 * u ** .8) + g.normal(0, .25 + .8 * u), 0 * u], 1)[g.random(900) > u * .8]; yaw = np.arctan2(M[1, 0], M[0, 0]); b = b @ np.array([[np.cos(yaw), np.sin(yaw), 0], [-np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]]) + [*P[:2], LAKE + .1]; X = to(b).astype(int); k = (X[:, 0] >= 0) & (X[:, 0] < IW_ - 1) & (X[:, 1] >= 0) & (X[:, 1] < IH_ - 1); X = X[k]; w[X[:, 1], X[:, 0]] = FOAM[0]
             if sc > 1.2: w[X[:, 1], X[:, 0] + 1] = FOAM[1]
         raster(q, t.astype(np.int64), np.clip(col * np.where(l > .55, 1.06, np.where(l > .2, .92, .72))[:, None], 0, 255), img, zb)
@@ -81,13 +82,13 @@ def dots(p, z, i, P, r, c):
 def spray(p, z, i):
     k = SHOT[i]; name = NAMES[k]; a = START[k]; n = i - a
     if name in ('boat', 'boatx') and 'main_a' in RIGS:     # the skiff: a sheet of water off the bow all the time, much of it over the crew
-        q = RIGS.index('boat'); land = (9, 10, 11, 28, 29, 30, 31, 79, 80, 81, 82) if name == 'boat' else (0, 1, 2); turn = range(60, 68) if name == 'boat' else (); PP, RR, CC = [], [], []; tau = np.r_[0, np.cumsum(np.maximum(TR['v'][a:START[k + 1], 1] / 21., 1))] / FPS
+        bw, wb = (3.25, .34) if os.environ.get('RIDE_BOAT') == 'yacht' else (2.55, .18); q = RIGS.index('boat'); land = (9, 10, 11, 28, 29, 30, 31, 79, 80, 81, 82) if name == 'boat' else (0, 1, 2); turn = range(60, 68) if name == 'boat' else (); PP, RR, CC = [], [], []; tau = np.r_[0, np.cumsum(np.maximum(TR['v'][a:START[k + 1], 1] / 21., 1))] / FPS
         for j in range(-8, n + 1):
             T = tau[n] - (tau[j] if j >= 0 else j / FPS); g = np.random.default_rng(2000 + j)
             if T > 1.: continue
             f = a + max(j, 0); M, P = RM[q, f], RP[q, f] + (RP[q, a + 1] - RP[q, a]) * min(j, 0); hard = j in land; m = 700 if hard else 330 if j in turn else 170; u = g.random((m, 6)); s = np.where(g.random(m) < .5, 1, -1); yaw = np.arctan2(M[1, 0], M[0, 0]); L = np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]]); vb = min(TR['v'][f, 1], 26) * .55; w = np.stack([vb * (.75 + .4 * u[:, 0]), s * (.8 + 4.2 * u[:, 1] ** 1.3), (1.6 + 3.4 * u[:, 2]) * (1.5 if hard else 1)], 1) @ L.T
-            o = P + np.stack([2.55 - 2.6 * u[:, 3], s * (.18 + .55 * u[:, 3]), 0 * s], 1) @ L.T; o[:, 2] = LAKE + .06; X = o + w * T; X[:, 2] -= 4.905 * T * T; keep = X[:, 2] > LAKE; PP.append(X[keep]); RR.append((.014 + .042 * u[:, 4] ** 2.2)[keep]); CC.append((u[:, 5] * 2.4).astype(int)[keep])
-            m = 620 if hard else 130; u = g.random((m, 6)); up = np.sign(M[2, 1]) or 1.; w = np.stack([vb * (.25 + .5 * u[:, 0]), up * (.8 + 4.2 * u[:, 1]), (2.6 + 3.6 * u[:, 2]) * (1.3 if hard else 1)], 1) @ L.T; o = P + np.stack([2.5 - 1.7 * u[:, 3], up * (.30 + .5 * u[:, 3]), 0 * up + .1 * u[:, 5]], 1) @ L.T          # up on the side of the crew
+            o = P + np.stack([bw - 2.6 * u[:, 3], s * (wb + .55 * u[:, 3]), 0 * s], 1) @ L.T; o[:, 2] = LAKE + .06; X = o + w * T; X[:, 2] -= 4.905 * T * T; keep = X[:, 2] > LAKE; PP.append(X[keep]); RR.append((.014 + .042 * u[:, 4] ** 2.2)[keep]); CC.append((u[:, 5] * 2.4).astype(int)[keep])
+            m = 620 if hard else 130; u = g.random((m, 6)); up = np.sign(M[2, 1]) or 1.; w = np.stack([vb * (.25 + .5 * u[:, 0]), up * (.8 + 4.2 * u[:, 1]), (2.6 + 3.6 * u[:, 2]) * (1.3 if hard else 1)], 1) @ L.T; o = P + np.stack([bw - .05 - 1.7 * u[:, 3], up * (wb + .12 + .5 * u[:, 3]), 0 * up + .1 * u[:, 5]], 1) @ L.T          # up on the side of the crew
             X = o + w * T; X[:, 2] -= 4.905 * T * T; keep = X[:, 2] > LAKE; PP.append(X[keep]); RR.append((.012 + .040 * u[:, 4] ** 2.2)[keep]); CC.append((u[:, 5] * 2.2).astype(int)[keep])
         dots(p, z, i, np.concatenate(PP), np.concatenate(RR), np.concatenate(CC))
         for t0, c in (((12, 8), (31, 14), (62, 7), (82, 14)) if name == 'boat' else ((2, 8),)): lens(p, n - t0, 11 + t0, c)

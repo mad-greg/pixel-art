@@ -8,6 +8,7 @@
 #                                            its own steps: eyes whips povbuf povpaint povsound povmux
 #   PY=.venv/bin/python ./make.sh sail       the intro again with a sailing skiff in place of the motorboat (after intro)
 #   PY=.venv/bin/python ./make.sh solo       and once more with nobody to be seen on the skiff (after intro)
+#   PY=.venv/bin/python ./make.sh yacht      the cut to use: a classic sloop with two cream sails instead of the skiff (after intro)
 set -euo pipefail
 cd "$(dirname "$0")/src"
 PY=${PY:-python3}; case "$PY" in /*) ;; */*) PY="$OLDPWD/$PY" ;; esac
@@ -45,5 +46,6 @@ other() ( k=$1; export RIDE_BOAT=$k; iso="$B/i$k"; g="$B/gpov_$k"; out="$B/pov${
          $PY pov_film.py "$g" "$iso" "$out"; $PY pov_audio.py; encode "$out/v%04d.png" "$B/pov${k}_audio.wav" ../kilchberg_intro_$k.mp4 "${POVCRF:-20}" )
 sail()     { other sail; }
 solo()     { other solo; }
+yacht()    { $PY geo_yacht.py; other yacht; }
 
 for s in ${@:-data world film post sound mux}; do echo "== $s"; $s; done
