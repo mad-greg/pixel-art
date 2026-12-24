@@ -1,0 +1,619 @@
+/**
+ * Everything on the road: cars, vans, lorries, buses, municipal vehicles, the post scooter and bicycles.
+ *
+ * The vehicles are solid models in metres (solid.js), painted once per heading and light and kept. Lamps, their beams,
+ * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
+ */
+
+import { LIGHT, RISE, across, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=20.0';
+
+const HEADINGS = 128;
+const DARK = [44, 47, 56];
+const TRIM = [58, 62, 72];
+const LAMP = [252, 250, 238];
+const TAIL = [196, 34, 34];
+const PANE = { day: [44, 58, 78], sunset: [84, 68, 78], night: [52, 66, 94] };
+const PAINT = [
+  [186, 34, 32], [240, 242, 244], [38, 70, 116], [154, 160, 168], [32, 36, 42], [206, 211, 217], [70, 76, 86], [96, 120, 142],
+  [228, 226, 218], [118, 30, 38], [52, 60, 70], [122, 128, 124],
+];
+
+const night = (mode) => mode === 'night';
+
+/** Glass panel with a thin dark frame on part of a face. */
+function pane(st, q, n, u0, u1, v0, v1, own = PANE[st.mode]) {
+  st.glass(part(q, u0, u1, v0, v1), n, own);
+}
+
+/** Cabin on top of a body: four sloping sides with a roof. Gives the sides back, to put windows on. */
+function cabin(st, low, high, rgb, roof = rgb) {
+  const p = ([l0, l1, w, z]) => ({ fr: [l1, w, z], fl: [l1, -w, z], rl: [l0, -w, z], rr: [l0, w, z] });
+  const a = p(low); const b = p(high);
+  const c = [(low[0] + low[1] + high[0] + high[1]) / 4, 0, (low[3] + high[3]) / 2];
+  const side = {
+    front: [a.fl, a.fr, b.fr, b.fl], rear: [a.rl, a.rr, b.rr, b.rl], left: [a.rl, a.fl, b.fl, b.rl], right: [a.rr, a.fr, b.fr, b.rr],
+  };
+  const out = {};
+  for (const [name, q] of Object.entries(side)) { const n = across(q, c); st.face(q, n, rgb); out[name] = { q, n }; }
+  st.face([b.rl, b.fl, b.fr, b.rr], [0, 0, 1], roof);
+  return out;
+}
+
+const SHAPES = {
+  // length, width, height; cabin foot [rear, front], roof [rear, front]
+  hatch: { L: 4.05, W: 1.78, H: 1.50, foot: [-1.90, 0.98], roof: [-1.48, 0.08], split: 0.48 },
+  sedan: { L: 4.70, W: 1.84, H: 1.44, foot: [-1.72, 1.06], roof: [-0.98, 0.14], split: 0.50 },
+  estate: { L: 4.75, W: 1.84, H: 1.48, foot: [-2.24, 1.06], roof: [-1.92, 0.12], split: 0.42 },
+  suv: { L: 4.50, W: 1.90, H: 1.68, foot: [-2.12, 1.00], roof: [-1.86, 0.10], split: 0.45 },
+};
+
+function paintCar(st, fair, shape, rgb) {
+  const { L, W, H, foot, roof, split } = SHAPES[shape];
+  const h = L / 2; const w = W / 2; const lift = shape === 'suv' ? 0.12 : 0;
+  const top = (l) => 0.90 + lift - Math.max(0, l - foot[1]) * 0.10 - Math.max(0, foot[0] - l) * 0.05;
+  const rings = [
+    level(plan(-h + 0.14, h - 0.16, w - 0.12, 0.34), 0.20 + lift), level(plan(-h + 0.03, h - 0.03, w - 0.03, 0.40), 0.40 + lift),
+    level(plan(-h, h, w, 0.42), 0.58 + lift), level(plan(-h + 0.02, h - 0.05, w, 0.44), 0.73 + lift * 0.8), level(plan(-h + 0.10, h - 0.24, w - 0.07, 0.46), top),
+  ];
+  const roofLine = level(plan(roof[0], roof[1], w - 0.26, 0.1), H);
+  st.shade([rings[3], rings[4], roofLine], rings[1], fair);
+  const paint = (i, side) => {
+    if (i === 0) return side === 'left' || side === 'right' ? rgb.map((v) => v * 0.62) : DARK;
+    if (i === 1 && side === 'front') return DARK;
+    if (i === 2) { if (side === 'fr' || side === 'fl') return LAMP; if (side === 'rr' || side === 'rl') return TAIL; }
+    return rgb;
+  };
+  loft(st, rings, paint, rgb);
+  st.face([[foot[1], -w + 0.12, top(foot[1]) + 0.01], [foot[1], w - 0.12, top(foot[1]) + 0.01], [h - 0.42, w - 0.30, top(h - 0.42) + 0.01], [h - 0.42, -w + 0.30, top(h - 0.42) + 0.01]], [0.16, 0, 1], rgb, 1.04);
+  st.face([[-h, -0.26, 0.62 + lift], [-h, 0.26, 0.62 + lift], [-h, 0.26, 0.72 + lift], [-h, -0.26, 0.72 + lift]], [-1, 0, 0], [240, 240, 236]);
+  for (const l of [L * 0.295, -L * 0.285]) wheels(st, l, w - 0.02, 0.33 + lift * 0.3);
+  const g = cabin(st, [foot[0], foot[1], w - 0.10, 0.88 + lift], [roof[0], roof[1], w - 0.26, H], rgb);
+  pane(st, g.front.q, g.front.n, 0.05, 0.95, 0.08, 0.93);
+  pane(st, g.rear.q, g.rear.n, 0.08, 0.92, 0.22, 0.90);
+  for (const s of ['left', 'right']) {
+    pane(st, g[s].q, g[s].n, 0.07, split - 0.02, 0.14, 0.88);
+    pane(st, g[s].q, g[s].n, split + 0.03, 0.93, 0.14, 0.88);
+    const y = s === 'left' ? -w : w;
+    const l = foot[0] + (foot[1] - foot[0]) * split;
+    if (st.near([0, y, 0]) > 0) st.line([[l, y * 1.005, 0.36 + lift], [l, y * 1.0, 0.84 + lift]], rgb.map((v) => v * 0.66), 0.035);
+  }
+  if (shape === 'estate') for (const y of [-1, 1]) st.line([[roof[0] + 0.15, y * (w - 0.32), H + 0.05], [roof[1] - 0.15, y * (w - 0.32), H + 0.05]], [206, 212, 220], 0.05);
+  for (const y of [-1, 1]) st.line([[foot[1] - 0.34, y * (w - 0.04), 0.98 + lift], [foot[1] - 0.30, y * (w + 0.12), 1.02 + lift]], rgb.map((v) => v * 0.9), 0.13);
+  return { half: h, w, lamp: 0.65 + lift, stop: H - 0.08, stopAt: foot[0] };
+}
+
+const VANS = {
+  post: { rgb: [246, 200, 30], band: [214, 40, 40] },
+  gold: { rgb: [246, 242, 230], band: [212, 162, 44] },
+  orange: { rgb: [244, 246, 248], band: [255, 108, 10] },
+  coop: { rgb: [244, 246, 248], band: [226, 52, 38], sill: [240, 126, 10] },
+  fire: { rgb: [204, 28, 26], band: [246, 248, 250], bar: true },
+  ambulance: { rgb: [246, 208, 40], band: [226, 56, 42], roof: [246, 248, 250], bar: true },
+  camper: { rgb: [238, 242, 246], lower: [44, 122, 124], windows: true },
+  camperBlue: { rgb: [238, 242, 246], lower: [44, 106, 172], windows: true },
+};
+
+function paintVan(st, fair, name) {
+  const v = VANS[name];
+  const L = name === 'camper' || name === 'camperBlue' ? 5.0 : 5.4; const h = L / 2; const w = 1.0;
+  const H = v.windows ? 2.10 : 2.34; const lower = v.lower || v.rgb;
+  const top = (l) => 1.10 - Math.max(0, l - (h - 0.85)) * 0.20;
+  const rings = [
+    level(plan(-h + 0.10, h - 0.12, w - 0.10, 0.24), 0.22), level(plan(-h, h - 0.02, w - 0.01, 0.26), 0.44), level(plan(-h, h, w, 0.28), 0.66),
+    level(plan(-h, h - 0.04, w, 0.30), 0.86), level(plan(-h, h - 0.20, w - 0.02, 0.30), top),
+  ];
+  const roof = [-h + 0.06, h - 1.62, w - 0.12, H];
+  st.shade([rings[4], level(plan(roof[0], roof[1], roof[2], 0.12), H)], rings[1], fair);
+  loft(st, rings, (i, side) => {
+    if (i === 0) return DARK;
+    if (i === 1 && side === 'front') return TRIM;
+    if (i === 2 && (side === 'fr' || side === 'fl')) return LAMP;
+    if (i >= 2 && (side === 'rr' || side === 'rl')) return TAIL;
+    return i === 1 && v.sill ? v.sill : lower;
+  }, lower);
+  for (const l of [L * 0.31, -L * 0.28]) wheels(st, l, w - 0.02, 0.35);
+  const g = cabin(st, [-h + 0.02, h - 0.80, w - 0.03, 1.06], roof, v.rgb, v.roof || v.rgb);
+  pane(st, g.front.q, g.front.n, 0.05, 0.95, 0.10, 0.94);
+  st.line([[-h + 0.01, 0, 0.5], [-h + 0.06, 0, H - 0.1]], v.rgb.map((c) => c * 0.72), 0.04);
+  for (const u of [[0.10, 0.46], [0.54, 0.90]]) pane(st, g.rear.q, g.rear.n, u[0], u[1], 0.34, 0.86);
+  for (const s of ['left', 'right']) {
+    const { q, n } = g[s];
+    pane(st, q, n, 0.80, 0.955, 0.12, 0.76);
+    if (v.windows) { pane(st, q, n, 0.10, 0.40, 0.18, 0.76); pane(st, q, n, 0.45, 0.74, 0.18, 0.76); } else if (v.band) st.face(part(q, 0.03, 0.74, 0.18, 0.42), n, v.band);
+  }
+  if (v.windows) block(st, -h + 0.5, h - 2.0, -w + 0.34, w - 0.34, H, H + 0.14, [214, 220, 228], [232, 236, 242]);
+  if (name === 'gold') st.face([[-1.6, -0.45, H + 0.01], [0.2, -0.45, H + 0.01], [0.2, 0.45, H + 0.01], [-1.6, 0.45, H + 0.01]], [0, 0, 1], v.band);
+  if (v.bar) block(st, 0.42, 0.72, -0.62, 0.62, H, H + 0.14, [52, 96, 176], [76, 130, 214]);
+  for (const y of [-1, 1]) st.line([[h - 1.0, y * (w - 0.02), 1.22], [h - 0.95, y * (w + 0.18), 1.30]], [40, 44, 54], 0.16);
+  return { half: h, w, lamp: 0.76, stop: H - 0.1, stopAt: -h, bar: v.bar ? [0.57, 0.42, H + 0.16] : null };
+}
+
+const LORRIES = [
+  { box: [244, 246, 248], band: [212, 44, 40], cab: [226, 232, 240] }, { box: [226, 232, 240], band: [40, 98, 200], cab: [204, 212, 222] },
+  { box: [36, 82, 172], band: [246, 248, 250], cab: [32, 62, 128] }, { box: [196, 36, 34], band: [246, 248, 250], cab: [158, 32, 32] },
+  { box: [34, 122, 66], band: [246, 204, 40], cab: [30, 96, 56] },
+];
+
+/** Cab of a lorry with windscreen, side windows and roof. */
+function lorryCab(st, l0, l1, w, H, rgb, low = DARK) {
+  const rings = [level(plan(l0, l1 - 0.10, w - 0.04, 0.16), 0.42), level(plan(l0, l1, w, 0.20), 0.62), level(plan(l0, l1, w, 0.22), 1.0), level(plan(l0, l1 - 0.03, w, 0.22), 1.55), level(plan(l0, l1 - 0.22, w - 0.04, 0.24), H - 0.22), level(plan(l0 + 0.08, l1 - 0.45, w - 0.18, 0.26), H)];
+  loft(st, rings, (i, side) => (i === 0 ? DARK : (i === 1 ? (side === 'fr' || side === 'fl' ? LAMP : (side === 'front' ? DARK : low)) : (i === 3 && side === 'front' ? 'glass' : rgb))), rgb);
+  const a = rings[3]; const b = rings[4];
+  // side windows: between the last point of the rear corner and the first of the front corner
+  pane(st, [a[8], a[7], b[7], b[8]], [0.02, -1, 0.05], 0.34, 0.96, 0.02, 0.92);
+  pane(st, [a[15], a[0], b[0], b[15]], [0.02, 1, 0.05], 0.34, 0.96, 0.02, 0.92);
+  return rings;
+}
+
+function paintLorry(st, fair, k) {
+  const c = LORRIES[k];
+  const h = 4.9; const w = 1.24;
+  st.shade([level(plan(-h, h - 2.3, w, 0.05), 3.35), level(plan(h - 2.2, h, w, 0.2), 2.9)], level(plan(-h, h, w, 0.1), 0), fair);
+  block(st, -h + 0.1, h - 1.0, -w + 0.22, w - 0.22, 0.45, 1.0, DARK);
+  for (const l of [-3.5, -2.35, 3.55]) wheels(st, l, w - 0.03, 0.48, false);
+  const box = () => {
+    const rings = [level(plan(-h, h - 2.35, w, 0.04), 0.98), level(plan(-h, h - 2.35, w, 0.04), 1.55), level(plan(-h, h - 2.35, w, 0.04), 1.95), level(plan(-h, h - 2.35, w, 0.04), 3.3), level(plan(-h + 0.05, h - 2.4, w - 0.05, 0.04), 3.36)];
+    loft(st, rings, (i, side) => (i === 1 && (side === 'left' || side === 'right') ? c.band : c.box), c.box);
+    st.line([[-h - 0.01, 0, 1.0], [-h - 0.01, 0, 3.28]], c.box.map((v) => v * 0.72), 0.05);
+    for (const y of [-0.95, 0.95]) st.plain([[-h - 0.02, y - 0.14, 0.72], [-h - 0.02, y + 0.14, 0.72], [-h - 0.02, y + 0.14, 0.86], [-h - 0.02, y - 0.14, 0.86]], [-1, 0, 0], 'rgb(196,34,34)');
+  };
+  const cab = () => { lorryCab(st, h - 2.15, h, w, 2.9, c.cab); };
+  if (st.near([1, 0, 0]) > 0) { box(); cab(); } else { cab(); box(); }
+  return { half: h, w, lamp: 0.8, stop: 1.0, stopAt: -h };
+}
+
+const BLUE = [22, 92, 164];
+const BUSWHITE = [240, 243, 246];
+
+/** Bus body: skirt, coloured lower part, one band of glass, rounded roof. `cab`/`end` say which ends are real. */
+function busBody(st, l0, l1, o) {
+  const w = 1.27; const H = o.H || 3.05; const low = o.low || BLUE; const up = o.up || BUSWHITE;
+  const r0 = o.end ? 0.26 : 0.03; const r1 = o.cab ? 0.34 : 0.03;
+  const shape = (inL, inW, z) => {                                     // different rounding in front and behind
+    const f = plan(l0 + inL, l1 - inL, w - inW, r1); const b = plan(l0 + inL, l1 - inL, w - inW, r0);
+    return level([...f.slice(0, 8), ...b.slice(8)], z);
+  };
+  const z1 = o.sill || 1.30; const z2 = o.lintel || 2.56;
+  const rings = [shape(0.05, 0.08, 0.30), shape(0, 0.01, 0.44), shape(0, 0, 0.80), shape(0, 0, z1 - 0.06), shape(0, 0, z1), shape(0.03, 0.03, z2), shape(0.07, 0.07, H - 0.14), shape(0.18, 0.24, H)];
+  const real = (side) => (side === 'front' || side === 'fr' || side === 'fl' ? o.cab : (side === 'rear' || side === 'rr' || side === 'rl' ? o.end : true));
+  loft(st, rings, (i, side) => {
+    if (!real(side)) return i >= 6 ? up : DARK;
+    if (i === 0) return DARK;
+    if (i <= 1) return low;
+    if (i === 2) return low;
+    if (i === 3) return up;
+    if (i === 4) return (side === 'rear' ? up : [30, 35, 44]);
+    return up;
+  }, up);
+  const lamps = (l, css, z, a) => { for (const y of [-0.98, 0.98]) st.plain([[l, y - 0.16, z], [l, y + 0.16, z], [l, y + 0.16, z + a], [l, y - 0.16, z + a]], [l > 0 ? 1 : -1, 0, 0], css); };
+  const lit = GLASSES[st.mode];
+  const q = { left: [[l0, -w, z1], [l1, -w, z1], [l1, -w + 0.03, z2], [l0, -w + 0.03, z2]], right: [[l0, w, z1], [l1, w, z1], [l1, w - 0.03, z2], [l0, w - 0.03, z2]] };
+  const len = l1 - l0;
+  const u = (l) => (l - l0) / len;
+  for (const [s, y] of [['left', -1], ['right', 1]]) {
+    const n = [0, y, 0.03];
+    const doors = s === 'right' ? (o.doors || []) : [];
+    const from = l0 + (o.end ? 0.45 : 0.25); const to = l1 - (o.cab ? 0.42 : 0.25);
+    const count = Math.round((to - from) / 1.42); const step = (to - from) / count;
+    for (let i = 0; i < count; i++) {
+      const a = from + i * step + 0.05; const b = a + step - 0.10; const m = (a + b) / 2;
+      if (doors.some((d) => Math.abs(d - m) < 1.1)) continue;
+      st.glass(part(q[s], u(a), u(b), 0.05, 0.95), n, lit);
+    }
+    for (const d of doors) {
+      const door = [[d - 0.68, y * (w + 0.01), 0.42], [d + 0.68, y * (w + 0.01), 0.42], [d + 0.68, y * (w - 0.02), z2], [d - 0.68, y * (w - 0.02), z2]];
+      st.face(door, n, [30, 35, 44]);
+      for (const [a, b] of [[0.05, 0.47], [0.53, 0.95]]) st.glass(part(door, a, b, 0.05, 0.96), n, lit);
+    }
+    if (o.sign) st.plain([[l1 - 2.0, y * (w - 0.02), z2 + 0.06], [l1 - 0.7, y * (w - 0.02), z2 + 0.06], [l1 - 0.7, y * (w - 0.04), z2 + 0.26], [l1 - 2.0, y * (w - 0.04), z2 + 0.26]], n, 'rgb(255,174,44)');
+    if (o.band) st.face(part([[l0, y * (w + 0.005), 0.84], [l1, y * (w + 0.005), 0.84], [l1, y * (w + 0.005), z1 - 0.06], [l0, y * (w + 0.005), z1 - 0.06]], 0.03, 0.97, 0, 1), n, o.band);
+  }
+  if (o.cab) {
+    const f = [[l1, -w + 0.3, z1 - 0.18], [l1, w - 0.3, z1 - 0.18], [l1 - 0.03, w - 0.3, z2], [l1 - 0.03, -w + 0.3, z2]];
+    st.glass(f, [1, 0, 0.05], PANE[st.mode]);
+    if (o.sign) { const z = z2 + 0.04; st.plain([[l1, -0.86, z], [l1, 0.86, z], [l1 - 0.03, 0.86, z + 0.28], [l1 - 0.03, -0.86, z + 0.28]], [1, 0, 0], 'rgb(26,28,34)'); st.plain([[l1 + 0.01, -0.70, z + 0.06], [l1 + 0.01, 0.70, z + 0.06], [l1, 0.70, z + 0.22], [l1, -0.70, z + 0.22]], [1, 0, 0], 'rgb(255,174,44)'); }
+    lamps(l1 + 0.01, night(st.mode) ? 'rgb(255,248,214)' : 'rgb(252,250,238)', 0.62, 0.16);
+  }
+  if (o.end) {
+    st.glass([[l0, -0.82, z1 + 0.16], [l0, 0.82, z1 + 0.16], [l0, 0.82, z2 - 0.08], [l0, -0.82, z2 - 0.08]], [-1, 0, 0], lit);
+    lamps(l0 - 0.01, 'rgb(188,32,32)', 0.66, 0.30);
+  }
+  for (const l of o.axles) wheels(st, l, w - 0.02, 0.47);
+  for (const [a, b] of o.pods) block(st, a, b, -0.72, 0.72, H, H + 0.22, [196, 204, 214], [216, 222, 230]);
+  return { half: Math.max(Math.abs(l0), l1), w, lamp: 0.70, stop: z2 + 0.2, stopAt: l0 };
+}
+const GLASSES = { day: [56, 76, 98], sunset: [150, 112, 92], night: [255, 220, 142] };
+
+const BUILD = {
+  car: (st, fair, v) => paintCar(st, fair, v[0], PAINT[v[1]]),
+  van: (st, fair, v) => paintVan(st, fair, v),
+  lorry: (st, fair, v) => paintLorry(st, fair, v),
+  bus(st, fair) {
+    st.shade([level(plan(-5.9, 5.9, 1.27, 0.3), 2.95)], level(plan(-5.9, 5.9, 1.27, 0.3), 0), fair);
+    return busBody(st, -5.95, 5.95, { cab: true, end: true, axles: [3.35, -2.75], doors: [4.75, 0.35, -4.4], pods: [[0.6, 3.4], [-3.6, -1.2]], sign: true });
+  },
+  busFront(st, fair) {
+    st.shade([level(plan(-5.1, 5.1, 1.27, 0.2), 2.95)], level(plan(-5.1, 5.1, 1.27, 0.2), 0), fair);
+    return busBody(st, -5.1, 5.15, { cab: true, end: false, axles: [2.5, -3.2], doors: [3.95, -0.4], pods: [[0.4, 3.0]], sign: true });
+  },
+  busRear(st, fair) {
+    st.shade([level(plan(-3.6, 3.6, 1.27, 0.2), 2.95)], level(plan(-3.6, 3.6, 1.27, 0.2), 0), fair);
+    return busBody(st, -3.65, 3.6, { cab: false, end: true, axles: [-0.9], doors: [1.0], pods: [[-2.4, 0.2]] });
+  },
+  coach(st, fair) {
+    st.shade([level(plan(-5.4, 5.4, 1.25, 0.3), 3.45)], level(plan(-5.4, 5.4, 1.25, 0.3), 0), fair);
+    return busBody(st, -5.45, 5.45, { cab: true, end: true, axles: [3.2, -2.6], doors: [4.4], pods: [[-1.4, 1.2]], H: 3.55, sill: 1.62, lintel: 3.0, low: [248, 242, 226], up: [248, 242, 226], band: [208, 160, 40] });
+  },
+  refuse(st, fair) {
+    const h = 3.7; const w = 1.2; const white = [242, 245, 248]; const orange = [236, 110, 28];
+    st.shade([level(plan(-h, h - 1.9, w, 0.1), 3.1), level(plan(h - 1.8, h, w, 0.2), 2.6)], level(plan(-h, h, w, 0.1), 0), fair);
+    block(st, -h + 0.3, h - 1.0, -w + 0.2, w - 0.2, 0.45, 0.95, DARK);
+    for (const l of [-2.3, 2.5]) wheels(st, l, w - 0.03, 0.46, false);
+    const body = () => {
+      const r = (z, back, inn) => level(plan(-h + back, h - 1.95, w - inn, 0.12), z);
+      loft(st, [r(0.9, 0.5, 0), r(1.4, 0.05, 0), r(1.75, 0, 0), r(2.7, 0.35, 0.02), r(3.1, 0.75, 0.22)], (i, side) => (side === 'rear' ? [74, 84, 98] : (i === 1 && (side === 'left' || side === 'right') ? [30, 132, 72] : white)), white);
+    };
+    const cab = () => lorryCab(st, h - 1.8, h, w, 2.6, white, orange);
+    if (st.near([1, 0, 0]) > 0) { body(); cab(); } else { cab(); body(); }
+    return { half: h, w, lamp: 0.8, stop: 1.2, stopAt: -h, beacon: [h - 1.0, 0, 2.68] };
+  },
+  plough(st, fair) {
+    const h = 2.6; const w = 0.95; const orange = [238, 112, 26];
+    st.shade([level(plan(-h, h - 1.8, w, 0.1), 1.9), level(plan(h - 1.7, h, w, 0.2), 2.2)], level(plan(-h, h, w, 0.1), 0), fair);
+    block(st, -h + 0.2, h - 0.6, -w + 0.15, w - 0.15, 0.36, 0.8, DARK);
+    for (const l of [-1.5, 1.45]) wheels(st, l, w - 0.03, 0.42, false);
+    const blade = () => { const y = w + 0.55; const q = [[h + 0.75, -y, 0.12], [h + 0.35, y, 0.12], [h + 0.20, y, 0.95], [h + 0.60, -y, 0.95]]; st.cloth(q, [1, 0.22, 0.2], [236, 120, 30]); st.line([q[0], q[1]], [96, 104, 116], 0.12); st.line([q[2], q[3]], [250, 250, 250], 0.10); };
+    const hopper = () => {
+      loft(st, [level(plan(-h + 0.35, h - 2.1, w - 0.3, 0.1), 0.8), level(plan(-h, h - 1.85, w, 0.1), 1.75), level(plan(-h, h - 1.85, w, 0.1), 1.9)], (i) => (i ? orange : [116, 128, 146]), [150, 160, 174]);
+      loft(st, [level(plan(-h + 0.2, h - 2.0, w - 0.18, 0.3), 1.9), level(plan(-h + 0.7, h - 2.5, 0.2, 0.18), 2.25)], () => [236, 240, 246], [244, 247, 250]);
+    };
+    const cab = () => lorryCab(st, h - 1.7, h, w, 2.2, orange, orange);
+    if (st.near([1, 0, 0]) > 0) { hopper(); cab(); blade(); } else { blade(); cab(); hopper(); }
+    return { half: h + 0.6, w, lamp: 0.8, stop: 1.0, stopAt: -h, beacon: [h - 0.95, 0, 2.28] };
+  },
+  sweeper(st, fair) {
+    const h = 1.75; const w = 0.68; const orange = [238, 112, 26];
+    st.shade([level(plan(-h, h, w, 0.2), 1.9)], level(plan(-h, h, w, 0.2), 0), fair);
+    for (const l of [-1.1, 0.75]) wheels(st, l, w - 0.02, 0.3, false);
+    const body = () => loft(st, [level(plan(-h, -0.05, w, 0.12), 0.34), level(plan(-h, -0.05, w, 0.12), 0.7), level(plan(-h, -0.05, w, 0.14), 1.5), level(plan(-h + 0.15, -0.1, w - 0.14, 0.16), 1.66)], (i) => (i ? [244, 246, 248] : orange), [236, 240, 244]);
+    const cab = () => { loft(st, [level(plan(0, h, w, 0.2), 0.34), level(plan(0, h, w, 0.24), 0.86)], () => orange); loft(st, [level(plan(0, h, w, 0.24), 0.86), level(plan(0.04, h - 0.22, w - 0.05, 0.24), 1.74)], () => 'glass'); loft(st, [level(plan(0, h - 0.16, w - 0.02, 0.24), 1.74), level(plan(0.08, h - 0.3, w - 0.12, 0.24), 1.88)], () => orange, orange); };
+    if (st.near([1, 0, 0]) > 0) { body(); cab(); } else { cab(); body(); }
+    return { half: h, w, lamp: 0.6, stop: 0.8, stopAt: -h, beacon: [0.7, 0, 1.96] };
+  },
+  roadster(st, fair, v) {                                              // Mazda MX-5 of the house Lindenstrasse 26
+    const open = v !== 'closed'; const driver = v === 'driven';
+    const rgb = [146, 153, 162]; const h = 1.98; const w = 0.865;
+    const top = (l) => 0.80 - Math.max(0, l - 0.5) * 0.10 - Math.max(0, -0.9 - l) * 0.05;
+    const rings = [level(plan(-h + 0.12, h - 0.16, w - 0.10, 0.40), 0.16), level(plan(-h + 0.02, h - 0.03, w - 0.02, 0.48), 0.34), level(plan(-h, h, w, 0.50), 0.50), level(plan(-h + 0.02, h - 0.08, w, 0.50), 0.63), level(plan(-h + 0.12, h - 0.30, w - 0.09, 0.50), top)];
+    const hood = level(plan(-0.95, 0.10, w - 0.24, 0.14), 1.22);
+    st.shade(open ? [rings[3], rings[4], [[0.1, -0.6, 1.16], [0.1, 0.6, 1.16]]] : [rings[3], rings[4], hood], rings[1], fair);
+    loft(st, rings, (i, side) => (i === 0 ? DARK : (i === 1 && side === 'front' ? DARK : (i === 2 && (side === 'fr' || side === 'fl') ? LAMP : (i === 2 && (side === 'rr' || side === 'rl') ? TAIL : rgb)))), rgb);
+    for (const l of [1.18, -1.15]) wheels(st, l, w - 0.02, 0.31);
+    const screen = [[0.62, -w + 0.14, 0.80], [0.62, w - 0.14, 0.80], [0.16, w - 0.22, 1.16], [0.16, -w + 0.22, 1.16]];
+    if (open) {
+      st.plain([[-0.95, -w + 0.2, 0.80], [0.52, -w + 0.2, 0.82], [0.52, w - 0.2, 0.82], [-0.95, w - 0.2, 0.80]], [0, 0, 1], night(st.mode) ? 'rgb(12,14,24)' : 'rgb(38,34,36)');
+      const back = () => st.line([...screen, screen[0]], [206, 212, 220], 0.06);
+      const seats = () => {
+        for (const y of [-0.34, 0.34]) {
+          block(st, -0.62, -0.44, y - 0.21, y + 0.21, 0.62, 1.02, [120, 78, 52], [136, 92, 62]);
+          st.line([[-0.74, y - 0.17, 0.8], [-0.74, y - 0.15, 1.12], [-0.74, y + 0.15, 1.12], [-0.74, y + 0.17, 0.8]], [210, 216, 224], 0.05);
+        }
+        if (driver) { const { g } = st; const q = st.at([-0.32, -0.34, 1.28]); st.line([[-0.32, -0.34, 0.75], [-0.32, -0.34, 1.05]], [44, 62, 92], 0.36); g.fillStyle = st.lit([230, 188, 154], [0, 0.6, 0.7]); g.beginPath(); g.arc(q[0], q[1], 0.15, 0, 7); g.fill(); g.fillStyle = st.lit([70, 50, 38], [0, 0, 1]); g.beginPath(); g.arc(q[0], q[1] - 0.04, 0.16, Math.PI, 0); g.fill(); }
+      };
+      if (st.near([1, 0, 0]) > 0) { seats(); back(); } else { back(); seats(); }
+      const { g } = st; st.path(screen); g.closePath(); g.fillStyle = night(st.mode) ? 'rgba(90,110,150,0.28)' : 'rgba(210,232,248,0.34)'; g.fill();
+    } else {
+      const c = cabin(st, [-1.12, 0.62, w - 0.14, 0.78], [-0.72, 0.12, w - 0.26, 1.22], [52, 54, 62], [58, 60, 70]);
+      pane(st, c.front.q, c.front.n, 0.05, 0.95, 0.06, 0.92);
+      for (const s of ['left', 'right']) pane(st, c[s].q, c[s].n, 0.42, 0.90, 0.10, 0.80);
+      pane(st, c.rear.q, c.rear.n, 0.22, 0.78, 0.25, 0.75);
+    }
+    return { half: h, w, lamp: 0.56, stop: 0.84, stopAt: -h + 0.3 };
+  },
+  scooter(st, fair) {                                                  // three-wheeled post scooter with its rider
+    const yellow = [246, 200, 30]; const w = 0.38;
+    st.shade([level(plan(-0.95, 0.95, w, 0.1), 1.1), [[0, 0, 1.7]]], level(plan(-0.95, 0.95, w, 0.1), 0), fair);
+    for (const l of [-0.62]) wheels(st, l, w, 0.24, false);
+    wheels(st, 0.72, 0.07, 0.24, false);
+    const box = () => { block(st, -1.0, -0.22, -w, w, 0.42, 1.12, yellow); for (const s of [-1, 1]) st.face([[-0.96, s * (w + 0.01), 0.68], [-0.26, s * (w + 0.01), 0.68], [-0.26, s * (w + 0.01), 0.82], [-0.96, s * (w + 0.01), 0.82]], [0, s, 0], [214, 40, 40]); };
+    const nose = () => loft(st, [level(plan(0.42, 0.95, 0.27, 0.12), 0.36), level(plan(0.40, 0.80, 0.24, 0.12), 1.02)], () => yellow, yellow);
+    const rider = () => {
+      const { g } = st;
+      st.line([[0.05, 0, 0.66], [0.42, 0.14, 0.62], [0.42, 0.14, 0.34]], [48, 56, 76], 0.2);
+      st.line([[0.02, 0, 0.72], [0.08, 0, 1.24]], [38, 66, 110], 0.42);
+      st.line([[0.08, 0.16, 1.18], [0.46, 0.2, 1.02]], [246, 200, 30], 0.14);
+      const q = st.at([0.1, 0, 1.54]);
+      g.fillStyle = st.lit([232, 188, 152], [0, 0.6, 0.7]); g.beginPath(); g.arc(q[0], q[1], 0.14, 0, 7); g.fill();
+      g.fillStyle = st.lit([246, 200, 30], [0, 0, 1]); g.beginPath(); g.arc(q[0], q[1] - 0.03, 0.17, Math.PI, 0); g.fill();
+    };
+    if (st.near([1, 0, 0]) > 0) { box(); rider(); nose(); } else { nose(); rider(); box(); }
+    return { half: 0.95, w: 0.3, lamp: 0.8, stop: 0.6, stopAt: -1 };
+  },
+};
+const SIZE = { car: [2.4, 1.8], van: [2.8, 2.6], lorry: [5.1, 3.5], bus: [6.2, 3.4], busFront: [5.4, 3.4], busRear: [4.0, 3.4], coach: [5.7, 3.9], refuse: [4.0, 3.2], plough: [4.0, 2.4], sweeper: [2.0, 2.0], roadster: [2.1, 1.4], scooter: [1.2, 1.8] };
+
+const kept = new Map();
+export function vehicle(kind, variant, index, mode, fair) {
+  const key = `${kind}:${variant}:${index}:${mode}:${fair ? 1 : 0}`;
+  let s = kept.get(key);
+  if (s) return s;
+  const [reach, height] = SIZE[kind];
+  const st = makeStage({ reach: reach + 1.4, height }, (index / HEADINGS) * Math.PI * 2, mode);
+  const info = BUILD[kind](st, fair, variant);
+  s = Object.assign(st.done(), info);
+  if (kept.size > 1400) kept.delete(kept.keys().next().value);
+  kept.set(key, s);
+  return s;
+}
+
+const colour = (rgb, mode, d = 0.7) => `rgb(${rgb.map((v, i) => Math.min(255, Math.round(v * (LIGHT[mode].amb[i] + LIGHT[mode].sun[i] * d)))).join(',')})`;
+
+function spot(g, p, r, rgb, a = 1) {
+  g.fillStyle = `rgba(${rgb},${a})`;
+  g.beginPath();
+  g.arc(p[0], p[1], Math.max(0.6, r), 0, 6.2832);
+  g.fill();
+}
+
+/** Light of a pair of lamps on the road: tongues within each other. */
+function beam(g, f, l0, len, w, rgb, a) {
+  for (const k of [1, 0.74, 0.48]) {
+    const e = l0 + len * k; const b = w * 0.62 + Math.abs(len) * 0.26 * k;
+    const p0 = f.at(l0, -w * 0.62); const p1 = f.at(l0, w * 0.62); const p2 = f.at(e, b); const p3 = f.at(e, -b);
+    const c = f.at(l0 + len * k * 1.22, 0);
+    g.fillStyle = `rgba(${rgb},${(a / 2.4).toFixed(3)})`;
+    g.beginPath();
+    g.moveTo(...p0); g.lineTo(...p1); g.lineTo(...p2); g.quadraticCurveTo(...c, ...p3);
+    g.fill();
+  }
+}
+
+/** Light on the road, drawn before the vehicle. */
+function lightsBelow(g, f, s, mode, o) {
+  const dusk = night(mode) || mode === 'sunset';
+  const wet = o.wetness || 0;
+  if (o.front !== false && o.lit !== false && (dusk || wet > 0.45)) beam(g, f, s.half, (3.2 + 4.6 * o.dim) * (o.long || 1), s.w, '255,240,190', (night(mode) ? 0.40 : (dusk ? 0.16 : 0.12)) * o.dim);
+  if (o.rear !== false && o.lit !== false && (dusk || o.braking)) beam(g, f, -s.half, -(o.braking ? 2.6 : 1.9), s.w, '255,44,36', o.braking ? (night(mode) ? 0.42 : 0.20) : (night(mode) ? 0.22 : 0.09));
+}
+
+/** Lamps, brake lights and indicators, drawn on the vehicle. */
+function lightsAbove(g, f, s, mode, o, tSec) {
+  const dusk = night(mode) || mode === 'sunset';
+  const frontSeen = f.s > 0.06; const rearSeen = f.s < -0.06;
+  const y = s.w * 0.70;
+  if (frontSeen && o.front !== false && o.lit !== false && (dusk || (o.wetness || 0) > 0.45)) for (const w of [-y, y]) { const p = f.at(s.half - 0.04, w, s.lamp); spot(g, p, 0.42 * f.k, '255,244,206', 0.26); spot(g, p, 0.17 * f.k, '255,252,236'); }
+  if (rearSeen && o.rear !== false) {
+    if (o.braking || (dusk && o.lit !== false)) for (const w of [-y, y]) { const p = f.at(-s.half + 0.03, w, s.lamp); spot(g, p, (o.braking ? 0.46 : 0.34) * f.k, '255,40,34', o.braking ? 0.34 : 0.22); spot(g, p, (o.braking ? 0.18 : 0.13) * f.k, o.braking ? '255,74,60' : '236,40,36'); }
+    if (o.braking) { const p = f.at(s.stopAt, 0, s.stop); spot(g, p, 0.11 * f.k, '255,74,60'); }
+  }
+  if (o.blinker && o.blinker !== 'none' && Math.floor(tSec * 2.8) % 2 === 0) {
+    for (const w of (o.blinker === 'hazard' ? [-1, 1] : (o.blinker === 'right' ? [1] : [-1]))) {
+      const sideSeen = w * f.c > 0;
+      const dots = [];
+      if (o.front !== false && (frontSeen || sideSeen)) dots.push(s.half - 0.16);
+      if (o.rear !== false && (rearSeen || sideSeen)) dots.push(-s.half + 0.16);
+      for (const l of dots) { const p = f.at(l, w * (s.w - 0.03), s.lamp + 0.04); if (dusk) spot(g, p, 0.36 * f.k, '255,166,20', 0.3); spot(g, p, 0.13 * f.k, '255,172,28'); }
+    }
+  }
+}
+
+/** Fine spray behind the wheels on a wet road. */
+function spray(g, f, s, mode, tSec, wet, seed) {
+  for (let i = 0; i < 3; i++) {
+    const a = (((tSec * 1.9 + seed * 0.41 + i / 3) % 1) + 1) % 1;
+    for (const w of [-0.7, 0.7]) spot(g, f.at(-s.half - 0.1 - a * 1.3, w * s.w, 0.15 + a * 0.35), (0.14 + a * 0.26) * f.k, night(mode) ? '150,172,206' : '222,234,246', (1 - a) * wet * 0.24);
+  }
+}
+
+const seen = (f, cam, r) => !(f.ox < -r || f.ox > cam.width + r || f.oy < -r || f.oy > cam.height + r);
+
+function place(cam, pos, wScale) {
+  const [gx, gy] = onGround(pos.tx, pos.ty);
+  return frameOf(cam, pos.wx, pos.wy, indexOf(gx, gy, HEADINGS), wScale, 1, HEADINGS);
+}
+
+const options = (signals, dim = 1) => ({
+  braking: !!(signals && signals.braking), blinker: (signals && signals.blinker) || 'none', wetness: signals && Number.isFinite(signals.wetness) ? signals.wetness : 0,
+  dim: Math.max(0.25, Math.min(1, signals && typeof signals.headlightDim === 'number' ? signals.headlightDim : dim)),
+});
+
+function drawVehicle(g, cam, pos, wScale, mode, kind, variant, signals, tSec, extra = {}) {
+  const [gx, gy] = onGround(pos.tx, pos.ty);
+  const index = indexOf(gx, gy, HEADINGS);
+  const f = frameOf(cam, pos.wx, pos.wy, index, wScale, 1, HEADINGS);
+  if (!seen(f, cam, 9 * f.k + 20)) return null;
+  const s = vehicle(kind, variant, index, mode, !(signals && signals.overcast));
+  const o = { ...options(signals), ...extra };
+  lightsBelow(g, f, s, mode, o);
+  blit(g, s, f);
+  lightsAbove(g, f, s, mode, o, tSec);
+  if (o.wetness > 0.35 && !o.braking && !(signals && signals.isDwelling) && !extra.parked) spray(g, f, s, mode, tSec, o.wetness, extra.seed || 0);
+  return { f, s, o };
+}
+
+/** Which vehicle a colour number stands for. */
+export function carOf(colorIdx) {
+  const c = Math.abs(colorIdx || 0);
+  if (c % 29 === 17) return ['van', Math.floor(c / 29) % 2 === 1 ? 'ambulance' : 'fire'];
+  if (c % 11 === 4) return ['van', 'post'];
+  if (c % 13 === 7) return ['van', 'gold'];
+  if (c % 17 === 9) return ['van', 'orange'];
+  if (c % 19 === 11) return ['van', 'coop'];
+  if (c % 15 === 3) return ['van', c % 2 === 0 ? 'camper' : 'camperBlue'];
+  return ['car', [c % 7 === 5 ? 'suv' : ['estate', 'hatch', 'sedan'][c % 3], c % PAINT.length]];
+}
+
+/** Car or delivery van. */
+export function drawCar(g, cam, pos, colorIdx, wScale, mode, tSec = 0, signals = null) {
+  const [kind, variant] = carOf(colorIdx);
+  const d = drawVehicle(g, cam, pos, wScale, mode, kind, variant, signals, tSec, { seed: colorIdx });
+  if (d && d.s.bar) {
+    const on = Math.floor(tSec * 6 + colorIdx) % 2 ? 1 : -1;
+    const p = d.f.at(d.s.bar[0], on * d.s.bar[1], d.s.bar[2]);
+    spot(g, p, 0.62 * d.f.k, '70,170,255', night(mode) ? 0.42 : 0.24);
+    spot(g, p, 0.17 * d.f.k, '150,214,255');
+  }
+}
+
+export function drawLorry(g, cam, pos, colorIdx, wScale, mode, tSec = 0, signals = null) {
+  drawVehicle(g, cam, pos, wScale, mode, 'lorry', Math.abs(colorIdx || 0) % LORRIES.length, signals, tSec, { seed: colorIdx, long: 1.2 });
+}
+
+/** Open doors: light from inside, on the pavement at night. */
+function openDoors(g, f, mode, doors) {
+  if (f.c <= 0.02) return;                                             // the doors are on the right, turned away
+  for (const d of doors) {
+    const q = [f.at(d - 0.6, 1.29, 0.42), f.at(d + 0.6, 1.29, 0.42), f.at(d + 0.6, 1.27, 2.5), f.at(d - 0.6, 1.27, 2.5)];
+    g.fillStyle = mode === 'day' ? 'rgb(232,222,196)' : 'rgb(255,232,168)';
+    g.beginPath(); g.moveTo(...q[0]); g.lineTo(...q[1]); g.lineTo(...q[2]); g.lineTo(...q[3]); g.fill();
+    if (mode !== 'day') { const a = [f.at(d - 0.65, 1.35), f.at(d + 0.65, 1.35), f.at(d + 1.0, 2.7), f.at(d - 1.0, 2.7)]; g.fillStyle = `rgba(255,222,140,${night(mode) ? 0.30 : 0.16})`; g.beginPath(); g.moveTo(...a[0]); g.lineTo(...a[1]); g.lineTo(...a[2]); g.lineTo(...a[3]); g.fill(); }
+  }
+}
+
+export function drawBus(g, cam, pos, wScale, mode, tSec = 0, speedRatio = 1, isDwelling = false, signals = null) {
+  const d = drawVehicle(g, cam, pos, wScale, mode, 'bus', 0, signals, tSec, { braking: isDwelling || speedRatio < 0.45 || !!(signals && signals.braking), blinker: (signals && signals.blinker) || (isDwelling ? 'hazard' : 'none'), long: 1.2, parked: isDwelling });
+  if (d && isDwelling) openDoors(g, d.f, mode, [4.75, 0.35, -4.4]);
+}
+
+/** Articulated bus: two bodies and the bellows between them. */
+export function drawArticulatedBus(g, cam, rear, midRear, midFront, front, wScale, mode, tSec = 0, speedRatio = 1, isDwelling = false, signals = null) {
+  const body = (a, b) => ({ wx: (a.wx + b.wx) / 2, wy: (a.wy + b.wy) / 2, tx: b.wx - a.wx, ty: b.wy - a.wy });
+  const pf = body(midFront, front); const pr = body(rear, midRear);
+  const ff = place(cam, pf, wScale); const fr = place(cam, pr, wScale);
+  if (!seen(ff, cam, 16 * ff.k + 20)) return;
+  const fair = !(signals && signals.overcast);
+  const index = (p) => indexOf(...onGround(p.tx, p.ty), HEADINGS);
+  const sf = vehicle('busFront', 0, index(pf), mode, fair); const sr = vehicle('busRear', 0, index(pr), mode, fair);
+  const o = { ...options(signals), braking: isDwelling || speedRatio < 0.45 || !!(signals && signals.braking), blinker: (signals && signals.blinker) || (isDwelling ? 'hazard' : 'none'), long: 1.2 };
+  lightsBelow(g, ff, sf, mode, { ...o, rear: false }); lightsBelow(g, fr, sr, mode, { ...o, front: false });
+  const drawFront = () => { blit(g, sf, ff); lightsAbove(g, ff, sf, mode, { ...o, rear: false }, tSec); if (isDwelling) openDoors(g, ff, mode, [3.95, -0.4]); };
+  const drawRear = () => { blit(g, sr, fr); lightsAbove(g, fr, sr, mode, { ...o, front: false }, tSec); if (isDwelling) openDoors(g, fr, mode, [1.0]); if (o.wetness > 0.35 && !o.braking) spray(g, fr, sr, mode, tSec, o.wetness, 1); };
+  const bellows = () => {
+    const s = ff.c >= 0 ? 1 : -1; const w = 1.12; const z0 = 0.5; const z1 = 2.9;
+    const a = (z, y) => ff.at(-5.08, y, z); const b = (z, y) => fr.at(3.58, y, z);
+    const quad = (p, css) => { g.fillStyle = css; g.beginPath(); g.moveTo(...p[0]); g.lineTo(...p[1]); g.lineTo(...p[2]); g.lineTo(...p[3]); g.fill(); };
+    quad([a(z0, s * w), b(z0, s * w), b(z1, s * w), a(z1, s * w)], colour([56, 62, 72], mode, 0.5));
+    quad([a(z1, -w), b(z1, -w), b(z1, w), a(z1, w)], colour([84, 92, 104], mode, 0.7));
+    g.strokeStyle = colour([112, 120, 134], mode, 0.7);
+    g.lineWidth = Math.max(0.5, 0.05 * ff.k);
+    for (const t of [0.25, 0.5, 0.75]) {
+      const m = (p, q) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      const p0 = m(a(z0, s * w), b(z0, s * w)); const p1 = m(a(z1, s * w), b(z1, s * w)); const p2 = m(a(z1, -s * w), b(z1, -s * w));
+      g.beginPath(); g.moveTo(...p0); g.lineTo(...p1); g.lineTo(...p2); g.stroke();
+    }
+  };
+  if (fr.oy <= ff.oy) { drawRear(); bellows(); drawFront(); } else { drawFront(); bellows(); drawRear(); }
+}
+
+function beacon(g, d, mode, tSec, rate) {
+  if (!d || !d.s.beacon) return;
+  const p = d.f.at(...d.s.beacon);
+  const a = Math.max(0, Math.sin(tSec * rate));
+  spot(g, p, 0.16 * d.f.k, a > 0 ? '255,196,60' : '190,96,20');
+  if (a > 0) spot(g, p, 0.75 * d.f.k, '255,180,40', a * (mode === 'day' ? 0.22 : 0.42));
+}
+
+/** Snow plough with salt spreader; snow flies off to the right of the blade. */
+export function drawPlough(g, cam, pos, wScale, mode, tSec) {
+  const d = drawVehicle(g, cam, pos, wScale, mode, 'plough', 0, null, tSec);
+  if (!d) return;
+  const { f } = d;
+  for (let i = 0; i < 9; i++) {
+    const a = (((tSec * 1.5 + i / 9) % 1) + 1) % 1;
+    spot(g, f.at(2.75 - a * 1.4, 1.35 + a * 1.9, 0.25 + 1.3 * a * (1 - a) * 2), (0.12 + 0.30 * a) * f.k, night(mode) ? '176,194,226' : '250,252,255', (1 - a) * 0.75);
+  }
+  beacon(g, d, mode, tSec, 12.5);
+}
+
+export function drawRefuseLorry(g, cam, pos, wScale, mode, tSec, dwelling) {
+  beacon(g, drawVehicle(g, cam, pos, wScale, mode, 'refuse', 0, null, tSec, { blinker: dwelling ? 'hazard' : 'none', braking: !!dwelling }), mode, tSec, 10);
+}
+
+/** Street sweeper with two turning brushes. */
+export function drawSweeper(g, cam, pos, wScale, mode, tSec) {
+  const f = place(cam, pos, wScale);
+  const brush = (y) => {
+    const c = f.at(1.5, y, 0.05); const r = 0.42 * f.k;
+    g.fillStyle = colour([92, 104, 120], mode); g.beginPath(); g.ellipse(c[0], c[1], r, r * 0.5, 0, 0, 7); g.fill();
+    g.strokeStyle = colour([214, 220, 228], mode); g.lineWidth = Math.max(0.5, 0.06 * f.k);
+    g.beginPath();
+    for (let i = 0; i < 6; i++) { const a = tSec * 7.5 + (i / 6) * 6.2832; g.moveTo(...c); g.lineTo(c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r * 0.5); }
+    g.stroke();
+  };
+  const near = f.c >= 0 ? 1 : -1;
+  brush(-near * 0.72);
+  if (f.s < 0) brush(near * 0.72);
+  const d = drawVehicle(g, cam, pos, wScale, mode, 'sweeper', 0, null, tSec);
+  if (f.s >= 0) brush(near * 0.72);
+  beacon(g, d, mode, tSec, 9);
+}
+
+export function drawCoach(g, cam, pos, wScale, mode, tSec, dwelling) {
+  drawVehicle(g, cam, pos, wScale, mode, 'coach', 0, null, tSec, { blinker: dwelling ? 'hazard' : 'none', braking: !!dwelling, long: 1.2 });
+}
+
+export function drawPostScooter(g, cam, pos, wScale, mode, tSec = 0, signals = null) {
+  drawVehicle(g, cam, pos, wScale, mode, 'scooter', 0, signals, tSec);
+}
+
+/** The roadster of Lindenstrasse 26. opts: { topDown, lightsOn, isDriving, braking }. */
+export function drawRoadster(g, cam, pos, wScale, mode, opts = {}) {
+  const open = opts.topDown !== false;
+  drawVehicle(g, cam, pos, wScale, mode, 'roadster', open ? (opts.isDriving ? 'driven' : 'open') : 'closed', { braking: !!opts.braking, overcast: !!opts.overcast }, 0, { lit: !!opts.lightsOn, parked: true });
+}
+
+const JERSEYS = [[217, 56, 46], [38, 98, 214], [234, 179, 8], [16, 148, 136], [234, 88, 12], [30, 160, 82]];
+const HELMETS = [[244, 247, 250], [238, 68, 68], [250, 204, 24], [60, 184, 240], [244, 247, 250], [250, 146, 60]];
+
+/** Bicycle with its rider; the legs turn with the pedals. opts: { jersey, helmet, band, lit }. */
+export function drawBicycle(g, cam, pos, colorIdx, wScale, mode, tSec, opts = {}) {
+  const [gx, gy] = onGround(pos.tx, pos.ty);
+  const f = frameOf(cam, pos.wx, pos.wy, 0, wScale);
+  if (!seen(f, cam, 4 * f.k + 20)) return;
+  const k = f.k;
+  const at = (l, w, z) => [f.ox + (gx * l - gy * w) * k, f.oy + ((gy * l + gx * w) * 0.5 - z * RISE) * k];
+  const jersey = opts.jersey || JERSEYS[colorIdx % JERSEYS.length]; const helmet = opts.helmet || HELMETS[(colorIdx * 3 + 1) % HELMETS.length];
+  const line = (pts, rgb, w, d = 0.7) => { g.strokeStyle = colour(rgb, mode, d); g.lineWidth = Math.max(0.7, w * k); g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...at(...p)) : g.moveTo(...at(...p)))); g.stroke(); };
+  const lit = opts.lit != null ? opts.lit : mode !== 'day';
+  const cap = g.lineCap; const join = g.lineJoin;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+
+  if (lit) for (const e of [1, 0.6]) { g.fillStyle = `rgba(255,248,210,${night(mode) ? 0.15 : 0.08})`; g.beginPath(); g.moveTo(...at(0.7, 0, 0.6)); g.lineTo(...at(0.7 + 2.8 * e, 0.7 * e, 0)); g.lineTo(...at(0.7 + 2.8 * e, -0.7 * e, 0)); g.fill(); }
+  if (!opts.overcast && !night(mode)) {
+    const gnd = (l, z) => { const p = at(l, 0, 0); return [p[0] + z * 0.40 * k, p[1] - z * 0.497 * k]; };
+    g.strokeStyle = mode === 'sunset' ? 'rgba(26,18,46,0.26)' : 'rgba(16,22,46,0.30)';
+    g.lineWidth = 0.36 * k;
+    g.beginPath(); g.moveTo(...gnd(-0.2, 0.9)); g.lineTo(...gnd(0.35, 1.6)); g.stroke();
+    g.lineWidth = 0.12 * k;
+    g.beginPath(); g.moveTo(...gnd(-0.5, 0.1)); g.lineTo(...gnd(0.5, 0.1)); g.lineTo(...gnd(0, 0.9)); g.stroke();
+  }
+  const a = tSec * 8.6 + colorIdx * 1.7;
+  const leg = (s) => {
+    const foot = [0.03 + Math.cos(a + (s > 0 ? 0 : Math.PI)) * 0.17, s * 0.1, 0.30 + Math.sin(a + (s > 0 ? 0 : Math.PI)) * 0.17];
+    const hip = [-0.16, s * 0.08, 0.98]; const knee = [(foot[0] + hip[0]) / 2 + 0.24, s * 0.1, (foot[2] + hip[2]) / 2 + 0.06];
+    line([hip, knee], [44, 50, 64], 0.17); line([knee, foot], [228, 182, 148], 0.11); line([foot, [foot[0] + 0.14, foot[1], foot[2]]], [240, 240, 240], 0.09);
+  };
+  const near = gx >= 0 ? 1 : -1;
+  leg(-near);
+  for (const l of [-0.52, 0.52]) {
+    const wheel = Array.from({ length: 17 }, (_, i) => { const b = (i / 16) * Math.PI * 2; return [l + Math.cos(b) * 0.33, 0, 0.34 + Math.sin(b) * 0.33]; });
+    line(wheel, [38, 42, 52], 0.06);
+    if (k > 5) line([[l + Math.cos(-a) * 0.3, 0, 0.34 + Math.sin(-a) * 0.3], [l - Math.cos(-a) * 0.3, 0, 0.34 - Math.sin(-a) * 0.3]], [170, 178, 190], 0.025);
+  }
+  line([[-0.52, 0, 0.34], [-0.14, 0, 0.84], [0.40, 0, 0.86], [0.03, 0, 0.30], [-0.14, 0, 0.84]], [222, 228, 236], 0.05);
+  line([[-0.52, 0, 0.34], [0.03, 0, 0.30]], [222, 228, 236], 0.05);
+  line([[0.52, 0, 0.34], [0.40, 0, 0.94], [0.52, near * 0.18, 0.98]], [222, 228, 236], 0.05);
+  leg(near);
+  line([[-0.14, 0, 1.02], [0.20, 0, 1.40]], jersey.map((v) => v * 0.8), 0.34, 0.5);
+  line([[-0.14, 0, 1.05], [0.18, 0, 1.42]], jersey, 0.24, 1);
+  if (opts.band) line([[0.0, 0, 1.18], [0.06, 0, 1.25]], opts.band, 0.28, 1);
+  line([[0.20, near * 0.12, 1.36], [0.34, near * 0.18, 1.14], [0.52, near * 0.18, 1.0]], jersey, 0.11, 0.8);
+  const h = at(0.36, 0, 1.60);
+  g.fillStyle = colour([232, 188, 152], mode, 0.8); g.beginPath(); g.arc(h[0], h[1], 0.13 * k, 0, 7); g.fill();
+  g.fillStyle = colour(helmet, mode, 1); g.beginPath(); g.ellipse(h[0], h[1] - 0.05 * k, 0.17 * k, 0.13 * k, 0, Math.PI, 0); g.fill();
+  if (lit) {
+    if (gy > -0.2) { const p = at(0.56, 0, 0.92); spot(g, p, 0.22 * k, '255,250,220', 0.35); spot(g, p, 0.07 * k, '255,254,240'); }
+    if (gy < 0.2 && Math.floor(tSec * 4 + colorIdx * 1.3) % 2 === 0) { const p = at(-0.56, 0, 0.72); spot(g, p, 0.24 * k, '255,46,40', 0.35); spot(g, p, 0.08 * k, '255,70,60'); }
+  }
+  g.lineCap = cap; g.lineJoin = join;
+}

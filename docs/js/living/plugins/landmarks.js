@@ -7,7 +7,7 @@
  *       * Katholische Kirche St. Elisabeth (clock-free white concrete campanile uplight — ZERO clock!)
  *       * Lindt Home of Chocolate (9m golden chocolate fountain + warm chocolate-aroma steam wisps + Schokoladenplatz)
  *       * Lindt & Sprüngli historic factory (rooftop gold glow + modest wall clock)
- *       * Bendlikon ZSG Pier (swaying festoon lanterns, ripples)
+ *       * Bendlikon ZSG Pier (swaying festoon lanterns)
  *       * C.F. Meyer-Haus (Arbeitszimmer study glow, gate/pergola lanterns, courtyard fountain)
  *       * Bahnhof Kilchberg (warm platform lamps & station windows)
  *       * Sanatorium Kilchberg (conservatory glints, Haus A veranda sconces, pergola/greenhouse glows)
@@ -569,7 +569,7 @@ export function createLandmarksPlugin() {
         }
       }
 
-      // ── 5. BENDLIKON ZSG PIER (Festoon Lights, Ripples) ──
+      // ── 5. BENDLIKON ZSG PIER (Festoon Lights) ──
       const bpPax = (vig.bendlikon_pier && vig.bendlikon_pier.pax) || [0.58359, 0.57841];
       if (ctx.boxInView(bpPax[0] - 0.006, bpPax[1] - 0.006, bpPax[0] + 0.007, bpPax[1] + 0.009)) {
         const bpPier = (vig.bendlikon_pier && vig.bendlikon_pier.pier) || [0.5823, 0.5837];
@@ -586,22 +586,6 @@ export function createLandmarksPlugin() {
                 const bx = ctx.toX(bpPier[0] + (bpBeacon[0] - bpPier[0]) * f) + sway;
                 const by = ctx.toY(bpPier[1] + (bpBeacon[1] - bpPier[1]) * f) - 2.2 * s;
                 drawLanternGlow(targetCtx, bx, by, 5.2 * s, isNight, '255,214,132', '#fff0b8', 0.88);
-              }
-            }
-            if (s >= 0.32) {
-              for (let pk = 0; pk < 3; pk++) {
-                const pu = bpPier[0] + 0.0008 + pk * 0.0010;
-                const pv = bpPier[1] + 0.0058 + pk * 0.0004;
-                if (!isWater(pu, pv)) continue;
-                drawWaterRipples(targetCtx, ctx.toX(pu), ctx.toY(pv), s * 0.85, tSec, {
-                  count: 2,
-                  speed: 0.34,
-                  phaseOff: pk * 0.31,
-                  minR: 1.5,
-                  maxR: 4.8,
-                  isNight,
-                  isSunset,
-                });
               }
             }
             if (fineAlpha > 0.01 && (isSunset || isNight)) {

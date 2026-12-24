@@ -6,114 +6,12 @@
  */
 
 import { getWindVector, samplePathAt } from '../sim/schedule.js?v=20.0';
-
-const MPP = 0.11;                  // metres per picture pixel
-const UNIT = 0.25;                 // metres per unit of wScale
-const SS = 3;                      // painted this many times larger, then averaged
-const HEADINGS = 64;
-const RISE = 1.16 * 0.8660254;     // height on the screen per metre, relative to the horizontal
-const SUN = [-0.273, 0.678, 0.682];
-const VIEW = [0, 0.8660254, 0.5];
-const LIGHT = {
-  day: { amb: [0.60, 0.64, 0.73], sun: [0.47, 0.43, 0.34] },
-  sunset: { amb: [0.50, 0.44, 0.50], sun: [0.62, 0.42, 0.22] },
-  night: { amb: [0.17, 0.23, 0.38], sun: [0.07, 0.09, 0.14] },
-};
-const GLASS = { day: [48, 66, 88], sunset: [92, 74, 82], night: [255, 214, 132] };
+import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=20.0';
 
 const TEAK = [186, 146, 102];
 const WHITE = [244, 242, 236];
 const CREAM = [236, 226, 204];
 const CLOTHES = [[196, 60, 52], [44, 92, 150], [238, 196, 72], [70, 130, 92], [240, 240, 236], [120, 74, 130], [52, 60, 76], [226, 132, 70]];
-
-const normalize = (n) => { const l = Math.hypot(n[0], n[1], n[2]) || 1; return [n[0] / l, n[1] / l, n[2] / l]; };
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-
-/** A sheet of paper for one boat at one heading. Points are [along, to starboard, up] in metres. */
-function makeStage(size, heading, mode, heel = 0) {
-  const w = Math.ceil((size.reach * 2) / MPP) + 4;
-  const up = Math.ceil((size.height * RISE + size.reach * 0.5) / MPP) + 4;
-  const h = up + Math.ceil((size.reach * 0.62) / MPP) + 4;
-  const big = document.createElement('canvas');
-  big.width = w * SS;
-  big.height = h * SS;
-  const g = big.getContext('2d');
-  g.scale(SS / MPP, SS / MPP);
-  g.translate((w / 2) * MPP, up * MPP);
-  g.lineJoin = 'round';
-  g.lineCap = 'round';
-  const c = Math.cos(heading); const s = Math.sin(heading);
-  const ch = Math.cos(heel); const sh = Math.sin(heel);
-  const lean = (p) => [p[0], p[1] * ch + p[2] * sh, p[2] * ch - p[1] * sh];
-  const turn = (p) => [c * p[0] - s * p[1], s * p[0] + c * p[1], p[2]];
-  const at = (p) => { const q = turn(lean(p)); return [q[0], q[1] * 0.5 - q[2] * RISE]; };
-  const { amb, sun } = LIGHT[mode];
-  const lit = (rgb, n, k = 1) => {
-    const d = Math.max(0, dot(n, SUN));
-    return `rgb(${rgb.map((v, i) => Math.max(0, Math.min(255, Math.round(v * (amb[i] + sun[i] * d * 1.12) * k)))).join(',')})`;
-  };
-  const path = (pts) => {
-    g.beginPath();
-    pts.forEach((p, i) => { const q = at(p); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); });
-  };
-  const stage = {
-    g, mode, at, path, lit,
-    /** Flat face; `n` its outward normal on the boat. Faces turned away are left out. */
-    face(pts, n, rgb, k = 1) {
-      const m = turn(lean(normalize(n)));
-      if (dot(m, VIEW) <= 0.001) return false;
-      path(pts);
-      g.closePath();
-      g.fillStyle = lit(rgb, m, k);
-      g.fill();
-      g.strokeStyle = g.fillStyle;                                     // closes the hairline to the next face
-      g.lineWidth = 0.035;
-      g.stroke();
-      return true;
-    },
-    /** Cloth: lit from either side. */
-    cloth(pts, n, rgb) {
-      let m = turn(lean(normalize(n)));
-      if (dot(m, VIEW) < 0) m = m.map((v) => -v);
-      path(pts);
-      g.closePath();
-      g.fillStyle = lit(rgb, m, 0.94 + 0.16 * Math.max(0, dot(m, SUN)));
-      g.fill();
-      g.strokeStyle = g.fillStyle;
-      g.lineWidth = 0.05;
-      g.stroke();
-    },
-    line(pts, rgb, width, k = 1) {
-      path(pts);
-      g.strokeStyle = lit(rgb, [0, 0, 1], k);
-      g.lineWidth = width;
-      g.stroke();
-    },
-    glass(pts, n) {
-      const m = turn(lean(normalize(n)));
-      if (dot(m, VIEW) <= 0.02) return;
-      path(pts);
-      g.closePath();
-      const c0 = GLASS[mode];
-      const k = mode === 'night' ? 1 : 0.86 + 0.34 * Math.max(0, dot(m, SUN));
-      g.fillStyle = `rgb(${c0.map((v) => Math.min(255, Math.round(v * k))).join(',')})`;
-      g.fill();
-    },
-    /** Which of two things on the same deck is nearer to the camera: larger is nearer. */
-    near: (p) => turn(p)[1],
-    done() {
-      const out = document.createElement('canvas');
-      out.width = w;
-      out.height = h;
-      const o = out.getContext('2d');
-      o.imageSmoothingEnabled = true;
-      o.imageSmoothingQuality = 'high';
-      o.drawImage(big, 0, 0, w, h);
-      return { canvas: out, cx: w / 2, cy: up };
-    },
-  };
-  return stage;
-}
 
 /** Outline of a hull: half breadth over the length, pointed bow (+), rounded stern (-). Points run bow - starboard - stern - port. */
 function hullLine(length, beam, fullness, steps = 14) {
@@ -525,7 +423,7 @@ export function boat(kind, index, mode, variant = 0, tack = 0) {
   const key = `${kind}:${variant}:${tack}:${index}:${mode}`;
   let s = kept.get(key);
   if (s) return s;
-  const heading = (index / HEADINGS) * Math.PI * 2;
+  const heading = (index / 64) * Math.PI * 2;
   if (kind === 'yacht') s = paintYacht(heading, mode, variant, tack);
   else if (kind === 'runabout') s = paintRunabout(heading, mode);
   else if (kind === 'skiff') s = paintSkiff(heading, mode);
@@ -534,33 +432,6 @@ export function boat(kind, index, mode, variant = 0, tack = 0) {
   if (kept.size > 360) kept.delete(kept.keys().next().value);
   kept.set(key, s);
   return s;
-}
-
-/** Direction on the water of a direction on the screen. */
-function onWater(tx, ty) {
-  const l = Math.hypot(tx, ty * 2) || 1;
-  return [tx / l, (ty * 2) / l];
-}
-
-const indexOf = (gx, gy) => ((Math.round((Math.atan2(gy, gx) / (Math.PI * 2)) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS;
-
-/** Places a boat's points on the canvas: metres along, to starboard, up. */
-function frameOf(cam, wx, wy, index, wScale, grow = 1) {
-  const a = (index / HEADINGS) * Math.PI * 2;
-  const c = Math.cos(a); const s = Math.sin(a);
-  const k = ((cam.scale * wScale) / UNIT) * grow;                      // canvas pixels per metre
-  const ox = cam.offsetX + wx * cam.scale; const oy = cam.offsetY + wy * cam.scale;
-  return { k, ox, oy, at: (l, w, z = 0) => [ox + (c * l - s * w) * k, oy + ((s * l + c * w) * 0.5 - z * RISE) * k] };
-}
-
-function blit(g, sprite, f, dy = 0) {
-  const s = f.k * MPP;
-  g.imageSmoothingEnabled = s < 0.96 || Math.abs(s - Math.round(s)) > 0.03;
-  g.imageSmoothingQuality = s < 0.6 ? 'high' : 'low';
-  const w = sprite.canvas.width * s; const h = sprite.canvas.height * s;
-  const x = f.ox - sprite.cx * s; const y = f.oy - sprite.cy * s + dy;
-  const whole = !g.imageSmoothingEnabled;
-  g.drawImage(sprite.canvas, whole ? Math.round(x) : x, whole ? Math.round(y) : y, w, h);
 }
 
 const water = (mode, a) => (mode === 'night' ? `rgba(150,190,232,${(a * 0.5).toFixed(3)})` : (mode === 'sunset' ? `rgba(255,232,208,${(a * 0.85).toFixed(3)})` : `rgba(236,250,255,${a.toFixed(3)})`));
@@ -721,7 +592,7 @@ function drawLamps(g, f, sprite, mode, sail, tSec) {
   spot(sprite.pennant ? f.at(...sprite.pennant) : f.at(-h, 0, 1.4), '255,244,206', h > 8 ? 0.24 : 0.12);
 }
 
-const PREVAILING = onWater(0.92, -0.16);                               // the wind the sails stand to: from the south-west
+const PREVAILING = onGround(0.92, -0.16);                               // the wind the sails stand to: from the south-west
 
 /** A boat of the fleet with its wake. `st`: { frac, speedRatio, isDocked, visible }. */
 export function drawBoat(g, depthMgr, cam, ship, kind, st, sIdx, worldW, worldH, wScale, mode, tSec) {
@@ -729,7 +600,7 @@ export function drawBoat(g, depthMgr, cam, ship, kind, st, sIdx, worldW, worldH,
   const pos = samplePathAt(ship.pts, st.frac, worldW, worldH, 3);
   if (!pos) return false;
   const yacht = kind === 'yacht';
-  const [gx, gy] = onWater(pos.tx, pos.ty);
+  const [gx, gy] = onGround(pos.tx, pos.ty);
   const index = indexOf(gx, gy);
   const tack = yacht ? ((gx * PREVAILING[1] - gy * PREVAILING[0]) < 0 ? 1 : -1) : 0;
   const sprite = boat(kind, index, mode, yacht ? sIdx % 3 : 0, tack);
@@ -750,7 +621,7 @@ export function drawBoat(g, depthMgr, cam, ship, kind, st, sIdx, worldW, worldH,
       if (ship.closed) q = ((q % 1) + 1) % 1; else if (q <= 0) break;
       const p = samplePathAt(ship.pts, q, worldW, worldH, 3);
       if (!p) break;
-      const [ax, ay] = onWater(p.tx, p.ty);
+      const [ax, ay] = onGround(p.tx, p.ty);
       trail.push({ x: cam.offsetX + p.wx * cam.scale, y: cam.offsetY + p.wy * cam.scale, gx: ax, gy: ay, d });
     }
     drawWake(g, trail, f, sprite, speed * (yacht ? 0.6 : 1), mode, tSec, small ? 0.7 : 1.6);
@@ -821,7 +692,7 @@ function straightTrail(f, sprite, gx, gy, length) {
 
 /** Rowing boat; the oars swing back through the air and forward through the water. */
 export function drawSkiff(g, cam, wx, wy, tx, ty, wScale, mode, tSec, speed) {
-  const [gx, gy] = onWater(tx, ty);
+  const [gx, gy] = onGround(tx, ty);
   const index = indexOf(gx, gy);
   const sprite = boat('skiff', index, mode);
   const f = frameOf(cam, wx, wy, index, wScale, growth(cam));
@@ -851,7 +722,7 @@ export function drawSkiff(g, cam, wx, wy, tx, ty, wScale, mode, tSec, speed) {
 
 /** Paddle board with its trail; the paddler is added by the caller. */
 export function drawPaddleBoard(g, cam, wx, wy, tx, ty, wScale, mode, tSec, speed, variant) {
-  const [gx, gy] = onWater(tx, ty);
+  const [gx, gy] = onGround(tx, ty);
   const index = indexOf(gx, gy);
   const sprite = boat('board', index, mode, variant);
   const f = frameOf(cam, wx, wy, index, wScale, growth(cam));

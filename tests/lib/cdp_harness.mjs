@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const REPO_ROOT = path.resolve(__dirname, '..', '..');
-export const DOCS_DIR = path.join(REPO_ROOT, 'docs');
+// KILCHBERG_SITE_DIR: test another build of the site, e.g. a draft before it is published
+export const DOCS_DIR = path.resolve(process.env.KILCHBERG_SITE_DIR || path.join(REPO_ROOT, 'docs'));
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

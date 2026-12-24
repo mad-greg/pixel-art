@@ -233,6 +233,8 @@ export function createDepthManager() {
     return { ...depthFrameStats };
   }
 
+  let hiddenCells = null;                                               // kept between calls
+
   function drawDepthMasked(ctx, cam, wx, wy, boundsOrPadW, vehD16, worldW, worldH, drawFn, extraVertPx = 4.0, groundPlane = false) {
     let ex, eyUp, eyDn;
     if (typeof boundsOrPadW === 'object' && boundsOrPadW !== null) {
@@ -385,47 +387,59 @@ export function createDepthManager() {
     const imgData = sCtx.getImageData(0, 0, sw, sh);
     const d = imgData.data;
     const u32 = new Uint32Array(d.buffer, d.byteOffset, sw * sh);
-    const invScale = 1 / scale;
     const invScratch = 1 / scratchScale;
     let anyVisible = false;
     let anyMasked = false;
 
-    if (!drawDepthMasked._dxLut || drawDepthMasked._dxLut.length < sw) {
-      drawDepthMasked._dxLut = new Int32Array(Math.max(sw, 512));
-    }
-    const dxLut = drawDepthMasked._dxLut;
-    for (let lx = 0; lx < sw; lx++) {
-      const sx = cx0 + (lx + 0.5) * invScratch;
-      const dx = Math.floor((sx - offsetX) * invWorldScaleX);
-      dxLut[lx] = (dx >= 0 && dx < depthW) ? dx : -1;
-    }
-
-    for (let ly = 0; ly < sh; ly++) {
-      const sy = cy0 + (ly + 0.5) * invScratch;
-      const dy = Math.floor((sy - offsetY) * invWorldScaleY);
-      const wyPix = (sy - offsetY) * invScale;
-      const dyW = (wyPix - wy) * wScaleInv;
-      const rowD16 = evalRowD16(dyW);
-      const validY = dy >= 0 && dy < depthH;
+    // Which cells of the depth picture stand in front, then a smooth outline between their middles.
+    const gx0 = Math.floor((cx0 - offsetX) * invWorldScaleX - 0.5);
+    const gy0 = Math.floor((cy0 - offsetY) * invWorldScaleY - 0.5);
+    const gw = Math.floor((cx1 - offsetX) * invWorldScaleX - 0.5) - gx0 + 3;
+    const gh = Math.floor((cy1 - offsetY) * invWorldScaleY - 0.5) - gy0 + 3;
+    if (!hiddenCells || hiddenCells.length < gw * gh) hiddenCells = new Uint8Array(Math.max(4096, gw * gh * 2));
+    const hidden = hiddenCells;
+    const cellH = worldH / depthH;
+    for (let j = 0; j < gh; j++) {
+      const dy = gy0 + j;
+      const rowD16 = evalRowD16(((dy + 0.5) * cellH - wy) * wScaleInv);
       const rowOff = dy * depthW;
+      for (let i = 0; i < gw; i++) {
+        const dx = gx0 + i;
+        const inside = dy >= 0 && dy < depthH && dx >= 0 && dx < depthW;
+        hidden[j * gw + i] = inside && occMask[rowOff + dx] && rowD16 > depthU16[rowOff + dx] ? 1 : 0;
+      }
+    }
+    const stepX = invScratch * invWorldScaleX;
+    const stepY = invScratch * invWorldScaleY;
+    const sharp = Math.max(1, 0.9 / stepX);
+    const firstX = (cx0 + 0.5 * invScratch - offsetX) * invWorldScaleX - 0.5 - gx0;
+    const firstY = (cy0 + 0.5 * invScratch - offsetY) * invWorldScaleY - 0.5 - gy0;
+    for (let ly = 0; ly < sh; ly++) {
+      const fy = Math.max(0, firstY + ly * stepY);
+      const j = Math.min(gh - 2, Math.floor(fy));
+      const ty = Math.min(1, fy - j);
+      const upper = j * gw;
       const pixRow = ly * sw;
       for (let lx = 0; lx < sw; lx++) {
         const pixIdx = pixRow + lx;
         if (u32[pixIdx] === 0) continue;
-        const p = pixIdx << 2;
-        if (d[p + 3] === 0) continue;
-        if (validY) {
-          const dx = dxLut[lx];
-          if (dx >= 0) {
-            const idx = rowOff + dx;
-            if (occMask[idx] && rowD16 > depthU16[idx]) {
-              d[p + 3] = 0;
-              anyMasked = true;
-              continue;
-            }
-          }
+        const p = (pixIdx << 2) + 3;
+        if (d[p] === 0) continue;
+        const fx = Math.max(0, firstX + lx * stepX);
+        const i = Math.min(gw - 2, Math.floor(fx));
+        const q = upper + i;
+        const a = hidden[q]; const b = hidden[q + 1]; const c = hidden[q + gw]; const e = hidden[q + gw + 1];
+        const sum = a + b + c + e;
+        if (sum === 0) { anyVisible = true; continue; }
+        if (sum < 4) {
+          const tx = Math.min(1, fx - i);
+          const cover = (a + (b - a) * tx) * (1 - ty) + (c + (e - c) * tx) * ty;
+          const show = 0.5 - (cover - 0.5) * sharp;
+          if (show >= 1) { anyVisible = true; continue; }
+          if (show > 0) { d[p] = Math.round(d[p] * show); anyMasked = true; anyVisible = true; continue; }
         }
-        anyVisible = true;
+        d[p] = 0;
+        anyMasked = true;
       }
     }
     if (anyVisible) {

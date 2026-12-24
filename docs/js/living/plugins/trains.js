@@ -11,7 +11,7 @@
  */
 
 import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=20.0';
-import { draw3DTrainUnit } from '../../render/vehicles.js?v=20.0';
+import { drawCarriage } from '../../render/rail.js?v=20.0';
 import { blitGlow, drawSwissClockDial } from '../draw.js?v=20.0';
 
 function clamp(v, lo, hi) {
@@ -591,8 +591,8 @@ export function createTrainsPlugin() {
             const isLeadCar = u.variant === 0;
             const isTailCar = u.variant === 2;
             const hasTailGlow = (isNight || isSunset) && isTailCar;
-            const beamX = (isNight && isLeadCar) ? 56 * wScale : (hasTailGlow ? 22 * wScale : 0);
-            const beamY = (isNight && isLeadCar) ? 34 * wScale : (hasTailGlow ? 16 * wScale : 0);
+            const beamX = ((isNight || isSunset) && isLeadCar) ? 72 * wScale : (hasTailGlow ? 22 * wScale : 0);
+            const beamY = ((isNight || isSunset) && isLeadCar) ? 40 * wScale : (hasTailGlow ? 16 * wScale : 0);
             const trainBounds = {
               ex: hdx + 18 * wScale + beamX,
               eyUp: hdyUp + 30 * wScale + beamY,
@@ -610,7 +610,7 @@ export function createTrainsPlugin() {
               d16: u.midD16,
               extraVertPx: 7.5,
               draw(targetCtx, drawCam) {
-                draw3DTrainUnit(
+                drawCarriage(
                   targetCtx,
                   drawCam,
                   u.pRear,

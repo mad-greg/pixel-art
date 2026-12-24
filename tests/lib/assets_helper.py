@@ -7,6 +7,7 @@ import json
 import math
 import struct
 import subprocess
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -14,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DOCS_DIR = REPO_ROOT / "docs"
+DOCS_DIR = Path(os.environ.get("KILCHBERG_SITE_DIR") or REPO_ROOT / "docs")  # another folder: a draft before it is published
 ASSETS_DIR = DOCS_DIR / "assets"
 DATA_DIR = DOCS_DIR / "data"
 AUDIO_DIR = ASSETS_DIR / "audio"
