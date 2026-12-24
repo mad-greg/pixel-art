@@ -9,8 +9,27 @@
  *   - per-class extraVertPx: trains 7.5, buses 6.5, ships 6.0, cars 3.0, cyclists/walkers 2.0
  */
 
+/** RGBA of a data picture -> its arrays (depth: 16 bit in red and green, blue says whether anything stands there). */
+export function unpackPicture(rgba, w, h, kind) {
+  const n = w * h;
+  if (kind === 'surface') {
+    const codes = new Uint8Array(n);
+    for (let i = 0; i < n; i++) codes[i] = rgba[i << 2];
+    return { codes, w, h };
+  }
+  const u16 = new Uint16Array(n);
+  const occ = new Uint8Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
+    u16[i] = (rgba[p] << 8) | rgba[p + 1];
+    occ[i] = rgba[p + 2] > 128 ? 1 : 0;
+  }
+  return { u16, occ, w, h };
+}
+
 export function createDepthManager() {
   let animData = null;
+  let depthBare = null;   // which depth map is loaded: trees in leaf (false) or bare (true)
+  let surface = null;     // Uint8Array of surface codes, same size as waterMask
   let depthU16 = null;    // Uint16Array (16-bit scene depth)
   let occMask = null;     // Uint8Array (1 = 3D occluder, 0 = ground/open)
   let depthW = 0;
@@ -84,224 +103,89 @@ export function createDepthManager() {
     return waterMask[my * waterW + mx] === 1;
   }
 
-  function loadDepthMapMainThread(relUrl) {
-    return new Promise((resolve) => {
+  /** Reads a picture off the main thread where possible: kind 'depth' -> { u16, occ, w, h }, 'surface' -> { codes, w, h }. */
+  function readPicture(relUrl, kind) {
+    const onPage = () => new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
         try {
-          const dc = document.createElement('canvas');
-          dc.width = img.naturalWidth;
-          dc.height = img.naturalHeight;
-          const dctx = dc.getContext('2d', { willReadFrequently: true });
-          dctx.drawImage(img, 0, 0);
-          const rgba = dctx.getImageData(0, 0, dc.width, dc.height).data;
-          const total = dc.width * dc.height;
-          const u16 = new Uint16Array(total);
-          const occ = new Uint8Array(total);
-          for (let i = 0, p = 0; i < total; i++, p += 4) {
-            u16[i] = (rgba[p] << 8) | rgba[p + 1];
-            occ[i] = rgba[p + 2] > 128 ? 1 : 0;
-          }
-          depthU16 = u16;
-          occMask = occ;
-          depthW = dc.width;
-          depthH = dc.height;
+          const c = document.createElement('canvas');
+          c.width = img.naturalWidth;
+          c.height = img.naturalHeight;
+          const g = c.getContext('2d', { willReadFrequently: true });
+          g.drawImage(img, 0, 0);
+          resolve(unpackPicture(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, kind));
         } catch (_err) {
-          depthU16 = null;
-          occMask = null;
-          depthW = 0;
-          depthH = 0;
+          resolve(null);
         }
-        resolve();
       };
-      img.onerror = () => resolve();
+      img.onerror = () => resolve(null);
       img.src = relUrl;
     });
-  }
-
-  function loadDepthMap(assetVer = '19.5') {
-    const relUrl = `assets/kilchberg_depth.png?v=${assetVer}`;
-    const canWorker = (
-      typeof Worker === 'function'
-      && typeof OffscreenCanvas === 'function'
-      && typeof URL === 'function'
-      && typeof document !== 'undefined'
-    );
-    if (!canWorker) {
-      return loadDepthMapMainThread(relUrl);
-    }
+    if (typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' || typeof document === 'undefined') return onPage();
 
     return new Promise((resolve) => {
       let worker = null;
       let timerId = null;
-      let settled = false;
-      const cleanup = () => {
-        if (timerId !== null) {
-          clearTimeout(timerId);
-          timerId = null;
-        }
-        if (worker) {
-          try { worker.terminate(); } catch (_e) { /* ignore */ }
-          worker = null;
-        }
+      const finish = (result) => {
+        if (timerId === null) return;
+        clearTimeout(timerId);
+        timerId = null;
+        if (worker) worker.terminate();
+        if (result) resolve(result); else onPage().then(resolve);
       };
-      const fallback = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        loadDepthMapMainThread(relUrl).then(resolve);
-      };
-
+      timerId = setTimeout(() => finish(null), 15000);
       try {
-        const absUrl = new URL(relUrl, document.baseURI || (typeof location !== 'undefined' ? location.href : '')).href;
-        const workerUrl = new URL('./depth_worker.js?v=19.5', import.meta.url);
-        worker = new Worker(workerUrl);
-        timerId = setTimeout(fallback, 15000);
-        worker.onmessage = (ev) => {
-          if (settled) return;
-          const msg = ev.data;
-          if (msg && msg.ok && msg.u16 && msg.occ && msg.w > 0 && msg.h > 0) {
-            settled = true;
-            depthU16 = msg.u16;
-            occMask = msg.occ;
-            depthW = msg.w;
-            depthH = msg.h;
-            cleanup();
-            resolve();
-          } else {
-            fallback();
-          }
-        };
-        worker.onerror = () => fallback();
-        worker.postMessage({ url: absUrl });
+        worker = new Worker(new URL('./depth_worker.js?v=19.5', import.meta.url), { type: 'module' });
+        worker.onmessage = (ev) => finish(ev.data && ev.data.ok ? ev.data.result : null);
+        worker.onerror = () => finish(null);
+        worker.postMessage({ url: new URL(relUrl, document.baseURI).href, kind });
       } catch (_err) {
-        fallback();
+        finish(null);
       }
     });
   }
 
-  function buildWaterMask(dayImg, sharedHalfDay = null) {
-    const srcW = dayImg ? (dayImg.naturalWidth || dayImg.width || 0) : 0;
-    const srcH = dayImg ? (dayImg.naturalHeight || dayImg.height || 0) : 0;
-    if (!sharedHalfDay && (!srcW || !srcH)) return;
-    try {
-      let mw;
-      let mh;
-      let px;
-      if (sharedHalfDay && sharedHalfDay.data && sharedHalfDay.w > 0 && sharedHalfDay.h > 0) {
-        mw = sharedHalfDay.w;
-        mh = sharedHalfDay.h;
-        px = sharedHalfDay.data;
-      } else {
-        mw = Math.floor(srcW / 2);
-        mh = Math.floor(srcH / 2);
-        const wc = document.createElement('canvas');
-        wc.width = mw;
-        wc.height = mh;
-        const wctx = wc.getContext('2d', { willReadFrequently: true });
-        wctx.drawImage(dayImg, 0, 0, mw, mh);
-        px = wctx.getImageData(0, 0, mw, mh).data;
-      }
-      const raw = new Uint8Array(mw * mh);
-      const hasOcc = !!(occMask && depthW > 0 && depthH > 0);
-      let xToDx = null;
-      if (hasOcc) {
-        xToDx = new Int32Array(mw);
-        const maxDx = depthW - 1;
-        for (let x = 0; x < mw; x++) {
-          const dx = Math.floor((x / mw) * depthW);
-          xToDx[x] = dx > maxDx ? maxDx : dx;
+  /** Depth of everything that can hide a vehicle or a person: with trees in leaf, or (bare) seen through the branches. */
+  function loadDepthMap(assetVer = '19.5', bare = false) {
+    if (depthBare === bare) return Promise.resolve();
+    depthBare = bare;
+    return readPicture(`assets/kilchberg_depth${bare ? '_bare' : ''}.png?v=${assetVer}`, 'depth').then((d) => {
+      if (!d || depthBare !== bare) return;
+      depthU16 = d.u16;
+      occMask = d.occ;
+      depthW = d.w;
+      depthH = d.h;
+    });
+  }
+
+  /** What the picture shows at every point (surface codes of the renderer: 0 outside, 5 street, 9 lake, ...). */
+  function loadSurface(assetVer = '19.5') {
+    return readPicture(`assets/kilchberg_surface.png?v=${assetVer}`, 'surface').then((s) => {
+      if (!s) return;
+      surface = s.codes;
+      waterW = s.w;
+      waterH = s.h;
+      const lake = new Uint8Array(s.w * s.h);
+      for (let y = 1; y < s.h - 1; y++) {
+        for (let x = 1, i = y * s.w + 1; x < s.w - 1; x++, i++) {
+          if (surface[i] === 9 && surface[i - 1] === 9 && surface[i + 1] === 9 && surface[i - s.w] === 9 && surface[i + s.w] === 9
+            && surface[i - s.w - 1] === 9 && surface[i - s.w + 1] === 9 && surface[i + s.w - 1] === 9 && surface[i + s.w + 1] === 9) lake[i] = 1;
         }
       }
-      for (let y = 0; y < mh; y++) {
-        const dy = hasOcc ? Math.min(depthH - 1, Math.floor((y / mh) * depthH)) : 0;
-        const dRow = dy * depthW;
-        const rowBase = y * mw;
-        for (let x = 0; x < mw; x++) {
-          const i = (rowBase + x) << 2;
-          const r = px[i];
-          const g = px[i + 1];
-          const b = px[i + 2];
-          if (b > r + 10 && g > r + 6 && b > 66 && r < 126) {
-            if (hasOcc && occMask[dRow + xToDx[x]]) continue;
-            raw[rowBase + x] = 1;
-          }
-        }
-      }
-      // Keep only the true Lake Zurich connected water body when border lake seeds are present,
-      // eliminating false inland blue-grey asphalt road, viaduct-approach, motorway, and shadow pixels.
-      if (mw >= 64 && mh >= 64) {
-        const lake = new Uint8Array(mw * mh);
-        const queue = new Int32Array(mw * mh);
-        let qHead = 0;
-        let qTail = 0;
-        const yStart = mh >> 2;
-        const xStart = mw >> 2;
-        for (let y = yStart; y < mh; y++) {
-          const idx = y * mw + (mw - 1);
-          if (raw[idx] && !lake[idx]) {
-            lake[idx] = 1;
-            queue[qTail++] = idx;
-          }
-        }
-        const botRow = (mh - 1) * mw;
-        for (let x = xStart; x < mw; x++) {
-          const idx = botRow + x;
-          if (raw[idx] && !lake[idx]) {
-            lake[idx] = 1;
-            queue[qTail++] = idx;
-          }
-        }
-        if (qTail > 0) {
-          while (qHead < qTail) {
-            const cur = queue[qHead++];
-            const cx = cur % mw;
-            const cy = (cur - cx) / mw;
-            if (cx > 0) {
-              const n = cur - 1;
-              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
-            }
-            if (cx + 1 < mw) {
-              const n = cur + 1;
-              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
-            }
-            if (cy > 0) {
-              const n = cur - mw;
-              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
-            }
-            if (cy + 1 < mh) {
-              const n = cur + mw;
-              if (raw[n] && !lake[n]) { lake[n] = 1; queue[qTail++] = n; }
-            }
-          }
-          for (let i = 0; i < raw.length; i++) {
-            raw[i] = lake[i];
-          }
-        }
-      }
-      const eroded = new Uint8Array(mw * mh);
-      for (let y = 1; y < mh - 1; y++) {
-        const row = y * mw;
-        for (let x = 1; x < mw - 1; x++) {
-          const idx = row + x;
-          if (
-            raw[idx] && raw[idx - 1] && raw[idx + 1]
-            && raw[idx - mw] && raw[idx + mw]
-            && raw[idx - mw - 1] && raw[idx - mw + 1]
-            && raw[idx + mw - 1] && raw[idx + mw + 1]
-          ) {
-            eroded[idx] = 1;
-          }
-        }
-      }
-      waterMask = eroded;
-      waterW = mw;
-      waterH = mh;
-    } catch (_err) {
-      waterMask = null;
-      waterW = 0;
-      waterH = 0;
-    }
+      waterMask = lake;
+    });
+  }
+
+  function surfaceAt(u, v) {
+    if (!surface) return 0;
+    const x = Math.floor(u * waterW);
+    const y = Math.floor(v * waterH);
+    return (x < 0 || y < 0 || x >= waterW || y >= waterH) ? 0 : surface[y * waterW + x];
+  }
+
+  function getSurface() {
+    return surface ? { codes: surface, w: waterW, h: waterH } : null;
   }
 
   function getDepthConstants() {
@@ -628,7 +512,9 @@ export function createDepthManager() {
   return {
     setAnimData,
     loadDepthMap,
-    buildWaterMask,
+    loadSurface,
+    getSurface,
+    surfaceAt,
     hasDepthMap,
     isWaterMaskReady,
     isWaterUV,

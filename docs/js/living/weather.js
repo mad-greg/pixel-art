@@ -14,7 +14,7 @@
 export const OPEN_METEO_KILCHBERG_URL =
   'https://api.open-meteo.com/v1/forecast'
   + '?latitude=47.324&longitude=8.549'
-  + '&current=temperature_2m,weather_code,cloud_cover,precipitation,rain,snowfall,wind_speed_10m'
+  + '&current=temperature_2m,weather_code,cloud_cover,precipitation,rain,snowfall,snow_depth,wind_speed_10m'
   + '&timezone=Europe%2FZurich';
 
 export const CACHE_TTL_MS = 600000; // 10 minutes
@@ -92,18 +92,16 @@ export function mapWmoToCondition(wmoCode, extras = {}) {
 /**
  * Compute snow cover factor in [0, 1] from season, condition, and air temperature.
  */
-export function computeSnowCover(season, condition, temperatureC) {
-  if (condition === 'snow') return 0.68;
-  if (season === 'winter') {
-    if (typeof temperatureC === 'number' && Number.isFinite(temperatureC) && temperatureC <= 0.5) {
-      return 0.34;
-    }
-    if (condition === 'rain') {
-      return 0;
-    }
-    return 0.12;
+export function computeSnowCover(season, condition, temperatureC, { snowDepthM = null, seasonChosen = false } = {}) {
+  if (condition === 'snow') return 0.85;
+  if (season !== 'winter' && seasonChosen) return 0;
+  if (!seasonChosen && Number.isFinite(snowDepthM)) {
+    // Measured depth: a dusting melts in patches, six centimetres cover everything
+    return Math.round(clamp(snowDepthM / 0.07, 0, 0.85) * 100) / 100;
   }
-  return 0;
+  if (season !== 'winter' || condition === 'rain') return 0;
+  if (seasonChosen) return 0.85;
+  return (Number.isFinite(temperatureC) && temperatureC <= 0.5) ? 0.34 : 0;
 }
 
 /**
@@ -238,6 +236,8 @@ function parseOpenMeteoResponse(payload, fetchedAtMs) {
   const rainMm = Math.max(0, parseOptionalNumber(cur.rain, 0));
   const snowfallCm = Math.max(0, parseOptionalNumber(cur.snowfall, 0));
 
+  const snowDepthM = parseOptionalNumber(cur.snow_depth, null);
+
   const condition = mapWmoToCondition(wmoCode, {
     snowfallCm,
     rainMm,
@@ -253,6 +253,7 @@ function parseOpenMeteoResponse(payload, fetchedAtMs) {
     windSpeedKmh,
     precipMm: Math.max(precipMm, rainMm),
     snowfallCm,
+    snowDepthM,
     wmoCode,
     visibilityM,
     fetchedAtMs,
@@ -548,7 +549,10 @@ export function createWeatherService(options = {}) {
       source = hasSeasonOverride ? 'override' : 'fallback';
     }
 
-    const snowCover = computeSnowCover(season, condition, temperatureC);
+    const snowCover = computeSnowCover(season, condition, temperatureC, {
+      snowDepthM: liveRecord && !hasWeatherOverride ? liveRecord.snowDepthM : null,
+      seasonChosen: hasSeasonOverride,
+    });
     const wetness = computeWetness(condition, precipMm);
     const precipIntensity = computePrecipIntensity(condition, precipMm, snowfallCm);
 

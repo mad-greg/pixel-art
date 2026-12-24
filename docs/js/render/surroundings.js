@@ -242,14 +242,6 @@ function makeCanvas(w, h) {
   return null;
 }
 
-function isImageReady(img) {
-  if (!img) return false;
-  if (typeof img.complete === 'boolean' && !img.complete) return false;
-  const w = img.naturalWidth || img.width || 0;
-  const h = img.naturalHeight || img.height || 0;
-  return w > 0 && h > 0;
-}
-
 function clampByte(v) {
   return v <= 0 ? 0 : (v >= 255 ? 255 : (v + 0.5) | 0);
 }
@@ -635,7 +627,6 @@ export function createSurroundingsRenderer(_opts = {}) {
   let sdfDm = null; // Int16Array(SDF_W * SDF_H), signed decimeters (<0 inside Kilchberg flat surface, >0 outside)
   let safeAABB = null;
 
-  const sourceImages = Object.create(null);
   const activeWeatherKeyByMode = Object.create(null);
 
   const FIT_LRU_MAX = 12;
@@ -722,326 +713,24 @@ export function createSurroundingsRenderer(_opts = {}) {
   }
 
   // --------------------------------------------------------------------------
-  // Clean Flat Top-Lip Surface Mask (100% Cliff & Aquarium Cutaway Removal)
+  // Where the model ends: taken from the surface map of the renderer (0 = outside or cut face)
   // --------------------------------------------------------------------------
-  function initSurfaceMask(dayOverviewImg, depthMgr = null, _animData = null, sharedHalfDay = null) {
-    if (!sharedHalfDay && !isImageReady(dayOverviewImg)) return false;
-
-    let rgba = null;
-    if (sharedHalfDay && sharedHalfDay.data && sharedHalfDay.w === SDF_W * 2 && sharedHalfDay.h === SDF_H * 2) {
-      const src = sharedHalfDay.data;
-      const sw = sharedHalfDay.w;
-      const dst = new Uint8ClampedArray(SDF_W * SDF_H * 4);
-      for (let y = 0; y < SDF_H; y++) {
-        const sy0 = (y << 1) * sw;
-        const sy1 = sy0 + sw;
-        const dy = y * SDF_W;
-        for (let x = 0; x < SDF_W; x++) {
-          const sx = x << 1;
-          const p00 = (sy0 + sx) << 2;
-          const p10 = p00 + 4;
-          const p01 = (sy1 + sx) << 2;
-          const p11 = p01 + 4;
-          const o = (dy + x) << 2;
-          dst[o] = (src[p00] + src[p10] + src[p01] + src[p11] + 2) >> 2;
-          dst[o + 1] = (src[p00 + 1] + src[p10 + 1] + src[p01 + 1] + src[p11 + 1] + 2) >> 2;
-          dst[o + 2] = (src[p00 + 2] + src[p10 + 2] + src[p01 + 2] + src[p11 + 2] + 2) >> 2;
-          dst[o + 3] = 255;
-        }
-      }
-      rgba = dst;
-    } else {
-      if (!isImageReady(dayOverviewImg)) return false;
-      const sdfCanvas = makeCanvas(SDF_W, SDF_H);
-      if (!sdfCanvas) return false;
-      const sdfCtx = sdfCanvas.getContext('2d', { willReadFrequently: true });
-      sdfCtx.clearRect(0, 0, SDF_W, SDF_H);
-      sdfCtx.imageSmoothingEnabled = true;
-      sdfCtx.drawImage(dayOverviewImg, 0, 0, SDF_W, SDF_H);
-      rgba = sdfCtx.getImageData(0, 0, SDF_W, SDF_H).data;
-    }
-
-    const masks = (depthMgr && typeof depthMgr.getMasks === 'function') ? depthMgr.getMasks() : null;
-    const occMask = masks && masks.occMask ? masks.occMask : null;
-    const occW = masks && masks.occW ? masks.occW : 0;
-    const occH = masks && masks.occH ? masks.occH : 0;
-    const hasOcc = !!(occMask && occW > 0 && occH > 0);
-
-    function isOccAt(x, y) {
-      if (!hasOcc) return false;
-      const ox0 = Math.min(occW - 1, Math.floor(((x + 0.25) / SDF_W) * occW));
-      const oy0 = Math.min(occH - 1, Math.floor(((y + 0.15) / SDF_H) * occH));
-      const ox1 = Math.min(occW - 1, Math.floor(((x + 0.75) / SDF_W) * occW));
-      const oy1 = Math.min(occH - 1, Math.floor(((y + 0.35) / SDF_H) * occH));
-      return occMask[oy0 * occW + ox0] === 1
-        || occMask[oy0 * occW + ox1] === 1
-        || occMask[oy1 * occW + ox0] === 1
-        || occMask[oy1 * occW + ox1] === 1;
-    }
-
-    function isCliffColor(r, g, b) {
-      const maxC = r > g ? (r > b ? r : b) : (g > b ? g : b);
-      const isDropShadow = maxC < 68;
-      const isShadowedCliff = maxC < 105 && g < r + 18 && b >= g - 4 && (b - r) <= 45;
-      const isSunlitCliff = g <= r + 8 && b <= g + 12 && r <= 215
-        && (r - b) >= -12 && (r - b) <= 78 && (g - b) <= 32;
-      return isDropShadow || isShadowedCliff || isSunlitCliff;
-    }
-
+  function initSurfaceMask(depthMgr) {
+    const s = depthMgr && typeof depthMgr.getSurface === 'function' ? depthMgr.getSurface() : null;
+    if (!s) return false;
     const total = SDF_W * SDF_H;
     const fg = new Uint8Array(total);
-
-    // 1. Foreground vs sky-void classification per row
     for (let y = 0; y < SDF_H; y++) {
-      const v = (y + 0.5) / SDF_H;
-      if (v < 0.032 || v > 0.975) continue;
-      const refX = v >= 0.48 ? 12 : (SDF_W - 13);
-      const refIdx = (y * SDF_W + refX) * 4;
-      const br = rgba[refIdx];
-      const bg = rgba[refIdx + 1];
-      const bb = rgba[refIdx + 2];
-      const rowOff = y * SDF_W;
+      const y0 = Math.floor((y * s.h) / SDF_H);
+      const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * s.h) / SDF_H));
       for (let x = 0; x < SDF_W; x++) {
-        const u = (x + 0.5) / SDF_W;
-        if (u < 0.022 || u > 0.992) continue;
-        const idx = (rowOff + x) * 4;
-        const diff = Math.abs(rgba[idx] - br)
-          + Math.abs(rgba[idx + 1] - bg)
-          + Math.abs(rgba[idx + 2] - bb);
-        if (diff > 20) fg[rowOff + x] = 1;
+        const x0 = Math.floor((x * s.w) / SDF_W);
+        const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * s.w) / SDF_W));
+        let n = 0;
+        for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) if (s.codes[yy * s.w + xx] !== 0) n++;
+        fg[y * SDF_W + x] = n * 2 > (y1 - y0) * (x1 - x0) ? 1 : 0;
       }
     }
-
-    // 2. Trim SW geological strata cliff wall (u in [0.022, 0.316]) using occMask hard-stop + 7-tap median
-    const rawLipY = new Int16Array(SDF_W);
-    const maxOccY = new Int16Array(SDF_W);
-    rawLipY.fill(-1);
-    maxOccY.fill(-1);
-
-    const maxStrataWalk = Math.round(SDF_H * 0.28);
-    for (let x = 0; x < SDF_W; x++) {
-      const u = (x + 0.5) / SDF_W;
-      if (u < 0.022 || u > 0.316) continue;
-      let botY = -1;
-      for (let y = SDF_H - 1; y >= 0; y--) {
-        if (fg[y * SDF_W + x] === 1) { botY = y; break; }
-      }
-      if (botY < 0) continue;
-
-      let y = botY;
-      let walked = 0;
-      let nonCliffRun = 0;
-      let hitOcc = false;
-      while (y >= 0 && walked < maxStrataWalk) {
-        const vRow = (y + 0.5) / SDF_H;
-        const inSwCove = (u >= 0.278 && vRow > 0.812);
-        if (!inSwCove && isOccAt(x, y)) {
-          hitOcc = true;
-          maxOccY[x] = y;
-          break;
-        }
-        if (inSwCove || fg[y * SDF_W + x] === 0) {
-          nonCliffRun = 0;
-          y--;
-          walked++;
-          continue;
-        }
-        const idx = (y * SDF_W + x) * 4;
-        if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
-          nonCliffRun = 0;
-        } else {
-          nonCliffRun++;
-          if (nonCliffRun >= 3) break;
-        }
-        y--;
-        walked++;
-      }
-      rawLipY[x] = hitOcc ? y : Math.max(0, Math.min(botY, y + nonCliffRun - 2));
-    }
-
-    const medBuf = [];
-    for (let x = 0; x < SDF_W; x++) {
-      const u = (x + 0.5) / SDF_W;
-      if (u < 0.022 || u > 0.316 || rawLipY[x] < 0) continue;
-      medBuf.length = 0;
-      for (let k = -3; k <= 3; k++) {
-        const nx = x + k;
-        if (nx >= 0 && nx < SDF_W && rawLipY[nx] >= 0) medBuf.push(rawLipY[nx]);
-      }
-      medBuf.sort((a, b) => a - b);
-      let lipY = medBuf[medBuf.length >> 1];
-      if (maxOccY[x] >= 0) {
-        // Cap narrow 1-2px downward tree-trunk spikes so the flat border stays clean
-        if (maxOccY[x] > lipY) lipY = Math.min(maxOccY[x], lipY + 2);
-      } else if (rawLipY[x] < lipY) {
-        lipY = rawLipY[x];
-      }
-      for (let y = lipY + 1; y < SDF_H; y++) fg[y * SDF_W + x] = 0;
-    }
-
-    // 2a. Trim concave W/NW cliff walls
-    const wConcX0 = Math.max(1, Math.floor(0.022 * SDF_W));
-    const wConcX1 = Math.min(SDF_W - 1, Math.ceil(0.220 * SDF_W));
-    const wConcY0 = Math.max(1, Math.floor(0.220 * SDF_H));
-    const wConcY1 = Math.min(SDF_H - 2, Math.ceil(0.650 * SDF_H));
-    for (let y = wConcY0; y <= wConcY1; y++) {
-      const rowOff = y * SDF_W;
-      let x = wConcX0;
-      while (x <= wConcX1) {
-        if (fg[rowOff + x - 1] === 0 && fg[rowOff + x] === 1 && !isOccAt(x, y)) {
-          const startX = x;
-          let trimmedAny = false;
-          for (let steps = 0; steps < 28 && x <= wConcX1; steps++, x++) {
-            if (isOccAt(x, y) || fg[rowOff + x] === 0) break;
-            const idx = (rowOff + x) * 4;
-            if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
-              fg[rowOff + x] = 0;
-              trimmedAny = true;
-            } else break;
-          }
-          if (trimmedAny && x <= wConcX1 && fg[rowOff + x] === 1 && !isOccAt(x, y)) {
-            fg[rowOff + x] = 0;
-            x++;
-          }
-          if (x === startX) x++;
-        } else x++;
-      }
-    }
-    for (let x = wConcX0; x <= wConcX1; x++) {
-      let y = wConcY1;
-      while (y >= wConcY0) {
-        if (fg[(y + 1) * SDF_W + x] === 0 && fg[y * SDF_W + x] === 1 && !isOccAt(x, y)) {
-          const startY = y;
-          let trimmedAny = false;
-          for (let steps = 0; steps < 24 && y >= wConcY0; steps++, y--) {
-            if (isOccAt(x, y) || fg[y * SDF_W + x] === 0) break;
-            const idx = (y * SDF_W + x) * 4;
-            if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
-              fg[y * SDF_W + x] = 0;
-              trimmedAny = true;
-            } else break;
-          }
-          if (trimmedAny && y >= wConcY0 && fg[y * SDF_W + x] === 1 && !isOccAt(x, y)) {
-            fg[y * SDF_W + x] = 0;
-            y--;
-          }
-          if (y === startY) y--;
-        } else y--;
-      }
-    }
-
-    // 2b. Trim NE shadowed cliff face beside Alte Landstrasse NE exit
-    const neAlteX0 = Math.floor(0.870 * SDF_W);
-    const neAlteX1 = Math.min(SDF_W - 1, Math.ceil(0.885 * SDF_W));
-    const neAlteY0 = Math.floor(0.175 * SDF_H);
-    const neAlteY1 = Math.min(SDF_H - 1, Math.ceil(0.200 * SDF_H));
-    for (let y = neAlteY0; y <= neAlteY1; y++) {
-      const rowOff = y * SDF_W;
-      let rightX = -1;
-      for (let x = neAlteX1; x >= neAlteX0; x--) {
-        if (fg[rowOff + x] === 1) { rightX = x; break; }
-      }
-      if (rightX < 0) continue;
-      let trimmedAny = false;
-      let x = rightX;
-      for (let steps = 0; steps < 18 && x >= neAlteX0; steps++, x--) {
-        if (isOccAt(x, y)) break;
-        if (fg[rowOff + x] === 0) continue;
-        const idx = (rowOff + x) * 4;
-        if (isCliffColor(rgba[idx], rgba[idx + 1], rgba[idx + 2])) {
-          fg[rowOff + x] = 0;
-          trimmedAny = true;
-        } else break;
-      }
-      if (trimmedAny && x >= neAlteX0 && !isOccAt(x, y)) fg[rowOff + x] = 0;
-    }
-
-    // 2c. Trim NE shoreline brown-striped cliff & vertical turquoise lake cutaway
-    const neShoreX0 = Math.floor(0.931 * SDF_W);
-    const neShoreX1 = Math.min(SDF_W - 1, Math.ceil(0.948 * SDF_W));
-    const neShoreY0 = Math.floor(0.268 * SDF_H);
-    const neShoreY1 = Math.min(SDF_H - 1, Math.ceil(0.312 * SDF_H));
-    for (let x = neShoreX0; x <= neShoreX1; x++) {
-      const u = (x + 0.5) / SDF_W;
-      const vNeLake = 0.287 + 1.48 * (u - 0.932) + 0.004;
-      for (let y = neShoreY0; y <= neShoreY1; y++) {
-        const v = (y + 0.5) / SDF_H;
-        if (v > vNeLake) break;
-        if (isOccAt(x, y)) continue;
-        if (u >= 0.9375 || v >= 0.281) fg[y * SDF_W + x] = 0;
-      }
-    }
-
-    // 3. Trim Lake Zurich vertical aquarium cutaway cleanly inside flat water
-    for (let x = 0; x < SDF_W; x++) {
-      const u = (x + 0.5) / SDF_W;
-      let maxLakeV = -1;
-      if (u >= 0.285 && u <= 0.345) {
-        maxLakeV = 0.842 + 1.494 * (u - 0.295);
-      } else if (u > 0.345 && u <= 0.992) {
-        maxLakeV = 0.9175 - 0.67793 * (u - 0.35);
-      }
-      if (maxLakeV > 0) {
-        const cutY = Math.max(0, Math.min(SDF_H - 1, Math.floor(maxLakeV * SDF_H)));
-        for (let y = cutY + 1; y < SDF_H; y++) fg[y * SDF_W + x] = 0;
-      }
-    }
-
-    // 4. Keep only main connected Kilchberg surface component
-    const keep = new Uint8Array(total);
-    const seedX = SDF_W >> 1;
-    const seedY = SDF_H >> 1;
-    if (fg[seedY * SDF_W + seedX] === 1) {
-      const q = new Int32Array(total);
-      let head = 0;
-      let tail = 0;
-      const startIdx = seedY * SDF_W + seedX;
-      keep[startIdx] = 1;
-      q[tail++] = startIdx;
-      while (head < tail) {
-        const idx = q[head++];
-        const x = idx % SDF_W;
-        const y = (idx - x) / SDF_W;
-        if (x > 0 && fg[idx - 1] === 1 && !keep[idx - 1]) { keep[idx - 1] = 1; q[tail++] = idx - 1; }
-        if (x + 1 < SDF_W && fg[idx + 1] === 1 && !keep[idx + 1]) { keep[idx + 1] = 1; q[tail++] = idx + 1; }
-        if (y > 0 && fg[idx - SDF_W] === 1 && !keep[idx - SDF_W]) { keep[idx - SDF_W] = 1; q[tail++] = idx - SDF_W; }
-        if (y + 1 < SDF_H && fg[idx + SDF_W] === 1 && !keep[idx + SDF_W]) { keep[idx + SDF_W] = 1; q[tail++] = idx + SDF_W; }
-      }
-      fg.set(keep);
-
-      // 4b. Seal all interior holes (e.g. dark blue-grey building windows on Lindt whose RGB
-      // matched the sky-void reference within diff <= 20) by flood-filling exterior fg===0 from borders.
-      const ext = new Uint8Array(total);
-      head = 0;
-      tail = 0;
-      const pushExt = (idx) => {
-        if (fg[idx] === 0 && ext[idx] === 0) {
-          ext[idx] = 1;
-          q[tail++] = idx;
-        }
-      };
-      for (let x = 0; x < SDF_W; x++) {
-        pushExt(x);
-        pushExt((SDF_H - 1) * SDF_W + x);
-      }
-      for (let y = 0; y < SDF_H; y++) {
-        pushExt(y * SDF_W);
-        pushExt(y * SDF_W + (SDF_W - 1));
-      }
-      while (head < tail) {
-        const idx = q[head++];
-        const x = idx % SDF_W;
-        const y = (idx - x) / SDF_W;
-        if (x > 0) pushExt(idx - 1);
-        if (x + 1 < SDF_W) pushExt(idx + 1);
-        if (y > 0) pushExt(idx - SDF_W);
-        if (y + 1 < SDF_H) pushExt(idx + SDF_W);
-      }
-      for (let i = 0; i < total; i++) {
-        if (ext[i] === 0) fg[i] = 1;
-      }
-    }
-
     sdfDm = computeAnisotropicSdfDecimeters(fg, SDF_W, SDF_H, SDF_DX_M, SDF_DY_M);
     safeAABB = computeInscribedSafeAABBFromSdf(sdfDm, SDF_W, SDF_H, Math.round(SAFE_DIST_IN_M * 10));
     clearCaches();
@@ -1367,9 +1056,8 @@ export function createSurroundingsRenderer(_opts = {}) {
     }
   }
 
-  function buildForMode(mode, img, buildOpts = {}) {
+  function buildForMode(mode, buildOpts = {}) {
     const m = normalizeMode(mode);
-    if (isImageReady(img)) sourceImages[m] = img;
     if (!maskReady) return false;
     const wNorm = normalizeWeatherSnap(buildOpts.weatherSnap);
     activeWeatherKeyByMode[m] = wNorm.key;

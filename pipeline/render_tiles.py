@@ -33,7 +33,8 @@ GUARD = 64
 QUALITY = "90"
 DEPTH_DS = 4
 DEPTH_MIN, DEPTH_MAX = -2400.0, 2400.0
-TILES = Path(os.environ.get("KILCHBERG_TILES_DIR", DOCS_DIR / "assets" / "tiles"))
+ASSETS = Path(os.environ.get("KILCHBERG_ASSETS_DIR", DOCS_DIR / "assets"))
+TILES = Path(os.environ.get("KILCHBERG_TILES_DIR", ASSETS / "tiles"))
 WORK = RAW_CACHE_DIR / "tile_work"
 
 
@@ -61,9 +62,11 @@ def to_u8(a: np.ndarray) -> np.ndarray:
     return np.clip(a + 0.5, 0, 255).astype(np.uint8)
 
 
-def class_picture(surf: np.ndarray, obj: np.ndarray) -> np.ndarray:
-    """R: surface code, G: a number per tree so that every tree can turn at its own time."""
+def class_picture(surf: np.ndarray, obj: np.ndarray, mat: np.ndarray) -> np.ndarray:
+    """R: surface code (9 lake, 14 brook), G: a number per tree so that every tree can turn at its own time."""
     s = np.where(surf >= 64, 5, surf).astype(np.uint8)
+    s[(s == 9) & (mat != 4)] = 14
+    s[mat == 4] = 9
     out = np.zeros(s.shape + (3,), np.uint8)
     out[:, :, 0] = s
     tid = obj.astype(np.int64) - 100000
@@ -161,7 +164,7 @@ def paint(presets: list[str], seasons: list[str], only: list[str] | None) -> Non
                     piece.parent.mkdir(parents=True, exist_ok=True)
                     np.save(piece, to_u8(shrink(a, 2)))
                 if preset == "day":
-                    cls = class_picture(buf["surf"][cut][::SS, ::SS], buf["obj_buf"][cut][::SS, ::SS])
+                    cls = class_picture(*(buf[k][cut][::SS, ::SS] for k in ("surf", "obj_buf", "mat_buf")))
                     cls[fm] = 0
                     name = "class" if leaf else "class_bare"
                     save_webp(cls, TILES / name / f"{c}_{r}.webp", lossless=True)
@@ -175,7 +178,7 @@ def paint(presets: list[str], seasons: list[str], only: list[str] | None) -> Non
                 print(f"{preset} {season} {c}_{r} {time.time() - t0:.1f}s", flush=True)
 
 
-def finish() -> None:
+def finish(draft: bool = False) -> None:
     from .pixel_shader import SceneData, compute_full_canvas_geometry
 
     scene = SceneData()
@@ -188,16 +191,18 @@ def finish() -> None:
         hw, hh, step = (W // DEPTH_DS, H // DEPTH_DS, TILE // DEPTH_DS) if depth else (W2, H2, TILE // 2)
         full = np.zeros((hh, hw, 3), np.uint8)
         missing = [f"{c}_{r}" for r in range(rows) for c in range(cols) if not (folder / f"{c}_{r}.npy").exists()]
-        if missing:
+        if missing and not draft:
             print(f"[tiles] {name}: {len(missing)} tiles missing, skipped")
             continue
         for r in range(rows):
             for c in range(cols):
+                if not (folder / f"{c}_{r}.npy").exists():
+                    continue
                 a = np.load(folder / f"{c}_{r}.npy")
                 a = a[: hh - r * step, : hw - c * step]
                 full[r * step : r * step + a.shape[0], c * step : c * step + a.shape[1]] = a
         if depth:
-            out = DOCS_DIR / "assets" / ("kilchberg_depth.png" if name == "depth_leaf" else "kilchberg_depth_bare.png")
+            out = ASSETS / ("kilchberg_depth.png" if name == "depth_leaf" else "kilchberg_depth_bare.png")
             Image.fromarray(full).save(out, optimize=True)
             print("[tiles]", out.name)
             continue
@@ -207,10 +212,12 @@ def finish() -> None:
             for c in range(z1c):
                 save_webp(full[r * TILE : (r + 1) * TILE, c * TILE : (c + 1) * TILE], TILES / name / "z1" / f"{c}_{r}.webp", lossless=cls)
         if cls:
-            save_webp(full[: H2 // 2 * 2 : 2, : W2 // 2 * 2 : 2], DOCS_DIR / "assets" / f"diorama_{name}.webp", lossless=True)
+            if name == "class":                                      # surface codes alone, 0.88 m per pixel, for the app
+                Image.fromarray(full[: H2 // 4 * 4 : 4, : W2 // 4 * 4 : 4, 0]).save(ASSETS / "kilchberg_surface.png", optimize=True)
+            save_webp(full[: H2 // 2 * 2 : 2, : W2 // 2 * 2 : 2], ASSETS / f"diorama_{name}.webp", lossless=True)
             print("[tiles]", name)
             continue
-        save_webp(to_u8(shrink(full, 2)), DOCS_DIR / "assets" / f"diorama_{name}.webp")
+        save_webp(to_u8(shrink(full, 2)), ASSETS / f"diorama_{name}.webp")
         manifest = {
             "width": W, "height": H, "tileSize": TILE, "cols": cols, "rows": rows, "mpp": MPP, "preset": name,
             "depthMin": DEPTH_MIN, "depthMax": DEPTH_MAX, "macroCols": cols, "macroRows": rows,
@@ -225,9 +232,10 @@ def main() -> None:
     ap.add_argument("what", choices=["paint", "finish"])
     ap.add_argument("--presets", nargs="+", default=["day", "sunset", "night"])
     ap.add_argument("--seasons", nargs="+", default=["leaf", "bare"], choices=["leaf", "bare"])
+    ap.add_argument("--draft", action="store_true", help="finish: also with tiles missing")
     ap.add_argument("--only", nargs="+", help="tiles as column_row")
     a = ap.parse_args()
-    paint(a.presets, a.seasons, a.only) if a.what == "paint" else finish()
+    paint(a.presets, a.seasons, a.only) if a.what == "paint" else finish(a.draft)
 
 
 if __name__ == "__main__":

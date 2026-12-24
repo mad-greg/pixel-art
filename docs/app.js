@@ -6,7 +6,7 @@ import { evalBellState } from './js/sim/schedule.js?v=19.5';
 import { createKilchbergLivingRuntime } from './js/living/index.js?v=19.5';
 import { createWeatherService } from './js/living/weather.js?v=19.5';
 import { createSurroundingsRenderer } from './js/render/surroundings.js?v=19.5';
-import { createSeasonOverlay } from './js/render/seasons.js?v=19.5';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=19.5';
 import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=19.5';
 import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=19.5';
 import { setDeterministicPersonSnap } from './js/living/draw.js?v=19.5';
@@ -181,22 +181,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     initialWeatherOverride: explicitWeather || 'live',
   });
   const surroundingsRenderer = createSurroundingsRenderer();
-  const seasonOverlay = createSeasonOverlay();
-  // Interactive mode: shade seasonal/snow tiles in a worker pool (same kernel, bit-identical, 0 ms main-thread pixel work).
-  // Deterministic `?t=` mode keeps the synchronous path for exact pixel parity of first frames.
-  const seasonAsync = fixedAnimTime === null && urlParams.get('sw') !== '0' && typeof seasonOverlay.enableAsync === 'function'
-    && seasonOverlay.enableAsync({
-      workers: Math.max(2, Math.min(3, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 1)),
-      onReady: () => scheduleDraw(),
-    });
+  // Puts tiles and overviews together when a season needs more than one painted picture (off the main thread)
+  const seasonComposer = createComposer({
+    assetVer: ASSET_VER,
+    workers: urlParams.get('sw') === '0' ? 0 : Math.max(1, Math.min(3, ((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4) - 1)),
+  });
+  let look = resolveLook('summer', 0);
   const surroundingsBuiltModes = new Set();
-
-  function resolveActiveSeason(wSnap, cSnap) {
-    if (typeof seasonOverlay.resolveSeasonKey === 'function') {
-      return seasonOverlay.resolveSeasonKey(wSnap, cSnap);
-    }
-    return (wSnap && wSnap.season) || (cSnap && cSnap.season) || 'summer';
-  }
 
   function formatMppCm(mpp) {
     return `${(mpp * 100).toFixed(1).replace(/\.0$/, '')} cm/px`;
@@ -291,7 +282,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
   const MAX_FRAME_SAMPLES = 60;
   let lastFrameMs = 0;
   let lastWorkMs = 0;
-  let lastSeasonPrewarmMs = 0;
   let lastSimMs = 0;
   const lastSeg = [0, 0, 0, 0, 0, 0];
   let lastTileStats = { visible: 0, loaded: 0, deferred: 0, level: 'overview' };
@@ -358,6 +348,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     maxInflight: 8,
     maxCached: MAX_CACHED_TILES,
     crossfadeMs: 120,
+    composer: seasonComposer,
     onTileReady: () => scheduleDraw(),
   });
 
@@ -372,94 +363,74 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     }
   }
 
-  const overviewPromises = {};
-  const overviewMips = {};
-  let sharedHalfDayCache = null;
+  const overviewPromises = {};       // mode|look -> Promise
+  const overviewLooks = {};          // mode -> look id of overviewImages[mode]
+  const overviewMips = {};           // mode -> { src, canvas } half-size copy for wide views
+  let overviewFade = null;           // { mode, prev, startMs } while a new season fades in
 
-  function getOverviewHalfMip(mode, img) {
-    if (!img) return null;
-    if (mode === 'day' && sharedHalfDayCache && sharedHalfDayCache.canvas) {
-      return sharedHalfDayCache.canvas;
-    }
-    return img;
-  }
-
-  function buildOverviewMip(mode, img) {
-    if (!img || overviewMips[mode]) return overviewMips[mode] || null;
-    const src = (mode === 'day' && sharedHalfDayCache && sharedHalfDayCache.canvas) ? sharedHalfDayCache.canvas : img;
-    const srcW = src.naturalWidth || src.width || 0;
-    const srcH = src.naturalHeight || src.height || 0;
-    if (srcW <= 0 || srcH <= 0) return null;
-    const mw = Math.min(1748, Math.max(1, Math.floor((img.naturalWidth || img.width || srcW) / 4)));
-    const mh = Math.min(768, Math.max(1, Math.floor((img.naturalHeight || img.height || srcH) / 4)));
-    const mc = document.createElement('canvas');
-    mc.width = mw;
-    mc.height = mh;
-    const mctx = mc.getContext('2d');
-    if (!mctx) return null;
-    mctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in mctx) mctx.imageSmoothingQuality = 'low';
-    mctx.drawImage(src, 0, 0, mw, mh);
-    overviewMips[mode] = mc;
-    return mc;
-  }
-
-  function buildSharedHalfDay(dayImg) {
-    if (sharedHalfDayCache && sharedHalfDayCache.src === dayImg) return sharedHalfDayCache;
-    if (!dayImg) return null;
-    const srcW = dayImg.naturalWidth || dayImg.width || 0;
-    const srcH = dayImg.naturalHeight || dayImg.height || 0;
-    if (srcW <= 0 || srcH <= 0) return null;
-    const w = Math.floor(srcW / 2);
-    const h = Math.floor(srcH / 2);
+  function getOverviewMip(mode, img) {
+    const have = overviewMips[mode];
+    if (have && have.src === img) return have.canvas;
+    const w = img.naturalWidth || img.width || 0;
+    const h = img.naturalHeight || img.height || 0;
+    if (w <= 4000) return img;
     const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const gctx = c.getContext('2d', { willReadFrequently: true });
-    if (!gctx) return null;
-    gctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in gctx) gctx.imageSmoothingQuality = 'high';
-    gctx.drawImage(dayImg, 0, 0, w, h);
-    const data = gctx.getImageData(0, 0, w, h).data;
-    sharedHalfDayCache = { src: dayImg, w, h, data, canvas: c };
-    return sharedHalfDayCache;
+    c.width = w >> 1;
+    c.height = h >> 1;
+    const g = c.getContext('2d');
+    if (!g) return img;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    overviewMips[mode] = { src: img, canvas: c };
+    return c;
   }
 
-  function loadModeOverviewFallback(mode, url) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        overviewImages[mode] = img;
-        resolve(img);
-      };
-      img.onerror = () => resolve(null);
-      img.src = url;
-    });
+  async function fetchOverview(mode, forLook) {
+    const urls = forLook.sets.map((set) => `assets/diorama_${setName(mode, set)}.webp?v=${ASSET_VER}`);
+    const blobs = await Promise.all(urls.map((url) => fetch(url).then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.blob();
+    })));
+    if (forLook.plain === null) return seasonComposer.compose(overviewJob(forLook, mode, blobs), -1);
+    return createImageBitmap(blobs[0]);
   }
 
+  /** Overview picture of a light in the current look; keeps showing the previous one until the new one is ready. */
   function loadModeOverview(mode) {
-    if (overviewImages[mode]) return Promise.resolve(overviewImages[mode]);
-    if (overviewPromises[mode]) return overviewPromises[mode];
-    const url = `assets/diorama_${mode}.webp?v=${ASSET_VER}`;
-    const useBitmap = (fixedAnimTime === null && typeof createImageBitmap === 'function' && typeof fetch === 'function');
-    const p = useBitmap
-      ? fetch(url)
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.blob();
-        })
-        .then((blob) => createImageBitmap(blob))
-        .then((bmp) => {
-          overviewImages[mode] = bmp;
-          return bmp;
-        })
-        .catch(() => loadModeOverviewFallback(mode, url))
-      : loadModeOverviewFallback(mode, url);
-    overviewPromises[mode] = p;
-    p.finally(() => {
-      if (overviewPromises[mode] === p) delete overviewPromises[mode];
-    });
+    const forLook = look;
+    if (overviewLooks[mode] === forLook.id) return Promise.resolve(overviewImages[mode]);
+    const key = `${mode}|${forLook.id}`;
+    if (overviewPromises[key]) return overviewPromises[key];
+    const p = fetchOverview(mode, forLook)
+      .then((bmp) => {
+        if (look.id !== forLook.id && overviewImages[mode]) return overviewImages[mode];
+        const prev = overviewImages[mode] || null;
+        overviewImages[mode] = bmp;
+        overviewLooks[mode] = forLook.id;
+        if (prev && mode === currentMode && fixedAnimTime === null) overviewFade = { mode, prev, startMs: performance.now() };
+        scheduleDraw();
+        return bmp;
+      })
+      .catch(() => overviewImages[mode] || null)
+      .finally(() => { delete overviewPromises[key]; });
+    overviewPromises[key] = p;
     return p;
+  }
+
+  /** Follows the calendar and the weather: day of the year, snow on the ground, wet streets. */
+  function syncLook(weatherSnap, clockSnap) {
+    const next = resolveLook(resolveSeasonKey(weatherSnap, clockSnap), weatherSnap ? weatherSnap.snowCover : 0);
+    if (next.id === look.id) return;
+    look = next;
+    tileMgr.setLook(look);
+    if (overviewImages[currentMode]) loadModeOverview(currentMode);
+    const bare = look.leaf < 0.5;
+    if (livingInitialized) depthMgr.loadDepthMap(ASSET_VER, bare);
+  }
+
+  function seasonsReady() {
+    return overviewLooks[currentMode] === look.id && tileMgr.getStats().stale === 0;
   }
 
   function loadTileManifest(mode) {
@@ -715,18 +686,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = weatherSnap;
     }
 
-    const activeSeason = resolveActiveSeason(weatherSnap, clockSnap);
-    const activeSnowCover = (weatherSnap && weatherSnap.snowCover > 0.02) ? weatherSnap.snowCover : 0;
-    const needsSeasonalTransform = activeSeason !== 'summer' || activeSnowCover > 0.02;
-    const tileBudget = (fixedAnimTime === null && needsSeasonalTransform)
-      ? { misses: 0, maxMisses: 1, spentMs: 0, maxMs: 6, deferred: false }
-      : null;
-    const seasonalTileTransform = needsSeasonalTransform
-      ? (bmp, key, u0, v0, u1, v1, prio) => seasonOverlay.getSeasonalTile(
-          bmp, key, activeSeason, activeSnowCover, currentMode, u0, v0, u1, v1, depthMgr,
-          tileBudget ? { budget: tileBudget, async: !!seasonAsync, priority: Number.isFinite(prio) ? prio : 0 } : null
-        )
-      : null;
+    syncLook(weatherSnap, clockSnap);
 
     const speedPxPerSec = Math.hypot(camState.vx, camState.vy);
     const curCssZoom = scale / dpr;
@@ -738,12 +698,10 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       lastSmoothScale = wantSmoothCanvas;
       canvas.classList.toggle('smooth-scale', wantSmoothCanvas);
     }
+    // Wide views show the overview; tiles take over before it would have to be enlarged noticeably
     const rawOvW = ov ? (ov.naturalWidth || ov.width || 0) : 0;
-    // Below 0.16x CSS zoom, render 1 crisp high-res overview (<1ms) instead of 18-32 downscaled z1 tiles;
-    // at >=0.16x CSS zoom, switch cleanly to z1 tiles when exceeding overview resolution.
-    const ovThreshold = rawOvW > 0
-      ? (curCssZoom < 0.16 ? (width * 0.16 * dpr) : (rawOvW * 1.05))
-      : 0;
+    const ovThreshold = rawOvW > 0 ? Math.max(rawOvW * 1.2, 6400) : 0;
+    let seasonFading = false;
     const tileView = {
       width: canvas.width,
       height: canvas.height,
@@ -773,72 +731,47 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       && overviewImages[activeTimelapseTwilight.secondaryMode]
     );
 
-    // Skip redundant full-viewport backdrop & overview overdraw when opaque tiles cover 100% of the viewport
-    const isTileReadyFn = needsSeasonalTransform
-      ? (key) => seasonOverlay.isTileCached(key, activeSeason, activeSnowCover, currentMode)
-      : null;
-    const vpCovered = !isTwilightBlend && tileMgr.isViewportCovered(tileView, currentMode, isTileReadyFn);
+    // Skip the backdrop and the overview when opaque tiles cover the whole view
+    const vpCovered = !isTwilightBlend && tileMgr.isViewportCovered(tileView, currentMode);
 
     if (!vpCovered) {
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // 1. Draw overview image underneath (zero blank flashes); hold 'high' quality across pan/settle (#21)
-      ctx.imageSmoothingQuality = 'high';
+      // 1. Overview underneath, so that nothing is ever blank
       if (ov) {
-        let ovDrawBase = ov;
-        if (fixedAnimTime === null && !needsSeasonalTransform) {
-          if (moving) {
-            const mip = overviewMips[currentMode] || buildOverviewMip(currentMode, ov);
-            if (mip) ovDrawBase = mip;
-          } else if (destW <= 2600) {
-            const halfMip = getOverviewHalfMip(currentMode, ov);
-            if (halfMip) ovDrawBase = halfMip;
-          }
-        }
-        const rawOvSeasonal = seasonalTileTransform
-          ? seasonOverlay.getSeasonalTile(
-            ov,
-            `ov:${currentMode}`,
-            activeSeason,
-            activeSnowCover,
-            currentMode,
-            0,
-            0,
-            1,
-            1,
-            depthMgr,
-            tileBudget ? { budget: tileBudget, async: !!seasonAsync, priority: -1 } : null,
-          )
-          : null;
-        const ovSrc = (rawOvSeasonal && rawOvSeasonal !== false) ? rawOvSeasonal : ovDrawBase;
-        const ovSrcW = ovSrc.naturalWidth || ovSrc.width || 1;
-        const ovSrcH = ovSrc.naturalHeight || ovSrc.height || 1;
-        const ovRatio = width / ovSrcW;
-        ctx.imageSmoothingEnabled = moving || smoothSettleAlpha > 0.01 || curCssZoom < 0.96 || (scale * ovRatio) < 0.98;
-        ctx.imageSmoothingQuality = (fixedAnimTime === null && (moving || smoothSettleAlpha > 0.01)) ? 'medium' : 'high';
-        // Clip overview blit to visible viewport bounds so Canvas2D never resamples offscreen megapixels
-        const dx0 = Math.max(0, destX);
-        const dy0 = Math.max(0, destY);
-        const dx1 = Math.min(canvas.width, destX + destW);
-        const dy1 = Math.min(canvas.height, destY + destH);
-        if (dx1 > dx0 && dy1 > dy0 && destW > 0 && destH > 0) {
-          const sx0 = ((dx0 - destX) / destW) * ovSrcW;
-          const sy0 = ((dy0 - destY) / destH) * ovSrcH;
-          const sw = ((dx1 - dx0) / destW) * ovSrcW;
-          const sh = ((dy1 - dy0) / destH) * ovSrcH;
-          ctx.drawImage(ovSrc, sx0, sy0, sw, sh, dx0, dy0, dx1 - dx0, dy1 - dy0);
+        ctx.imageSmoothingEnabled = true;
+        const paintOverview = (img) => {
+          const src = destW <= 3700 ? getOverviewMip(currentMode, img) : img;
+          const srcW = src.naturalWidth || src.width || 1;
+          const srcH = src.naturalHeight || src.height || 1;
+          ctx.imageSmoothingQuality = destW < srcW * 0.72 ? 'high' : 'medium';
+          const dx0 = Math.max(0, destX);
+          const dy0 = Math.max(0, destY);
+          const dx1 = Math.min(canvas.width, destX + destW);
+          const dy1 = Math.min(canvas.height, destY + destH);
+          if (dx1 <= dx0 || dy1 <= dy0 || destW <= 0 || destH <= 0) return;
+          ctx.drawImage(src, ((dx0 - destX) / destW) * srcW, ((dy0 - destY) / destH) * srcH,
+            ((dx1 - dx0) / destW) * srcW, ((dy1 - dy0) / destH) * srcH, dx0, dy0, dx1 - dx0, dy1 - dy0);
+        };
+        const fade = overviewFade && overviewFade.mode === currentMode ? Math.min(1, (nowMs - overviewFade.startMs) / 420) : 1;
+        if (fade < 1) {
+          const { prev } = overviewFade;
+          ctx.drawImage(prev, destX, destY, destW, destH);
+          ctx.globalAlpha = fade;
+          paintOverview(ov);
+          ctx.globalAlpha = 1;
+          seasonFading = true;
+        } else {
+          overviewFade = null;
+          paintOverview(ov);
         }
       }
     }
 
-    // 2. Stream 2-level lossless WebP tile pyramid via async ImageBitmap tile manager
+    // 2. Tiles
     const segT0 = performance.now();
-    const tileRes = tileMgr.drawTiles(ctx, tileView, {
-      mode: currentMode,
-      tileTransform: seasonalTileTransform,
-      isTileReady: isTileReadyFn,
-    });
+    const tileRes = tileMgr.drawTiles(ctx, tileView, { mode: currentMode });
 
     // 2t. Continuous dual-mode twilight crossfade pass during directed 24h timelapse
     if (isTwilightBlend) {
@@ -846,47 +779,15 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       const secOv = overviewImages[secMode];
       const secAlpha = Math.max(0, Math.min(1, activeTimelapseTwilight.blendAlpha));
       const secTileView = { ...tileView, overview: secOv };
-      const secIsTileReadyFn = needsSeasonalTransform
-        ? (key) => seasonOverlay.isTileCached(key, activeSeason, activeSnowCover, secMode)
-        : null;
-      const secCovered = tileMgr.isViewportCovered(secTileView, secMode, secIsTileReadyFn);
+      const secCovered = tileMgr.isViewportCovered(secTileView, secMode);
       const prevAlpha = ctx.globalAlpha;
       ctx.globalAlpha = prevAlpha * secAlpha;
       if (secCovered) {
-        const secTileTransform = needsSeasonalTransform
-          ? (bmp, key, u0, v0, u1, v1, prio) => seasonOverlay.getSeasonalTile(
-              bmp, key, activeSeason, activeSnowCover, secMode, u0, v0, u1, v1, depthMgr,
-              { budget: tileBudget, async: !!seasonAsync, priority: Number.isFinite(prio) ? prio : 0 }
-            )
-          : null;
-        tileMgr.drawTiles(ctx, secTileView, {
-          mode: secMode,
-          tileTransform: secTileTransform,
-          preserveVisibleKeys: true,
-          cacheOnly: true,
-        });
+        tileMgr.drawTiles(ctx, secTileView, { mode: secMode, preserveVisibleKeys: true, cacheOnly: true });
       } else if (secOv) {
-        const secOvSrc = needsSeasonalTransform
-          ? seasonOverlay.getSeasonalTile(secOv, `ov:${secMode}`, activeSeason, activeSnowCover, secMode, 0, 0, 1, 1, depthMgr)
-          : (overviewMips[secMode] || secOv);
-        ctx.drawImage(secOvSrc, destX, destY, destW, destH);
+        ctx.drawImage(destW <= 3700 ? getOverviewMip(secMode, secOv) : secOv, destX, destY, destW, destH);
       }
       ctx.globalAlpha = prevAlpha;
-    }
-
-    // 2a. Off-thread pre-shading of decoded tiles around/ahead of the viewport (pan never reveals unshaded tiles)
-    if (tileRes.needTiles && seasonAsync && tileBudget && isTileReadyFn && (nowMs - lastSeasonPrewarmMs) >= (moving ? 60 : 180)) {
-      lastSeasonPrewarmMs = nowMs;
-      tileMgr.prewarmSeasonalRing(tileView, {
-        mode: currentMode,
-        ring: 3,
-        maxRequests: 24,
-        isTileReady: isTileReadyFn,
-        tileTransform: (bmp, key, u0, v0, u1, v1, prio) => seasonOverlay.getSeasonalTile(
-          bmp, key, activeSeason, activeSnowCover, currentMode, u0, v0, u1, v1, depthMgr,
-          { async: true, prefetchOnly: true, priority: prio, ttlMs: 4000 }
-        ),
-      });
     }
     const segT1 = performance.now();
 
@@ -912,16 +813,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
           const idleMs = deadline && typeof deadline.timeRemaining === 'function' ? deadline.timeRemaining() - 1 : 4;
           if (idleMs > 1) surroundingsRenderer.idleBuild(Math.min(10, idleMs));
         }
-        const allowShade = !seasonAsync && (!deadline || (typeof deadline.timeRemaining === 'function' && deadline.timeRemaining() >= 16));
-        tileMgr.warmIdleTiles(tileView, {
-          mode: currentMode,
-          maxEnqueue: 3,
-          maxBlobFetch: 6,
-          tileTransform: allowShade ? seasonalTileTransform : null,
-          isTileReady: (allowShade && needsSeasonalTransform)
-            ? (key) => seasonOverlay.isTileCached(key, activeSeason, activeSnowCover, currentMode)
-            : null,
-        });
+        tileMgr.warmIdleTiles(tileView, { mode: currentMode, maxEnqueue: 3, maxBlobFetch: 4 });
       };
       if (typeof requestIdleCallback === 'function') {
         requestIdleCallback(runIdleWarm, { timeout: 600 });
@@ -953,13 +845,10 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       }
     }
 
-    // 3. Draw 4-season vegetation overlay over base tiles (0.0 ms no-op in summer/clear)
     const segT2 = performance.now();
-    seasonOverlay.draw(ctx, { dx: destX, dy: destY, dw: destW, dh: destH }, weatherSnap, currentMode);
-
     // 4. Draw blurred fake-continuation surroundings (transparent inside Kilchberg, opaque outside)
     if (ov && !surroundingsBuiltModes.has(currentMode) && surroundingsRenderer.isMaskReady()) {
-      surroundingsRenderer.buildForMode(currentMode, ov, { weatherSnap });
+      surroundingsRenderer.buildForMode(currentMode, { weatherSnap });
       surroundingsBuiltModes.add(currentMode);
     }
     surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, weatherSnap, {
@@ -1026,7 +915,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     renderStamps.push(nowStamp);
     while (renderStamps.length && nowStamp - renderStamps[0] > 1000) renderStamps.shift();
 
-    return tileRes.crossfading || modeFading || pendingSurroundings || smoothSettleAlpha > 0.01 || !!(tileBudget && tileBudget.deferred);
+    return tileRes.crossfading || modeFading || pendingSurroundings || smoothSettleAlpha > 0.01 || seasonFading;
   }
 
   // Gold diamond reticle on inspected building, or teal tracking reticle on inspected moving entity.
@@ -1254,7 +1143,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       octx.fillRect(0, 0, mw, mh);
       octx.imageSmoothingEnabled = true;
       octx.imageSmoothingQuality = 'high';
-      const mmSrc = overviewMips[currentMode] || (sharedHalfDayCache && currentMode === 'day' ? sharedHalfDayCache.canvas : ov);
+      const mmSrc = getOverviewMip(currentMode, ov);
       octx.drawImage(mmSrc, 0, 0, mw, mh);
       minimapBase = { mode: currentMode, w: mw, h: mh, ov, canvas: off };
     }
@@ -2117,23 +2006,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     onProgress(0.48, 'Synthesizing surroundings & seasonal lighting…');
     const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
     const wSnap = weatherService.getSnapshot(snap);
-    const activeSeason = resolveActiveSeason(wSnap, snap);
-    const activeSnow = (wSnap && wSnap.snowCover > 0.02) ? wSnap.snowCover : 0;
-    const needsSeasonShade = activeSeason !== 'summer' || activeSnow > 0.02;
-
     for (let i = 0; i < modes.length; i++) {
       if (isAborted()) return { aborted: true };
       const m = modes[i];
-      const ov = overviewImages[m];
-      if (ov && !overviewMips[m]) {
-        buildOverviewMip(m, ov);
-      }
+      const ov = await loadModeOverview(m);
+      if (ov) getOverviewMip(m, ov);
       if (ov && surroundingsRenderer.isMaskReady()) {
-        surroundingsRenderer.buildForMode(m, ov, { weatherSnap: wSnap, prewarmFitCollar: true });
+        surroundingsRenderer.buildForMode(m, { weatherSnap: wSnap, prewarmFitCollar: true });
         surroundingsBuiltModes.add(m);
-      }
-      if (ov && needsSeasonShade) {
-        seasonOverlay.getSeasonalTile(ov, `ov:${m}`, activeSeason, activeSnow, m, 0, 0, 1, 1, depthMgr);
       }
       onProgress(0.45 + 0.25 * ((i + 1) / modes.length), `Synthesizing surroundings & lighting (${i + 1}/3)…`);
       await yieldFrame();
@@ -3301,29 +3181,20 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     setTimeout(scheduleNext, 4500);
   }
 
-  function initSharedMasksAndSeasons(dayImg, bootWeatherSnap, bootClockSnap, eagerSeasons) {
-    if (!dayImg) return;
-    const sharedHalf = buildSharedHalfDay(dayImg);
-    depthMgr.buildWaterMask(dayImg, sharedHalf);
-    surroundingsRenderer.initSurfaceMask(dayImg, depthMgr, animData, eagerSeasons ? null : sharedHalf);
-    if (sharedHalf) sharedHalf.data = null;
-    const activeSeason = resolveActiveSeason(bootWeatherSnap, bootClockSnap);
-    const activeSnow = (bootWeatherSnap && bootWeatherSnap.snowCover > 0.02) ? bootWeatherSnap.snowCover : 0;
-    if (eagerSeasons || activeSeason !== 'summer' || activeSnow > 0.02) {
-      seasonOverlay.initFromDayImage(dayImg, depthMgr, eagerSeasons ? null : sharedHalf);
-    } else if (typeof seasonOverlay.bindDayImage === 'function') {
-      seasonOverlay.bindDayImage(dayImg, depthMgr, sharedHalf);
-    } else {
-      seasonOverlay.initFromDayImage(dayImg, depthMgr, sharedHalf);
-    }
+  /** Lake, streets and the edge of the model, from the surface map; then the land around it. */
+  function initMasks() {
+    surroundingsRenderer.initSurfaceMask(depthMgr);
   }
 
   // Boot
+  {
+    const snap = livingRuntime.getClockSnapshot(fixedAnimTime !== null ? fixedAnimTime : 0);
+    syncLook(weatherService.getSnapshot(snap), snap);
+  }
   const stage1OverviewP = loadModeOverview(currentMode);
   const stage1ManifestP = loadTileManifest(currentMode);
   const stage1MetaP = fetch(`data/kilchberg_interactive.json?v=${ASSET_VER}`).then((r) => r.json()).catch(() => null);
-  const stage2DayOvP = currentMode === 'day' ? stage1OverviewP : loadModeOverview('day');
-  const stage2DepthP = depthMgr.loadDepthMap(ASSET_VER);
+  const stage2DepthP = Promise.all([depthMgr.loadDepthMap(ASSET_VER, look.leaf < 0.5), depthMgr.loadSurface(ASSET_VER)]);
   const stage2AnimP = fetch(`data/kilchberg_animations.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage2PlacesP = fetch(`data/kilchberg_places.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage3CitizensP = fetch(`data/kilchberg_citizens.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -3332,20 +3203,19 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     // Deterministic (?t=) boot: full synchronous completion before populateSidebar() + Frame 1 draw()
     Promise.all([
       stage1OverviewP,
-      stage2DayOvP,
       stage1ManifestP,
       stage2DepthP,
       stage1MetaP,
       stage2AnimP,
       stage2PlacesP,
       stage3CitizensP,
-    ]).then(([_, __, ___, ____, loadedMeta, loadedAnim, loadedPlaces, loadedCitizens]) => {
+    ]).then(([_, __, ___, loadedMeta, loadedAnim, loadedPlaces, loadedCitizens]) => {
       meta = loadedMeta;
       animData = loadedAnim;
       depthMgr.setAnimData(animData);
       const bootClockSnap = livingRuntime.getClockSnapshot(fixedAnimTime);
       const bootWeatherSnap = weatherService.getSnapshot(bootClockSnap);
-      initSharedMasksAndSeasons(overviewImages.day, bootWeatherSnap, bootClockSnap, true);
+      initMasks();
       if (loadedCitizens) {
         specRegistry.loadCitizensJson(loadedCitizens, { replace: true });
       }
@@ -3358,7 +3228,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
         if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = bootWeatherSnap;
       }
       if (overviewImages[currentMode] && surroundingsRenderer.isMaskReady()) {
-        surroundingsRenderer.buildForMode(currentMode, overviewImages[currentMode], { weatherSnap: bootWeatherSnap });
+        surroundingsRenderer.buildForMode(currentMode, { weatherSnap: bootWeatherSnap });
         surroundingsBuiltModes.add(currentMode);
       }
       if (animData) {
@@ -3393,7 +3263,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
     Promise.all([stage1ManifestP, stage1MetaP]).finally(() => {
       bootLoader.completeMilestone('core', 'Decoding Kilchberg aerial overview…');
     });
-    Promise.all([stage1OverviewP, stage2DayOvP]).finally(() => {
+    stage1OverviewP.finally(() => {
       bootLoader.completeMilestone('overview', 'Loading 16-bit 3D elevation & depth…');
       // Tile-streaming ceiling counts from overview-ready (loader then closes as soon as living is up)
       setTimeout(() => {
@@ -3438,32 +3308,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       });
     };
 
-    Promise.all([stage1Done, stage2DayOvP, stage2DepthP, stage2AnimP, stage2PlacesP]).then(async ([_, __, ___, loadedAnim, loadedPlaces]) => {
+    Promise.all([stage1Done, stage2DepthP, stage2AnimP, stage2PlacesP]).then(async ([_, __, loadedAnim, loadedPlaces]) => {
       animData = loadedAnim;
       depthMgr.setAnimData(animData);
       const bootClockSnap = livingRuntime.getClockSnapshot(0);
       const bootWeatherSnap = weatherService.getSnapshot(bootClockSnap);
-      const dayImg = overviewImages.day;
-      let sharedHalf = null;
-      if (dayImg) {
-        await yieldWhenStill();
-        sharedHalf = buildSharedHalfDay(dayImg);
-        await yieldWhenStill();
-        depthMgr.buildWaterMask(dayImg, sharedHalf);
-        await yieldWhenStill();
-        surroundingsRenderer.initSurfaceMask(dayImg, depthMgr, animData, sharedHalf);
-        if (sharedHalf) sharedHalf.data = null;
-        const activeSeason = resolveActiveSeason(bootWeatherSnap, bootClockSnap);
-        const activeSnow = (bootWeatherSnap && bootWeatherSnap.snowCover > 0.02) ? bootWeatherSnap.snowCover : 0;
-        if (activeSeason !== 'summer' || activeSnow > 0.02) {
-          await yieldWhenStill();
-          seasonOverlay.initFromDayImage(dayImg, depthMgr, sharedHalf);
-        } else if (typeof seasonOverlay.bindDayImage === 'function') {
-          seasonOverlay.bindDayImage(dayImg, depthMgr, sharedHalf);
-        } else {
-          seasonOverlay.initFromDayImage(dayImg, depthMgr, sharedHalf);
-        }
-      }
+      await yieldWhenStill();
+      initMasks();
       if (livingEngine._ctx) {
         livingEngine._ctx.interactiveData = meta;
         livingEngine._ctx.placesData = loadedPlaces;
@@ -3474,7 +3325,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
       }
       if (overviewImages[currentMode] && surroundingsRenderer.isMaskReady()) {
         await yieldWhenStill();
-        surroundingsRenderer.buildForMode(currentMode, overviewImages[currentMode], { weatherSnap: bootWeatherSnap });
+        surroundingsRenderer.buildForMode(currentMode, { weatherSnap: bootWeatherSnap });
         surroundingsBuiltModes.add(currentMode);
       }
       bootLoader.completeMilestone('masks', 'Waking SBB trains, ships & village…');
@@ -3641,7 +3492,15 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
             return weatherService.refreshLive(opts);
           },
         },
-        seasons: seasonOverlay.getDebugState(),
+        seasons: {
+          ready: seasonsReady(),
+          look: look.id,
+          pictures: look.sets.map((set) => setName(currentMode, set)),
+          leaf: look.leaf,
+          snow: look.snow,
+          wet: look.wet,
+          composer: seasonComposer.getStats(),
+        },
         surroundings: surroundingsRenderer.getDebugState(),
         timelapse: {
           ...timelapseCtrl.getState(),
