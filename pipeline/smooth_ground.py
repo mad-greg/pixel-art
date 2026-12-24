@@ -315,7 +315,7 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
 
 
 @njit(cache=True, parallel=True)
-def march(Z, valid, y0, dd, sp, cpz, base_z, shift_y, mpp, H, hit, frac):
+def march(Z, valid, y0, dd, sp, cpz, base_z, plinth_z, shift_y, mpp, H, hit, frac, fi, fz):
     """Front-to-back walk through every screen column.
 
     Z[nd, W] heights on a (depth, column) lattice, d = y0 + i*dd. hit[H, W] receives the far sample index of the
@@ -331,6 +331,11 @@ def march(Z, valid, y0, dd, sp, cpz, base_z, shift_y, mpp, H, hit, frac):
                 prev_ok = False
                 continue
             y = sp * (y0 + i * dd) + cpz * (Z[i, x] - base_z)
+            if not prev_ok:                                          # the model starts here: its cut face goes down to the plinth
+                foot = sp * (y0 + i * dd) + cpz * (plinth_z - base_z)
+                for r in range(max(0, int(math.ceil(shift_y - y / mpp))), min(H - 1, int(math.floor(shift_y - max(foot, top) / mpp))) + 1):
+                    fi[r, x] = i
+                    fz[r, x] = base_z + ((shift_y - r) * mpp - sp * (y0 + i * dd)) / cpz
             if y > top:
                 lo = top if prev_ok and top >= yp else (yp if prev_ok else y - sp * dd)
                 if prev_ok and top > yp:
@@ -598,19 +603,24 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, WALL
             norm[r, x, 0] = nx; norm[r, x, 1] = ny; norm[r, x, 2] = nz
 
 
-def depth_range(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active):
+def depth_range(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active, plinth_z):
     """Which slice of terrain (distance from the viewer) this picture can possibly show."""
     rr, cc = np.meshgrid(np.arange(r0, r1, 4), np.arange(c0, c1, 4), indexing="ij")
     ok = active[rr, cc]
     rr, cc = rr[ok], cc[ok]
-    if len(rr) == 0:
-        return None
+    edge = scene.__dict__.get("_edge_cells")
+    if edge is None:
+        edge = scene._edge_cells = np.nonzero(active & ~ndimage.binary_erosion(active))
+    ne = len(edge[0]) // 3 + (len(edge[0]) % 3 > 0)
+    rr = np.concatenate([edge[0][::3], rr]); cc = np.concatenate([edge[1][::3], cc])
     e = E_MIN + (cc + 0.5) * 0.5
     n = N_MAX - (rr + 0.5) * 0.5
     z = np.minimum(scene.dem[rr, cc], 1e4)
     px, py, _ = camera.project(e, n, z)
     m = 3.0 / camera.mpp
-    v = (px + shift_x > -m) & (px + shift_x < W + m) & (py + shift_y > -2 * m) & (py + shift_y < H + 2 * m)
+    low = py.copy()
+    low[:ne] += camera.basis[3] * camera.z_exag * (z[:ne] - plinth_z) / camera.mpp       # cut faces reach far down
+    v = (px + shift_x > -m) & (px + shift_x < W + m) & (low + shift_y > -2 * m) & (py + shift_y < H + 2 * m)
     if not v.any():
         return None
     er, ed, _, _ = camera.basis
@@ -618,10 +628,10 @@ def depth_range(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active):
     return float(d.min()) - 4.0, float(d.max()) + 4.0
 
 
-def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active, shade, lake_z,
+def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active, soft, plinth_z, shade, lake_z,
                   zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf, chunk_rows: int = 192) -> None:
     """Paint the visible terrain into the picture buffers. `shade(e, n)` supplies everything that is not a street."""
-    rng = depth_range(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active)
+    rng = depth_range(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active, plinth_z)
     if rng is None:
         return
     sd: StreetData = scene.streets
@@ -646,9 +656,14 @@ def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active,
         N = camera.center_n + U * er[1] + D * ed[1]
         cc = np.floor((E - E_MIN) * 2).astype(np.int32); rr = np.floor((N_MAX - N) * 2).astype(np.int32)
         gh, gw = active.shape
-        inside = (cc >= 0) & (cc < gw) & (rr >= 0) & (rr < gh)
+        inside = (cc >= 2) & (cc < gw - 2) & (rr >= 2) & (rr < gh - 2)
         ok = inside.copy()
         ok[inside] = active[rr[inside], cc[inside]]
+        rim = inside.copy()
+        rim[inside] = soft[rr[inside], cc[inside]] < 0.9
+        if rim.any():
+            fr = (N_MAX - N[rim]) * 2 - 0.5; fc = (E[rim] - E_MIN) * 2 - 0.5
+            ok[rim] = ndimage.map_coordinates(soft, [fr, fc], order=1) >= 0.62
         OK[a:b] = ok
         if not ok.any():
             continue
@@ -674,6 +689,13 @@ def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active,
         nx, ny, nz = g["n"]
         NX[a:b][ok] = nx; NY[a:b][ok] = ny; NZ[a:b][ok] = nz
     hit = np.full((H, W), -1, np.int32); frac = np.zeros((H, W), np.float32)
-    march(Z, OK, y0, dd, sp, cp * camera.z_exag, camera.base_z, shift_y, mpp, H, hit, frac)
+    fi = np.full((H, W), -1, np.int32); fz = np.zeros((H, W), np.float32)
+    march(Z, OK, y0, dd, sp, cp * camera.z_exag, camera.base_z, plinth_z, shift_y, mpp, H, hit, frac, fi, fz)
+    from .cutaway import paint_faces
+
+    fi[hit >= 0] = -1
+    paint_faces(fi, fz, us, y0, dd, sp, cp, camera.z_exag, camera.base_z, plinth_z, lake_z, camera.center_e, camera.center_n,
+                er[0], er[1], ed[0], ed[1], soft, np.asarray(scene.dem), np.asarray(scene.lake_mask).astype(np.uint8), np.asarray(scene.bathy_z),
+                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf)
     resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, WALL, y0, dd, sp, cp, camera.z_exag, camera.base_z,
             lake_z, us[0], mpp, -ed[0], -ed[1], zbuf, rgb_buf, mat_buf, obj_buf, surf_buf, norm_buf)

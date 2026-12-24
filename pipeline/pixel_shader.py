@@ -6895,212 +6895,220 @@ def render_diorama(
     # -------------------------------------------------------------------------
     # STAGE 1 (F5): Drop Shadow + Museum-Grade Swiss Molasse & Aquarium Cutaway
     # -------------------------------------------------------------------------
-    glob_m = active_mask[r0_g:r1_g, c0_g:c1_g]
-    ar_g, ac_g = np.nonzero(glob_m)
-    sr_idx, sc_idx = ar_g[::2], ac_g[::2]
-    se = E_MIN + (sc_idx + c0_g + 0.5) * GRID_RES + 14.0
-    sn = N_MAX - (sr_idx + r0_g + 0.5) * GRID_RES - 12.0
-    sx_p, sy_p, _ = camera.project(se, sn, np.full_like(se, plinth_z - 11.0))
-    ix_s = np.round(sx_p + shift_x).astype(np.int32)
-    iy_s = np.round(sy_p + shift_y).astype(np.int32)
-    sh_r_max = max(1, int(round(2.0 * (0.25 / max(0.08, camera.mpp))))) if camera.mpp <= 0.36 else 1
-    vs = (ix_s >= 1) & (ix_s < W - sh_r_max - 1) & (iy_s >= 1) & (iy_s < H - sh_r_max - 1)
-    ix_s, iy_s = ix_s[vs], iy_s[vs]
-    sh_rad = tuple(range(sh_r_max + 1))
-    for ox in sh_rad:
-        for oy in sh_rad:
-            rgb_buf[iy_s + oy, ix_s + ox] = bg_grad[iy_s + oy, :] * 0.58
-            mat_buf[iy_s + oy, ix_s + ox] = M_DROP_SHADOW
+    exact_ground = scene.streets is not None and camera.mpp * camera.ss <= 0.16
+    if exact_ground:
+        from .cutaway import drop_shadow, soft_outline
 
-    eroded_m = ndimage.binary_erosion(glob_m, iterations=2, border_value=0)
-    perim = glob_m & (~eroded_m)
-    # Smooth perimeter normals (sigma=3.5) eliminate vertical facet moire along curved cliffs
-    sm_f = ndimage.gaussian_filter(glob_m.astype(np.float32), sigma=3.5)
-    dm_drow, dm_dcol = np.gradient(sm_f)
-    out_nx, out_ny = -dm_dcol, dm_drow
+        soft_edge = scene.__dict__.get("_soft_edge")
+        if soft_edge is None:
+            soft_edge = scene._soft_edge = soft_outline(active_mask)
+        drop_shadow(scene, camera, soft_edge, plinth_z, shift_x, shift_y, W, H, rgb_buf, mat_buf, M_DROP_SHADOW)
+    else:
+        glob_m = active_mask[r0_g:r1_g, c0_g:c1_g]
+        ar_g, ac_g = np.nonzero(glob_m)
+        sr_idx, sc_idx = ar_g[::2], ac_g[::2]
+        se = E_MIN + (sc_idx + c0_g + 0.5) * GRID_RES + 14.0
+        sn = N_MAX - (sr_idx + r0_g + 0.5) * GRID_RES - 12.0
+        sx_p, sy_p, _ = camera.project(se, sn, np.full_like(se, plinth_z - 11.0))
+        ix_s = np.round(sx_p + shift_x).astype(np.int32)
+        iy_s = np.round(sy_p + shift_y).astype(np.int32)
+        sh_r_max = max(1, int(round(2.0 * (0.25 / max(0.08, camera.mpp))))) if camera.mpp <= 0.36 else 1
+        vs = (ix_s >= 1) & (ix_s < W - sh_r_max - 1) & (iy_s >= 1) & (iy_s < H - sh_r_max - 1)
+        ix_s, iy_s = ix_s[vs], iy_s[vs]
+        sh_rad = tuple(range(sh_r_max + 1))
+        for ox in sh_rad:
+            for oy in sh_rad:
+                rgb_buf[iy_s + oy, ix_s + ox] = bg_grad[iy_s + oy, :] * 0.58
+                mat_buf[iy_s + oy, ix_s + ox] = M_DROP_SHADOW
 
-    pr, pc = np.nonzero(perim)
-    pe = E_MIN + (pc + c0_g + 0.5) * GRID_RES
-    pn = N_MAX - (pr + r0_g + 0.5) * GRID_RES
-    pz_top = scene.dem[r0_g:r1_g, c0_g:c1_g][pr, pc]
-    p_lake = scene.lake_mask[r0_g:r1_g, c0_g:c1_g][pr, pc]
-    p_bathy = np.maximum(scene.bathy_z[r0_g:r1_g, c0_g:c1_g][pr, pc], plinth_z + 7.0)
-    pnx, pny = out_nx[pr, pc], out_ny[pr, pc]
-    plen = np.maximum(np.hypot(pnx, pny), 1e-5)
-    pnx /= plen
-    pny /= plen
+        eroded_m = ndimage.binary_erosion(glob_m, iterations=2, border_value=0)
+        perim = glob_m & (~eroded_m)
+        # Smooth perimeter normals (sigma=3.5) eliminate vertical facet moire along curved cliffs
+        sm_f = ndimage.gaussian_filter(glob_m.astype(np.float32), sigma=3.5)
+        dm_drow, dm_dcol = np.gradient(sm_f)
+        out_nx, out_ny = -dm_dcol, dm_drow
 
-    if viewport_win is not None and len(pe) > 0:
-        px_p0, _, _ = camera.project(pe, pn, np.full_like(pe, plinth_z))
-        keep_p = ((px_p0 + shift_x) >= -14.0) & ((px_p0 + shift_x) <= (W + 14.0))
-        pe, pn, pz_top = pe[keep_p], pn[keep_p], pz_top[keep_p]
-        p_lake, p_bathy = p_lake[keep_p], p_bathy[keep_p]
-        pnx, pny = pnx[keep_p], pny[keep_p]
+        pr, pc = np.nonzero(perim)
+        pe = E_MIN + (pc + c0_g + 0.5) * GRID_RES
+        pn = N_MAX - (pr + r0_g + 0.5) * GRID_RES
+        pz_top = scene.dem[r0_g:r1_g, c0_g:c1_g][pr, pc]
+        p_lake = scene.lake_mask[r0_g:r1_g, c0_g:c1_g][pr, pc]
+        p_bathy = np.maximum(scene.bathy_z[r0_g:r1_g, c0_g:c1_g][pr, pc], plinth_z + 7.0)
+        pnx, pny = out_nx[pr, pc], out_ny[pr, pc]
+        plen = np.maximum(np.hypot(pnx, pny), 1e-5)
+        pnx /= plen
+        pny /= plen
 
-    # Scaled horizontal tangent sub-sampling at <=0.36 m/px eliminates vertical column moire!
-    if camera.mpp <= 0.36 and len(pe) > 0:
-        n_tan = max(2, int(round(0.50 / max(0.08, camera.mpp))))
-        tan_offs = np.linspace(-0.25 * (1.0 - 1.0 / n_tan), 0.25 * (1.0 - 1.0 / n_tan), n_tan)
-        tx_u = -pny
-        ty_u = pnx
-        pe = np.concatenate([pe + tx_u * off for off in tan_offs])
-        pn = np.concatenate([pn + ty_u * off for off in tan_offs])
-        pz_top = np.tile(pz_top, n_tan)
-        p_lake = np.tile(p_lake, n_tan)
-        p_bathy = np.tile(p_bathy, n_tan)
-        pnx = np.tile(pnx, n_tan)
-        pny = np.tile(pny, n_tan)
+        if viewport_win is not None and len(pe) > 0:
+            px_p0, _, _ = camera.project(pe, pn, np.full_like(pe, plinth_z))
+            keep_p = ((px_p0 + shift_x) >= -14.0) & ((px_p0 + shift_x) <= (W + 14.0))
+            pe, pn, pz_top = pe[keep_p], pn[keep_p], pz_top[keep_p]
+            p_lake, p_bathy = p_lake[keep_p], p_bathy[keep_p]
+            pnx, pny = pnx[keep_p], pny[keep_p]
 
-    dz_step = max(0.08, camera.mpp * 0.45)
-    max_col_h = float((pz_top - plinth_z).max()) if len(pz_top) else 0.0
-    n_zsteps = max(2, int(math.ceil(max_col_h / dz_step)) + 1)
-    cut_ox_list = (0, 1)
+        # Scaled horizontal tangent sub-sampling at <=0.36 m/px eliminates vertical column moire!
+        if camera.mpp <= 0.36 and len(pe) > 0:
+            n_tan = max(2, int(round(0.50 / max(0.08, camera.mpp))))
+            tan_offs = np.linspace(-0.25 * (1.0 - 1.0 / n_tan), 0.25 * (1.0 - 1.0 / n_tan), n_tan)
+            tx_u = -pny
+            ty_u = pnx
+            pe = np.concatenate([pe + tx_u * off for off in tan_offs])
+            pn = np.concatenate([pn + ty_u * off for off in tan_offs])
+            pz_top = np.tile(pz_top, n_tan)
+            p_lake = np.tile(p_lake, n_tan)
+            p_bathy = np.tile(p_bathy, n_tan)
+            pnx = np.tile(pnx, n_tan)
+            pny = np.tile(pny, n_tan)
 
-    for zi in range(n_zsteps):
-        z_cur = plinth_z + zi * dz_step
-        act = z_cur <= (pz_top + 0.25)
-        if not act.any():
-            continue
-        ce, cn = pe[act], pn[act]
-        cz = np.minimum(z_cur, pz_top[act])
-        cz_top = pz_top[act]
-        c_islake, c_bathy = p_lake[act], p_bathy[act]
-        cnx_v, cny_v = pnx[act], pny[act]
+        dz_step = max(0.08, camera.mpp * 0.45)
+        max_col_h = float((pz_top - plinth_z).max()) if len(pz_top) else 0.0
+        n_zsteps = max(2, int(math.ceil(max_col_h / dz_step)) + 1)
+        cut_ox_list = (0, 1)
 
-        px, py, pdepth = camera.project(ce, cn, cz)
-        pdepth += 0.35
-        ix = np.round(px + shift_x).astype(np.int32)
-        iy = np.round(py + shift_y).astype(np.int32)
-        v = (ix >= 1) & (ix < W - 2) & (iy >= 0) & (iy < H - 2)
-        if not v.any():
-            continue
-        ix, iy, pdepth = ix[v], iy[v], pdepth[v]
-        cz, cz_top = cz[v], cz_top[v]
-        c_islake, c_bathy = c_islake[v], c_bathy[v]
-        cnx_v, cny_v, ce_v, cn_v = cnx_v[v], cny_v[v], ce[v], cn[v]
+        for zi in range(n_zsteps):
+            z_cur = plinth_z + zi * dz_step
+            act = z_cur <= (pz_top + 0.25)
+            if not act.any():
+                continue
+            ce, cn = pe[act], pn[act]
+            cz = np.minimum(z_cur, pz_top[act])
+            cz_top = pz_top[act]
+            c_islake, c_bathy = p_lake[act], p_bathy[act]
+            cnx_v, cny_v = pnx[act], pny[act]
 
-        depth_from_top = cz_top - cz
-        above_plinth = cz - plinth_z
-        col = np.empty((len(ix), 3), dtype=np.float32)
+            px, py, pdepth = camera.project(ce, cn, cz)
+            pdepth += 0.35
+            ix = np.round(px + shift_x).astype(np.int32)
+            iy = np.round(py + shift_y).astype(np.int32)
+            v = (ix >= 1) & (ix < W - 2) & (iy >= 0) & (iy < H - 2)
+            if not v.any():
+                continue
+            ix, iy, pdepth = ix[v], iy[v], pdepth[v]
+            cz, cz_top = cz[v], cz_top[v]
+            c_islake, c_bathy = c_islake[v], c_bathy[v]
+            cnx_v, cny_v, ce_v, cn_v = cnx_v[v], cny_v[v], ce[v], cn[v]
 
-        # Deterministic world-space geological micro-hash
-        gh = (
-            (np.floor(ce_v * 2.0).astype(np.int32) * 73856093)
-            ^ (np.floor(cn_v * 2.0).astype(np.int32) * 19349663)
-            ^ (np.floor(cz * 2.5).astype(np.int32) * 83492791)
-        ) & 0xFF
+            depth_from_top = cz_top - cz
+            above_plinth = cz - plinth_z
+            col = np.empty((len(ix), 3), dtype=np.float32)
 
-        # 1. Continuous Swiss Upper Freshwater Molasse Sandstone & Nagelfluh Bedrock for ALL columns
-        # (NEVER overwrite below c_bathy with flat grey -> eliminates detail-plate vertical notches!)
-        geo_warp = (
-            3.2 * np.sin(ce_v * 0.0055 + cn_v * 0.0031)
-            + 1.6 * np.cos(ce_v * 0.013 - cn_v * 0.0095)
-            + 0.7 * np.sin(ce_v * 0.031 + cn_v * 0.024)
-        )
-        z_bed = cz + geo_warp
-        bed_val = 0.50 * np.sin(z_bed * 0.28) + 0.30 * np.sin(z_bed * 0.71 + 1.3) + 0.20 * np.cos(z_bed * 1.45 - 0.6)
-        bed_dith = bed_val + ((gh.astype(np.float32) / 255.0) - 0.5) * 0.14
-        col[:] = [114.0, 110.0, 102.0]  # Cool grey-taupe marl
-        col[bed_dith > 0.18] = [146.0, 132.0, 110.0]   # Warm buff Molasse sandstone
-        col[bed_dith > 0.52] = [158.0, 138.0, 104.0]   # Weathered ochre sandstone
-        col[bed_dith < -0.34] = [94.0, 88.0, 80.0]     # Deep shale-silt bed
-        col[gh < 22] *= 0.92                            # Subtle natural sandstone mineral flecks
+            # Deterministic world-space geological micro-hash
+            gh = (
+                (np.floor(ce_v * 2.0).astype(np.int32) * 73856093)
+                ^ (np.floor(cn_v * 2.0).astype(np.int32) * 19349663)
+                ^ (np.floor(cz * 2.5).astype(np.int32) * 83492791)
+            ) & 0xFF
 
-        # Distinguish genuine deep Lake Zurich water from ultra-thin 2-40cm shore coves (notch fix!)
-        has_real_water = c_islake & ((LAKE_SURFACE_Z - c_bathy) >= 0.45)
-        is_land_col = ~has_real_water
-
-        # 2. Dithered Wurm Glacial Moraine Gravel with Nagelfluh cobbles/pebbles (3.0 .. 12.0m)
-        moraine_bot = 11.8 + ((gh.astype(np.float32) / 255.0) - 0.5) * 3.0
-        topsoil_bot = 2.6 + 0.6 * np.sin(ce_v * 0.18 + cn_v * 0.15)
-        in_moraine = is_land_col & (depth_from_top >= topsoil_bot) & (depth_from_top < moraine_bot)
-        if in_moraine.any():
-            col[in_moraine] = [156.0, 136.0, 102.0]
-            col[in_moraine & (gh < 34)] = [184.0, 176.0, 158.0]   # Limestone cobbles
-            col[in_moraine & (gh > 224)] = [96.0, 92.0, 86.0]     # Dark alpine granite pebbles
-
-        # 3. Rich Dark Humus Topsoil & Overhanging Lush Grass Turf Lip
-        turf_bot = 0.85 + 0.35 * np.sin(ce_v * 0.35 + cn_v * 0.28)
-        in_humus = is_land_col & (depth_from_top >= turf_bot) & (depth_from_top < topsoil_bot)
-        if in_humus.any():
-            col[in_humus] = [92.0, 68.0, 48.0]
-            col[in_humus & (gh < 70)] = [76.0, 56.0, 40.0]
-        in_turf = is_land_col & (depth_from_top < turf_bot)
-        if in_turf.any():
-            col[in_turf] = [74.0, 128.0, 54.0]
-            col[in_turf & (depth_from_top > (turf_bot - 0.25))] = [54.0, 96.0, 42.0]
-
-        # 4. Tactile 1.6m Pebble & Silt Lakebed Lining directly below c_bathy (flows into Molasse below!)
-        in_bed_lining = has_real_water & (cz < c_bathy) & ((c_bathy - cz) <= 1.6)
-        if in_bed_lining.any():
-            col[in_bed_lining] = [128.0, 122.0, 108.0]
-            col[in_bed_lining & (gh < 75)] = [98.0, 94.0, 86.0]
-            col[in_bed_lining & (gh > 192)] = [148.0, 140.0, 124.0]
-
-        # 5. Lake Zurich Translucent Aquarium Cutaway Glass Face (meniscus rim + diagonal caustic sheen!)
-        in_w = has_real_water & (cz >= c_bathy)
-        if in_w.any():
-            w_d = np.clip(LAKE_SURFACE_Z - cz[in_w], 0.0, 55.0)
-            t_w1 = np.clip(w_d / 12.0, 0.0, 1.0)[:, None]
-            t_w2 = np.clip((w_d - 12.0) / 30.0, 0.0, 1.0)[:, None]
-            w_aq = (1.0 - t_w1) * np.array([56.0, 132.0, 126.0], dtype=np.float32) + t_w1 * (
-                (1.0 - t_w2) * np.array([30.0, 88.0, 104.0], dtype=np.float32)
-                + t_w2 * np.array([16.0, 46.0, 72.0], dtype=np.float32)
+            # 1. Continuous Swiss Upper Freshwater Molasse Sandstone & Nagelfluh Bedrock for ALL columns
+            # (NEVER overwrite below c_bathy with flat grey -> eliminates detail-plate vertical notches!)
+            geo_warp = (
+                3.2 * np.sin(ce_v * 0.0055 + cn_v * 0.0031)
+                + 1.6 * np.cos(ce_v * 0.013 - cn_v * 0.0095)
+                + 0.7 * np.sin(ce_v * 0.031 + cn_v * 0.024)
             )
-            # Subtle diagonal acrylic glass sheen & underwater caustic rays
-            sheen_m = ((ce_v[in_w] * 0.18 + cn_v[in_w] * 0.18 + cz[in_w] * 0.75) % 24.0) < 3.2
-            sheen_att = np.exp(-w_d / 14.0)
-            if sheen_m.any():
-                w_aq[sheen_m] += sheen_att[sheen_m, None] * np.array([14.0, 20.0, 18.0], dtype=np.float32)
-            # Bottom lakebed turquoise-sand interface glow
-            near_bed = (cz[in_w] - c_bathy[in_w]) < 1.2
-            if near_bed.any():
-                w_aq[near_bed] = 0.65 * w_aq[near_bed] + 0.35 * np.array([48.0, 92.0, 86.0], dtype=np.float32)
-            # Crisp meniscus surface rim & bright surface glint
-            w_aq = np.where((w_d < 0.75)[:, None], [162.0, 214.0, 212.0], w_aq)
-            w_aq = np.where((w_d < 0.28)[:, None], [208.0, 236.0, 234.0], w_aq)
-            col[in_w] = np.clip(w_aq, 0.0, 250.0)
+            z_bed = cz + geo_warp
+            bed_val = 0.50 * np.sin(z_bed * 0.28) + 0.30 * np.sin(z_bed * 0.71 + 1.3) + 0.20 * np.cos(z_bed * 1.45 - 0.6)
+            bed_dith = bed_val + ((gh.astype(np.float32) / 255.0) - 0.5) * 0.14
+            col[:] = [114.0, 110.0, 102.0]  # Cool grey-taupe marl
+            col[bed_dith > 0.18] = [146.0, 132.0, 110.0]   # Warm buff Molasse sandstone
+            col[bed_dith > 0.52] = [158.0, 138.0, 104.0]   # Weathered ochre sandstone
+            col[bed_dith < -0.34] = [94.0, 88.0, 80.0]     # Deep shale-silt bed
+            col[gh < 22] *= 0.92                            # Subtle natural sandstone mineral flecks
 
-        # 6. Bevelled Dark-Slate Museum Base Plinth (frames the entire diorama like an architectural model!)
-        col[(above_plinth >= 2.4) & (above_plinth < 3.2)] = [64.0, 68.0, 78.0]
-        col[above_plinth < 2.4] = [42.0, 44.0, 52.0]
+            # Distinguish genuine deep Lake Zurich water from ultra-thin 2-40cm shore coves (notch fix!)
+            has_real_water = c_islake & ((LAKE_SURFACE_Z - c_bathy) >= 0.45)
+            is_land_col = ~has_real_water
 
-        c_mat = np.where(in_w, M_CUTAWAY_WATER, M_CUTAWAY_EARTH).astype(np.uint8)
-        order = np.argsort(pdepth)[::-1]
-        ix, iy, pdepth = ix[order], iy[order], pdepth[order]
-        col, c_mat, cnx_v, cny_v = col[order], c_mat[order], cnx_v[order], cny_v[order]
+            # 2. Dithered Wurm Glacial Moraine Gravel with Nagelfluh cobbles/pebbles (3.0 .. 12.0m)
+            moraine_bot = 11.8 + ((gh.astype(np.float32) / 255.0) - 0.5) * 3.0
+            topsoil_bot = 2.6 + 0.6 * np.sin(ce_v * 0.18 + cn_v * 0.15)
+            in_moraine = is_land_col & (depth_from_top >= topsoil_bot) & (depth_from_top < moraine_bot)
+            if in_moraine.any():
+                col[in_moraine] = [156.0, 136.0, 102.0]
+                col[in_moraine & (gh < 34)] = [184.0, 176.0, 158.0]   # Limestone cobbles
+                col[in_moraine & (gh > 224)] = [96.0, 92.0, 86.0]     # Dark alpine granite pebbles
 
-        for ox in cut_ox_list:
-            for oy in (0, 1):
-                tx = ix + ox
-                ty = iy + oy
-                db = pdepth + 0.04 * (abs(ox) + oy)
-                win = db < zbuf[ty, tx]
-                zbuf[ty[win], tx[win]] = db[win]
-                rgb_buf[ty[win], tx[win]] = col[win]
-                mat_buf[ty[win], tx[win]] = c_mat[win]
-                obj_buf[ty[win], tx[win]] = 0
-                norm_buf[ty[win], tx[win], 0] = cnx_v[win]
-                norm_buf[ty[win], tx[win], 1] = cny_v[win]
-                norm_buf[ty[win], tx[win], 2] = 0.12
+            # 3. Rich Dark Humus Topsoil & Overhanging Lush Grass Turf Lip
+            turf_bot = 0.85 + 0.35 * np.sin(ce_v * 0.35 + cn_v * 0.28)
+            in_humus = is_land_col & (depth_from_top >= turf_bot) & (depth_from_top < topsoil_bot)
+            if in_humus.any():
+                col[in_humus] = [92.0, 68.0, 48.0]
+                col[in_humus & (gh < 70)] = [76.0, 56.0, 40.0]
+            in_turf = is_land_col & (depth_from_top < turf_bot)
+            if in_turf.any():
+                col[in_turf] = [74.0, 128.0, 54.0]
+                col[in_turf & (depth_from_top > (turf_bot - 0.25))] = [54.0, 96.0, 42.0]
 
-    # Free all Stage 1 full-municipality intermediates (~700-850 MiB Anon) before Stage 2
-    del glob_m, ar_g, ac_g, sr_idx, sc_idx, se, sn, sx_p, sy_p, ix_s, iy_s, vs
-    del eroded_m, perim, sm_f, dm_drow, dm_dcol, out_nx, out_ny
-    del pr, pc, pe, pn, pz_top, p_lake, p_bathy, pnx, pny
-    _gc.collect()
+            # 4. Tactile 1.6m Pebble & Silt Lakebed Lining directly below c_bathy (flows into Molasse below!)
+            in_bed_lining = has_real_water & (cz < c_bathy) & ((c_bathy - cz) <= 1.6)
+            if in_bed_lining.any():
+                col[in_bed_lining] = [128.0, 122.0, 108.0]
+                col[in_bed_lining & (gh < 75)] = [98.0, 94.0, 86.0]
+                col[in_bed_lining & (gh > 192)] = [148.0, 140.0, 124.0]
+
+            # 5. Lake Zurich Translucent Aquarium Cutaway Glass Face (meniscus rim + diagonal caustic sheen!)
+            in_w = has_real_water & (cz >= c_bathy)
+            if in_w.any():
+                w_d = np.clip(LAKE_SURFACE_Z - cz[in_w], 0.0, 55.0)
+                t_w1 = np.clip(w_d / 12.0, 0.0, 1.0)[:, None]
+                t_w2 = np.clip((w_d - 12.0) / 30.0, 0.0, 1.0)[:, None]
+                w_aq = (1.0 - t_w1) * np.array([56.0, 132.0, 126.0], dtype=np.float32) + t_w1 * (
+                    (1.0 - t_w2) * np.array([30.0, 88.0, 104.0], dtype=np.float32)
+                    + t_w2 * np.array([16.0, 46.0, 72.0], dtype=np.float32)
+                )
+                # Subtle diagonal acrylic glass sheen & underwater caustic rays
+                sheen_m = ((ce_v[in_w] * 0.18 + cn_v[in_w] * 0.18 + cz[in_w] * 0.75) % 24.0) < 3.2
+                sheen_att = np.exp(-w_d / 14.0)
+                if sheen_m.any():
+                    w_aq[sheen_m] += sheen_att[sheen_m, None] * np.array([14.0, 20.0, 18.0], dtype=np.float32)
+                # Bottom lakebed turquoise-sand interface glow
+                near_bed = (cz[in_w] - c_bathy[in_w]) < 1.2
+                if near_bed.any():
+                    w_aq[near_bed] = 0.65 * w_aq[near_bed] + 0.35 * np.array([48.0, 92.0, 86.0], dtype=np.float32)
+                # Crisp meniscus surface rim & bright surface glint
+                w_aq = np.where((w_d < 0.75)[:, None], [162.0, 214.0, 212.0], w_aq)
+                w_aq = np.where((w_d < 0.28)[:, None], [208.0, 236.0, 234.0], w_aq)
+                col[in_w] = np.clip(w_aq, 0.0, 250.0)
+
+            # 6. Bevelled Dark-Slate Museum Base Plinth (frames the entire diorama like an architectural model!)
+            col[(above_plinth >= 2.4) & (above_plinth < 3.2)] = [64.0, 68.0, 78.0]
+            col[above_plinth < 2.4] = [42.0, 44.0, 52.0]
+
+            c_mat = np.where(in_w, M_CUTAWAY_WATER, M_CUTAWAY_EARTH).astype(np.uint8)
+            order = np.argsort(pdepth)[::-1]
+            ix, iy, pdepth = ix[order], iy[order], pdepth[order]
+            col, c_mat, cnx_v, cny_v = col[order], c_mat[order], cnx_v[order], cny_v[order]
+
+            for ox in cut_ox_list:
+                for oy in (0, 1):
+                    tx = ix + ox
+                    ty = iy + oy
+                    db = pdepth + 0.04 * (abs(ox) + oy)
+                    win = db < zbuf[ty, tx]
+                    zbuf[ty[win], tx[win]] = db[win]
+                    rgb_buf[ty[win], tx[win]] = col[win]
+                    mat_buf[ty[win], tx[win]] = c_mat[win]
+                    obj_buf[ty[win], tx[win]] = 0
+                    norm_buf[ty[win], tx[win], 0] = cnx_v[win]
+                    norm_buf[ty[win], tx[win], 1] = cny_v[win]
+                    norm_buf[ty[win], tx[win], 2] = 0.12
+
+        # Free all Stage 1 full-municipality intermediates (~700-850 MiB Anon) before Stage 2
+        del glob_m, ar_g, ac_g, sr_idx, sc_idx, se, sn, sx_p, sy_p, ix_s, iy_s, vs
+        del eroded_m, perim, sm_f, dm_drow, dm_dcol, out_nx, out_ny
+        del pr, pc, pe, pn, pz_top, p_lake, p_bathy, pnx, pny
+        _gc.collect()
 
     # -------------------------------------------------------------------------
     # STAGE 2: 100% Drawn 90s Pixel-Art Ground, Fields, Streets, Crosswalks & SBB Rail!
     # -------------------------------------------------------------------------
     ground_sub_res = 0.125 if camera.mpp <= 0.16 else (0.25 if camera.mpp <= 0.36 else 0.50)
     surf_buf = np.zeros((H, W), dtype=np.uint8)
-    exact_ground = scene.streets is not None and camera.mpp * camera.ss <= 0.16
-    if exact_ground and sub_mask.any():
+    if exact_ground:
         from .smooth_ground import render_ground
 
         render_ground(
-            scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active_mask,
+            scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active_mask, soft_edge, plinth_z,
             lambda e, n, u: _shade_ground_exact(scene, preset_key, e, n, u, not leaf_on), LAKE_SURFACE_Z,
             zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf,
         )
