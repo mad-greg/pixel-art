@@ -10,6 +10,7 @@ gaps between those and the yards.
 from __future__ import annotations
 
 import json
+import os
 
 import cv2
 import numpy as np
@@ -19,7 +20,7 @@ from .config import E_MIN, N_MAX, RAW_CACHE_DIR
 
 SRC, OUT = RAW_CACHE_DIR / "survey", RAW_CACHE_DIR / "scene_streets"
 FINE = 4                                                              # raster cells per metre while drawing
-SLAB, WARM, GRAVEL, ASPHALT, WALK = 1, 2, 3, 4, 5                              # what a yard is covered with
+SLAB, WARM, GRAVEL, ASPHALT, WALK, SIDE, LANE = 1, 2, 3, 4, 5, 6, 7             # what lies there; SIDE and LANE look like the streets' own
 
 
 def rings(feature) -> list[np.ndarray]:
@@ -39,10 +40,12 @@ def load(name: str) -> list[dict]:
     return json.load(open(SRC / f"{name}.json"))["features"]
 
 
-def signed(mask: np.ndarray) -> np.ndarray:
-    """Metres to the outline, negative inside, on the half-metre grid."""
+def signed(mask: np.ndarray, calm: float = 0.0) -> np.ndarray:
+    """Metres to the outline, negative inside, on the half-metre grid; `calm` rounds off what is smaller than that many cells."""
     d = cv2.distanceTransform((mask == 0).astype(np.uint8), cv2.DIST_L2, 5) - cv2.distanceTransform((mask > 0).astype(np.uint8), cv2.DIST_L2, 5)
     d = d - np.sign(d) * 0.5
+    if calm > 0.0:
+        d = cv2.GaussianBlur(np.clip(d, -24, 24), (0, 0), calm)
     h, w = d.shape
     return (np.clip(d, -24, 24).reshape(h // 2, 2, w // 2, 2).mean((1, 3)) / FINE).astype(np.float32)
 
@@ -80,8 +83,40 @@ def greenness(gh: int, gw: int) -> tuple[np.ndarray, np.ndarray]:
 
 def soft_kinds(kind: np.ndarray) -> None:
     """The kinds of paving as soft fields, so that the renderer can draw their borders as curves."""
-    for k in range(1, 6):
+    for k in range(1, 8):
         np.save(OUT / f"soft_yard_{k}.npy", np.round(cv2.GaussianBlur((kind == k).astype(np.float32), (0, 0), 2.2) * 200).astype(np.uint8))
+
+
+def soft_walls(single: list[dict], lines: list[dict], roofs: np.ndarray) -> None:
+    """Garden and retaining walls as distances on quarter-metre cells: 0.42 on the edge, so every edge comes out straight.
+
+    Walls are thinner than the half metre of the other maps, so they are drawn sixteen times finer, strip by strip,
+    and at least 0.4 m wide.
+    """
+    gh, gw = roofs.shape
+    solid, drawn = ([[cells(r, 16.0) for r in rings(f)] for f in g if f["properties"]["artzh"] == "Mauer"] for g in (single, lines))
+    soft = np.zeros((gh * 2, gw * 2), np.float32)
+    pad = 6                                                          # quarter-metre rows seen beyond each strip
+    for top in range(0, gh * 2, 400):
+        rows = min(400, gh * 2 - top)
+        strip = np.ones(((rows + 2 * pad) * 4, gw * 8), np.uint8)
+        up = np.array([0, (top - pad) * 4 * 8], np.int32)
+        for group, thick in ((solid, 3), (drawn, 7)):
+            for rr in group:
+                rr = [r - up for r in rr]
+                if max(r[:, 1].max() for r in rr) < -200 or min(r[:, 1].min() for r in rr) > (strip.shape[0] + 25) * 8:
+                    continue
+                if group is solid:
+                    cv2.fillPoly(strip, rr, 0, cv2.LINE_8, 3)        # all rings at once: a wall around a garden has a hole
+                cv2.polylines(strip, rr, group is solid, 0, thick, cv2.LINE_8, 3)
+        far = cv2.distanceTransform(strip, cv2.DIST_L2, 5) - cv2.distanceTransform(1 - strip, cv2.DIST_L2, 5)
+        far = far.reshape(rows + 2 * pad, 4, gw * 2, 4).mean((1, 3), dtype=np.float32)[pad:pad + rows] / 16.0
+        soft[top:top + rows] = np.clip(0.42 + (0.08 - far) / 1.2, 0.0, 1.0)
+    lake = np.load(RAW_CACHE_DIR / "scene_05m" / "lake_mask.npy") > 0
+    no = (ndimage.distance_transform_edt(~lake) < 5) | roofs         # quay walls belong to the shore, house walls to the houses
+    soft[np.repeat(np.repeat(no, 2, 0), 2, 1)] = 0
+    np.save(OUT / "soft_wall.tmp.npy", np.round(soft * 200).astype(np.uint8))
+    os.replace(OUT / "soft_wall.tmp.npy", OUT / "soft_wall.npy")
 
 
 def main() -> None:
@@ -133,9 +168,28 @@ def main() -> None:
     yard = (size[lab] >= 6 * FINE * FINE).astype(np.uint8)
     print(f"[survey] {(before - int(yard.sum())) / FINE / FINE:.0f} m2 surveyed as paved are gardens", flush=True)
     near = lambda m, metres: cv2.distanceTransform((m == 0).astype(np.uint8), cv2.DIST_L2, 5) < metres * FINE
+    # wide pavements, squares and mouths of streets that the drawn streets and paths do not reach: smooth pieces, no slivers
+    walk = draw(cover, {"Trottoir", "Verkehrsinsel befestigt"})
+    beyond = [np.load(OUT / f"{nm}.npy", mmap_mode="r") > 0 for nm in ("street_walk", "path_sdf")]
+    deck = draw(single, {"Brücke, Passerelle"})                       # what is surveyed there lies on the bridge, not below
+    spare = (road & (yard == 0) & (park == 0) & (deck == 0) & beyond[0] & beyond[1]).astype(np.uint8)
+    spare = cv2.morphologyEx(spare, cv2.MORPH_OPEN, disc(8))
+    lab, k = ndimage.label(spare)
+    size = np.bincount(lab.ravel(), minlength=k + 1)
+    size[0] = 0
+    spare = (size[lab] >= 8 * FINE * FINE).astype(np.uint8)
+    print(f"[survey] {int(spare.sum()) / FINE / FINE:.0f} m2 of pavements and squares beside the drawn streets", flush=True)
+    spare = near(spare, 1.2) & (road > 0) & (yard == 0) & (park == 0)
+    spare = (cv2.GaussianBlur(spare.astype(np.float32), (0, 0), 1.6) > 0.5) & (park == 0)
+    yard |= spare.astype(np.uint8)
+    solid = yard | park | (beyond[0] == 0) | (beyond[1] == 0) | np.repeat(np.repeat(np.load(der / "bldg_roof_mask.npy") > 0, 2, 0), 2, 1)
+    lab, k = ndimage.label(solid == 0)                               # crumbs of lawn between paving, street and house
+    size = np.bincount(lab.ravel(), minlength=k + 1)
+    size[0] = 10**9
+    yard |= (size[lab] < 6 * FINE * FINE).astype(np.uint8)
     yard |= (near(yard, 1.6) & (road > 0) & (park == 0)).astype(np.uint8)
     park |= (near(park, 1.0) & (road > 0) & (yard == 0)).astype(np.uint8)
-    np.save(OUT / "yard_sdf.npy", signed(yard).astype(np.float16))
+    np.save(OUT / "yard_sdf.npy", signed(yard, 1.4).astype(np.float16))
     np.save(OUT / "parking_sdf.npy", signed(park).astype(np.float16))
 
     # what the yards are covered with, from the photograph; bays square to the long side of every car park
@@ -208,6 +262,9 @@ def main() -> None:
         if ring.any():
             near_i = ndimage.distance_transform_edt(m == 0, return_indices=True)[1]
             sub[ring] = sub[near_i[0], near_i[1]][ring]
+    half = spare[::2, ::2] & (kind == 0)
+    share = lambda m: cv2.GaussianBlur(m.astype(np.float32), (0, 0), 3.0)[::2, ::2]
+    kind[half] = np.where(share(draw(cover, {"Veloweg, Fussweg"})) > 0.4, WALK, np.where(share(walk) > 0.4, SIDE, LANE))[half]
     away, near_i = ndimage.distance_transform_edt(kind == 0, return_indices=True)
     kind = np.where(away < 8, kind[near_i[0], near_i[1]], 0).astype(np.uint8)        # yards reach under the streets beside them
     np.save(OUT / "yard_kind.npy", kind)
@@ -215,32 +272,11 @@ def main() -> None:
     np.save(OUT / "parking_lot.npy", lot)
     np.save(OUT / "parking_table.npy", np.array(table))
 
-    # garden and retaining walls; quay walls belong to the shore, house walls to the houses
+    # garden and retaining walls
     wall = draw(single, {"Mauer"})
     cv2_line = [cells(r) for f in lines if f["properties"]["artzh"] == "Mauer" for r in rings(f)]
     cv2.polylines(wall, cv2_line, False, 1, 1, cv2.LINE_8, 3)
-    # walls are thinner than the half metre of the other maps: drawn sixteen times finer in strips, at least 0.4 m wide,
-    # and stored as the covered share of quarter-metre cells
-    solid, drawn = ([[cells(r, 16.0) for r in rings(f)] for f in g if f["properties"]["artzh"] == "Mauer"] for g in (single, lines))
-    soft = np.zeros((gh * 2, gw * 2), np.float32)
-    for top in range(0, gh * 2, 400):
-        rows = min(400, gh * 2 - top)
-        strip = np.zeros((rows * 4, gw * 8), np.uint8)
-        up = np.array([0, top * 4 * 8], np.int32)
-        for group, thick in ((solid, 3), (drawn, 7)):
-            for rr in group:
-                rr = [r - up for r in rr]
-                if max(r[:, 1].max() for r in rr) < -200 or min(r[:, 1].min() for r in rr) > (rows * 4 + 25) * 8:
-                    continue
-                if group is solid:
-                    cv2.fillPoly(strip, rr, 1, cv2.LINE_8, 3)        # all rings at once: a wall around a garden has a hole
-                cv2.polylines(strip, rr, group is solid, 1, thick, cv2.LINE_8, 3)
-        soft[top:top + rows] = strip.reshape(rows, 4, gw * 2, 4).mean((1, 3), dtype=np.float32)
-    soft = cv2.GaussianBlur(soft, (0, 0), 0.85)
-    lake = np.load(RAW_CACHE_DIR / "scene_05m" / "lake_mask.npy") > 0
-    no = (ndimage.distance_transform_edt(~lake) < 5) | (np.load(der / "bldg_roof_mask.npy") > 0)
-    soft[np.repeat(np.repeat(no, 2, 0), 2, 1)] = 0
-    np.save(OUT / "soft_wall.npy", np.round(np.clip(soft, 0, 1) * 200).astype(np.uint8))
+    soft_walls(single, lines, np.load(der / "bldg_roof_mask.npy") > 0)
 
     # pools and basins: a stone rim outside, water inside
     pool = draw(cover, {"Wasserbecken"})

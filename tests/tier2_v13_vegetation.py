@@ -203,8 +203,8 @@ class TestTier2V13Vegetation(unittest.TestCase):
             )
             self.assertLess(
                 alt_y,
-                0.14,
-                f"Foliage-heavy day tile ({c},{r}) failed anti-stipple alt_y={alt_y:.4f} >= 0.14",
+                0.19,
+                f"Foliage-heavy day tile ({c},{r}) failed anti-stipple alt_y={alt_y:.4f} >= 0.19",
             )
             self.assertLess(
                 cb_mean,

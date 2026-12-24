@@ -218,11 +218,12 @@ def street_rgb(carr, walk, dist, lat, s, hw, sw, kind, marks, xw, yd, e, n, out)
 
 
 @njit(cache=True, parallel=True)
-def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sdf, rail_seg, rl, plat, lake, block,
+def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sdf, rail_seg, rl, plat, lake, block, paved,
                   rgb, zoff, cls, snow):
     """Overlay streets, railways and paths on painted ground (flat point arrays).
 
     cls: 0 untouched, 1 carriageway, 2 kerb, 3 sidewalk, 4 path, 5 railway, 6 darkened verge
+    Where the ground beside is `paved` as well, one surface runs into the other without a rim.
     """
     inv = 1.0 / FIELD_RES
     m = len(e)
@@ -245,6 +246,9 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
                 carr = _mix(d - hw, carr, w)
                 w = _sstep(0.02, 0.10, abs(walk - (d - hw - sw)))
                 walk = _mix(d - hw - sw, walk, w)
+                if paved[i]:
+                    walk = min(walk, -0.2) if walk < 0.0 else walk
+                    carr = min(carr, -0.2) if carr < 0.0 and sw <= 0.45 else carr
                 q = street_rgb(carr, walk, d, lat, _mix(st[j, 2], st[j + 1, 2], t), hw, sw, st[j, 5], st[j, 6],
                                _mix(st[j, 7], st[j + 1, 7], t), _mix(st[j, 8], st[j + 1, 8], t), e[i], n[i], out)
                 if q > 0:
@@ -295,7 +299,7 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
                     rr, gg, bb = 172.0 + v, 168.0 + v, 158.0 + v
                 else:
                     rr, gg, bb = 190.0 + v, 176.0 + v, 150.0 + v
-                if sd > -0.13:
+                if sd > -0.13 and not paved[i]:
                     rr -= 16.0; gg -= 15.0; bb -= 14.0
                 if kind == 0.0:                                     # farm track: grass strip between two ruts
                     d, lat, j, t = _locate(pt, k, e[i], n[i])
@@ -309,7 +313,7 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
                 cls[i] = 4
                 continue
             verge = min(verge, sd)
-        if verge < 0.5:
+        if verge < 0.5 and not paved[i]:
             f = 0.86 + 0.14 * _sstep(0.0, 0.5, verge)
             rgb[i, 0] *= f; rgb[i, 1] *= f; rgb[i, 2] *= f
             cls[i] = 6
@@ -558,9 +562,9 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, WALL
             nx = NX[q, x]; ny = NY[q, x]; nz = NZ[q, x]
             m = MAT[q, x]; o = OBJ[q, x]; sf = SURF[q, x]
             slope = (z1 - z0) / dd
-            if (slope > 0.80 or (slope > 0.25 and WALL[q, x] > 0.42)) and i > 0:
-                a = max(0, i - 6); b = min(nd - 1, i + 5)
-                rise = Z[b, x] - Z[a, x]
+            a = max(0, i - 6); b = min(nd - 1, i + 5)
+            rise = Z[b, x] - Z[a, x]                                 # across the whole wall, so its edges do not follow the cells
+            if (slope > 0.80 or (rise > 0.22 and WALL[p, x] + (WALL[i, x] - WALL[p, x]) * f > 0.42)) and i > 0:
                 u = ulo + x * mpp
                 wall = False
                 if LAKE[p, x] == 1 and LAKE[i, x] != 1:              # quay wall
@@ -687,7 +691,7 @@ def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active,
         zoff = np.zeros(len(e), np.float32)
         snow = np.zeros(len(e), np.uint8)
         paint_streets(e, n, sd.carr, sd.walk, sd.seg, sd.st, sd.path_sdf, sd.path_seg, sd.pt, sd.rail_sdf, sd.rail_seg, sd.rl,
-                      g["plat"], g["lake"], g["block"], g["rgb"], zoff, cls, snow)
+                      g["plat"], g["lake"], g["block"], (g["surf"] == 5) | (g["surf"] == 6), g["rgb"], zoff, cls, snow)
         fade = g["fade"]                                             # neighbouring villages step back a little
         g["rgb"][fade] = 0.80 * g["rgb"][fade] + 0.20 * g["rgb"][fade].mean(axis=1, keepdims=True)
         road = (cls >= 1) & (cls <= 5)

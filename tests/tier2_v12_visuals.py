@@ -234,14 +234,14 @@ class TestTier2V12VisualPolish(unittest.TestCase):
 
             tile_cache: dict[tuple[int, int], np.ndarray] = {}
 
-            # True macro-tile render seam ratio < 1.35 along exact (W*k)//macroCols and (H*k)//macroRows
+            # Seam ratio < 1.35 along the borders of the painted tiles
             y_pad = 440 if hf >= 9000 else 220
             x_pad = 440 if wf >= 18000 else 220
             checked_v = 0
             checked_h = 0
 
             for k in range(1, nx_m):
-                xs = (wf * k) // nx_m
+                xs = k * int(mf["tileSize"])
                 st = self._load_macro_strip_v(preset, mf, xs, y_pad, hf - y_pad, tile_cache)
                 d_seam = float(np.abs(st[:, 2, :] - st[:, 1, :]).mean())
                 d_ctrl = 0.5 * (
@@ -258,7 +258,7 @@ class TestTier2V12VisualPolish(unittest.TestCase):
                     )
 
             for k in range(1, ny_m):
-                ys = (hf * k) // ny_m
+                ys = k * int(mf["tileSize"])
                 st = self._load_macro_strip_h(preset, mf, ys, x_pad, wf - x_pad, tile_cache)
                 d_seam = float(np.abs(st[2, :, :] - st[1, :, :]).mean())
                 d_ctrl = 0.5 * (

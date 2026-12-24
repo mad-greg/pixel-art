@@ -1,6 +1,6 @@
-"""Open shelters and fountains of the official survey as solid shapes.
+"""Open shelters, fountains and noise barriers of the official survey as solid shapes.
 
-The survey knows every carport, covered walk, bus shelter and fountain by outline. Height comes from the laser survey, the
+The survey knows every carport, covered walk, bus shelter, fountain and barrier by outline. Height comes from the laser survey, the
 tone of a roof from the aerial photograph (one tone for each roof). Nothing here is placed by hand.
 """
 
@@ -15,7 +15,7 @@ from numba import njit
 
 from .config import E_MIN, N_MAX, RAW_CACHE_DIR
 
-SHELTER_ID, FOUNTAIN_ID = 236100, 236500
+SHELTER_ID, FOUNTAIN_ID, BARRIER_ID = 236100, 236500, 236700
 STONE, STONE_TOP, WATER, WET = (172, 168, 158), (204, 200, 190), (92, 160, 172), (104, 108, 108)
 POST = (92, 96, 102)
 
@@ -168,6 +168,32 @@ def fountains():
     return out
 
 
+@lru_cache(maxsize=1)
+def barriers():
+    """[(corners of the panels along the middle, height above ground, thickness)] of the walls against the noise of trains and cars."""
+    chm = np.load(RAW_CACHE_DIR / "scene_05m" / "chm.npy", mmap_mode="r")
+    out = []
+    for rings in _features("Lärmschutzwand"):
+        r = rings[0]
+        far = np.linalg.norm(r[:, None] - r[None], axis=2)
+        i, j = sorted(np.unravel_index(far.argmax(), far.shape))     # its two ends; the outline runs there and back
+        sides = []
+        for q in (r[i:j + 1], np.concatenate([r[j:], r[:i + 1]])[::-1]):
+            way = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))])
+            n = max(1, round(way[-1] / 4.0)) if not sides else len(sides[0]) - 1
+            t = np.linspace(0, way[-1], n + 1)
+            sides.append(np.stack([np.interp(t, way, q[:, 0]), np.interp(t, way, q[:, 1])], 1))
+        line = (sides[0] + sides[1]) / 2
+        row, col = ((N_MAX - line[:, 1]) * 2).astype(int), ((line[:, 0] - E_MIN) * 2).astype(int)
+        if len(line) < 2 or row.min() < 1 or col.min() < 1 or row.max() >= chm.shape[0] - 1 or col.max() >= chm.shape[1] - 1:
+            continue
+        seen = np.array([np.asarray(chm[a - 1:a + 2, b - 1:b + 2]).max() for a, b in zip(row, col)])
+        seen = seen[(seen > 1.2) & (seen < 4.5)]                     # neither bare ground nor the tree above
+        across = float(np.median(np.linalg.norm(sides[0] - sides[1], axis=1)))
+        out.append((line, float(np.clip(np.median(seen), 1.6, 3.0)) if len(seen) else 2.0, float(np.clip(across, 0.2, 0.5))))
+    return out
+
+
 def _posts(rings, house):
     """Places for posts: the corners, and in between where an edge is long."""
     for ring in rings:
@@ -217,6 +243,15 @@ def draw(pen, dem, house, on_model):
             crane(pen, corners, z, SHELTER_ID + i)
             continue
         slab(pen, rings, z, 0.22, tone, SHELTER_ID + i, edge=np.minimum(tone * 1.12 + 8, 236))
+    for i, (line, h, thick) in enumerate(barriers()):
+        tone = np.array([170.0, 167.0, 158.0]) if thick > 0.29 else np.array([146.0, 121.0, 94.0])        # concrete, or boards
+        for k, (a, b) in enumerate(zip(line[:-1], line[1:])):
+            mid = (a + b) / 2
+            if not on_model(*mid) or not pen.seen(*mid, dem(*mid), 8.0) or house(*mid):
+                continue
+            za, zb = dem(*a), dem(*b)
+            pen.wall(*a, *b, za, zb, h, thick, tone * (1.0 if k % 2 else 0.965), BARRIER_ID + i, top=np.minimum(tone * 1.16, 235))
+            pen.bar((*a, za), (*a, za + h + 0.08), 0.20, tone * 0.82, BARRIER_ID + i, cast=False)
     for i, (r, ring, post, way) in enumerate(fountains()):
         mid = (r.min(0) + r.max(0)) / 2
         if not on_model(*mid) or not pen.seen(*mid, dem(*mid), 6.0):

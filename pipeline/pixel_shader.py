@@ -682,7 +682,7 @@ class SceneData:
             self.steps_sdf_05m = np.load(streets_dir / "steps_sdf.npy", mmap_mode="r")
             self.steps_ang_05m = self.steps_ang = np.load(streets_dir / "steps_ang.npy", mmap_mode="r")
             self.yard_kind = np.load(streets_dir / "yard_kind.npy", mmap_mode="r")
-            soft = [streets_dir / f"soft_yard_{k}.npy" for k in range(1, 6)]
+            soft = [streets_dir / f"soft_yard_{k}.npy" for k in range(1, 8)]
             self.soft_yard = [np.load(q, mmap_mode="r") for q in soft] if all(q.exists() for q in soft) else []
             self.parking_lot = np.load(streets_dir / "parking_lot.npy", mmap_mode="r")
             self.parking_table = np.load(streets_dir / "parking_table.npy")
@@ -2382,14 +2382,18 @@ def _shade_drawn_ground_90s(
     yard_col[pave_joint] *= 0.94
     if exact:                                                        # what the photograph shows: slabs, warm stone, gravel, asphalt
         yk = scene.yard_kind[r05, c05].copy()
-        if scene.soft_yard and is_pave.any():                         # where two kinds meet: a clean curve
-            q = np.nonzero(is_pave)[0]
+        if scene.soft_yard:                                           # where two kinds meet: a clean curve, also along the houses
+            q = np.nonzero(is_pave | (_sample_bilinear_05m(scene.soft_house, ge, gn) > 100.0))[0]
             votes = np.stack([_sample_bilinear_05m(a, ge[q], gn[q]) for a in scene.soft_yard])
-            yk[q] = np.where(votes.max(0) > 1.0, votes.argmax(0) + 1, yk[q])
+            yk[q] = np.where(votes.sum(0) > 100.0, votes.argmax(0) + 1, 0)
         yard_col = np.where((yk == 2)[:, None], np.where(pave_joint[:, None], [160.0, 152.0, 138.0], [173.0, 165.0, 150.0]), yard_col).astype(np.float32)
         m = yk == 3
         yard_col[m] = np.where((h50[m] < 26)[:, None], [178.0, 166.0, 142.0], np.where((h50[m] > 232)[:, None], [200.0, 190.0, 168.0], [189.0, 178.0, 155.0]))
         yard_col[yk == 5] = [186.0, 178.0, 162.0]                    # places along a walk look like the walk
+        m = yk == 6                                                  # wide pavements: as the pavement along the street
+        yard_col[m] = (np.array([160.0, 159.0, 154.0]) + 6.0 * np.clip(m_noise[m], -0.5, 0.5)[:, None]).astype(np.float32)
+        m = yk == 7                                                  # mouths and bends of streets: as the carriageway
+        yard_col[m] = (np.array([101.0, 105.5, 113.5]) + 4.0 * np.clip(m_noise[m], -0.5, 0.5)[:, None]).astype(np.float32)
         m = yk == 4
         yard_col[m] = np.where((m_noise[m] > 0.45)[:, None], [122.0, 126.0, 133.0], np.where((m_noise[m] < -0.45)[:, None], [112.0, 116.0, 124.0], [117.0, 121.0, 128.0]))
     yard_inner_sh = is_pave & (yp_sdf <= -0.22) & (yp_sdf > -0.42)
@@ -2404,6 +2408,7 @@ def _shade_drawn_ground_90s(
         under &= _sample_bilinear_05m(scene.terr_nz, ge, gn) > 0.765  # the bank behind a sunken house is planted
         is_pave = is_pave | (under & (~glake))
         surf_out[under & (~glake)] = 6
+        surf_out[is_pave & (yk == 7) & (~glake)] = 5
     is_lawn = (~is_pave) | is_for | in_cem | park_gravel
     yard_turf_ao = (~is_pave) & (~is_for) & (~in_cem) & (~park_gravel) & (yp_sdf > 0.0) & (yp_sdf <= 0.35)
     if yard_turf_ao.any():

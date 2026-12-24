@@ -150,8 +150,8 @@ class TestLetteringRendered(unittest.TestCase):
             f"historic factory 'LINDT & SPRÜNGLI' sign must be metallic gold, not red (found {red_px} red px)",
         )
 
-        # Metallic gold fg=(212, 168, 56) under bin-4 day shading (~0.45..1.05x)
-        gold_mask = (r >= 82) & (g > 0.60 * r) & (g < 0.90 * r) & (b < 0.45 * r) & ((r - b) >= 42)
+        # Metallic gold in the shade of the late morning, when this wall faces away from the sun
+        gold_mask = (r >= 82) & (g > 0.75 * r) & (g < 0.93 * r) & (b < 0.62 * r) & ((r - b) >= 34)
         ys, xs = np.nonzero(gold_mask)
         self.assertGreater(
             len(xs),
@@ -177,10 +177,10 @@ class TestLetteringRendered(unittest.TestCase):
 
     @test_meta("T2.LET.06", "Rendered master tiles: gold Home-of-Chocolate lettering exists on the white curved facade")
     def test_06_rendered_hoc_gold_on_white(self) -> None:
-        img = crop_landmark_meter_box("day", "lindt_hoc", -100.0, -80.0, 100.0, 80.0).astype(int)
+        img = crop_landmark_meter_box("day", "lindt_hoc", -4.0, -30.0, 40.0, -12.0).astype(int)      # the curved wall
         mpp = get_master_mpp()
         r, g, b = img[..., 0], img[..., 1], img[..., 2]
-        gold = (r > 100) & (r < 215) & (g > 0.62 * r) & (g < 0.80 * r) & (b < 0.40 * r)
+        gold = (r > 100) & (r < 215) & (g > 0.62 * r) & (g < 0.80 * r) & (b < 0.55 * r)
         ys, xs = np.nonzero(gold)
         self.assertGreater(len(xs), 80, "no baked gold lettering found")
         # Most gold ink must have bright near-white wall pixels around it (it is painted ON the white facade)

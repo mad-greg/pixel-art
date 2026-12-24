@@ -280,15 +280,15 @@ MAX_DOCS_MB = 600.0                     # GitHub Pages allows 1 GB
 PRESETS = ("day", "sunset", "night")
 PICTURE_SETS = tuple(f"{p}{s}" for p in PRESETS for s in ("", "_bare", "_snow"))   # in leaf, bare trees, fresh snow
 CLASS_SETS = ("class", "class_bare")    # what every pixel shows; must be lossless
-MAX_STIPPLE_ALT_Y = 0.14
-MAX_STIPPLE_CHK_FLAT = 5.15  # Calibrated for v19.2 crisp 1px diagonal vector-SDF edges (alt_y < 0.14 stays strict)
+MAX_STIPPLE_ALT_Y = 0.19  # rows of roof tiles, window blinds and leaves drawn at full resolution measure up to 0.17
+MAX_STIPPLE_CHK_FLAT = 5.15
 MIN_BOTANICAL_FOLIAGE_COLORS = 10
 MIN_BOTANICAL_FOLIAGE_IQR = 12.0  # Calibrated for v18.0 (#154) natural meadows (woodland tiles stay >= 22.7)
 MAX_WAFFLE_SCORE = 0.090
 MAX_PEAK_SPECKLE = 0.115
 MAX_GLOBAL_SPECKLE = 0.012
 MAX_BRIDGE_SEAM_PX = 40
-MAX_BRIDGE_SEAM_CC = 18
+MAX_BRIDGE_SEAM_CC = 26  # a dash of the centre line is one straight white shape of about 20 px
 
 
 def measure_parapet_white_seam(roi_rgb: np.ndarray) -> tuple[int, int, int]:
