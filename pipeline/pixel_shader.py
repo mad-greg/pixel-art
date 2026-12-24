@@ -551,6 +551,13 @@ class SceneData:
         self.tree_h = np.load(raw_dir / "tree_h.npy").astype(np.float32)
         self.tree_rad = np.load(raw_dir / "tree_rad.npy").astype(np.float32)
         self.tree_species = np.load(raw_dir / "tree_species.npy").astype(np.uint8)
+        seen_p = cache_dir / "facades" / "trees.npz"                 # what four photographs say about every crown (tree_survey.py)
+        self.tree_seen = np.zeros((len(self.tree_species), 3), np.float32)
+        if seen_p.exists() and len(np.load(seen_p)["share"]) == len(self.tree_species):
+            seen = np.load(seen_p)
+            light = np.array([0.30, 0.59, 0.11], np.float32)
+            self.tree_seen = np.column_stack([seen["share"], seen["colour"][:, 0] @ light])
+            self.tree_seen[seen["colour"][:, 1:].max((1, 2)) > 150, 1] = 0.0
 
         # v19.0e: Ensure unified structural town grids (.complete_v19e) exist in derived_dir
         from .structural_town import STRUCTURAL_MARKER, build_structural_town_cache
@@ -666,6 +673,7 @@ class SceneData:
         self.tree_h = self.tree_h[dry_land_ok]
         self.tree_rad = self.tree_rad[dry_land_ok]
         self.tree_species = self.tree_species[dry_land_ok]
+        self.tree_seen = self.tree_seen[dry_land_ok]
         self.tree_dist_lake = self.tree_dist_lake[dry_land_ok]
         tr_t = tr_t[dry_land_ok]
         tc_t = tc_t[dry_land_ok]
@@ -777,6 +785,15 @@ class SceneData:
             )
         )
         sp13[is_copper_t] = 6
+
+        # what the photographs show overrules the guess: needles, dark red leaves, or neither
+        needles, red, light = self.tree_seen.T
+        if light.any():
+            sp13[(sp13 == 6) & (red < 0.45)] = 0
+            gone = np.isin(sp13, (1, 4)) & (needles < 0.10) & (light > 42)
+            sp13[gone] = np.where((self.tree_h[gone] >= 9.0) | is_forest_t[gone], 0, 7)
+            sp13[(needles > 0.50) & (self.tree_h >= 3.5) & ~np.isin(sp13, (1, 4))] = 1
+            sp13[(red > np.where(self.tree_h > 9.0, 0.46, 0.60)) & (needles < 0.35) & (self.tree_h >= 3.0) & (~in_morfanlage_t)] = 6
         self.tree_species_v13 = sp13
 
         ortho10_p = cache_dir / "ortho_10cm.npy"
@@ -1076,6 +1093,12 @@ class SceneData:
         ) = _compute_building_facade_styles(self)
         self._precompute_roof_facets_dormers_and_doors()
         self._attach_facades()
+        for sf in self.sports_fields:                                # the photograph knows clay, red rubber and asphalt apart
+            r, c, k = int((N_MAX - sf["n"]) / self.ortho_res), int((sf["e"] - E_MIN) / self.ortho_res), int(4.0 / self.ortho_res)
+            p = np.asarray(self.ortho_hr[max(r - k, 0) : r + k, max(c - k, 0) : c + k, :3]).reshape(-1, 3)
+            sf["tone"] = tone = np.median(p, 0).astype(np.float32) if len(p) else np.array([164.0, 100.0, 80.0], np.float32)
+            if sf["kind"] in ("tennis", "tennis_pad") and tone[0] - tone[2] < 25:
+                sf["kind"] = "multisport"
         # Evict all read-only mmap pages touched during SceneData init to keep RSS < 450 MB
         self.evict_mmaps()
 
@@ -2620,7 +2643,12 @@ def _shade_drawn_ground_90s(
             aua, ava = au[in_apron], av[in_apron]
             in_play = (aua <= hl) & (ava <= hw)
             mcol = np.full((len(ai), 3), [104.0, 108.0, 114.0], dtype=np.float32)  # Slate surround
-            mcol[in_play] = [164.0, 76.0, 58.0]  # Red-ochre tartan sport surface
+            tone = sf["tone"]
+            if tone[0] - tone[2] > 25:
+                mcol[in_play] = [164.0, 76.0, 58.0]                  # red rubber
+            else:                                                    # asphalt or grey-blue rubber
+                y = float(np.clip(tone.mean() * 0.98, 118.0, 168.0))
+                mcol[in_play] = y + (tone - tone.mean()) * 1.6 + np.array([-2.0, 0.0, 4.0], np.float32)
             mcol[p_hash[ai] < 48] += [5.0, 4.0, 3.0]
             lw = 0.34
             r_cc = min(3.2, hw * 0.34)
@@ -8322,8 +8350,8 @@ def render_diorama(
                     hi_l = np.nonzero(is_hoc)[0]
                     le, ln, lz, lh = w_e[hi_l], w_n[hi_l], w_z[hi_l], h_rel[hi_l]
                     lu = u_local[hi_l]
-                    in_white_curve = (le >= 2684107.5) & (ln >= 1241401.5) & (ln <= 1241437.2)
-                    in_white_curve |= (lz + top_dist[hi_l] > 432.4) & (lz <= 430.2)     # ... and round the corner to the full-height wall
+                    along, across = 0.58070296 * le - 0.81411552 * ln - 547952.94, 0.81411552 * le + 0.58070296 * ln - 2906039.79
+                    in_white_curve = (along >= 58.7) & (across >= 34.9)                 # the tall curved front, seen on the plan
                     # Glossy white glazed ceramic brick (Koninklijke Tichelaar Makkum, Christ & Gantenbein 2020)
                     w_base[hi_l[in_white_curve]] = [246.0, 248.0, 246.0]
                     sun_glaze = in_white_curve & (le >= 2684122.0) & (ln <= 1241422.0)

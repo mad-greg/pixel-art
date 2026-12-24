@@ -47,6 +47,37 @@ def signed(mask: np.ndarray) -> np.ndarray:
     return (np.clip(d, -24, 24).reshape(h // 2, 2, w // 2, 2).mean((1, 3)) / FINE).astype(np.float32)
 
 
+def greenness(gh: int, gw: int) -> tuple[np.ndarray, np.ndarray]:
+    """What the photographs say about every half metre, before the leaves are out and in summer: above zero grows something."""
+    from PIL import Image
+
+    vote, summer = np.zeros((2, gh, gw), np.float32)
+
+    def look(p):
+        p = p.astype(np.float32)
+        y = p @ np.array([0.30, 0.59, 0.11], np.float32)
+        g = (2 * p[..., 1] - p[..., 0] - p[..., 2]) / np.maximum(y, 24)
+        g = np.where((p[..., 0] - p[..., 1]) / np.maximum(y, 24) > 0.09, 0.0, g)     # sand and the floors of playgrounds
+        return np.clip((g - 0.075) / 0.06, -1, 1) * np.clip((y - 28) / 45, 0, 1)      # deep shade says little
+
+    photo = np.load(RAW_CACHE_DIR / "ortho_10cm.npy", mmap_mode="r")
+    for r in range(0, gh, 256):
+        p = np.asarray(photo[r * 5 : (r + 256) * 5, : gw * 5, :3])
+        h, w = p.shape[0] // 5, p.shape[1] // 5
+        vote[r : r + h, :w] += look(p[: h * 5, : w * 5].reshape(h, 5, w, 5, 3).mean((1, 3)))
+    for year in ("ortho_s_2024", "ortho_s_2026"):
+        for f in sorted((RAW_CACHE_DIR / "ortho_zh" / year).glob("*.jpg")):
+            e, n = map(int, f.stem.split("_"))
+            im = Image.open(f)
+            im.draft("RGB", (800, 800))
+            v = look(np.asarray(im.convert("RGB").resize((400, 400), Image.BOX)))
+            c0, r0 = int(round((e - E_MIN) * 2)), int(round((N_MAX - n - 200) * 2))
+            a, b, c, d = max(r0, 0), min(r0 + 400, gh), max(c0, 0), min(c0 + 400, gw)
+            if b > a and d > c:
+                summer[a:b, c:d] += v[a - r0 : b - r0, c - c0 : d - c0]
+    return vote, summer / 2
+
+
 def main() -> None:
     der = RAW_CACHE_DIR / "scene_05m_derived"
     gh, gw = np.load(der / "dem.npy", mmap_mode="r").shape
@@ -64,6 +95,37 @@ def main() -> None:
     yard = draw(cover, {"Hausumschwung befestigt", "Andere befestigte Fläche"})
     park = draw(cover, {"Parkplatz"})
     road = draw(cover, {"Strasse, Weg", "Trottoir", "Veloweg, Fussweg", "Verkehrsinsel befestigt", "Landwirtschaftsstrasse"})
+    # some whole gardens are surveyed as paved: where the photographs agree on green there is a lawn, with a soft outline
+    # (what a tree hides stays as surveyed, and so do paths)
+    low = (np.load(RAW_CACHE_DIR / "scene_05m" / "chm.npy", mmap_mode="r")[:gh, :gw] < 1.3).astype(np.float32)
+    share = cv2.GaussianBlur(low, (0, 0), 2.4)
+    spring, summer = (cv2.GaussianBlur(v * low, (0, 0), 2.4) / np.maximum(share, 0.05) for v in greenness(gh, gw))
+    disc = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    half = np.minimum(yard[::2, ::2], yard[1::2, 1::2])
+    seen = ((spring > 0.12) & (summer > 0.12) & (share > 0.3)).astype(np.uint8) & cv2.morphologyEx(half, cv2.MORPH_OPEN, disc(9))
+    seen = cv2.morphologyEx(cv2.morphologyEx(seen, cv2.MORPH_CLOSE, disc(5)), cv2.MORPH_OPEN, disc(7))
+    grown = seen & half
+    bare = cv2.morphologyEx(((share > 0.3) & (np.minimum(spring, summer) < -0.1)).astype(np.uint8), cv2.MORPH_OPEN, disc(5))
+    for f in cover:                                                  # a block that is mostly garden is one under its trees, too
+        if f["properties"]["artzh"] == "Hausumschwung befestigt":
+            m = np.zeros((gh, gw), np.uint8) if len(rings(f)[0]) > 40 else None
+            if m is None:
+                continue
+            cv2.fillPoly(m, [cells(r, 2.0) for r in rings(f)], 1, cv2.LINE_8, 3)
+            if (m & grown).sum() > max(400, 0.25 * m.sum()):
+                grown |= m & half & (bare == 0)
+    lab, k = ndimage.label(grown)
+    size = np.bincount(lab.ravel(), minlength=k + 1)
+    size[0] = 0
+    grown = cv2.resize((size[lab] >= 100).astype(np.float32), None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)      # from 25 m2
+    grown = cv2.GaussianBlur(grown, (0, 0), 2.5) > 0.5
+    before = int(yard.sum())
+    yard[grown & (yard > 0)] = 0
+    lab, k = ndimage.label(yard)
+    size = np.bincount(lab.ravel(), minlength=k + 1)
+    size[0] = 0
+    yard = (size[lab] >= 6 * FINE * FINE).astype(np.uint8)
+    print(f"[survey] {(before - int(yard.sum())) / FINE / FINE:.0f} m2 surveyed as paved are gardens", flush=True)
     near = lambda m, metres: cv2.distanceTransform((m == 0).astype(np.uint8), cv2.DIST_L2, 5) < metres * FINE
     yard |= (near(yard, 1.6) & (road > 0) & (park == 0)).astype(np.uint8)
     park |= (near(park, 1.0) & (road > 0) & (yard == 0)).astype(np.uint8)

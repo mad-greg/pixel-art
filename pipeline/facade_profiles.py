@@ -50,8 +50,11 @@ PERIOD_YEAR = {"8011": 1890, "8012": 1932, "8013": 1953, "8014": 1965, "8015": 1
                "8018": 1993, "8019": 1998, "8020": 2003, "8021": 2008, "8022": 2013, "8023": 2019}
 
 
-def match_register(V, bi, st, meta) -> np.ndarray:
-    """Year, storeys, use class and flats of every model building; 0 where the register knows nothing."""
+def match_register(V, bi, st, meta, numbers: dict | None = None) -> np.ndarray:
+    """Year, storeys, use class and flats of every model building; 0 where the register knows nothing.
+
+    numbers: filled with federal building number (EGID) -> model building.
+    """
     out = np.zeros((len(meta), 5))
     rows = [r for r in register() if r["GSTAT"] in ("1003", "1004") and r["GKODE"]]
     pts = np.array([[float(r["GKODE"]), float(r["GKODN"])] for r in rows])
@@ -79,6 +82,8 @@ def match_register(V, bi, st, meta) -> np.ndarray:
                 b = int(d2.argmin())
         if b >= 0:
             hits.setdefault(b, []).append(i)
+            if numbers is not None:
+                numbers[int(rows[i]["EGID"])] = b
     num = lambda s: float(s) if s else 0.0
     for b, ii in hits.items():
         # the entry with the most flats and storeys speaks for the house, an outbuilding in the same outline does not

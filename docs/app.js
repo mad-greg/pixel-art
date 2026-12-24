@@ -216,6 +216,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
   if (explicitSeason) {
     kilchbergClock.setSeasonOverride(explicitSeason);
   }
+  let startYear = new Date().getFullYear();
   if (fixedAnimTime === null) {
     const rawDayParam = (urlParams.get('day') || '').trim().toLowerCase();
     if (rawDayParam) {
@@ -225,6 +226,16 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
         kilchbergClock.setDayOfWeekOverride(dow);
       }
     }
+    // date=YYYY-MM-DD opens the town on that day, at the present time unless time= says otherwise
+    let dayShiftMin = 0;
+    const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec((urlParams.get('date') || '').trim());
+    if (dm) {
+      const now = kilchbergClock.sample(Date.now(), 0);
+      const wanted = Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]));
+      dayShiftMin = Math.round((wanted - Date.UTC(new Date().getFullYear(), now.month - 1, now.dayOfMonth)) / 86400000) * 1440;
+      startYear = Number(dm[1]);
+      if (!urlParams.get('time')) kilchbergClock.setManualMinutes(now.hours * 60 + now.minutes + dayShiftMin);
+    }
     const rawTimeParam = (urlParams.get('time') || '').trim();
     if (rawTimeParam) {
       const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(rawTimeParam);
@@ -233,7 +244,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
         const mm = Number(m[2]);
         const ss = m[3] ? Number(m[3]) : 0;
         if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
-          kilchbergClock.setManualMinutes(hh * 60 + mm + ss / 60);
+          kilchbergClock.setManualMinutes(hh * 60 + mm + ss / 60 + dayShiftMin);
         }
       }
     }
@@ -1812,7 +1823,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=19.5';
   const weatherMetaEl = document.getElementById('weather-meta');
   const btnTimelapseEl = document.getElementById('btn-timelapse');
   let lastWeatherHudKey = '';
-  let pickedDateYear = new Date().getFullYear();
+  let pickedDateYear = startYear;
   const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   const SEASON_LABELS = {

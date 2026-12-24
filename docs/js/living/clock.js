@@ -187,6 +187,14 @@ export function getZurichTimeParts(nowMs = Date.now()) {
   };
 }
 
+/** Summer time in Switzerland: from the last Sunday of March to the last Sunday of October. */
+function summerTimeLabel(year, month, day) {
+  if (month < 3 || month > 10) return 'CET';
+  if (month > 3 && month < 10) return 'CEST';
+  const lastSunday = 31 - new Date(Date.UTC(year, month - 1, 31)).getUTCDay();
+  return (month === 3) === (day >= lastSunday) ? 'CEST' : 'CET';
+}
+
 /**
  * Compute astronomical solar elevation angle (degrees) using NOAA/Spencer equations.
  * Defaults to Kilchberg, ZH (47.324°N, 8.549°E).
@@ -324,6 +332,7 @@ export function createKilchbergClock(opts = {}) {
   let manualDayOfMonth = 21;
   let manualDayOfWeek = 3;
   let manualTzLabel = 'CEST';
+  let manualDateMoved = false;      // the day was changed by hand, so summer time follows from the date
   let manualAnchorTSec = null;
   let lastSampleTSec = null;
   let lastSampleNowMs = null;
@@ -353,6 +362,7 @@ export function createKilchbergClock(opts = {}) {
     manualDayOfMonth = parts.day;
     manualDayOfWeek = parts.dayOfWeek;
     manualTzLabel = parts.tzLabel;
+    manualDateMoved = false;
     manualAnchorTSec = (typeof anchorT === 'number' && Number.isFinite(anchorT)) ? anchorT : null;
   }
 
@@ -373,7 +383,7 @@ export function createKilchbergClock(opts = {}) {
       const nextDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
       manualYear = nextDate.year;
       manualMonth = nextDate.month;
-      manualDayOfMonth = nextDate.dayOfMonth;
+      manualDayOfMonth = nextDate.dayOfMonth; manualDateMoved = true;
     }
   }
 
@@ -425,7 +435,7 @@ export function createKilchbergClock(opts = {}) {
           const nextDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
           manualYear = nextDate.year;
           manualMonth = nextDate.month;
-          manualDayOfMonth = nextDate.dayOfMonth;
+          manualDayOfMonth = nextDate.dayOfMonth; manualDateMoved = true;
         }
         manualMinutes = wrappedMin;
         manualAnchorTSec = null;
@@ -459,7 +469,7 @@ export function createKilchbergClock(opts = {}) {
           const nextDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
           manualYear = nextDate.year;
           manualMonth = nextDate.month;
-          manualDayOfMonth = nextDate.dayOfMonth;
+          manualDayOfMonth = nextDate.dayOfMonth; manualDateMoved = true;
         }
         manualMinutes = wrappedMin;
         manualAnchorTSec = null;
@@ -616,7 +626,7 @@ export function createKilchbergClock(opts = {}) {
         dayOfYear = effDate.dayOfYear;
         const baseDow = dayOfWeekOverride !== null ? dayOfWeekOverride : manualDayOfWeek;
         dayOfWeek = (((baseDow + dayDelta) % 7) + 7) % 7;
-        tzLabel = manualTzLabel;
+        tzLabel = dayDelta !== 0 || manualDateMoved ? summerTimeLabel(effDate.year, effDate.month, effDate.dayOfMonth) : manualTzLabel;
         const tzOffsetH = tzLabel === 'CET' ? 1 : 2;
         utcHours = safeMod(zurichSecOfDay / 3600 - tzOffsetH, 24);
         solarElevationDeg = computeSolarElevationDeg(dayOfYear, utcHours, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG);

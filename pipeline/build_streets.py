@@ -18,7 +18,7 @@ from scipy.spatial import cKDTree
 from . import land_survey
 from . import road_network as rn
 from .config import E_MIN, N_MAX, RAW_CACHE_DIR
-from .extract_scene import G_PITCH, G_POOL, G_STREAM
+from .extract_scene import G_PITCH, G_POOL, G_STREAM, _mosaic_tiles
 
 OUT = RAW_CACHE_DIR / "scene_streets"
 MARKER = OUT / ".complete_v1"
@@ -103,6 +103,8 @@ def _terrain() -> str:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     what = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if not (OUT / "dsm_05m.npy").exists():                           # surface with houses and bridges, for decks and façades
+        np.save(OUT / "dsm_05m.npy", _mosaic_tiles(RAW_CACHE_DIR, "surface3d", bands=1, dtype=np.float32))
     if what in ("all", "fields"):
         with ProcessPoolExecutor(3) as ex:
             for msg in ex.map(_group, ("street", "path", "rail")):

@@ -724,12 +724,16 @@ class Roofs:
         n = len(tone)
         self.raw, self.tone, self.kind = tone, np.zeros((n, 3), np.float32), np.zeros(n, np.uint8)
         self.has = (self.index[:, 1] > 0) & (tone.sum(1) > 60)
-        self.along = np.zeros((n, 2))                                 # direction of the longest wall: panels lie square to it
-        self.along[:, 0] = 1.0
-        order = np.argsort(walls[:, 5] - walls[:, 4])
-        self.along[walls[order, 0].astype(int)] = np.stack([-walls[order, 2], walls[order, 1]], 1)
+        self.things, self.first = z["things"], z["first"].astype(np.int64)      # solar panels and roof windows as exact shapes
+        true = np.minimum(z["colour"] * 1.10, 236.0)                 # as the roofs look in clear light
+        self.gain = np.clip((true @ [0.30, 0.59, 0.11]) / np.maximum(tone @ [0.30, 0.59, 0.11], 1.0), 0.74, 1.08)      # the joined pictures are brighter
+        self.gain[true.sum(1) < 60] = 0.9
         for b in range(n):
-            c = tone[b] if self.has[b] else np.array([158.0, 128.0, 112.0] if pitched[b] else [160.0, 158.0, 152.0])
+            c = true[b] if self.has[b] and true[b].sum() > 60 else tone[b] if self.has[b] else np.array([158.0, 128.0, 112.0] if pitched[b] else [160.0, 158.0, 152.0])
+            if c[0] > c[2]:                                          # haze makes roofs pink; tiles run from grey over brown to red
+                least = max(c[1], c[2] + (0.40 if pitched[b] else 0.55) * (c[0] - c[2]))
+                red = np.clip((c[0] - c[2] - 34) / 14, 0, 1)         # but a red sheet roof is red
+                c = np.array([c[0], least + (c[1] - least) * red, c[2]])
             y, warm = _luma(c), float(c[0] - c[2])
             d = c - y
             if c[1] - c[0] > 3 and c[1] - c[2] > 12:
@@ -741,7 +745,7 @@ class Roofs:
             elif pitched[b] and warm >= 13:
                 self.kind[b] = CLAY
                 k = min(1.0, (warm - 13) / 26.0)                    # haze took colour from the photographs: tiles are redder than they look from 3 km up
-                hue = d * (1.55 + 0.35 * k) + np.array([10.0, -3.0, -10.0]) * (0.35 + 0.65 * k)
+                hue = d * (1.22 + 0.30 * k) + np.array([9.0, -2.5, -8.0]) * (0.25 + 0.55 * k)
                 self.tone[b] = np.clip(float(np.clip(y * 0.80 - 10, 62, 146)) + hue, 24, 224)
             elif pitched[b]:
                 self.kind[b] = SLATE
@@ -755,12 +759,12 @@ class Roofs:
     def colour(self, b, e, n):
         """Clean colour of roof points, and how much of it is something lying on the roof (0..1, 2 = solar panel)."""
         out, busy = np.empty((len(b), 3), np.float32), np.zeros(len(b), np.float32)
-        _roof(b.astype(np.int64), e.astype(np.float64), n.astype(np.float64), self.index, self.origin, self.data, self.raw, self.tone, self.kind, self.along, out, busy)
+        _roof(b.astype(np.int64), e.astype(np.float64), n.astype(np.float64), self.index, self.origin, self.data, self.raw, self.gain, self.tone, self.kind, self.things, self.first, out, busy)
         return out, busy
 
 
 @nb.njit(cache=True)
-def _roof(B, E, N, IDX, ORG, DATA, RAW, TONE, KIND, ALONG, out, busy):
+def _roof(B, E, N, IDX, ORG, DATA, RAW, GAIN, TONE, KIND, THINGS, FIRST, out, busy):
     for i in range(len(B)):
         b = B[i]
         at, h, w = IDX[b]
@@ -772,54 +776,118 @@ def _roof(B, E, N, IDX, ORG, DATA, RAW, TONE, KIND, ALONG, out, busy):
         x, y = int(math.floor(fx)), int(math.floor(fy))
         ax, ay = fx - x, fy - y
         xn, yn = int(fx + 0.5), int(fy + 0.5)
+        beside = False
         if 0 <= xn < w and 0 <= yn < h and DATA[at + 4 * (yn * w + xn) + 3] == 128:
-            a = (E[i] * ALONG[b, 0] + N[i] * ALONG[b, 1]) / 1.72
-            q = (-E[i] * ALONG[b, 1] + N[i] * ALONG[b, 0]) / 1.05
-            fa, fq = a - math.floor(a), q - math.floor(q)
-            busy[i] = 2.0
-            if fa < 0.075 or fq < 0.12:
-                out[i, 0], out[i, 1], out[i, 2] = 74.0, 90.0, 122.0
-            else:
-                g = 1.0 + 0.22 * (fq - 0.5) + 0.10 * (_h(int(math.floor(a)), int(math.floor(q)), b, 5) - 0.5)
-                out[i, 0], out[i, 1], out[i, 2] = 36.0 * g, 50.0 * g, 86.0 * g
-            continue
+            T = THINGS[FIRST[b] + DATA[at + 4 * (yn * w + xn)]]
+            ux, uy = T[1], T[2]
+            a, q = E[i] * ux + N[i] * uy, -E[i] * uy + N[i] * ux
+            if T[0] == 3.0:                                          # a planted bed or a terrace: whole squares, edges along the roof
+                wa, wq = T[3] + (math.floor((a - T[3]) / T[5]) + 0.5) * T[5], T[4] + (math.floor((q - T[4]) / T[6]) + 0.5) * T[6]
+                rgb = int(T[7])
+                d0, d1, d2 = (rgb >> 16) - RAW[b, 0], ((rgb >> 8) & 255) - RAW[b, 1], (rgb & 255) - RAW[b, 2]
+                dy = 0.30 * d0 + 0.59 * d1 + 0.11 * d2
+                out[i, 0] = max(18.0, min(240.0, out[i, 0] + dy * 0.9 + 1.35 * (d0 - dy)))
+                out[i, 1] = max(18.0, min(240.0, out[i, 1] + dy * 0.9 + 1.35 * (d1 - dy)))
+                out[i, 2] = max(18.0, min(240.0, out[i, 2] + dy * 0.9 + 1.35 * (d2 - dy)))
+                busy[i] = 1.0
+                continue
+            if T[0] == 4.0:                                          # a dome or a hatch: pale top in a darker frame
+                a, q = abs(a - (T[3] * ux + T[4] * uy)), abs(q - (-T[3] * uy + T[4] * ux))
+                if a > T[5] or q > T[6]:
+                    beside = True
+                elif a > T[5] - 0.12 or q > T[6] - 0.12:
+                    out[i, 0], out[i, 1], out[i, 2] = 138.0, 142.0, 148.0
+                else:
+                    out[i, 0], out[i, 1], out[i, 2] = 206.0, 214.0, 220.0
+                if not beside:
+                    busy[i] = 1.0
+            elif T[0] == 1.0:                                          # a field of solar panels: is most of this module there?
+                a, q = (a - T[3]) / T[5], (q - T[4]) / T[6]
+                ca, cq = math.floor(a) + 0.5, math.floor(q) + 0.5
+                wa, wq = T[3] + ca * T[5], T[4] + cq * T[6]
+                cx, cy = int((wa * ux - wq * uy - ORG[b, 0]) / 0.10), int((ORG[b, 1] - wa * uy - wq * ux) / 0.10)
+                there = 0 <= cx < w and 0 <= cy < h and DATA[at + 4 * (cy * w + cx) + 3] == 128
+                fa, fq = a - ca + 0.5, (q - cq + 0.5) / (1.0 - T[7])
+                if not there or fq > 1.0:
+                    beside = True
+                elif fa < 0.05 or fq < 0.08 or fa > 0.95 or fq > 0.92:
+                    out[i, 0], out[i, 1], out[i, 2] = 78.0, 94.0, 126.0
+                else:
+                    g = 1.0 + 0.22 * (fq - 0.5) + 0.10 * (_h(int(ca), int(cq), b, 5) - 0.5)
+                    out[i, 0], out[i, 1], out[i, 2] = 36.0 * g, 50.0 * g, 86.0 * g
+                if not beside:
+                    busy[i] = 2.0
+            elif T[0] == 5.0:                                        # a glass roof: white bars, panes, louvres at one end
+                a, q = a - (T[3] * ux + T[4] * uy) + T[5], q - (-T[3] * uy + T[4] * ux) + T[6]
+                la, lq = 2.0 * T[5], 2.0 * T[6]
+                pa, pq = (la - 2.6) / 3.0, lq / 7.0
+                if a < 0.0 or q < 0.0 or a > la or q > lq:
+                    beside = True
+                elif a < 2.5:
+                    s = 0.90 if q % 1.48 < 0.12 else 1.0
+                    out[i, 0], out[i, 1], out[i, 2] = 232.0 * s, 233.0 * s, 230.0 * s
+                elif min(q, lq - q) < 0.16 or la - a < 0.16 or (a - 2.5) % pa < 0.16 or q % pq < 0.14:
+                    out[i, 0], out[i, 1], out[i, 2] = 224.0, 229.0, 233.0
+                else:
+                    g = 0.94 + 0.12 * _h(int((a - 2.5) / pa), int(q / pq), b, 3) + 0.22 * max(0.0, 1.0 - abs((a + q) % 9.0 - 2.0) / 1.1)
+                    out[i, 0], out[i, 1], out[i, 2] = 70.0 * g, 106.0 * g, 140.0 * g
+                if not beside:
+                    busy[i] = 1.0
+            else:                                                    # a roof window: frame, dark glass, a gleam of sky at the top
+                a, q = abs(a - (T[3] * ux + T[4] * uy)), q - (-T[3] * uy + T[4] * ux)
+                if a > T[5] or abs(q) > T[6]:
+                    beside = True
+                elif a > T[5] - 0.11 or abs(q) > T[6] - 0.10:
+                    out[i, 0], out[i, 1], out[i, 2] = 196.0, 196.0, 192.0
+                elif q + 0.35 * a < -0.15 * T[6]:
+                    out[i, 0], out[i, 1], out[i, 2] = 122.0, 152.0, 178.0
+                else:
+                    out[i, 0], out[i, 1], out[i, 2] = 62.0, 84.0, 108.0
+                if not beside:
+                    busy[i] = 1.0
+            if not beside:
+                continue
         s0, s1, s2, sw = 0.0, 0.0, 0.0, 0.0
         for yy in (y, y + 1):
             for xx in (x, x + 1):
                 if yy < 0 or xx < 0 or yy >= h or xx >= w:
                     continue
                 p = at + 4 * (yy * w + xx)
-                if DATA[p + 3] == 0:
+                if DATA[p + 3] != 255:
                     continue
                 q = (ax if xx > x else 1 - ax) * (ay if yy > y else 1 - ay)
                 s0 += q * DATA[p]
                 s1 += q * DATA[p + 1]
                 s2 += q * DATA[p + 2]
                 sw += q
+        if beside:                                                   # the covering around the thing
+            for ring in range(1, 9):
+                for dx, dy_ in ((ring, 0), (-ring, 0), (0, ring), (0, -ring), (ring, ring), (-ring, -ring), (ring, -ring), (-ring, ring)):
+                    xx, yy = xn + dx, yn + dy_
+                    if sw <= 0 and 0 <= xx < w and 0 <= yy < h:
+                        p = at + 4 * (yy * w + xx)
+                        if DATA[p + 3] == 255:
+                            s0, s1, s2, sw = float(DATA[p]), float(DATA[p + 1]), float(DATA[p + 2]), 1.0
         if sw < 0.2:
             continue
         s0, s1, s2 = s0 / sw, s1 / sw, s2 / sw
-        leafy = s1 - s0 > 6 and s1 - s2 > 9
-        if KIND[b] <= SLATE:
-            leafy = leafy or s1 - s2 > max(12.0, RAW[b, 1] - RAW[b, 2] + 11.0)   # moss and yellow leaves
-        if leafy and KIND[b] != GREEN and KIND[b] != GRAVEL and KIND[b] != METAL:
-            continue                                                 # a branch over the roof; the tree is there itself
         d0, d1, d2 = s0 - RAW[b, 0], s1 - RAW[b, 1], s2 - RAW[b, 2]
         dy = 0.30 * d0 + 0.59 * d1 + 0.11 * d2
         m = max(abs(dy), 0.8 * abs((d0 - d2)))
-        if KIND[b] in (CLAY, SLATE) and (d0 - d2 > -5.0 if dy < 0 else d0 - d2 > -7.0):
-            continue                                                 # soot, moss, shade and glare; a roof window is bluish
-        quiet = 9.0 if KIND[b] == GREEN else (24.0 if KIND[b] in (CLAY, SLATE) else 15.0)
-        k = max(0.0, min(1.0, (m - quiet) / 9.0))                    # crisp edges
+        k = max(0.0, min(1.0, (m - 7.0) / 6.0))                      # crisp edges
         if k <= 0:
             continue
+        o0, o1, o2 = out[i, 0], out[i, 1], out[i, 2]
+        s0, s1, s2 = s0 * GAIN[b], s1 * GAIN[b], s2 * GAIN[b]
+        ys = 0.30 * s0 + 0.59 * s1 + 0.11 * s2
+        other = max(0.0, min(1.0, (abs(dy) - 14.0) / 12.0))                # a covering of its own, not a shade of the main one
+        t0, t1, t2 = ys * 0.92 + 1.15 * (s0 - ys), ys * 0.92 + 1.15 * (s1 - ys), ys * 0.92 + 1.15 * (s2 - ys)
         dy = 15.0 * round(dy / 15.0)                                  # few tones, as drawn
-        if KIND[b] in (CLAY, SLATE) and dy > 0:                       # glare on tiles, not a thing
-            s = min(1.0, 15.0 / dy)
-            dy, d0, d1, d2 = dy * s, d0 * s, d1 * s, d2 * s
         f = 0.9 if dy > 0 else 0.86
         gc = 0.8 if dy > 20 else 1.35
         out[i, 0] = max(18.0, min(240.0, out[i, 0] + k * (dy * f + gc * (d0 - dy))))
         out[i, 1] = max(18.0, min(240.0, out[i, 1] + k * (dy * f + gc * (d1 - dy))))
         out[i, 2] = max(18.0, min(240.0, out[i, 2] + k * (dy * f + gc * (d2 - dy))))
-        busy[i] = k
+        out[i, 0] += other * (o0 + k * (t0 - o0) - out[i, 0])
+        out[i, 1] += other * (o1 + k * (t1 - o1) - out[i, 1])
+        out[i, 2] += other * (o2 + k * (t2 - o2) - out[i, 2])

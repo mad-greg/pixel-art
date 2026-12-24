@@ -7,6 +7,8 @@ Datasets fetched:
 4. ch.swisstopo.swisssurface3d-raster (2024/25) — 0.5 m LiDAR DSM GeoTIFFs
 5. ch.swisstopo.swissimage-dop10 (2025) — 10 cm true-color aerial orthophoto GeoTIFFs
 6. ch.swisstopo.base.vt (z14 MVT) — Official swissTLM3D / swissNAMES3D / swissBATHY3D vectors
+7. ch.bfe.elektrizitaetsproduktionsanlagen (SFOE) — which houses have solar panels, and how many
+8. Amtliche Vermessung Kanton Zürich (OGD) — yards, car parks, garden walls, stairs and pools
 """
 
 from __future__ import annotations
@@ -18,6 +20,42 @@ import requests
 from pyproj import Transformer
 
 from .config import RAW_CACHE_DIR
+
+
+def fetch_registers(cache_dir: Path = RAW_CACHE_DIR) -> None:
+    """Federal register of power plants and the official survey of the canton, as GeoJSON in LV95."""
+    p = cache_dir / "facades" / "solar_plants.json"
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        box = "2682780,1240400,2684920,1243360"
+        r = requests.get(
+            "https://api3.geo.admin.ch/rest/services/api/MapServer/identify",
+            params=dict(geometryType="esriGeometryEnvelope", geometry=box, mapExtent=box, imageDisplay="1000,1000,96", tolerance=0,
+                        layers="all:ch.bfe.elektrizitaetsproduktionsanlagen", returnGeometry="true", sr=2056, geometryFormat="geojson", limit=200),
+            timeout=60,
+        )
+        r.raise_for_status()
+        p.write_text(json.dumps(r.json()))
+        print(f"[solar] {len(r.json()['results'])} power plants")
+    for name, layer in (
+        ("bodenbedeckung_f", "ogd-0401_arv_basis_avzh_bodenbedeckung_f"),
+        ("einzelobjekte_f", "ogd-0402_arv_basis_avzh_einzelobjekte_f"),
+        ("einzelobjekte_l", "ogd-0402_arv_basis_avzh_einzelobjekte_l"),
+        ("einzelobjekte_p", "ogd-0402_arv_basis_avzh_einzelobjekte_p"),
+    ):
+        p = cache_dir / "survey" / f"{name}.json"
+        if p.exists():
+            continue
+        p.parent.mkdir(parents=True, exist_ok=True)
+        r = requests.get(
+            "https://maps.zh.ch/wfs/OGDZHWFS",
+            params=dict(SERVICE="WFS", VERSION="2.0.0", REQUEST="GetFeature", TYPENAMES=f"ms:{layer}", COUNT=60000,
+                        BBOX="2682760,1240380,2684940,1243380,urn:ogc:def:crs:EPSG::2056", OUTPUTFORMAT="application/json; subtype=geojson"),
+            timeout=180,
+        )
+        r.raise_for_status()
+        p.write_text(json.dumps(r.json()))
+        print(f"[survey] {name}: {len(r.json()['features'])} objects")
 
 
 def fetch_all(cache_dir: Path = RAW_CACHE_DIR, workers: int = 8) -> None:
@@ -69,6 +107,8 @@ def fetch_all(cache_dir: Path = RAW_CACHE_DIR, workers: int = 8) -> None:
                 r.raise_for_status()
                 m_path.write_bytes(r.content)
                 print(f"[mvt] Saved {m_path.name}")
+
+    fetch_registers(cache_dir)
 
     # 4. 1km x 1km Raster tiles (swissALTI3D 0.5m, swissSURFACE3D 0.5m, SWISSIMAGE 0.1m/2m)
     tr = Transformer.from_crs(2056, 4326, always_xy=True)
