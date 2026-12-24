@@ -108,6 +108,104 @@ class _AnimScene:
     surf_type: np.ndarray
     bldg_idx: np.ndarray
     meta: dict
+    streets: "_Streets | None" = None
+
+
+class _Streets:
+    """The drawn streets, paths and tracks (pipeline/road_network.py), for putting traffic exactly on them."""
+
+    def __init__(self, dem: np.ndarray):
+        from types import SimpleNamespace
+
+        from .bridges import build_bridges
+        from .smooth_ground import StreetData
+
+        sd = StreetData()
+        bridges = build_bridges(SimpleNamespace(streets=sd, dem=dem))
+        self.crossings = np.array([[sd.strokes[int(k)].e[i], sd.strokes[int(k)].n[i]] for k, s in np.load(RAW_CACHE_DIR / "scene_streets" / "crossings.npy")
+                                   for i in [int(np.argmin(np.abs(sd.strokes[int(k)].s - s)))]])
+        self.net = {}
+        for group, strokes in (("street", sd.strokes), ("path", sd.path_strokes), ("rail", sd.rail_strokes)):
+            cols = [[] for _ in range(8)]
+            for k, st in enumerate(strokes):
+                te, tn = np.gradient(st.e), np.gradient(st.n)
+                ln = np.maximum(np.hypot(te, tn), 1e-9)
+                deck = np.full(len(st.e), np.nan)
+                for q in bridges["info"]:
+                    if q["group"] == group and q["stroke"] == k:
+                        deck[q["i0"] : q["i1"] + 1] = q["z"]
+                for c, a in zip(cols, (st.e, st.n, te / ln, tn / ln, st.hw, st.sw, deck, np.full(len(st.e), st.rank))):
+                    c.append(np.asarray(a, np.float64))
+            a = np.stack([np.concatenate(c) for c in cols], 1)
+            self.net[group] = (a, cKDTree(a[:, :2]))
+
+    def nearest(self, group: str, e, n, reach: float, along: bool = True, one_way: bool = False):
+        """Best sample of the network beside every point of a line, running the same way; -1 where there is none."""
+        a, tree = self.net[group]
+        k = 60
+        d, j = tree.query(np.stack([e, n], 1), k=k, distance_upper_bound=reach)
+        te, tn = np.gradient(e), np.gradient(n)
+        ln = np.maximum(np.hypot(te, tn), 1e-9)
+        jj = np.minimum(j, len(a) - 1)
+        c = (a[jj, 2] * (te / ln)[:, None] + a[jj, 3] * (tn / ln)[:, None])
+        c = c if one_way else np.abs(c)
+        cost = np.where(j < len(a), d, np.inf) - 0.15 * a[jj, 7]     # the main street wins at a junction
+        if along:
+            cost = np.where(c > 0.82, cost, np.inf)
+        b = np.argmin(cost, 1)
+        i = np.arange(len(e))
+        return np.where(np.isfinite(cost[i, b]), jj[i, b], -1)
+
+    def centre(self, group: str, e, n, reach: float, smooth: float = 3.0):
+        """Move a line sideways onto the drawn centre line; gaps (junctions) are bridged smoothly. Also the half width there."""
+        a, _ = self.net[group]
+        i = self.nearest(group, e, n, reach)
+        ok = i >= 0
+        if ok.sum() < 3:
+            return e, n, np.full(len(e), 2.6), ok
+        te, tn = np.gradient(e), np.gradient(n)
+        ln = np.maximum(np.hypot(te, tn), 1e-9)
+        rx, ry = tn / ln, -te / ln
+        side = np.where(ok, (a[i, 0] - e) * rx + (a[i, 1] - n) * ry, np.nan)
+        x = np.arange(len(e))
+        side = np.interp(x, x[ok], side[ok])
+        hw = np.interp(x, x[ok], a[i, 4][ok])
+        side = ndimage.gaussian_filter1d(ndimage.median_filter(side, 5, mode="nearest"), smooth, mode="nearest")
+        hw = ndimage.gaussian_filter1d(hw, 2 * smooth, mode="nearest")
+        return e + side * rx, n + side * ry, hw, ok
+
+    def walk(self, e, n):
+        """Move a walk onto the drawn footpath beside it, or onto the pavement of the street it follows (same side)."""
+        te, tn = np.gradient(e), np.gradient(n)
+        ln = np.maximum(np.hypot(te, tn), 1e-9)
+        rx, ry = tn / ln, -te / ln
+        side = np.full(len(e), np.nan)
+        a = self.net["path"][0]
+        i = self.nearest("path", e, n, 3.0)
+        q = i >= 0
+        side[q] = ((a[i, 0] - e) * rx + (a[i, 1] - n) * ry)[q]
+        a = self.net["street"][0]
+        i = self.nearest("street", e, n, 7.0)
+        q = (i >= 0) & np.isnan(side)
+        off = (e - a[i, 0]) * rx + (n - a[i, 1]) * ry                # how far to the right of the centre line we are
+        mean = ndimage.uniform_filter1d(np.where(q, np.sign(off) * (np.abs(off) > 0.3), 0.0), 9, mode="nearest")
+        s = np.where(mean >= 0, 1.0, -1.0)
+        want = np.where(a[i, 5] > 0.5, a[i, 4] + 0.5 * a[i, 5], a[i, 4] - 0.55)     # no pavement: along the edge of the street
+        side[q] = (s * want - off)[q]
+        x, ok = np.arange(len(e)), np.isfinite(side)
+        if ok.sum() < 2:
+            return e, n
+        side = np.interp(x, x[ok], side[ok])
+        far = ndimage.distance_transform_edt(~ok)
+        side = ndimage.gaussian_filter1d(ndimage.median_filter(side, 3, mode="nearest"), 1.0, mode="nearest") * np.clip(1 - (far - 1) / 4, 0, 1)
+        side[[0, -1]] = 0.0                                          # both ends stay at their places
+        return e + side * rx, n + side * ry
+
+    def deck(self, group: str, e, n, reach: float):
+        """Height of the bridge deck under a line that runs over it, else nan."""
+        a, _ = self.net[group]
+        i = self.nearest(group, e, n, reach)
+        return np.where(i >= 0, a[i, 6], np.nan)
 
 
 def _load_anim_scene(cache_dir: Path = RAW_CACHE_DIR) -> _AnimScene:
@@ -122,7 +220,10 @@ def _load_anim_scene(cache_dir: Path = RAW_CACHE_DIR) -> _AnimScene:
         surf_type = np.asarray(b["surf_type"], dtype=np.uint8)
         bldg_idx = np.asarray(b["bldg_idx"], dtype=np.int32)
     meta = json.loads((cache_dir / "buildings_kilchberg_meta.json").read_text())
+    if (cache_dir / "scene_streets" / "dem_streets_05m.npy").exists():
+        dem = np.load(cache_dir / "scene_streets" / "dem_streets_05m.npy").astype(np.float32)
     return _AnimScene(
+        streets=_Streets(dem),
         dem=dem,
         diorama_mask=diorama_mask,
         lake_mask=lake_mask,
@@ -357,6 +458,7 @@ def _offset_then_clip(
     offset_right_m: float = 0.0,
     sig_m: float = 3.6,
     inset_m: float = 0.5,
+    streets: "_Streets | None" = None,
 ) -> tuple[np.ndarray, np.ndarray, float] | None:
     """Smooth & laterally offset an unclipped LV95 spine, then clip cleanly edge-to-edge to diorama_mask."""
     L_raw = float(ls.length)
@@ -369,13 +471,18 @@ def _offset_then_clip(
     e_sm = ndimage.gaussian_filter1d(pts_d[:, 0], sigma=sig_m, mode="nearest") if n_d >= 7 else pts_d[:, 0].copy()
     n_sm = ndimage.gaussian_filter1d(pts_d[:, 1], sigma=sig_m, mode="nearest") if n_d >= 7 else pts_d[:, 1].copy()
 
+    offset = np.full(n_d, offset_right_m)
+    if streets is not None:
+        e_sm, n_sm, hw, _ = streets.centre("street", e_sm, n_sm, reach=7.0, smooth=4.0)
+        if offset_right_m > 0:
+            offset = np.clip(hw * 0.5, 0.85, 1.95)                   # the middle of the right-hand lane
     if abs(offset_right_m) > 1e-3:
         de = np.gradient(e_sm)
         dn = np.gradient(n_sm)
         nm = np.maximum(1e-6, np.hypot(de, dn))
         # Right-hand Swiss lane normal in (E, N): (+dn, -de) / nm
-        e_sm = e_sm + (dn / nm) * offset_right_m
-        n_sm = n_sm - (de / nm) * offset_right_m
+        e_sm = e_sm + (dn / nm) * offset
+        n_sm = n_sm - (de / nm) * offset
         # Light post-offset smoothing eliminates inner-corner cusp pinching on tight bends
         e_sm = ndimage.gaussian_filter1d(e_sm, sigma=1.8, mode="nearest")
         n_sm = ndimage.gaussian_filter1d(n_sm, sigma=1.8, mode="nearest")
@@ -539,26 +646,10 @@ def _sample_road_z(
 
     on_bridge = np.zeros(len(e), dtype=bool)
     z = z_dem.copy()
-    if allowed_bridge_cls:
-        cls_arr = np.asarray(allowed_bridge_cls, dtype=np.uint8)
-        b00 = np.isin(scene.bridge_cls[r0, c0], cls_arr)
-        b01 = np.isin(scene.bridge_cls[r0, c0 + 1], cls_arr)
-        b10 = np.isin(scene.bridge_cls[r0 + 1, c0], cls_arr)
-        b11 = np.isin(scene.bridge_cls[r0 + 1, c0 + 1], cls_arr)
-        bw00 = np.where(b00, w00, 0.0)
-        bw01 = np.where(b01, w01, 0.0)
-        bw10 = np.where(b10, w10, 0.0)
-        bw11 = np.where(b11, w11, 0.0)
-        bw_sum = bw00 + bw01 + bw10 + bw11
-        on_bridge = bw_sum > 0.25
-        bz_num = (
-            bw00 * scene.bridge_z[r0, c0]
-            + bw01 * scene.bridge_z[r0, c0 + 1]
-            + bw10 * scene.bridge_z[r0 + 1, c0]
-            + bw11 * scene.bridge_z[r0 + 1, c0 + 1]
-        )
-        bz_interp = bz_num / np.maximum(1e-6, bw_sum)
-        z = np.where(on_bridge, np.maximum(z_dem, bz_interp), z_dem)
+    if allowed_bridge_cls and len(e) >= 3:
+        deck = scene.streets.deck("street", e, n, 5.0)
+        on_bridge = np.isfinite(deck)
+        z = np.where(on_bridge, np.maximum(z_dem, np.nan_to_num(deck)), z_dem)
 
     if len(z) >= 5:
         z = ndimage.gaussian_filter1d(z, sigma=1.2, mode="nearest")
@@ -583,27 +674,10 @@ def _sample_rail_z(scene: _AnimScene, e: np.ndarray, n: np.ndarray) -> np.ndarra
         + w11 * scene.dem[r0 + 1, c0 + 1]
     ).astype(np.float64)
 
-    b00 = scene.bridge_cls[r0, c0] == BR_RAIL_BRIDGE
-    b01 = scene.bridge_cls[r0, c0 + 1] == BR_RAIL_BRIDGE
-    b10 = scene.bridge_cls[r0 + 1, c0] == BR_RAIL_BRIDGE
-    b11 = scene.bridge_cls[r0 + 1, c0 + 1] == BR_RAIL_BRIDGE
-    bw00 = np.where(b00, w00, 0.0)
-    bw01 = np.where(b01, w01, 0.0)
-    bw10 = np.where(b10, w10, 0.0)
-    bw11 = np.where(b11, w11, 0.0)
-    bw_sum = bw00 + bw01 + bw10 + bw11
-    on_rbr = bw_sum > 0.25
-    bz_num = (
-        bw00 * scene.bridge_z[r0, c0]
-        + bw01 * scene.bridge_z[r0, c0 + 1]
-        + bw10 * scene.bridge_z[r0 + 1, c0]
-        + bw11 * scene.bridge_z[r0 + 1, c0 + 1]
-    )
-    bz_interp = bz_num / np.maximum(1e-6, bw_sum)
-    z_raw = np.where(on_rbr, np.maximum(z_dem, bz_interp), z_dem)
-    z_sm = ndimage.gaussian_filter1d(z_raw, sigma=1.0, mode="nearest") if len(z_raw) >= 5 else z_raw
-    # Preserve strictly flat rail bridge elevation on BR_RAIL_BRIDGE spans!
-    return np.where(on_rbr, z_raw, z_sm) + 0.55
+    deck = scene.streets.deck("rail", e, n, 2.5)
+    on_rbr = np.isfinite(deck)
+    z_raw = np.where(on_rbr, np.maximum(z_dem, np.nan_to_num(deck)), z_dem)
+    return (ndimage.gaussian_filter1d(z_raw, sigma=1.0, mode="nearest") if len(z_raw) >= 5 else z_raw) + 0.55
 
 
 def _build_obstacle_surface(scene: _AnimScene, include_bridges: bool = True) -> np.ndarray:
@@ -691,6 +765,7 @@ def _pack_path(
 def _extract_double_track_rail(
     rail_lines: list[LineString],
     step_m: float = 3.0,
+    streets: "_Streets | None" = None,
 ) -> tuple[tuple[np.ndarray, np.ndarray, float], tuple[np.ndarray, np.ndarray, float]] | None:
     """Extract true West (Gleis 2, SB) and East (Gleis 1, NB) SBB tracks via ±8 m perpendicular cross-sections."""
     spine0 = _stitch_exact_path(
@@ -767,6 +842,9 @@ def _extract_double_track_rail(
 
     # Small sigma=0.7 keeps tracks cleanly on narrow Paradiesstrasse rail bridges with 0 platform hits;
     # uniform linear arc-length resampling guarantees exact alignment between stop_frac and app.js index interpolation.
+    if streets is not None:                                          # exactly between the drawn rails
+        ew, nw, _, _ = streets.centre("rail", ew, nw, reach=2.6, smooth=1.5)
+        ee, ne, _, _ = streets.centre("rail", ee, ne, reach=2.6, smooth=1.5)
     ew = ndimage.gaussian_filter1d(ew, sigma=0.7, mode="nearest")
     nw = ndimage.gaussian_filter1d(nw, sigma=0.7, mode="nearest")
     ee = ndimage.gaussian_filter1d(ee, sigma=0.7, mode="nearest")[::-1].copy()
@@ -1136,6 +1214,12 @@ def _build_network(
         ls = road_ls_map.get(rid)
         if ls is None:
             continue
+        painted = scene.streets.crossings
+        gap = np.hypot(painted[:, 0] - ce_raw, painted[:, 1] - cn_raw)
+        gap = np.where([ls.distance(Point(q)) < 4.0 for q in painted], gap, np.inf)      # only zebras across this very street
+        if gap.min() < 70.0:
+            ce_raw, cn_raw = painted[int(np.argmin(gap))]
+        print(f"[anim] {cw_id}: painted zebra {gap.min():.0f} m from its nominal place")
         pt = Point(ce_raw, cn_raw)
         s = float(ls.project(pt))
         frac = round(float(np.clip(s / float(ls.length), 0.0, 1.0)), 4)
@@ -1435,6 +1519,9 @@ def _build_network(
             continue
         ef, nf, lf = clipped
         assert np.all(_is_valid_land_arr(scene, ef, nf)), f"feeder {fid} has out-of-land point"
+        ce, cn, _, _ = scene.streets.centre("street", ef, nf, reach=5.0)
+        dry = _is_valid_land_arr(scene, ce, cn)
+        ef, nf = np.where(dry, ce, ef), np.where(dry, cn, nf)
         zf, zf_d = _sample_road_z(scene, ef, nf, underpass_poly, allowed_bridge_cls=())
         pts = _pack_path(
             cam, shift_x, shift_y, W_full, H_full, obs_z_road,
@@ -1544,6 +1631,9 @@ def _build_network(
                         if _is_valid_land(scene, float(cand_e), float(cand_n)):
                             ep[idx] = cand_e
                             np_[idx] = cand_n
+        we, wn = scene.streets.walk(ep, np_)
+        dry = _is_valid_land_arr(scene, we, wn)
+        ep, np_ = np.where(dry, we, ep), np.where(dry, wn, np_)
         assert np.all(_is_valid_land_arr(scene, ep, np_)), f"footpath {fpid} has out-of-land point"
         zp, zp_d = _sample_road_z(scene, ep, np_, underpass_poly, allowed_bridge_cls=())
         pts = _pack_path(
@@ -1653,7 +1743,7 @@ def export_animations(mpp_full: float = 0.11) -> Path:
         rail_lines = _flatten_lines([merged_r])
 
     trains_out = []
-    tracks = _extract_double_track_rail(rail_lines, step_m=3.0) if rail_lines else None
+    tracks = _extract_double_track_rail(rail_lines, step_m=3.0, streets=scene.streets) if rail_lines else None
     if tracks is not None:
         (e_sb, n_sb, len_sb), (e_nb, n_nb, len_nb) = tracks
         carriages = 4
@@ -1739,6 +1829,7 @@ def export_animations(mpp_full: float = 0.11) -> Path:
             offset_right_m=offset_right_m,
             sig_m=sig_m,
             inset_m=0.5,
+            streets=scene.streets,
         )
         if clipped is None:
             return
