@@ -190,7 +190,8 @@ def sun_and_sky(scene, camera, shift_x, shift_y, zbuf, mat_buf, norm_buf, sun_ve
     a0 = math.floor(a.min() - 3.0) + 0.0; b0 = math.floor(b.min() - 3.0) + 0.0      # fixed lattice, no seams between tiles
     w = int((a.max() + 3.0 - a0) / RES) + 1; h = int((b.max() + 3.0 - b0) / RES) + 1
     solid = np.full((h, w), -1e9, np.float64); trees = np.full((h, w), -1e9, np.float64)
-    for V in (scene.verts[scene.casts], None if scene.bridge_mesh is None else scene.bridge_mesh["v"][scene.bridge_mesh["m"] < 7]):
+    props = np.array(scene.prop_shadows, np.float64) if getattr(scene, "prop_shadows", None) else None
+    for V in (scene.verts[scene.casts], None if scene.bridge_mesh is None else scene.bridge_mesh["v"][scene.bridge_mesh["m"] < 7], props):
         if V is None:
             continue
         ve, vn, vz = V[:, :, 0], V[:, :, 1], V[:, :, 2]

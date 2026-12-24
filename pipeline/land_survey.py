@@ -19,7 +19,7 @@ from .config import E_MIN, N_MAX, RAW_CACHE_DIR
 
 SRC, OUT = RAW_CACHE_DIR / "survey", RAW_CACHE_DIR / "scene_streets"
 FINE = 4                                                              # raster cells per metre while drawing
-SLAB, WARM, GRAVEL, ASPHALT = 1, 2, 3, 4                              # what a yard is covered with
+SLAB, WARM, GRAVEL, ASPHALT, WALK = 1, 2, 3, 4, 5                              # what a yard is covered with
 
 
 def rings(feature) -> list[np.ndarray]:
@@ -137,7 +137,8 @@ def main() -> None:
     small = np.asarray(photo[2::5, 2::5, :3])[:gh, :gw]
     kind = np.zeros((gh, gw), np.uint8)
     lot, table = np.zeros((gh, gw), np.uint8), [np.zeros(6)]
-    count = np.zeros(5, int)
+    count = np.zeros(6, int)
+    street = np.load(OUT / "street_carr.npy", mmap_mode="r")         # millimetres to the kerb on a quarter-metre grid
     for f in cover:
         art = f["properties"]["artzh"]
         if art not in ("Hausumschwung befestigt", "Andere befestigte Fläche", "Parkplatz"):
@@ -180,6 +181,8 @@ def main() -> None:
                         k = ASPHALT if y < 176 and warm < 24 else GRAVEL if warm > 13 else SLAB
                     else:
                         k = ASPHALT if y < 122 and warm < 8 else GRAVEL if warm > 17 else WARM if warm > 7 else SLAB
+                if k == ASPHALT and float(np.asarray(street[2 * y0:2 * y1:2, 2 * x0:2 * x1:2])[m > 0].min(initial=9999)) > 2000:
+                    k = WALK if art == "Andere befestigte Fläche" else SLAB          # no carriage gets there
                 count[k] += 1
                 sub[sl][q] = k
         ring = wide & (sub == 0)                                     # one cell further, for the smooth edge
@@ -194,13 +197,28 @@ def main() -> None:
     wall = draw(single, {"Mauer"})
     cv2_line = [cells(r) for f in lines if f["properties"]["artzh"] == "Mauer" for r in rings(f)]
     cv2.polylines(wall, cv2_line, False, 1, 1, cv2.LINE_8, 3)
-    d = cv2.distanceTransform((wall == 0).astype(np.uint8), cv2.DIST_L2, 5) / FINE
-    d = np.where(d > 0, d, -cv2.distanceTransform(wall, cv2.DIST_L2, 5) / FINE)
-    d = d.reshape(gh, 2, gw, 2).mean((1, 3))
+    # walls are thinner than the half metre of the other maps: drawn sixteen times finer in strips, at least 0.4 m wide,
+    # and stored as the covered share of quarter-metre cells
+    solid, drawn = ([[cells(r, 16.0) for r in rings(f)] for f in g if f["properties"]["artzh"] == "Mauer"] for g in (single, lines))
+    soft = np.zeros((gh * 2, gw * 2), np.float32)
+    for top in range(0, gh * 2, 400):
+        rows = min(400, gh * 2 - top)
+        strip = np.zeros((rows * 4, gw * 8), np.uint8)
+        up = np.array([0, top * 4 * 8], np.int32)
+        for group, thick in ((solid, 3), (drawn, 7)):
+            for rr in group:
+                rr = [r - up for r in rr]
+                if max(r[:, 1].max() for r in rr) < -200 or min(r[:, 1].min() for r in rr) > (rows * 4 + 25) * 8:
+                    continue
+                if group is solid:
+                    cv2.fillPoly(strip, rr, 1, cv2.LINE_8, 3)        # all rings at once: a wall around a garden has a hole
+                cv2.polylines(strip, rr, group is solid, 1, thick, cv2.LINE_8, 3)
+        soft[top:top + rows] = strip.reshape(rows, 4, gw * 2, 4).mean((1, 3), dtype=np.float32)
+    soft = cv2.GaussianBlur(soft, (0, 0), 0.85)
     lake = np.load(RAW_CACHE_DIR / "scene_05m" / "lake_mask.npy") > 0
-    soft = np.clip(0.55 - d / 1.0, 0, 1)                             # 0.42 is the outline: at least 0.3 m wide
-    soft[(ndimage.distance_transform_edt(~lake) < 5) | (np.load(der / "bldg_roof_mask.npy") > 0)] = 0
-    np.save(OUT / "soft_wall.npy", np.round(soft * 200).astype(np.uint8))
+    no = (ndimage.distance_transform_edt(~lake) < 5) | (np.load(der / "bldg_roof_mask.npy") > 0)
+    soft[np.repeat(np.repeat(no, 2, 0), 2, 1)] = 0
+    np.save(OUT / "soft_wall.npy", np.round(np.clip(soft, 0, 1) * 200).astype(np.uint8))
 
     # pools and basins: a stone rim outside, water inside
     pool = draw(cover, {"Wasserbecken"})

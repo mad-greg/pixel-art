@@ -29,6 +29,9 @@ SEEBAD = [
 ]
 # platform of the landing stage Kilchberg-Bendlikon: it reaches out from under its roof at both ends
 LANDING = (6.3, [(2684066.2, 1242061.6), (2684056.3, 1242089.6)])
+# bathing jetty between the boathouses of Mönchhof: a gangway and a platform across its end
+HORN_BOX = box(2683495.5, 1243169.0, 2683513.0, 1243188.0)
+HORN = [(0.60, [(2683498.2, 1243172.2), (2683506.0, 1243177.7)]), (1.15, [(2683504.4, 1243181.2), (2683508.3, 1243175.3)])]
 EDGE = 0.48                                             # value on the outline (threshold of the shader)
 SLOPE = 1.6                                             # metres from 0 to 1
 
@@ -54,8 +57,8 @@ def build() -> None:
     grid = Affine(GRID_RES, 0, E_MIN, 0, -GRID_RES, N_MAX)
     mask = np.array(np.load(derived / "pier_only_mask_05m.npy", mmap_mode="r"), bool)
     deck = np.array(np.load(derived / "pier_deck_h_05m.npy", mmap_mode="r"), np.float32)
-    piers = [p for p in outlines(mask, grid) if not SEEBAD_BOX.contains(p.representative_point())]
-    piers += [LineString(line).buffer(half, cap_style=2, join_style=2) for half, line in [*SEEBAD, LANDING]]
+    piers = [p for p in outlines(mask, grid) if not any(b.contains(p.representative_point()) for b in (SEEBAD_BOX, HORN_BOX))]
+    piers += [LineString(line).buffer(half, cap_style=2, join_style=2) for half, line in [*SEEBAD, *HORN, LANDING]]
     whole = unary_union(piers)
 
     # distance to the outline: painted eight times finer around the piers, measured, and read at the cell centres

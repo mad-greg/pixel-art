@@ -773,6 +773,15 @@ class Roofs:
                 k = min(1.0, max(0.0, (warm - 15) / 10.0)) * min(1.0, max(0.0, (165 - y) / 15.0))            # beds of stonecrop: russet, not olive
                 self.tone[b] = np.clip(float(np.clip(y * 0.94, 84, 212)) + d * (1.0 + 0.045 * min(warm, 10.0) * (warm > 15) + 0.1 * (warm < 0)) + k * np.array([9.0, -7.0, -5.0]), 26, 226)
 
+            y = _luma(self.tone[b])                                  # no roof is orange or pink like a toy
+            c = self.tone[b] - y
+            span = float(c.max() - c.min())
+            if span > 58:
+                c *= (58 + 0.35 * (span - 58)) / span
+            if self.kind[b] != GREEN and c[0] > 12 and c[1] - c[2] < 0.24 * (c[0] - c[2]):
+                c[2] = c[1] - 0.24 * (c[0] - c[2])
+            self.tone[b] = np.clip(y + c, 20, 226)
+
     def colour(self, b, e, n):
         """Clean colour of roof points, and how much of it is something lying on the roof (0..1, 2 = solar panel)."""
         out, busy = np.empty((len(b), 3), np.float32), np.zeros(len(b), np.float32)

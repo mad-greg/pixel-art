@@ -474,6 +474,50 @@ RUNNING_TRACKS = (
 )
 
 
+# boathouses of Mönchhof, whose surveyed models are full of slivers: middle, half length and width, direction, foot, eaves, ridge
+BOATHOUSES = {
+    0: (2683515.75, 1243161.05, 5.85, 3.35, (0.857, 0.515), 405.9, 411.5, 414.3),
+    1: (2683495.55, 1243183.75, 2.95, 1.90, (0.816, 0.578), 405.9, 410.0, 411.2),
+}
+
+
+def _boathouses(verts, normals, bidx, stype):
+    """Puts plain houses in place of them: four walls and a gable roof that stands out a little."""
+    V, N, S = (np.array(a) for a in (verts, normals, stype))         # the number of triangles stays: other files count on it
+    for b, (e, n, hl, hw, u, z0, z1, z2) in BOATHOUSES.items():
+        u = np.array(u) / np.hypot(*u)
+        v = np.array([-u[1], u[0]])
+        at = lambda a, c, z: np.array([e + a * u[0] + c * v[0], n + a * u[1] + c * v[1], z])
+        fall = (z2 - z1) / hw
+        ol, ow, t = 0.45, 0.50, 0.14
+        faces = []
+        for s in (-1, 1):
+            faces.append(([at(-hl, s * hw, z0), at(hl, s * hw, z0), at(hl, s * hw, z1), at(-hl, s * hw, z1)], (s * v[0], s * v[1], 0), 0))
+            faces.append(([at(s * hl, -hw, z0), at(s * hl, hw, z0), at(s * hl, hw, z1), at(s * hl, 0, z2), at(s * hl, -hw, z1)], (s * u[0], s * u[1], 0), 0))
+            low = z1 - ow * fall + t
+            m = np.array([s * fall * v[0], s * fall * v[1], 1.0])
+            faces.append(([at(-hl - ol, s * (hw + ow), low), at(hl + ol, s * (hw + ow), low), at(hl + ol, 0, z2 + t), at(-hl - ol, 0, z2 + t)], m / np.linalg.norm(m), 1))
+        new = [([pts[0], pts[i], pts[i + 1]], nrm, kind) for pts, nrm, kind in faces for i in range(1, len(pts) - 1)]
+        for k, t3 in enumerate(np.nonzero(bidx == b)[0]):
+            V[t3], N[t3], S[t3] = new[min(k, len(new) - 1)]
+    return V, N, bidx, S
+
+
+def _mole_of_horn(lake):
+    """The mole of the harbour at Horn is narrower than the grid and fell apart: drawn once more in one stroke."""
+    line = np.array([(2683654.9, 1243022.0), (2683654.2, 1243018.0), (2683654.3, 1243013.0), (2683654.8, 1243009.5), (2683656.0, 1243005.0), (2683657.6, 1243000.0)])
+    r0, r1, c0, c1 = int((N_MAX - 1243030.0) * 2), int((N_MAX - 1242997.0) * 2), int((2683645.0 - E_MIN) * 2), int((2683668.0 - E_MIN) * 2)
+    rr, cc = np.mgrid[r0:r1, c0:c1]
+    p = np.stack([E_MIN + (cc + 0.5) * 0.5, N_MAX - (rr + 0.5) * 0.5], -1)
+    far = np.full(rr.shape, 99.0)
+    for a, b in zip(line, line[1:]):
+        t = np.clip(((p - a) @ (b - a)) / ((b - a) @ (b - a)), 0.0, 1.0)[..., None]
+        far = np.minimum(far, np.linalg.norm(p - a - t * (b - a), axis=-1))
+    out = np.array(lake)
+    out[r0:r1, c0:c1] = np.minimum(out[r0:r1, c0:c1], np.clip(0.5 + (far - 0.80) / 1.3, 0.0, 1.0))
+    return out
+
+
 class SceneData:
     """Loaded Kilchberg 0.5m rasters, 3D bridges/viaducts, 25cm parapet masks, 3D LOD2 buildings, sports & trees."""
 
@@ -632,6 +676,7 @@ class SceneData:
                 self.pier_only_mask_05m = np.load(streets_dir / "pier_mask.npy", mmap_mode="r")
                 self.pier_deck_h_05m = np.load(streets_dir / "pier_deck.npy", mmap_mode="r")
 
+        self.lake_sdf_05m = _mole_of_horn(self.lake_sdf_05m)
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
             self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
@@ -829,6 +874,7 @@ class SceneData:
         self.normals = b["normals"]
         self.bldg_idx = b["bldg_idx"]
         self.surf_type = b["surf_type"]
+        self.verts, self.normals, self.bldg_idx, self.surf_type = _boathouses(self.verts, self.normals, self.bldg_idx, self.surf_type)
         b.close()
         del b
 
@@ -1150,6 +1196,7 @@ class SceneData:
         self.tri_roof_warm_shift = np.concatenate([self.tri_roof_warm_shift, np.zeros(n, np.float32)])
         keep = {self.lm_idx.get(k, -1) for k in ("st_elisabeth_nave", "st_elisabeth_twr", "seebad_bathhouse", "seebad_kiosk", "seebad_south")}
         self.roof_mine = np.array([i not in keep and self.bldg_style[i] not in (5, 7, 8) for i in range(len(self.buildings))])
+        self.roof_mine[list(BOATHOUSES)] = True
         q = self.roof_mine
         self.bldg_clean_roof_rgb[q] = self.roofs.tone[q]
         self.bldg_roof_kind[q] = self.roofs.kind[q]
@@ -1336,14 +1383,34 @@ class SceneData:
         z = _sample_bilinear_05m(self.dem, self.lamp_e.astype(np.float64), self.lamp_n.astype(np.float64))
         deck = self.deck_height(self.lamp_e, self.lamp_n)
         self.lamp_z = np.where(np.isfinite(deck), deck + 0.13, z).astype(np.float32)
-        keep = []
-        for c in self.parked_cars:
-            r4 = min(self.streets.carr.shape[0] - 1, max(0, int((N_MAX - c[1]) * 4)))
-            c4 = min(self.streets.carr.shape[1] - 1, max(0, int((c[0] - E_MIN) * 4)))
-            if self.streets.carr[r4, c4] > 1300:
-                zc = float(_sample_bilinear_05m(self.dem, np.array([c[0]]), np.array([c[1]]))[0])
-                keep.append((c[0], c[1], zc, c[3], c[4]))
-        self.parked_cars = keep
+        from .solids import parked_cars
+
+        spots = parked_cars(self)
+        pz = _sample_bilinear_05m(self.dem, np.array([c[0] for c in spots]), np.array([c[1] for c in spots]))
+        self.parked_cars = [(c[0], c[1], float(h), *c[2:]) for c, h in zip(spots, pz)]
+
+    @property
+    def graves(self):
+        if not hasattr(self, "_graves"):
+            from .solids import graves
+
+            self._graves = graves(self)
+        return self._graves
+
+    def wall_at(self, e: float, n: float) -> float:
+        """How much of a garden wall stands at this spot, 0..1."""
+        f = self.soft_wall.shape[0] // GRID_H * 2
+        return float(self.soft_wall[int((N_MAX - n) * f), int((e - E_MIN) * f)]) / 200.0
+
+    def towards_lake(self, e: float, n: float) -> float:
+        """Direction to the open water, as an angle."""
+        r, c = int((N_MAX - n) * 2), int((e - E_MIN) * 2)
+        k = 60
+        r0, c0 = max(r - k, 0), max(c - k, 0)
+        rr, cc = np.nonzero(np.asarray(self.lake_mask[r0:r + k, c0:c + k]))
+        if len(rr) == 0:
+            return math.radians(12.0)
+        return math.atan2(-(rr.mean() + r0 - r), cc.mean() + c0 - c)
 
     def deck_height(self, e, n) -> np.ndarray:
         """Deck level where (e, n) lies on a bridge, NaN elsewhere."""
@@ -2124,6 +2191,8 @@ def _shade_drawn_ground_90s(
     if mpp <= 0.18:
         m_noise = _sample_bilinear_05m(scene.meadow_noise_05m, ge, gn)
         yp_sdf = _sample_bilinear_05m(scene.yard_pave_sdf_05m, ge, gn)
+        if exact:                                                    # banks steeper than 40 degrees are planted, never paved
+            yp_sdf = np.maximum(yp_sdf, (0.765 - _sample_bilinear_05m(scene.terr_nz, ge, gn)) * 9.0)
         is_pave = (yp_sdf <= 0.0) & (~glake)
         ro_sm = _sample_bilinear_rgb_05m(scene.ortho_roof_smooth_05m, ge, gn)
         xw_sdf = _sample_bilinear_05m(scene.crosswalk_sdf_05m, ge, gn)
@@ -2220,6 +2289,9 @@ def _shade_drawn_ground_90s(
             pg_sdf = _sample_bilinear_05m(scene.park_gravel_sdf_05m, ge, gn)
             park_gravel = is_park & (pg_sdf >= 0.50)
             pg_edge = is_park & (pg_sdf >= 0.50) & (pg_sdf < 0.64)
+            if exact:                                                # walks come from the survey, not from bright spots in the photograph
+                park_gravel[:] = False
+                pg_edge[:] = False
         else:
             park_gravel = is_park & (scene.park_gravel_sdf_05m[r05, c05] >= 0.50)
             pg_edge = np.zeros(n_pts, dtype=np.bool_)
@@ -2242,7 +2314,7 @@ def _shade_drawn_ground_90s(
             & (~scene.bldg_roof_mask[r05, c05])
             & (~scene.hedge_mask[r05, c05])
         )
-        if in_cem.any():
+        if in_cem.any() and not exact:
             ci_c = np.nonzero(in_cem)[0]
             cth = math.cos(math.radians(-10.5))
             sth = math.sin(math.radians(-10.5))
@@ -2274,6 +2346,7 @@ def _shade_drawn_ground_90s(
         yard_col = np.where((yk == 2)[:, None], np.where(pave_joint[:, None], [160.0, 152.0, 138.0], [173.0, 165.0, 150.0]), yard_col).astype(np.float32)
         m = yk == 3
         yard_col[m] = np.where((h50[m] < 26)[:, None], [178.0, 166.0, 142.0], np.where((h50[m] > 232)[:, None], [200.0, 190.0, 168.0], [189.0, 178.0, 155.0]))
+        yard_col[yk == 5] = [186.0, 178.0, 162.0]                    # places along a walk look like the walk
         m = yk == 4
         yard_col[m] = np.where((m_noise[m] > 0.45)[:, None], [122.0, 126.0, 133.0], np.where((m_noise[m] < -0.45)[:, None], [112.0, 116.0, 124.0], [117.0, 121.0, 128.0]))
     yard_inner_sh = is_pave & (yp_sdf <= -0.22) & (yp_sdf > -0.42)
@@ -2285,6 +2358,7 @@ def _shade_drawn_ground_90s(
 
     if exact:
         under = _sample_bilinear_05m(scene.soft_house, ge, gn) > 104.0
+        under &= _sample_bilinear_05m(scene.terr_nz, ge, gn) > 0.765  # the bank behind a sunken house is planted
         is_pave = is_pave | (under & (~glake))
         surf_out[under & (~glake)] = 6
     is_lawn = (~is_pave) | is_for | in_cem | park_gravel
@@ -2767,39 +2841,6 @@ def _shade_drawn_ground_90s(
     fp_verge = (~is_fp) & (~glake) & (~is_rl) & (~is_pl) & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY)) & (fp_sdf > 0.0) & (fp_sdf <= 0.35)
     if fp_verge.any():
         gcol[fp_verge] *= 0.90
-
-    # 5a. v11 Morfanlage Weathered Jura-Stone Embankment & Fine-Gravel Promenade (strictly N=1242334..1242402)
-    in_morf = (
-        (ge >= 2683868.0) & (ge <= 2683930.0) & (gn >= 1242334.0) & (gn <= 1242402.0)
-        & (~glake) & (~scene.bldg_roof_mask[r05, c05]) & (~scene.hedge_mask[r05, c05])
-        & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY) | is_fp)
-    )
-    if in_morf.any():
-        mfi = np.nonzero(in_morf)[0]
-        mr, mc = r05[mfi], c05[mfi]
-        near_l1 = (
-            scene.lake_mask[np.clip(mr, 0, GRID_H - 1), np.clip(mc + 1, 0, GRID_W - 1)]
-            | scene.lake_mask[np.clip(mr, 0, GRID_H - 1), np.clip(mc + 2, 0, GRID_W - 1)]
-            | scene.lake_mask[np.clip(mr - 1, 0, GRID_H - 1), np.clip(mc + 2, 0, GRID_W - 1)]
-            | scene.lake_mask[np.clip(mr + 1, 0, GRID_H - 1), np.clip(mc + 2, 0, GRID_W - 1)]
-        )
-        near_l2 = (
-            (~near_l1)
-            & (
-                scene.lake_mask[np.clip(mr, 0, GRID_H - 1), np.clip(mc + 4, 0, GRID_W - 1)]
-                | scene.lake_mask[np.clip(mr, 0, GRID_H - 1), np.clip(mc + 7, 0, GRID_W - 1)]
-                | scene.lake_mask[np.clip(mr - 3, 0, GRID_H - 1), np.clip(mc + 5, 0, GRID_W - 1)]
-                | scene.lake_mask[np.clip(mr + 3, 0, GRID_H - 1), np.clip(mc + 5, 0, GRID_W - 1)]
-            )
-        )
-        if near_l1.any():
-            qi = mfi[near_l1]
-            q_joint = ((gn[qi] % 1.25) < 0.16)
-            gcol[qi] = np.where(q_joint[:, None], [114.0, 110.0, 102.0], [146.0, 142.0, 132.0]).astype(np.float32)
-            gz[qi] += 0.22
-        if near_l2.any():
-            pi_m = mfi[near_l2]
-            gcol[pi_m] = [182.0, 174.0, 158.0]
 
     # 5b. F14c + v19.2: Straightened Architectural Hillside Stone Staircases (exact vector SDF <= 0!)
     if mpp <= 0.18:
@@ -3287,6 +3328,17 @@ def _shade_drawn_ground_90s(
     return gcol, gmat, gz, g_seebad_pool
 
 
+def _sample_fine(a, ge, gn) -> np.ndarray:
+    """Like `_sample_bilinear_05m` for a map of any resolution over the whole area."""
+    from .sampling import bilinear
+
+    f = a.shape[0] / (N_MAX - N_MIN)
+    fr = np.atleast_1d((N_MAX - np.asarray(gn, np.float64)) * f - 0.5); fc = np.atleast_1d((np.asarray(ge, np.float64) - E_MIN) * f - 0.5)
+    out = np.empty(fc.size, np.float32)
+    bilinear(a, fr.ravel(), fc.ravel(), -1.0, out)
+    return out.reshape(np.shape(ge))
+
+
 def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: np.ndarray, gu: np.ndarray, winter: bool = False) -> dict:
     """Everything on the ground that is not a street, path or track, evaluated at exact world positions."""
     c = np.clip(((ge - E_MIN) * 2.0).astype(np.int32), 0, GRID_W - 1)
@@ -3297,7 +3349,7 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
 
     gsem = scene.sem[r, c].copy()
     pool_soft = s(scene.soft_pool) / 200.0
-    wall_soft = s(scene.soft_wall) / 200.0
+    wall_soft = _sample_fine(scene.soft_wall, ge, gn) / 200.0
     gsem[(gsem == G_POOL) | (gsem == G_STREAM) | (gsem == G_PITCH)] = G_TERRAIN      # outlines come from smooth fields
     gsem[s(scene.soft_pitch) >= 100.0] = G_PITCH
     stream_soft = s(scene.soft_stream)
@@ -4342,85 +4394,31 @@ def _render_3d_sports_details(
             res[ok] = amask[rr_a[ok], cc_a[ok]]
         return res
 
-    def _draw_3d_seg(e0, n0, z0, e1, n1, z1, col, mat_c=M_BRIDGE, oid=230000, thick=False, dither_mesh=False):
-        dist = math.sqrt((e1 - e0) ** 2 + (n1 - n0) ** 2 + (z1 - z0) ** 2)
-        ns = max(2, int(math.ceil(dist / step_l)) + 1)
-        t = np.linspace(0.0, 1.0, ns, dtype=np.float64)
-        es = e0 + (e1 - e0) * t
-        ns_a = n0 + (n1 - n0) * t
-        zs = z0 + (z1 - z0) * t
-        in_w = _in_active_world(es, ns_a)
-        if not in_w.any():
-            return
-        es, ns_a, zs = es[in_w], ns_a[in_w], zs[in_w]
-        px, py, pd = camera.project(es, ns_a, zs)
-        ix = np.round(px + shift_x).astype(np.int32)
-        iy = np.round(py + shift_y).astype(np.int32)
-        v = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
-        if not v.any():
-            return
-        ix, iy, pd = ix[v], iy[v], pd[v]
-        if dither_mesh:
-            keep = ((ix + iy) & 1) == 0
-            ix, iy, pd = ix[keep], iy[keep], pd[keep]
-            if len(ix) == 0:
-                return
-        offs = ((0, 0), (1, 0)) if thick else ((0, 0),)
-        for ox, oy in offs:
-            tx = np.clip(ix + ox, 0, W - 1)
-            ty = np.clip(iy + oy, 0, H - 1)
-            win = pd < zbuf[ty, tx]
-            if win.any():
-                wy, wx = ty[win], tx[win]
-                zbuf[wy, wx] = pd[win]
-                rgb_buf[wy, wx] = col
-                mat_buf[wy, wx] = mat_c
-                obj_buf[wy, wx] = oid
-                norm_buf[wy, wx] = [0.25, -0.25, 0.93]
-                shadow_buf[wy, wx] = False
+    from .solids import Solids, wire
+
+    def _on_model(e, n):
+        r_m, c_m = int((N_MAX - n) * 2), int((e - E_MIN) * 2)
+        return 0 <= r_m < GRID_H and 0 <= c_m < GRID_W and bool(amask[r_m, c_m])
+
+    pen = Solids(camera, (shift_x, shift_y), (zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf), M_HARBOR_OBJ, _on_model, is_night)
+
+    def _draw_3d_seg(e0, n0, z0, e1, n1, z1, col, mat_c=M_HARBOR_OBJ, oid=230000, thick=False, dither_mesh=False):
+        e_m, n_m = 0.5 * (e0 + e1), 0.5 * (n0 + n1)
+        if pen.seen(e_m, n_m, 0.5 * (z0 + z1), 12.0):
+            pen.bar((e0, n0, z0), (e1, n1, z1), 0.17 if thick else 0.09, col, oid, mat=mat_c, cast=not dither_mesh)
 
     def _draw_3d_panel(e0, n0, e1, n1, z_bot, z_top, col_body, col_top=None, oid=230100, mesh_only=False):
-        hlen = math.hypot(e1 - e0, n1 - n0)
-        if hlen < 0.2:
+        """A solid wall with a top, or wire netting between a rail above and one below."""
+        if not pen.seen(0.5 * (e0 + e1), 0.5 * (n0 + n1), z_bot, 6.0 + 0.5 * math.hypot(e1 - e0, n1 - n0)):
             return
-        nh = max(2, int(math.ceil(hlen / step_l)) + 1)
-        nv = max(2, int(math.ceil((z_top - z_bot) / step_z)) + 1)
-        th = np.linspace(0.0, 1.0, nh, dtype=np.float64)
-        tv = np.linspace(0.0, 1.0, nv, dtype=np.float64)
-        th_g, tv_g = np.meshgrid(th, tv)
-        es = (e0 + (e1 - e0) * th_g).ravel()
-        ns_a = (n0 + (n1 - n0) * th_g).ravel()
-        zs = (z_bot + (z_top - z_bot) * tv_g).ravel()
-        is_top_row = (tv_g >= (1.0 - 1.5 / max(2, nv))).ravel()
-        in_w = _in_active_world(es, ns_a)
-        if not in_w.any():
+        top_c = col_body if col_top is None else col_top
+        if not mesh_only:
+            pen.wall(e0, n0, e1, n1, z_bot, z_bot, z_top - z_bot, 0.24, col_body, oid, top=top_c)
             return
-        es, ns_a, zs, is_top_row = es[in_w], ns_a[in_w], zs[in_w], is_top_row[in_w]
-        px, py, pd = camera.project(es, ns_a, zs)
-        ix = np.round(px + shift_x).astype(np.int32)
-        iy = np.round(py + shift_y).astype(np.int32)
-        v = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
-        if not v.any():
-            return
-        ix, iy, pd, is_top_row = ix[v], iy[v], pd[v], is_top_row[v]
-        if mesh_only:
-            keep = is_top_row | (((ix + iy) & 1) == 0)
-            ix, iy, pd, is_top_row = ix[keep], iy[keep], pd[keep], is_top_row[keep]
-            if len(ix) == 0:
-                return
-        win = pd < zbuf[iy, ix]
-        if win.any():
-            wy, wx = iy[win], ix[win]
-            zbuf[wy, wx] = pd[win]
-            if col_top is not None:
-                c_arr = np.where(is_top_row[win, None], col_top, col_body).astype(np.float32)
-            else:
-                c_arr = col_body
-            rgb_buf[wy, wx] = c_arr
-            mat_buf[wy, wx] = M_BRIDGE
-            obj_buf[wy, wx] = oid
-            norm_buf[wy, wx] = [0.22, -0.22, 0.94]
-            shadow_buf[wy, wx] = False
+        q = [(e0, n0, z_bot), (e1, n1, z_bot), (e1, n1, z_top), (e0, n0, z_top)]
+        x_q, y_q, d_q = camera.project(np.array([p[0] for p in q]), np.array([p[1] for p in q]), np.array([p[2] for p in q]))
+        wire(x_q + shift_x, y_q + shift_y, d_q, np.asarray(col_body, dtype=np.float64), zbuf, rgb_buf)
+        pen.bar((e0, n0, z_top), (e1, n1, z_top), 0.08, top_c, oid)
 
     def _sample_dem(e_p, n_p):
         cc = int(np.clip((e_p - E_MIN) / GRID_RES, 0, GRID_W - 1))
@@ -4621,252 +4619,18 @@ def _render_3d_sports_details(
             if not _prop_ok(ce, cn, inset=1.5):
                 continue
             cz = _sample_dem(ce, cn)
-            ca_c, sa_c = math.cos(cang), math.sin(cang)
-            body_c = [138.0, 96.0, 66.0] if cbreed == 0 else [234.0, 234.0, 228.0]
-            spot_c = [212.0, 198.0, 178.0] if cbreed == 0 else [42.0, 42.0, 46.0]
-            _draw_3d_seg(ce - 0.8 * ca_c, cn - 0.8 * sa_c, cz + 0.72, ce + 0.8 * ca_c, cn + 0.8 * sa_c, cz + 0.76, body_c, oid=234000 + ci, thick=True)
-            _draw_3d_seg(ce - 0.2 * ca_c, cn - 0.2 * sa_c, cz + 0.82, ce + 0.35 * ca_c, cn + 0.35 * sa_c, cz + 0.84, spot_c, oid=234000 + ci)
-            _draw_3d_seg(ce + 0.85 * ca_c, cn + 0.85 * sa_c, cz + 0.55, ce + 1.15 * ca_c, cn + 1.15 * sa_c, cz + 0.48, spot_c, oid=234000 + ci)
+            if pen.seen(ce, cn, cz, 3.0):
+                pen.cow(ce, cn, cz, cang, cbreed == 0, 234000 + ci, grazing=ci % 3 != 1)
 
-    # 6. v12 Iter2: Solid Filled 3D Isometric Polygon Parked Cars (ZERO point-splat gaps, crisp dark-ink outline!)
-    if scene.parked_cars:
-        pk_ang = math.radians(28.5)
-        ck, sk = math.cos(pk_ang), math.sin(pk_ang)
-        fe_dir, fn_dir = -sk, ck
-        se_dir, sn_dir = ck, sk
+    # 6. Cars in the painted bays
+    for car_seq, (pe_k, pn_k, pz_k, ang_k, shape_k, rgb_k) in enumerate(scene.parked_cars):
+        if pen.seen(pe_k, pn_k, pz_k, 4.0):
+            pen.car(pe_k, pn_k, pz_k, ang_k, shape_k, rgb_k, 235000 + car_seq)
 
-        def _fill_3d_poly_car(
-            pts_3d: list[tuple[float, float, float]],
-            col_rgb: list[float] | np.ndarray,
-            oid: int,
-            norm: tuple[float, float, float] = (0.0, 0.0, 1.0),
-            is_shadow: bool = False,
-            z_bias: float = 0.0,
-        ) -> tuple[int, int, int, int, float] | None:
-            """Exact 2D/3D convex polygon scanline/bbox rasterizer with planar z-buffer depth (zero gaps!)."""
-            nv = len(pts_3d)
-            pe_a = np.array([p[0] for p in pts_3d], dtype=np.float64)
-            pn_a = np.array([p[1] for p in pts_3d], dtype=np.float64)
-            pz_a = np.array([p[2] for p in pts_3d], dtype=np.float64)
-            sx, sy, sd = camera.project(pe_a, pn_a, pz_a)
-            sx = sx + shift_x
-            sy = sy + shift_y
-            sd = sd + z_bias
-
-            x0 = max(0, int(math.floor(float(sx.min()))))
-            x1 = min(W - 1, int(math.ceil(float(sx.max()))))
-            y0 = max(0, int(math.floor(float(sy.min()))))
-            y1 = min(H - 1, int(math.ceil(float(sy.max()))))
-            if x0 > x1 or y0 > y1:
-                return None
-
-            # Signed 2D area to determine winding & skip degenerate edge-on faces
-            area2 = 0.0
-            for i_e in range(nv):
-                j_e = (i_e + 1) % nv
-                area2 += (sx[i_e] * sy[j_e] - sx[j_e] * sy[i_e])
-            if abs(area2) < 0.08:
-                return None
-            sgn = 1.0 if area2 > 0.0 else -1.0
-
-            xs_g = np.arange(x0, x1 + 1, dtype=np.float64)
-            ys_g = np.arange(y0, y1 + 1, dtype=np.float64)
-            gx, gy = np.meshgrid(xs_g, ys_g)  # (ny, nx)
-            inside = np.ones(gx.shape, dtype=np.bool_)
-            for i_e in range(nv):
-                j_e = (i_e + 1) % nv
-                ex_e = sx[j_e] - sx[i_e]
-                ey_e = sy[j_e] - sy[i_e]
-                elen = math.hypot(ex_e, ey_e)
-                if elen < 1e-6:
-                    continue
-                cross = (ex_e * (gy - sy[i_e]) - ey_e * (gx - sx[i_e])) * sgn
-                inside &= cross >= (-0.06 * elen)
-            if not inside.any():
-                return None
-
-            # Exact planar depth interpolation on the projected polygon
-            ax0, ay0, ad0 = float(sx[0]), float(sy[0]), float(sd[0])
-            ax1, ay1, ad1 = float(sx[1]), float(sy[1]), float(sd[1])
-            ax2, ay2, ad2 = float(sx[2]), float(sy[2]), float(sd[2])
-            det = (ax1 - ax0) * (ay2 - ay0) - (ax2 - ax0) * (ay1 - ay0)
-            if abs(det) < 1e-5 and nv > 3:
-                ax2, ay2, ad2 = float(sx[3]), float(sy[3]), float(sd[3])
-                det = (ax1 - ax0) * (ay2 - ay0) - (ax2 - ax0) * (ay1 - ay0)
-
-            iy_m, ix_m = np.nonzero(inside)
-            px_m = x0 + ix_m
-            py_m = y0 + iy_m
-            if abs(det) >= 1e-5:
-                inv_det = 1.0 / det
-                w1 = ((px_m - ax0) * (ay2 - ay0) - (py_m - ay0) * (ax2 - ax0)) * inv_det
-                w2 = ((ax1 - ax0) * (py_m - ay0) - (ay1 - ay0) * (px_m - ax0)) * inv_det
-                dd = (ad0 + w1 * (ad1 - ad0) + w2 * (ad2 - ad0)).astype(np.float32)
-            else:
-                dd = np.full(len(px_m), float(sd.mean()), dtype=np.float32)
-
-            if is_shadow:
-                # Soft ground contact shadow: darken asphalt/bay lines without overwriting zbuf/obj_buf
-                sh_ok = (dd < (zbuf[py_m, px_m] + 0.45)) & (obj_buf[py_m, px_m] == 0)
-                if sh_ok.any():
-                    rgb_buf[py_m[sh_ok], px_m[sh_ok]] *= 0.62
-                return None
-
-            win = dd < zbuf[py_m, px_m]
-            if win.any():
-                wx, wy, wd = px_m[win], py_m[win], dd[win]
-                zbuf[wy, wx] = wd
-                rgb_buf[wy, wx] = col_rgb
-                mat_buf[wy, wx] = M_BRIDGE
-                obj_buf[wy, wx] = oid
-                norm_buf[wy, wx] = norm
-                shadow_buf[wy, wx] = False
-            return (x0, y0, x1, y1, float(sd.max()))
-
-        # Varied Swiss car palette: (roof/hood top_c, sunlit side_c, shaded end/side_c)
-        car_pal = [
-            ([232.0, 234.0, 238.0], [186.0, 192.0, 200.0], [148.0, 154.0, 166.0]),  # Alpine White
-            ([188.0, 194.0, 204.0], [144.0, 152.0, 164.0], [110.0, 118.0, 132.0]),  # Metallic Silver
-            ([88.0, 96.0, 108.0],   [62.0, 68.0, 78.0],    [44.0, 50.0, 60.0]),     # Graphite Slate
-            ([54.0, 78.0, 124.0],   [38.0, 56.0, 94.0],    [26.0, 40.0, 72.0]),     # Deep Navy
-            ([196.0, 52.0, 54.0],   [152.0, 36.0, 40.0],   [114.0, 26.0, 30.0]),    # Swiss Crimson
-            ([192.0, 178.0, 154.0], [150.0, 138.0, 118.0], [116.0, 106.0, 90.0]),   # Warm Champagne
-            ([54.0, 104.0, 82.0],   [38.0, 76.0, 60.0],    [26.0, 56.0, 44.0]),     # Forest Green
-            ([90.0, 130.0, 166.0],  [64.0, 96.0, 128.0],   [46.0, 72.0, 98.0]),     # Steel Blue
-            ([214.0, 168.0, 58.0],  [172.0, 130.0, 40.0],  [134.0, 98.0, 30.0]),    # Mustard Amber
-        ]
-        outline_col = [18.0, 22.0, 32.0] if (is_night or preset_key == "sunset") else [26.0, 32.0, 40.0]
-
-        for car_seq, (pe_k, pn_k, pz_k, col_idx, facing) in enumerate(scene.parked_cars):
-            # Strict 5-point clip against crop_box_lv95 (1.0m inset) & active_mask
-            corners_ok = True
-            for d_l, d_w in ((0.0, 0.0), (-2.05, -0.90), (-2.05, 0.90), (2.05, -0.90), (2.05, 0.90)):
-                ce_t = pe_k + d_l * fe_dir + d_w * se_dir
-                cn_t = pn_k + d_l * fn_dir + d_w * sn_dir
-                if crop_box_lv95 is not None and not (
-                    crop_box_lv95[0] + 1.0 <= ce_t <= crop_box_lv95[2] - 1.0
-                    and crop_box_lv95[1] + 1.0 <= cn_t <= crop_box_lv95[3] - 1.0
-                ):
-                    corners_ok = False
-                    break
-                rc_t = int(np.clip(round((N_MAX - cn_t) * 2.0), 0, GRID_H - 1))
-                cc_t = int(np.clip(round((ce_t - E_MIN) * 2.0), 0, GRID_W - 1))
-                if not amask[rc_t, cc_t]:
-                    corners_ok = False
-                    break
-            if not corners_ok:
-                continue
-            px_k, py_k, _ = camera.project(np.array([pe_k]), np.array([pn_k]), np.array([pz_k]))
-            if px_k[0] + shift_x < -28 or px_k[0] + shift_x > W + 28 or py_k[0] + shift_y < -28 or py_k[0] + shift_y > H + 28:
-                continue
-
-            # Local car basis: +u = front (facing), +v = right side
-            fu_e, fu_n = facing * fe_dir, facing * fn_dir
-            rv_e, rv_n = facing * se_dir, facing * sn_dir
-
-            def _cpt(u_l: float, v_l: float, z_l: float) -> tuple[float, float, float]:
-                return (pe_k + u_l * fu_e + v_l * rv_e, pn_k + u_l * fu_n + v_l * rv_n, pz_k + z_l)
-
-            top_c, side_c, shade_c = car_pal[col_idx % len(car_pal)]
-            roof_hi = [min(246.0, c * 1.06) for c in top_c]
-            glass_front = [36.0, 54.0, 74.0]
-            glass_side = [32.0, 48.0, 66.0]
-            glass_hi = [78.0, 110.0, 140.0]
-            wheel_c = [24.0, 28.0, 34.0]
-            head_c = [254.0, 242.0, 186.0] if is_night else [246.0, 242.0, 214.0]
-            tail_c = [224.0, 44.0, 48.0] if is_night else [196.0, 40.0, 44.0]
-            oid_c = 235000 + car_seq
-
-            # 1. Soft dark-cool ground contact shadow beneath car
-            _fill_3d_poly_car(
-                [
-                    (pe_k - 2.10 * fu_e - 0.96 * rv_e + 0.20, pn_k - 2.10 * fu_n - 0.96 * rv_n + 0.12, pz_k + 0.03),
-                    (pe_k + 2.10 * fu_e - 0.96 * rv_e + 0.20, pn_k + 2.10 * fu_n - 0.96 * rv_n + 0.12, pz_k + 0.03),
-                    (pe_k + 2.10 * fu_e + 0.96 * rv_e + 0.20, pn_k + 2.10 * fu_n + 0.96 * rv_n + 0.12, pz_k + 0.03),
-                    (pe_k - 2.10 * fu_e + 0.96 * rv_e + 0.20, pn_k - 2.10 * fu_n + 0.96 * rv_n + 0.12, pz_k + 0.03),
-                ],
-                [0.0, 0.0, 0.0], oid_c, is_shadow=True,
-            )
-
-            hl, hw = 1.92, 0.80
-            z0_b, z1_b = 0.16, 0.78
-            # Track car screen bbox for crisp 1px dark-ink silhouette outline
-            bx0, by0, bx1, by1 = W, H, -1, -1
-            car_d_max = -1e9
-
-            def _add_face(pts, col, nrm, zb=0.0):
-                nonlocal bx0, by0, bx1, by1, car_d_max
-                res = _fill_3d_poly_car(pts, col, oid_c, norm=nrm, z_bias=zb)
-                if res is not None:
-                    rx0, ry0, rx1, ry1, rd_m = res
-                    if rx0 < bx0: bx0 = rx0
-                    if ry0 < by0: by0 = ry0
-                    if rx1 > bx1: bx1 = rx1
-                    if ry1 > by1: by1 = ry1
-                    if rd_m > car_d_max: car_d_max = rd_m
-
-            # 2. Lower body 3D box (4 vertical faces + hood/trunk top deck)
-            # Left & right body sides
-            _add_face([_cpt(-hl, -hw, z0_b), _cpt(hl, -hw, z0_b), _cpt(hl, -hw, z1_b), _cpt(-hl, -hw, z1_b)], side_c, (-rv_e, -rv_n, 0.15))
-            _add_face([_cpt(-hl, hw, z0_b), _cpt(hl, hw, z0_b), _cpt(hl, hw, z1_b), _cpt(-hl, hw, z1_b)], shade_c, (rv_e, rv_n, 0.15))
-            # Front & rear body ends
-            _add_face([_cpt(hl, -hw, z0_b), _cpt(hl, hw, z0_b), _cpt(hl, hw, z1_b), _cpt(hl, -hw, z1_b)], side_c, (fu_e, fu_n, 0.15))
-            _add_face([_cpt(-hl, -hw, z0_b), _cpt(-hl, hw, z0_b), _cpt(-hl, hw, z1_b), _cpt(-hl, -hw, z1_b)], shade_c, (-fu_e, -fu_n, 0.15))
-            # Hood & trunk top deck
-            _add_face([_cpt(-hl, -hw, z1_b), _cpt(hl, -hw, z1_b), _cpt(hl, hw, z1_b), _cpt(-hl, hw, z1_b)], top_c, (0.0, 0.0, 1.0))
-
-            # 3. Dark wheels/wheel-arches on both sides
-            for w_sign in (-1.0, 1.0):
-                vy_w = w_sign * (hw + 0.03)
-                for wu in (-1.16, 1.16):
-                    _add_face(
-                        [_cpt(wu - 0.34, vy_w, 0.05), _cpt(wu + 0.34, vy_w, 0.05), _cpt(wu + 0.30, vy_w, 0.42), _cpt(wu - 0.30, vy_w, 0.42)],
-                        wheel_c, (w_sign * rv_e, w_sign * rv_n, 0.0), zb=-0.04,
-                    )
-
-            # 4. Crisp headlights (front) & taillights (rear)
-            for l_sign in (-1.0, 1.0):
-                v_in, v_out = l_sign * 0.40, l_sign * 0.72
-                _add_face(
-                    [_cpt(hl + 0.03, v_in, 0.46), _cpt(hl + 0.03, v_out, 0.46), _cpt(hl + 0.03, v_out, 0.68), _cpt(hl + 0.03, v_in, 0.68)],
-                    head_c, (fu_e, fu_n, 0.1), zb=-0.05,
-                )
-                _add_face(
-                    [_cpt(-hl - 0.03, v_in, 0.46), _cpt(-hl - 0.03, v_out, 0.46), _cpt(-hl - 0.03, v_out, 0.68), _cpt(-hl - 0.03, v_in, 0.68)],
-                    tail_c, (-fu_e, -fu_n, 0.1), zb=-0.05,
-                )
-
-            # 5. Upper cabin / greenhouse (tapered windshield, rear glass, side windows, bright roof)
-            u_cb0, u_cb1 = -1.18, 0.88
-            u_ct0, u_ct1 = -0.90, 0.50
-            hw_cb, hw_ct = 0.70, 0.62
-            z_ct = 1.34
-            # Front sloped windshield + sky-reflection highlight strip
-            _add_face([_cpt(u_cb1, -hw_cb, z1_b), _cpt(u_cb1, hw_cb, z1_b), _cpt(u_ct1, hw_ct, z_ct), _cpt(u_ct1, -hw_ct, z_ct)], glass_front, (fu_e * 0.6, fu_n * 0.6, 0.8))
-            _add_face([_cpt(u_cb1 + 0.01, -hw_cb * 0.78, z1_b + 0.08), _cpt(u_cb1 + 0.01, -hw_cb * 0.10, z1_b + 0.08), _cpt(u_ct1 + 0.01, -hw_ct * 0.10, z_ct - 0.06), _cpt(u_ct1 + 0.01, -hw_ct * 0.78, z_ct - 0.06)], glass_hi, (fu_e * 0.6, fu_n * 0.6, 0.8), zb=-0.03)
-            # Rear sloped window
-            _add_face([_cpt(u_cb0, -hw_cb, z1_b), _cpt(u_cb0, hw_cb, z1_b), _cpt(u_ct0, hw_ct, z_ct), _cpt(u_ct0, -hw_ct, z_ct)], glass_side, (-fu_e * 0.6, -fu_n * 0.6, 0.8))
-            # Left & right side windows
-            _add_face([_cpt(u_cb0, -hw_cb, z1_b), _cpt(u_cb1, -hw_cb, z1_b), _cpt(u_ct1, -hw_ct, z_ct), _cpt(u_ct0, -hw_ct, z_ct)], glass_side, (-rv_e * 0.85, -rv_n * 0.85, 0.5))
-            _add_face([_cpt(u_cb0, hw_cb, z1_b), _cpt(u_cb1, hw_cb, z1_b), _cpt(u_ct1, hw_ct, z_ct), _cpt(u_ct0, hw_ct, z_ct)], glass_side, (rv_e * 0.85, rv_n * 0.85, 0.5))
-            # Cabin roof top
-            _add_face([_cpt(u_ct0, -hw_ct, z_ct), _cpt(u_ct1, -hw_ct, z_ct), _cpt(u_ct1, hw_ct, z_ct), _cpt(u_ct0, hw_ct, z_ct)], roof_hi, (0.0, 0.0, 1.0))
-
-            # 6. Crisp 1px dark-ink silhouette outline around the solid car (tinyrj.com style!)
-            if bx0 <= bx1 and by0 <= by1:
-                ox0 = max(0, bx0 - 1)
-                oy0 = max(0, by0 - 1)
-                ox1 = min(W, bx1 + 2)
-                oy1 = min(H, by1 + 2)
-                sub_obj = obj_buf[oy0:oy1, ox0:ox1]
-                car_m = sub_obj == oid_c
-                if car_m.any():
-                    ring = ndimage.binary_dilation(car_m) & (~car_m)
-                    # Only ink pixels that are ground/behind this car (never overwrite trees/buildings in front!)
-                    sub_z = zbuf[oy0:oy1, ox0:ox1]
-                    ring_ok = ring & (sub_obj == 0) & (sub_z >= (car_d_max - 1.5))
-                    if ring_ok.any():
-                        rgb_buf[oy0:oy1, ox0:ox1][ring_ok] = outline_col
+    # 6b. The graves around the church
+    for g_i, (ge_g, gn_g, ga_g, gs_g) in enumerate(scene.graves):
+        if pen.seen(ge_g, gn_g, 525.0, 8.0):
+            pen.grave(ge_g, gn_g, _sample_dem(ge_g, gn_g), ga_g, gs_g, 236100 + g_i)
 
     # 7. F7: Deterministic 3D Sidewalk/Viaduct/Platform/Promenade Streetlamps (1px slender poles + lantern bulbs!)
     if len(scene.lamp_e) > 0:
@@ -4885,29 +4649,14 @@ def _render_3d_sports_details(
             if not amask[rc_l, cc_l]:
                 continue
             h_pole = 4.8 if lk_s in (0, 1) else (4.2 if lk_s == 2 else 3.6)
-            _draw_3d_seg(le_s, ln_s, lz_s, le_s, ln_s, lz_s + h_pole, [84.0, 90.0, 98.0], mat_c=M_BRIDGE, oid=238000 + li_s, thick=False)
-            px_h, py_h, pd_h = camera.project(np.array([le_s]), np.array([ln_s]), np.array([lz_s + h_pole]))
-            hx = int(round(float(px_h[0] + shift_x)))
-            hy = int(round(float(py_h[0] + shift_y)))
-            hd = float(pd_h[0]) - 0.12
-            if preset_key == "night":
-                head_offs = ((0, 0), (1, 0), (0, -1), (1, -1))
-                h_col, h_mat = [255.0, 232.0, 148.0], M_WINDOW_LIT
-            elif preset_key == "sunset":
-                head_offs = ((0, 0), (1, 0))
-                h_col, h_mat = [252.0, 208.0, 118.0], M_WINDOW_LIT
-            else:
-                head_offs = ((0, 0), (1, 0))
-                h_col, h_mat = [186.0, 192.0, 198.0], M_BRIDGE
-            for ox_h, oy_h in head_offs:
-                tx_h, ty_h = hx + ox_h, hy + oy_h
-                if 0 <= tx_h < W and 0 <= ty_h < H and hd < zbuf[ty_h, tx_h]:
-                    zbuf[ty_h, tx_h] = hd
-                    rgb_buf[ty_h, tx_h] = h_col
-                    mat_buf[ty_h, tx_h] = h_mat
-                    obj_buf[ty_h, tx_h] = 238000 + li_s
-                    norm_buf[ty_h, tx_h] = [0.0, 0.0, 1.0]
-                    shadow_buf[ty_h, tx_h] = False
+            if not pen.seen(le_s, ln_s, lz_s + 2.0, 6.0):
+                continue
+            z_h = lz_s + h_pole
+            glows = preset_key in ("night", "sunset")
+            pen.bar((le_s, ln_s, lz_s), (le_s, ln_s, lz_s + 0.5), 0.17, (74, 80, 88), 238000 + li_s)
+            pen.bar((le_s, ln_s, lz_s + 0.4), (le_s, ln_s, z_h), 0.10, (84, 90, 98), 238000 + li_s)
+            pen.box((le_s, ln_s), (0.2079, 0.9781), 0.24, 0.20, z_h - 0.16, z_h, [255.0, 232.0, 148.0] if glows else [226.0, 228.0, 224.0], 238000 + li_s, mat=M_WINDOW_LIT if glows else None)
+            pen.box((le_s, ln_s), (0.2079, 0.9781), 0.30, 0.25, z_h, z_h + 0.09, (84, 90, 98), 238000 + li_s)
 
     # 8. F14c: Reformierte Kirche Cemetery Jura-Stone Perimeter Wall (strictly clipped, skipping road/footpath gates!)
     for j in range(len(CEMETERY_POLY_LV95) - 1):
@@ -4989,18 +4738,9 @@ def _render_3d_sports_details(
         (2683882.0, 1242396.0), (2683892.0, 1242376.0), (2683904.0, 1242352.0),
         (2683914.0, 1242332.0), (2683922.0, 1242306.0),
     )
-    b_ux, b_uy = math.cos(math.radians(-65.0)), math.sin(math.radians(-65.0))
     for bi_b, (be_b, bn_b) in enumerate(prom_benches):
-        if not _prop_ok(be_b, bn_b, inset=2.0):
-            continue
-        bz_b = _sample_dem(be_b, bn_b)
-        oid_b = 237200 + bi_b
-        e0_b, n0_b = be_b - 0.95 * b_ux, bn_b - 0.95 * b_uy
-        e1_b, n1_b = be_b + 0.95 * b_ux, bn_b + 0.95 * b_uy
-        _draw_3d_seg(e0_b, n0_b, bz_b, e0_b, n0_b, bz_b + 0.48, [44.0, 48.0, 54.0], oid=oid_b)
-        _draw_3d_seg(e1_b, n1_b, bz_b, e1_b, n1_b, bz_b + 0.48, [44.0, 48.0, 54.0], oid=oid_b)
-        _draw_3d_seg(e0_b, n0_b, bz_b + 0.48, e1_b, n1_b, bz_b + 0.48, [168.0, 118.0, 72.0], oid=oid_b, thick=True)
-        _draw_3d_seg(e0_b - 0.25 * b_uy, n0_b + 0.25 * b_ux, bz_b + 0.88, e1_b - 0.25 * b_uy, n1_b + 0.25 * b_ux, bz_b + 0.88, [150.0, 102.0, 62.0], oid=oid_b)
+        if _prop_ok(be_b, bn_b, inset=2.0) and pen.seen(be_b, bn_b, 407.0, 3.0):
+            pen.bench(be_b, bn_b, _sample_dem(be_b, bn_b), scene.towards_lake(be_b, bn_b), 237200 + bi_b)
 
     # 9c. Upper Meadow Swiss Wooden Pasture Fences & Golden Round Hay Bales (02_kirche, 06_sanatorium, 10_stockengut)
     pasture_fences = (
@@ -5023,7 +4763,7 @@ def _render_3d_sports_details(
             if not (_prop_ok(pe0, pn0, inset=2.0) and _prop_ok(pe1, pn1, inset=2.0)):
                 continue
             z0_p, z1_p = _sample_dem(pe0, pn0), _sample_dem(pe1, pn1)
-            _draw_3d_seg(pe0, pn0, z0_p, pe0, pn0, z0_p + 1.15, [112.0, 86.0, 62.0], oid=oid_f)
+            _draw_3d_seg(pe0, pn0, z0_p, pe0, pn0, z0_p + 1.15, [112.0, 86.0, 62.0], oid=oid_f, thick=True)
             _draw_3d_seg(pe0, pn0, z0_p + 0.55, pe1, pn1, z1_p + 0.55, [132.0, 104.0, 76.0], oid=oid_f)
             _draw_3d_seg(pe0, pn0, z0_p + 1.05, pe1, pn1, z1_p + 1.05, [138.0, 110.0, 80.0], oid=oid_f)
 
@@ -5037,34 +4777,8 @@ def _render_3d_sports_details(
             continue
         hz_b = _sample_dem(he_b, hn_b)
         oid_h = 237600 + hi_b
-        # Solid 3D cylindrical round hay bale (shadow disc + 12-gon cylindrical wall + sunlit straw top!)
-        ang_h = np.linspace(0.0, 2.0 * math.pi, 12, endpoint=False)
-        cos_h, sin_h = np.cos(ang_h), np.sin(ang_h)
-        sh_pts = [(he_b + 0.82 * float(cos_h[k]), hn_b + 0.82 * float(sin_h[k]), hz_b + 0.03) for k in range(12)]
-        _fill_3d_poly(
-            camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-            sh_pts, [42.0, 62.0, 34.0], oid_h, mat_id=M_BRIDGE, is_shadow=True, shadow_mul=0.72,
-        )
-        for k in range(12):
-            k2 = (k + 1) % 12
-            c0, s0 = float(cos_h[k]), float(sin_h[k])
-            c1, s1 = float(cos_h[k2]), float(sin_h[k2])
-            nx_h, ny_h = 0.5 * (c0 + c1), 0.5 * (s0 + s1)
-            side_pts = [
-                (he_b + 0.70 * c0, hn_b + 0.70 * s0, hz_b + 0.05),
-                (he_b + 0.70 * c1, hn_b + 0.70 * s1, hz_b + 0.05),
-                (he_b + 0.68 * c1, hn_b + 0.68 * s1, hz_b + 1.22),
-                (he_b + 0.68 * c0, hn_b + 0.68 * s0, hz_b + 1.22),
-            ]
-            _fill_3d_poly(
-                camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                side_pts, [196.0, 162.0, 86.0], oid_h, mat_id=M_BRIDGE, norm=(nx_h, ny_h, 0.18),
-            )
-        top_pts = [(he_b + 0.68 * float(cos_h[k]), hn_b + 0.68 * float(sin_h[k]), hz_b + 1.24) for k in range(12)]
-        _fill_3d_poly(
-            camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-            top_pts, [228.0, 198.0, 118.0], oid_h, mat_id=M_BRIDGE, norm=(0.0, 0.0, 1.0),
-        )
+        if pen.seen(he_b, hn_b, hz_b, 3.0):
+            pen.bale(he_b, hn_b, hz_b, 0.7 + 0.9 * hi_b, oid_h)
 
     # 9d. v9.0 Museum-Grade Village, Civic & Estate 3D Props (all strictly _prop_ok(..., inset=2.0)!)
     # 1. Lindt Forecourt: granite bollards (oid=244910), boxwood planters (237700..237703), golden entrance totem (244911)
@@ -5089,14 +4803,15 @@ def _render_3d_sports_details(
     for bni_l, (bne_l, bnn_l) in enumerate(((2684134.5, 1241404.0), (2684137.0, 1241419.5), (2684129.0, 1241428.0))):
         if _prop_ok(bne_l, bnn_l, inset=2.0, allow_sidewalk=True):
             zbn_l = _sample_dem(bne_l, bnn_l)
-            _draw_3d_seg(bne_l - 0.9, bnn_l - 0.3, zbn_l + 0.45, bne_l + 0.9, bnn_l + 0.3, zbn_l + 0.45, [204.0, 198.0, 186.0], oid=237705 + bni_l, thick=True)
+            if pen.seen(bne_l, bnn_l, zbn_l, 3.0):
+                pen.box((bne_l, bnn_l), (0.95, 0.31), 0.95, 0.24, zbn_l, zbn_l + 0.45, (196, 190, 178), 237705 + bni_l)
     if not is_night:
         for upe_l, upn_l in ((2684124.5, 1241427.0), (2684127.5, 1241430.5)):
             if _prop_ok(upe_l, upn_l, inset=2.0, allow_sidewalk=True):
                 zup_l = _sample_dem(upe_l, upn_l)
-                _draw_3d_seg(upe_l, upn_l, zup_l, upe_l, upn_l, zup_l + 2.15, [82.0, 80.0, 76.0], oid=244912)
-                _draw_3d_seg(upe_l - 1.0, upn_l, zup_l + 2.15, upe_l + 1.0, upn_l, zup_l + 2.15, [236.0, 230.0, 216.0], oid=237708, thick=True)
-                _draw_3d_seg(upe_l, upn_l - 1.0, zup_l + 2.15, upe_l, upn_l + 1.0, zup_l + 2.15, [236.0, 230.0, 216.0], oid=237708, thick=True)
+                if pen.seen(upe_l, upn_l, zup_l, 4.0):
+                    pen.table(upe_l + 0.4, upn_l - 0.3, zup_l, (206, 204, 196), 237708)
+                    pen.parasol(upe_l, upn_l, zup_l, 1.4, (238, 232, 218), (226, 218, 202), 237708, h=2.2)
 
     # 2. Reformierte Kirche & Cemetery: stone gate pillars, cypress spires, 3D Dorfbrunnen, Thomas Mann/C.F. Meyer memorial
     for gi_c, (ge_c, gn_c) in enumerate(((2683438.0, 1241305.0), (2683442.0, 1241306.0), (2683463.0, 1241276.0), (2683464.0, 1241272.0))):
@@ -5104,11 +4819,6 @@ def _render_3d_sports_details(
             zg_c = _sample_dem(ge_c, gn_c)
             _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, ge_c, gn_c, zg_c, zg_c + 1.65, 0.35, (186.0, 178.0, 164.0), 237720 + gi_c, M_BRIDGE)
             _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, ge_c, gn_c, zg_c + 1.65, zg_c + 1.88, 0.40, (214.0, 208.0, 196.0), 237720 + gi_c, M_BRIDGE)
-    for cy_i, (cy_e, cy_n) in enumerate(((2683424.0, 1241256.0), (2683436.0, 1241242.0), (2683420.0, 1241205.0), (2683442.0, 1241195.0), (2683418.0, 1241152.0), (2683445.0, 1241145.0))):
-        if _prop_ok(cy_e, cy_n, inset=2.0):
-            zcy = _sample_dem(cy_e, cy_n)
-            _draw_3d_seg(cy_e, cy_n, zcy, cy_e, cy_n, zcy + 3.2, [34.0, 68.0, 42.0], oid=237724 + cy_i, thick=True)
-            _draw_3d_seg(cy_e, cy_n, zcy + 2.8, cy_e, cy_n, zcy + 4.8, [46.0, 86.0, 52.0], oid=237724 + cy_i)
     if _prop_ok(2683436.0, 1241298.0, inset=2.0, allow_sidewalk=True):
         zdb = _sample_dem(2683436.0, 1241298.0)
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2683436.0, 1241298.0, zdb, zdb + 0.85, 0.95, (178.0, 172.0, 162.0), 237730, M_BRIDGE)
@@ -5128,9 +4838,6 @@ def _render_3d_sports_details(
         _draw_3d_seg(2683427.1, 1241235.0, ztm + 0.22, 2683428.9, 1241235.0, ztm + 0.22, [44.0, 88.0, 48.0], oid=237732, thick=True)
 
     # 3. Navillepark terraced stone wall & fountain + Sanatorium Park balustrade, pergola & benches
-    if _prop_ok(2684252.0, 1241432.0, inset=2.0) and _prop_ok(2684260.0, 1241456.0, inset=2.0):
-        znv = 0.5 * (_sample_dem(2684252.0, 1241432.0) + _sample_dem(2684260.0, 1241456.0))
-        _draw_3d_panel(2684252.0, 1241432.0, 2684260.0, 1241456.0, znv, znv + 1.2, np.array([174.0, 168.0, 156.0], dtype=np.float32), np.array([212.0, 206.0, 194.0], dtype=np.float32), oid=237740)
     if _prop_ok(2684242.0, 1241428.0, inset=2.0):
         znf = _sample_dem(2684242.0, 1241428.0)
         _draw_3d_box_column(camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf, 2684242.0, 1241428.0, znf, znf + 0.72, 0.85, (186.0, 180.0, 168.0), 237741, M_BRIDGE)
@@ -5147,7 +4854,8 @@ def _render_3d_sports_details(
     for sb_i, (sbe, sbn) in enumerate(((2683518.0, 1242458.0), (2683490.0, 1242432.0), (2683505.0, 1242402.0), (2683476.0, 1242462.0))):
         if _prop_ok(sbe, sbn, inset=2.0):
             zsb = _sample_dem(sbe, sbn)
-            _draw_3d_seg(sbe - 0.85, sbn - 0.35, zsb + 0.48, sbe + 0.85, sbn + 0.35, zsb + 0.48, [46.0, 96.0, 62.0], oid=237748 + sb_i, thick=True)
+            if pen.seen(sbe, sbn, zsb, 3.0):
+                pen.bench(sbe, sbn, zsb, scene.towards_lake(sbe, sbn), 237748 + sb_i)
     # M3.5 Sanatorium Portier-Loge entrance gate pillars + signboard (oid=244957 excluded) & historic Sodbrunnen wellhead
     for ple_s, pln_s in ((2683556.5, 1242456.0), (2683559.5, 1242460.0)):
         if _prop_ok(ple_s, pln_s, inset=2.0, allow_sidewalk=True):
@@ -5310,6 +5018,8 @@ def _render_3d_sports_details(
                     ble, bln, zbl + 0.66, zbl + 0.78, 0.11, (226.0, 230.0, 236.0), oid_bl, M_BRIDGE,
                 )
 
+    scene.prop_shadows = pen.casters
+
 
 def _render_3d_harbor_and_boats(
     scene: SceneData,
@@ -5339,44 +5049,17 @@ def _render_3d_harbor_and_boats(
     mpp = camera.mpp
     step_l = max(0.06, mpp * 0.65)
 
+    from .solids import Solids
+
+    def _on_model(e, n):
+        r_m, c_m = int((N_MAX - n) * 2), int((e - E_MIN) * 2)
+        return 0 <= r_m < GRID_H and 0 <= c_m < GRID_W and bool(amask[r_m, c_m])
+
+    pen = Solids(camera, (shift_x, shift_y), (zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf), M_HARBOR_OBJ, _on_model, is_night)
+
     def _draw_harbor_seg(e0, n0, z0, e1, n1, z1, col, mat_c=M_HARBOR_OBJ, oid=255100, thick=False):
-        dist = math.sqrt((e1 - e0) ** 2 + (n1 - n0) ** 2 + (z1 - z0) ** 2)
-        ns = max(2, int(math.ceil(dist / step_l)) + 1)
-        t = np.linspace(0.0, 1.0, ns, dtype=np.float64)
-        es = e0 + (e1 - e0) * t
-        ns_a = n0 + (n1 - n0) * t
-        zs = z0 + (z1 - z0) * t
-        cc = np.floor((es - E_MIN) / GRID_RES).astype(np.int32)
-        rr = np.floor((N_MAX - ns_a) / GRID_RES).astype(np.int32)
-        ok = (cc >= 0) & (cc < GRID_W) & (rr >= 0) & (rr < GRID_H)
-        if crop_box_lv95 is not None:
-            ok &= (es >= crop_box_lv95[0] + 1.0) & (es <= crop_box_lv95[2] - 1.0) & (ns_a >= crop_box_lv95[1] + 1.0) & (ns_a <= crop_box_lv95[3] - 1.0)
-        if not ok.any():
-            return
-        in_am = np.zeros(ns, dtype=np.bool_)
-        in_am[ok] = amask[rr[ok], cc[ok]]
-        if not in_am.any():
-            return
-        px, py, pd = camera.project(es[in_am], ns_a[in_am], zs[in_am])
-        ix = np.round(px + shift_x).astype(np.int32)
-        iy = np.round(py + shift_y).astype(np.int32)
-        vm = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
-        if not vm.any():
-            return
-        ix, iy, pd = ix[vm], iy[vm], pd[vm]
-        offs = ((0, 0), (1, 0)) if thick else ((0, 0),)
-        for ox, oy in offs:
-            tx = np.clip(ix + ox, 0, W - 1)
-            ty = np.clip(iy + oy, 0, H - 1)
-            win = pd < zbuf[ty, tx]
-            if win.any():
-                wy, wx = ty[win], tx[win]
-                zbuf[wy, wx] = pd[win]
-                rgb_buf[wy, wx] = col
-                mat_buf[wy, wx] = mat_c
-                obj_buf[wy, wx] = oid
-                norm_buf[wy, wx] = [0.25, -0.25, 0.93]
-                shadow_buf[wy, wx] = False
+        if pen.seen(0.5 * (e0 + e1), 0.5 * (n0 + n1), 0.5 * (z0 + z1), 6.0 + 0.5 * math.hypot(e1 - e0, n1 - n0)):
+            pen.bar((e0, n0, z0), (e1, n1, z1), 0.17 if thick else 0.09, col, oid, mat=mat_c)
 
     # -------------------------------------------------------------------------
     # Part A: 3D Timber Pier Pilings & Handcrafted Solid Pier Decks
@@ -5642,7 +5325,7 @@ def _render_3d_harbor_and_boats(
             cc_bz = int(np.clip((bze - E_MIN) / GRID_RES, 0, GRID_W - 1))
             if (not scene.lake_mask[rr_bz, cc_bz]) and (not scene.bldg_roof_mask[rr_bz, cc_bz]):
                 zbz = float(scene.dem[rr_bz, cc_bz])
-                _draw_harbor_seg(bze - 0.85, bzn - 0.3, zbz + 0.48, bze + 0.85, bzn + 0.3, zbz + 0.48, [144.0, 106.0, 68.0], oid=255426, thick=True)
+                pen.bench(bze, bzn, zbz, scene.towards_lake(bze, bzn), 255426)
     for ml_i, (mle, mln) in enumerate(((2684448.0, 1241152.0), (2684473.0, 1241173.0))):
         if _in_box_am(mle, mln, ins=2.0):
             rr_ml = int(np.clip((N_MAX - mln) / GRID_RES, 0, GRID_H - 1))
@@ -5652,33 +5335,15 @@ def _render_3d_harbor_and_boats(
                 _draw_harbor_seg(mle, mln, zml, mle, mln, zml + 1.15, [54.0, 58.0, 64.0], oid=244930 + ml_i)
                 _draw_harbor_seg(mle, mln, zml + 1.15, mle, mln, zml + 1.38, [255.0, 224.0, 142.0] if is_night else [232.0, 234.0, 228.0], mat_c=M_WINDOW_LIT if is_night else M_HARBOR_OBJ, oid=244930 + ml_i, thick=True)
 
-    # v11 Morfanlage boathouse slipway, weathered stone quay coping, 5 OSM benches & relocated bathing ladders
-    if _in_box_am(2683877.0, 1242414.0, ins=2.0):
-        _draw_harbor_seg(2683872.0, 1242411.4, 406.5, 2683882.0, 1242415.4, LAKE_SURFACE_Z - 0.1, [120.0, 90.0, 60.0], oid=255440, thick=True)
-        _draw_harbor_seg(2683872.0, 1242412.6, 406.5, 2683882.0, 1242416.6, LAKE_SURFACE_Z - 0.1, [120.0, 90.0, 60.0], oid=255440, thick=True)
-    if _in_box_am(2683892.0, 1242396.0, ins=2.0) and _in_box_am(2683912.0, 1242336.0, ins=2.0):
-        _draw_harbor_seg(2683892.0, 1242396.0, 407.25, 2683912.0, 1242336.0, 407.25, [158.0, 154.0, 144.0], oid=255444, thick=True)
-        _draw_harbor_seg(2683892.0, 1242396.0, 406.85, 2683912.0, 1242336.0, 406.85, [124.0, 120.0, 112.0], oid=255444)
-    for mfe, mfn in (
-        (2683893.8, 1242388.1),  # NE shore
-        (2683898.7, 1242366.5),  # E shore
-        (2683905.0, 1242350.4),  # SE shore
-        (2683888.8, 1242396.7),  # N loop
-        (2683876.4, 1242380.4),  # NW loop
-    ):
-        if _in_box_am(mfe, mfn, ins=2.0):
-            rr_mf = int(np.clip((N_MAX - mfn) / GRID_RES, 0, GRID_H - 1))
-            cc_mf = int(np.clip((mfe - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            if (not scene.lake_mask[rr_mf, cc_mf]) and (not scene.bldg_roof_mask[rr_mf, cc_mf]):
-                zmf = float(scene.dem[rr_mf, cc_mf])
-                _draw_harbor_seg(mfe - 0.8, mfn - 0.35, zmf + 0.48, mfe + 0.8, mfn + 0.35, zmf + 0.48, [138.0, 104.0, 72.0], oid=255445, thick=True)
-                _draw_harbor_seg(mfe - 0.8, mfn - 0.35, zmf + 0.82, mfe + 0.8, mfn + 0.35, zmf + 0.82, [92.0, 74.0, 56.0], oid=255445)
-    for bs_i, (bse, bsn) in enumerate(((2683904.5, 1242362.0), (2683899.5, 1242384.0))):
-        if _in_box_am(bse, bsn, ins=2.0):
-            for dn_b in (-0.32, 0.32):
-                _draw_harbor_seg(bse, bsn + dn_b, LAKE_SURFACE_Z - 0.1, bse, bsn + dn_b, 407.6, [184.0, 190.0, 196.0], oid=255441 + bs_i)
-            _draw_harbor_seg(bse, bsn - 0.32, 406.8, bse, bsn + 0.32, 406.8, [142.0, 108.0, 76.0], oid=255441 + bs_i, thick=True)
-            _draw_harbor_seg(bse, bsn - 0.32, 407.2, bse, bsn + 0.32, 407.2, [142.0, 108.0, 76.0], oid=255441 + bs_i, thick=True)
+    # Water gates of the boathouses of Mönchhof
+    for b_bh, (e_bh, n_bh, hl_bh, hw_bh, u_bh, _z0, z1_bh, _z2) in BOATHOUSES.items():
+        if not pen.seen(e_bh, n_bh, 408.0, 10.0):
+            continue
+        pen.on(e_bh, n_bh, 0.0, math.atan2(u_bh[1], u_bh[0]))
+        w_g = hw_bh - 0.62
+        for w_q, z_q, c_q in ((w_g + 0.16, z1_bh - 0.18, (198, 190, 174)), (w_g, z1_bh - 0.36, (34, 40, 48))):
+            pen.loc([(hl_bh + 0.03, -w_q, LAKE_SURFACE_Z - 0.2), (hl_bh + 0.03, w_q, LAKE_SURFACE_Z - 0.2), (hl_bh + 0.03, w_q, z_q), (hl_bh + 0.03, -w_q, z_q)],
+                    c_q, (1, 0, 0), b_bh + 1, mat=M_WALL, bias=0.04 if w_q == w_g else 0.02, cast=False)
 
     # -------------------------------------------------------------------------
     # Part B (v13 M1B): Point-splatted baked moored boats removed cleanly —
@@ -5717,26 +5382,9 @@ def _render_3d_harbor_and_boats(
                     continue
                 uz = float(scene.dem[rr_u, cc_u])
                 oid_u = 256000 + ui_s
-                # Striped beach towel laid flat beside umbrella
-                _draw_harbor_seg(ue_s + 0.9, un_s - 0.6, uz + 0.08, ue_s + 2.2, un_s - 0.2, uz + 0.08, umb_cols[(uc_i + 1) % 4], oid=oid_u, thick=True)
-                _draw_harbor_seg(ue_s + 1.3, un_s - 0.5, uz + 0.10, ue_s + 1.8, un_s - 0.3, uz + 0.10, [242.0, 242.0, 236.0], oid=oid_u)
-                # Umbrella pole + 2-3px colorful dome canopy
-                _draw_harbor_seg(ue_s, un_s, uz, ue_s, un_s, uz + 1.8, [72.0, 76.0, 82.0], oid=oid_u)
-                px_u, py_u, pd_u = camera.project(np.array([ue_s]), np.array([un_s]), np.array([uz + 1.85]))
-                ux_p, uy_p = int(round(float(px_u[0] + shift_x))), int(round(float(py_u[0] + shift_y)))
-                du = float(pd_u[0]) - 0.10
-                for dy_u in (-1, 0, 1):
-                    for dx_u in (-2, -1, 0, 1, 2):
-                        if abs(dx_u) + abs(dy_u) * 2 > 2:
-                            continue
-                        tx_u, ty_u = ux_p + dx_u, uy_p + dy_u
-                        if 0 <= tx_u < W and 0 <= ty_u < H and du < zbuf[ty_u, tx_u]:
-                            zbuf[ty_u, tx_u] = du
-                            rgb_buf[ty_u, tx_u] = [244.0, 242.0, 236.0] if ((dx_u + dy_u) & 1) else umb_cols[uc_i]
-                            mat_buf[ty_u, tx_u] = M_HARBOR_OBJ
-                            obj_buf[ty_u, tx_u] = oid_u
-                            norm_buf[ty_u, tx_u] = [0.15, -0.15, 0.97]
-                            shadow_buf[ty_u, tx_u] = False
+                if pen.seen(ue_s, un_s, uz, 4.0):
+                    pen.towel(ue_s + 1.7, un_s - 0.4, uz, 0.3 + 0.35 * ui_s, umb_cols[(uc_i + 1) % 4], oid_u)
+                    pen.parasol(ue_s, un_s, uz, 1.25, umb_cols[uc_i], [244.0, 242.0, 236.0], oid_u)
 
             # v9.0 Seebad wooden sun-loungers & outdoor shower/lifeguard post
             for lg_i, (lge, lgn) in enumerate(((2684304.0, 1241484.0), (2684308.0, 1241481.0), (2684312.0, 1241489.0), (2684306.0, 1241493.0), (2684314.0, 1241480.0))):
@@ -5747,8 +5395,7 @@ def _render_3d_harbor_and_boats(
                 if scene.lake_mask[rr_lg, cc_lg] or scene.bldg_roof_mask[rr_lg, cc_lg]:
                     continue
                 zlg = float(scene.dem[rr_lg, cc_lg])
-                _draw_harbor_seg(lge - 0.85, lgn - 0.25, zlg + 0.30, lge + 0.85, lgn + 0.25, zlg + 0.30, [176.0, 132.0, 82.0], oid=255312 + lg_i, thick=True)
-                _draw_harbor_seg(lge - 0.85, lgn - 0.25, zlg + 0.45, lge - 0.45, lgn - 0.12, zlg + 0.62, [242.0, 242.0, 238.0], oid=255312 + lg_i)
+                pen.lounger(lge, lgn, zlg, scene.towards_lake(lge, lgn), 255312 + lg_i)
             if _in_box_am(2684318.0, 1241488.0, ins=2.0):
                 rr_sh = int(np.clip((N_MAX - 1241488.0) / GRID_RES, 0, GRID_H - 1))
                 cc_sh = int(np.clip((2684318.0 - E_MIN) / GRID_RES, 0, GRID_W - 1))
@@ -5772,18 +5419,9 @@ def _render_3d_harbor_and_boats(
                 if scene.lake_mask[rr_tp, cc_tp] or scene.bldg_roof_mask[rr_tp, cc_tp]:
                     continue
                 ztp = float(scene.dem[rr_tp, cc_tp])
-                _draw_harbor_seg(tpe, tpn, ztp, tpe, tpn, ztp + 2.0, [74.0, 76.0, 80.0], oid=255325 + tp_i)
-                px_t, py_t, pd_t = camera.project(np.array([tpe]), np.array([tpn]), np.array([ztp + 2.05]))
-                tx_0, ty_0, dt_0 = int(round(float(px_t[0] + shift_x))), int(round(float(py_t[0] + shift_y))), float(pd_t[0]) - 0.12
-                for dy_t in (-1, 0, 1):
-                    for dx_t in (-2, -1, 0, 1, 2):
-                        if abs(dx_t) + abs(dy_t) * 2 <= 2:
-                            tx_p, ty_p = tx_0 + dx_t, ty_0 + dy_t
-                            if 0 <= tx_p < W and 0 <= ty_p < H and dt_0 < zbuf[ty_p, tx_p]:
-                                zbuf[ty_p, tx_p] = dt_0
-                                rgb_buf[ty_p, tx_p] = tp_a if ((dx_t + dy_t) & 1) else tp_b
-                                mat_buf[ty_p, tx_p] = M_HARBOR_OBJ
-                                obj_buf[ty_p, tx_p] = 255325 + tp_i
+                if pen.seen(tpe, tpn, ztp, 4.0):
+                    pen.table(tpe + 0.5, tpn - 0.3, ztp, (206, 204, 196), 255325 + tp_i)
+                    pen.parasol(tpe, tpn, ztp, 1.45, tp_a, tp_b, 255325 + tp_i, h=2.2, sides=4, turn=0.4)
 
         # v11 Mönchhof am See lakeside terrace mint-green café tables (SE of boat_825, off Seestrasse asphalt!)
         for mp_i, (mpe, mpn) in enumerate((
@@ -5799,7 +5437,10 @@ def _render_3d_harbor_and_boats(
             if scene.lake_mask[rr_mp, cc_mp] or scene.bldg_roof_mask[rr_mp, cc_mp]:
                 continue
             zmp = float(scene.dem[rr_mp, cc_mp])
-            _draw_harbor_seg(mpe - 0.45, mpn, zmp + 0.72, mpe + 0.45, mpn, zmp + 0.72, [158.0, 196.0, 190.0], oid=255400 + mp_i, thick=True)
+            if pen.seen(mpe, mpn, zmp, 3.0):
+                pen.table(mpe, mpn, zmp, (150, 190, 182), 255400 + mp_i)
+
+    scene.prop_shadows = scene.prop_shadows + pen.casters
 
 
 def _render_sculpted_pixel_art_trees_and_hedges(
@@ -8136,24 +7777,21 @@ def render_diorama(
                 r_is_sel = (r_bi == id_st_el_nave) & (r_bi != id_lindt_hoc)
                 if r_is_sel.any():
                     seli = np.nonzero(r_is_sel)[0]
-                    sel_sat = sat_r[seli]
-                    sel_lum = sat_lum[seli]
-                    is_sky = (sel_lum > 118.0) | ((sel_sat[:, 2] - sel_sat[:, 0]) > 10.0)
-                    cop_i = seli[~is_sky]
-                    if len(cop_i) > 0:
-                        t_pat = np.clip((rz_r[cop_i] - 489.5) / 10.5, 0.0, 1.0)[:, None]
-                        cop_col = (1.0 - t_pat) * np.array([84.0, 76.0, 64.0], dtype=np.float32) + t_pat * np.array([98.0, 108.0, 92.0], dtype=np.float32)
-                        r_alb[cop_i] = 0.45 * r_alb[cop_i] + 0.55 * cop_col
-                        # Fine vertical/radial standing-seam copper ribs (0.65m spacing)
-                        seam_f = (ru_r[cop_i] * 1.55) % 1.0
-                        r_alb[cop_i[seam_f < 0.14]] *= 0.84
-                        r_alb[cop_i[(seam_f >= 0.14) & (seam_f < 0.26)]] = np.minimum(240.0, r_alb[cop_i[(seam_f >= 0.14) & (seam_f < 0.26)]] * 1.07)
-                    sky_i = seli[is_sky]
-                    if len(sky_i) > 0:
-                        if preset.is_night or preset_key == "sunset":
-                            r_alb[sky_i] = 0.55 * r_alb[sky_i] + 0.45 * np.array([232.0, 202.0, 134.0], dtype=np.float32)
-                        else:
-                            r_alb[sky_i] = 0.65 * r_alb[sky_i] + 0.35 * np.array([178.0, 204.0, 222.0], dtype=np.float32)
+                    steep = np.clip((0.80 - r_norms[seli, 2]) / 0.34, 0.0, 1.0)[:, None]
+                    cop = (1.0 - steep) * np.array([112.0, 134.0, 122.0], dtype=np.float32) + steep * np.array([84.0, 98.0, 90.0], dtype=np.float32)
+                    cop[(ru_r[seli] / 0.65) % 1.0 < 0.16] *= 0.86
+                    # the long lens of glass between the two halves of the tent
+                    ax_e, ax_n, bx_e, bx_n = 2683493.5, 1241644.0, 2683527.0, 1241626.5
+                    ln_ab = math.hypot(bx_e - ax_e, bx_n - ax_n)
+                    ue_ab, un_ab = (bx_e - ax_e) / ln_ab, (bx_n - ax_n) / ln_ab
+                    along = (re_r[seli] - ax_e) * ue_ab + (rn_r[seli] - ax_n) * un_ab
+                    off = -(re_r[seli] - ax_e) * un_ab + (rn_r[seli] - ax_n) * ue_ab
+                    belly = np.sin(np.pi * np.clip(along / ln_ab, 0.0, 1.0) ** 1.35)
+                    rim = np.minimum(2.1 * belly - off, off + 1.5 * belly)
+                    cop[rim > 0.0] = [168.0, 196.0, 192.0]
+                    pane_l = (rim > 0.38) & (along % 1.3 > 0.16)
+                    cop[pane_l] = [232.0, 198.0, 128.0] if preset.is_night or preset_key == "sunset" else [58.0, 78.0, 98.0]
+                    r_alb[seli] = cop
                 # v11 St. Elisabeth bell tower (idx=1254): sloped concrete legs & crown tips are surf_type==1 (M_ROOF);
                 # style as crisp bright white painted board-formed concrete matching inner shaft!
                 m_se_twr_r = (r_bi == id_st_el_twr) & (r_bi != id_lindt_hoc)
@@ -10107,6 +9745,12 @@ def render_diorama(
                     scene._clocks_resolved, w_bi, w_dbin, w_e, w_n, w_z,
                     w_base, f_mat, wi, M_WINDOW_LIT, preset_key, preset.is_night,
                 )
+                timber = np.isin(w_bi, list(BOATHOUSES))                # upright boards, weathered
+                if timber.any():
+                    board = np.floor(w_u[timber] / 0.24)
+                    tone = 1.0 + 0.05 * ((board * 7919.0) % 5.0 - 2.0) / 2.0
+                    w_base[timber] = np.array([148.0, 128.0, 108.0], np.float32) * np.where(w_u[timber] / 0.24 - board < 0.14, 0.80, tone)[:, None]
+                    f_mat[wi[timber]] = M_WALL
                 f_col[wi] = w_base
 
             zbuf[fy, fx] = fd
@@ -10279,18 +9923,11 @@ def render_diorama(
                     r_fl_p = int(np.clip((N_MAX - pn_fl) / GRID_RES, 0, GRID_H - 1))
                     c_fl_p = int(np.clip((pe_fl - E_MIN) / GRID_RES, 0, GRID_W - 1))
                     z0_fl = max(b["z_ground"], LAKE_SURFACE_Z) if scene.lake_mask[r_fl_p, c_fl_p] else b["z_ground"]
-                    zs = np.arange(z0_fl, b["z_roof"] - 0.2, max(0.06, camera.mpp * 0.55))
-                    if len(zs) == 0:
-                        continue
-                    px, py, pd = camera.project(np.full_like(zs, be_c + sx_o), np.full_like(zs, bn_c + sy_o), zs)
-                    ix, iy = np.round(px + shift_x).astype(np.int32), np.round(py + shift_y).astype(np.int32)
-                    vm = (ix >= 0) & (ix < W) & (iy >= 0) & (iy < H)
-                    ix, iy, pd = ix[vm], iy[vm], pd[vm]
-                    w_m = pd < zbuf[iy, ix]
-                    zbuf[iy[w_m], ix[w_m]] = pd[w_m]
-                    rgb_buf[iy[w_m], ix[w_m]] = [82.0, 86.0, 94.0]
-                    mat_buf[iy[w_m], ix[w_m]] = M_WALL
-                    obj_buf[iy[w_m], ix[w_m]] = b["idx"] + 1
+                    if b["z_roof"] - z0_fl > 1.5 and b["idx"] > 1:
+                        _draw_3d_box_column(
+                            camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+                            pe_fl, pn_fl, z0_fl, b["z_roof"] - 0.2, 0.11, (112.0, 96.0, 80.0), b["idx"] + 1, M_WALL,
+                        )
 
     # F12: Overhead stainless-steel cocoa transfer pipes connecting the 6 adjacent Lindt silos!
     silo_list = [b for b in scene.buildings if b["objektart"] == "Lagertank" and b["footprint_w"] <= 6.0 and b["height"] >= 14.0]
@@ -10538,6 +10175,10 @@ def render_diorama(
                             )
 
     # v9.0 Landmark 3D Rooftop Finials & Heimatstil Roof-Ridge Bell Cupolas (strictly crop_box_lv95 inset >= 2.0m + active_mask!)
+    from .solids import Solids
+
+    roof_pen = Solids(camera, (shift_x, shift_y), (zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf), M_WALL)
+
     def _draw_finial_seg(fe0, fn0, fz0, fe1, fn1, fz1, fcol, fmat=M_WALL, foid=244950, thick=False):
         if crop_box_lv95 is not None:
             if not (
@@ -10549,25 +10190,8 @@ def render_diorama(
         cf0 = int(np.clip((0.5 * (fe0 + fe1) - E_MIN) / GRID_RES, 0, GRID_W - 1))
         if not active_mask[rf0, cf0]:
             return
-        dist_f = math.sqrt((fe1 - fe0) ** 2 + (fn1 - fn0) ** 2 + (fz1 - fz0) ** 2)
-        ns_f = max(2, int(math.ceil(dist_f / max(0.14, camera.mpp * 0.55))) + 1)
-        tf = np.linspace(0.0, 1.0, ns_f, dtype=np.float64)
-        px_f, py_f, pd_f = camera.project(fe0 + (fe1 - fe0) * tf, fn0 + (fn1 - fn0) * tf, fz0 + (fz1 - fz0) * tf)
-        ix_f, iy_f = np.round(px_f + shift_x).astype(np.int32), np.round(py_f + shift_y).astype(np.int32)
-        vm_f = (ix_f >= 0) & (ix_f < W) & (iy_f >= 0) & (iy_f < H)
-        if not vm_f.any():
-            return
-        ix_f, iy_f, pd_f = ix_f[vm_f], iy_f[vm_f], pd_f[vm_f]
-        for ox, oy in (((0, 0), (1, 0)) if thick else ((0, 0),)):
-            tx, ty = np.clip(ix_f + ox, 0, W - 1), np.clip(iy_f + oy, 0, H - 1)
-            win_f = pd_f < zbuf[ty, tx]
-            if win_f.any():
-                zbuf[ty[win_f], tx[win_f]] = pd_f[win_f]
-                rgb_buf[ty[win_f], tx[win_f]] = fcol
-                mat_buf[ty[win_f], tx[win_f]] = fmat
-                obj_buf[ty[win_f], tx[win_f]] = foid
-                norm_buf[ty[win_f], tx[win_f]] = [0.25, -0.25, 0.93]
-                shadow_buf[ty[win_f], tx[win_f]] = False
+        if roof_pen.seen(fe0, fn0, fz0, 6.0):
+            roof_pen.bar((fe0, fn0, fz0), (fe1, fn1, fz1), 0.26 if thick else 0.12, fcol, foid, mat=fmat)
 
     # 1. v11 Reformierte Kirche Spire Finial: verdigris copper cap + gold orb + iron rod + Zürich blue-white flaglet + gold star
     if id_ref_kirche >= 0:
