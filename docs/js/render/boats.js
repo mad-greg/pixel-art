@@ -14,7 +14,7 @@ const CREAM = [236, 226, 204];
 const CLOTHES = [[196, 60, 52], [44, 92, 150], [238, 196, 72], [70, 130, 92], [240, 240, 236], [120, 74, 130], [52, 60, 76], [226, 132, 70]];
 
 /** Outline of a hull: half breadth over the length, pointed bow (+), rounded stern (-). Points run bow - starboard - stern - port. */
-function hullLine(length, beam, fullness, steps = 14) {
+export function hullLine(length, beam, fullness, steps = 14) {
   const half = length / 2;
   const side = [];
   for (let i = 0; i <= steps; i++) {
@@ -27,10 +27,10 @@ function hullLine(length, beam, fullness, steps = 14) {
   return [...side, ...side.slice(1).reverse().map(([l, w]) => [l, -w])];
 }
 
-const raise = (line, z) => line.map(([l, w]) => [l, w, typeof z === 'function' ? z(l) : z]);
+export const raise = (line, z) => line.map(([l, w]) => [l, w, typeof z === 'function' ? z(l) : z]);
 
 /** Walls between two outlines with the same points, and a lid. Bands: [from, to, colour] over the height, 0..1. */
-function shell(st, low, high, bands, lid) {
+export function shell(st, low, high, bands, lid) {
   const n = low.length;
   const mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const order = low.map((_, i) => i).sort((a, b) => st.near(low[a]) - st.near(low[b]));
@@ -46,7 +46,7 @@ function shell(st, low, high, bands, lid) {
 }
 
 /** Deckhouse with a rounded front and square or rounded back. */
-function houseLine(l0, l1, w, round = 1, back = 0) {
+export function houseLine(l0, l1, w, round = 1, back = 0) {
   const pts = [];
   const arc = (l, dir, r) => {
     for (let i = 0; i <= 8; i++) {
@@ -109,7 +109,7 @@ function person(st, l, w, z, i, sitting = false) {
 }
 
 /** Darker water beside and below the hull. */
-function waterShade(st, line, height, mode) {
+export function waterShade(st, line, height, mode) {
   const { g } = st;
   const a = st.at([0, 0, 0]);
   g.save();
@@ -131,7 +131,7 @@ function waterShade(st, line, height, mode) {
   g.restore();
 }
 
-function planks(st, line, z, step, rgb, alpha) {
+export function planks(st, line, z, step, rgb, alpha) {
   const { g } = st;
   g.save();
   st.path(raise(line, z));

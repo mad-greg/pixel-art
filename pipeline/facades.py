@@ -827,9 +827,13 @@ def _roof(B, E, N, IDX, ORG, DATA, RAW, GAIN, TONE, KIND, THINGS, FIRST, out, bu
                 rgb = int(T[7])
                 d0, d1, d2 = (rgb >> 16) - RAW[b, 0], ((rgb >> 8) & 255) - RAW[b, 1], (rgb & 255) - RAW[b, 2]
                 dy = 0.30 * d0 + 0.59 * d1 + 0.11 * d2
-                out[i, 0] = max(18.0, min(240.0, out[i, 0] + dy * 0.9 + 1.35 * (d0 - dy)))
-                out[i, 1] = max(18.0, min(240.0, out[i, 1] + dy * 0.9 + 1.35 * (d1 - dy)))
-                out[i, 2] = max(18.0, min(240.0, out[i, 2] + dy * 0.9 + 1.35 * (d2 - dy)))
+                out[i, 0] = max(18.0, min(240.0, out[i, 0] + dy * 0.9 + 1.1 * (d0 - dy)))
+                out[i, 1] = max(18.0, min(240.0, out[i, 1] + dy * 0.9 + 1.1 * (d1 - dy)))
+                out[i, 2] = max(18.0, min(240.0, out[i, 2] + dy * 0.9 + 1.1 * (d2 - dy)))
+                y = 0.30 * out[i, 0] + 0.59 * out[i, 1] + 0.11 * out[i, 2]
+                span = out[i, 0] - out[i, 2]
+                if out[i, 0] > out[i, 1] and span > 0.44 * y:         # dry stonecrop is brown, not gold
+                    out[i, 0], out[i, 1], out[i, 2] = 1.17 * y, 1.00 * y, 0.72 * y
                 busy[i] = 1.0
                 continue
             if T[0] == 4.0:                                          # a dome or a hatch: pale top in a darker frame

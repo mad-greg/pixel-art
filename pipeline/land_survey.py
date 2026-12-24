@@ -78,6 +78,12 @@ def greenness(gh: int, gw: int) -> tuple[np.ndarray, np.ndarray]:
     return vote, summer / 2
 
 
+def soft_kinds(kind: np.ndarray) -> None:
+    """The kinds of paving as soft fields, so that the renderer can draw their borders as curves."""
+    for k in range(1, 6):
+        np.save(OUT / f"soft_yard_{k}.npy", np.round(cv2.GaussianBlur((kind == k).astype(np.float32), (0, 0), 2.2) * 200).astype(np.uint8))
+
+
 def main() -> None:
     der = RAW_CACHE_DIR / "scene_05m_derived"
     gh, gw = np.load(der / "dem.npy", mmap_mode="r").shape
@@ -205,6 +211,7 @@ def main() -> None:
     away, near_i = ndimage.distance_transform_edt(kind == 0, return_indices=True)
     kind = np.where(away < 8, kind[near_i[0], near_i[1]], 0).astype(np.uint8)        # yards reach under the streets beside them
     np.save(OUT / "yard_kind.npy", kind)
+    soft_kinds(kind)
     np.save(OUT / "parking_lot.npy", lot)
     np.save(OUT / "parking_table.npy", np.array(table))
 

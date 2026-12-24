@@ -663,6 +663,7 @@ class SceneData:
 
         # Smooth street network (pipeline/build_streets.py): exact centre lines, kerbs and street-levelled terrain
         self.streets = None
+        self.soft_yard = []
         streets_dir = cache_dir / "scene_streets"
         if (streets_dir / ".complete_v1").exists():
             from .smooth_ground import StreetData
@@ -681,6 +682,8 @@ class SceneData:
             self.steps_sdf_05m = np.load(streets_dir / "steps_sdf.npy", mmap_mode="r")
             self.steps_ang_05m = self.steps_ang = np.load(streets_dir / "steps_ang.npy", mmap_mode="r")
             self.yard_kind = np.load(streets_dir / "yard_kind.npy", mmap_mode="r")
+            soft = [streets_dir / f"soft_yard_{k}.npy" for k in range(1, 6)]
+            self.soft_yard = [np.load(q, mmap_mode="r") for q in soft] if all(q.exists() for q in soft) else []
             self.parking_lot = np.load(streets_dir / "parking_lot.npy", mmap_mode="r")
             self.parking_table = np.load(streets_dir / "parking_table.npy")
             # jetties with straight edges (pipeline/piers.py)
@@ -689,7 +692,10 @@ class SceneData:
                 self.pier_only_mask_05m = np.load(streets_dir / "pier_mask.npy", mmap_mode="r")
                 self.pier_deck_h_05m = np.load(streets_dir / "pier_deck.npy", mmap_mode="r")
 
-        self.lake_sdf_05m = _mole_of_horn(self.lake_sdf_05m)
+        if (streets_dir / "lake_sdf.npy").exists():                  # the surveyed shore line (pipeline/shoreline.py)
+            self.lake_sdf_05m = np.load(streets_dir / "lake_sdf.npy", mmap_mode="r")
+        else:
+            self.lake_sdf_05m = _mole_of_horn(self.lake_sdf_05m)
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
             self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
@@ -2375,7 +2381,11 @@ def _shade_drawn_ground_90s(
     yard_col = np.where(is_warm_yard[:, None], [164.0, 160.0, 152.0], [156.0, 156.0, 152.0]).astype(np.float32)
     yard_col[pave_joint] *= 0.94
     if exact:                                                        # what the photograph shows: slabs, warm stone, gravel, asphalt
-        yk = scene.yard_kind[r05, c05]
+        yk = scene.yard_kind[r05, c05].copy()
+        if scene.soft_yard and is_pave.any():                         # where two kinds meet: a clean curve
+            q = np.nonzero(is_pave)[0]
+            votes = np.stack([_sample_bilinear_05m(a, ge[q], gn[q]) for a in scene.soft_yard])
+            yk[q] = np.where(votes.max(0) > 1.0, votes.argmax(0) + 1, yk[q])
         yard_col = np.where((yk == 2)[:, None], np.where(pave_joint[:, None], [160.0, 152.0, 138.0], [173.0, 165.0, 150.0]), yard_col).astype(np.float32)
         m = yk == 3
         yard_col[m] = np.where((h50[m] < 26)[:, None], [178.0, 166.0, 142.0], np.where((h50[m] > 232)[:, None], [200.0, 190.0, 168.0], [189.0, 178.0, 155.0]))
@@ -10147,27 +10157,24 @@ def render_diorama(
             gx_n = gx_w.astype(np.float32) / float(max(1, W_full))
             gy_n = gy_w.astype(np.float32) / float(max(1, H_full))
             corridor = np.exp(-((((gx_n - 0.56) + (gy_n - 0.62) * 0.45) / 0.24) ** 2))
-            s_hash = (((gx_w >> 1) * 73856093) ^ (gy_w * 19349663)) & 0xFF
-            if preset_key == "sunset":
-                sheen = corridor[:, None] * np.array([28.0, 14.0, 4.0], dtype=np.float32)
-                spk = (corridor > 0.22) & (s_hash < 28) & ((gx_w & 1) == 0)
-                rgb_buf[wy_s, wx_s] = np.clip(rgb_buf[wy_s, wx_s] + sheen, 0.0, 255.0)
-                if spk.any():
-                    rgb_buf[wy_s[spk], wx_s[spk]] = np.clip(
-                        rgb_buf[wy_s[spk], wx_s[spk]] + corridor[spk, None] * np.array([96.0, 58.0, 18.0], dtype=np.float32),
-                        0.0,
-                        255.0,
-                    )
-            elif preset_key == "night":
-                sheen = corridor[:, None] * np.array([12.0, 16.0, 26.0], dtype=np.float32)
-                spk = (corridor > 0.22) & (s_hash < 20) & ((gx_w & 1) == 0)
-                rgb_buf[wy_s, wx_s] = np.clip(rgb_buf[wy_s, wx_s] + sheen, 0.0, 255.0)
-                if spk.any():
-                    rgb_buf[wy_s[spk], wx_s[spk]] = np.clip(
-                        rgb_buf[wy_s[spk], wx_s[spk]] + corridor[spk, None] * np.array([62.0, 74.0, 96.0], dtype=np.float32),
-                        0.0,
-                        255.0,
-                    )
+            if preset_key in ("sunset", "night"):                    # the light of the low sun or the moon: short strokes, thrown loosely
+                sheen, glint = (([28.0, 14.0, 4.0], [104.0, 64.0, 24.0]) if preset_key == "sunset" else ([9.0, 12.0, 20.0], [44.0, 56.0, 78.0]))
+                x_p, y_p = gx_w * (27971.0 / W_full), gy_w * (12294.0 / H_full)
+                c_y = np.floor(y_p / 5.0).astype(np.int64)
+                c_x = np.floor((x_p + 7.0 * (c_y % 3)) / 19.0).astype(np.int64)
+
+                def glint_rand(salt):
+                    k = (c_y * 73856093 + c_x * 19349663 + salt * 83492791) & 0xFFFFFFFF
+                    k = ((k ^ (k >> 16)) * 0x45D9F3B) & 0xFFFFFFFF
+                    k = ((k ^ (k >> 16)) * 0x45D9F3B) & 0xFFFFFFFF
+                    return (((k ^ (k >> 16)) & 0xFFFF) / 65536.0).astype(np.float32)
+
+                along = (x_p - (c_x + 0.5) * 19.0 + 7.0 * (c_y % 3) - 8.0 * (glint_rand(3) - 0.5)) / (2.0 + 5.0 * glint_rand(2))
+                there = (glint_rand(1) < 0.34 * corridor) & (np.abs(y_p - (c_y + 0.5) * 5.0 - 2.4 * (glint_rand(4) - 0.5)) < 0.75)
+                a_gl = np.where(there, np.clip(1.0 - along * along, 0.0, 1.0), 0.0) * (0.35 + 0.65 * glint_rand(5)) * corridor
+                rgb_buf[wy_s, wx_s] = np.clip(
+                    rgb_buf[wy_s, wx_s] + corridor[:, None] * np.array(sheen, np.float32) + a_gl[:, None] * np.array(glint, np.float32), 0.0, 255.0
+                )
             # Day: no static specular speckle on the lake; the live app.js lake-glint layer animates sun glitter,
             # and baked bright pixels read as floating islands in open water.
 

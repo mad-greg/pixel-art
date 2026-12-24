@@ -12,13 +12,14 @@
  *   - 2-Tier Avoidance using M1's `createSpatialGrid(16)`, `uvToMeters`, `metersToUv`:
  *       Tier 1: 15 s CPA longitudinal speed yielding
  *       Tier 2: Water-mask-validated smooth lateral starboard offset
- *   - Static & swimmer exclusion zones (Bendlikon Pier, Seebad jetty/swimmers, 5 moored boats).
+ *   - Static & swimmer exclusion zones (Bendlikon Pier, Seebad jetty/swimmers, boats at their buoys).
  *   - Single source of truth for Bendlikon Pier gangplank (`getPierDockState('bendlikon')`),
  *     wildlife avoidance (`getVessels()`), and spatial boat audio.
  *
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
+import { HARBOUR_BOATS } from './harbour_boats.js?v=20.0';
 import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=20.0';
 import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=20.0';
 
@@ -157,14 +158,6 @@ export function computeLakeLeisureProfile(clockSnapshot = null, weatherSnapshot 
   };
 }
 
-export const MOORED_BOATS = Object.freeze([
-  Object.freeze({ id: 'moored:bendlikon_1', name: 'Moored Sailboat · Bendlikon Buoy', u: 0.5758, v: 0.5835, pen: '#d9382e' }),
-  Object.freeze({ id: 'moored:bendlikon_2', name: 'Moored Sailboat · Schifflände Bay', u: 0.5935, v: 0.5675, pen: '#2563eb' }),
-  Object.freeze({ id: 'moored:seebad_1', name: 'Moored Sailboat · Schooren Mooring', u: 0.4435, v: 0.6995, pen: '#d9382e' }),
-  Object.freeze({ id: 'moored:seebad_2', name: 'Moored Sailboat · Seebad South', u: 0.4145, v: 0.7315, pen: '#2563eb' }),
-  Object.freeze({ id: 'moored:seebad_3', name: 'Moored Sailboat · Rüschlikon Border', u: 0.4045, v: 0.7395, pen: '#eab308' }),
-]);
-
 const DEFAULT_PATROL_SPECS = [
   {
     id: 'skiff:sulzergut',
@@ -220,11 +213,8 @@ function buildExclusionZones() {
   addZone('bendlikon_pier', 0.5852, 0.5796, 16.0, ['zsg_steamer']);
   // Seebad Kilchberg jetty & buoyed open-lake swimmer area
   addZone('seebad_swimmers', 0.4255, 0.7258, 24.0, []);
-  // All 5 moored sailboats
-  for (let i = 0; i < MOORED_BOATS.length; i++) {
-    const mb = MOORED_BOATS[i];
-    addZone(mb.id, mb.u, mb.v, 10.0, ['zsg_steamer']);
-  }
+  // Boats at their buoys: [u, v, heading, length, colour, at a berth, all year]
+  HARBOUR_BOATS.forEach((b, i) => { if (!b[5]) addZone(`buoy:${i}`, b[0], b[1], 6.0, ['zsg_steamer']); });
   return zones;
 }
 

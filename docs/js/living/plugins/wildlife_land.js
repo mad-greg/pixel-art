@@ -60,7 +60,7 @@ const SQUIRREL_SPOTS = [
 const VILLAGE_CATS = [
   { id: 'cat:cfmeyer', u: 0.35015, v: 0.44786, coat: '#d97706', accent: '#fef3c7', ph: 0.2, name: 'Ginger Tabby · C.F. Meyer-Haus Wall' },
   { id: 'cat:broelberg', u: 0.31139, v: 0.47714, coat: '#1e293b', accent: '#f8fafc', ph: 1.5, name: 'Tuxedo Cat · Brölberggut Terrace' },
-  { id: 'cat:altelandstr', u: 0.56301, v: 0.38409, coat: '#92400e', accent: '#fbbf24', ph: 2.8, name: 'Tortoiseshell · Alte Landstrasse Wall' },
+  { id: 'cat:altelandstr', u: 0.56120, v: 0.38000, coat: '#92400e', accent: '#fbbf24', ph: 2.8, name: 'Tortoiseshell · Gemeindehaus Steps' },
   { id: 'cat:schooren', u: 0.3660, v: 0.6470, coat: '#64748b', accent: '#e2e8f0', ph: 4.0, name: 'Silver Tabby · Schooren Garden Wall' },
   { id: 'cat:kirchhuegel', u: 0.3016, v: 0.33707, coat: '#ea580c', accent: '#ffedd5', ph: 5.2, name: 'Marmalade Cat · Kirchhügel Wall' },
 ];

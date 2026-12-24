@@ -8,17 +8,19 @@
  *   - Publishes `ctx.shared.vesselSim` for `landmarks.js` (Bendlikon Pier gangplank),
  *     `wildlife.js` (swan/duck vessel avoidance), and `audio.js` (single-source boat audio).
  *   - Boats are drawn by render/boats.js and hide behind the shore (`extraVertPx = 6.0`):
- *     5 moored sailboats, 2 slow SUPs (~1.6 m/s, >= 2 in day, 0 at night), and rowing skiff.
+ *     the boats at their berths and buoys as surveyed (render/berths.js), 2 slow SUPs (~1.6 m/s, >= 2 in day, 0 at night), and rowing skiff.
  *
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBoat, drawMoored, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=20.0';
+import { drawBerthed, readBerths } from '../../render/berths.js?v=20.0';
+import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=20.0';
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
-import { createVesselSim, MOORED_BOATS } from '../../sim/vessel_sim.js?v=20.0';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=20.0';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=20.0';
 import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=20.0';
 
-const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const BERTHS = readBerths(HARBOUR_BOATS);
 
 export function createVesselsPlugin() {
   let counts = { ships: 0, sups: 0 };
@@ -305,34 +307,38 @@ export function createVesselsPlugin() {
         }
       }
 
-      // 2. Moored Sailboats with Wind-Synced Pennants & Night Anchor Lights
-      for (let idx = 0; idx < MOORED_BOATS.length; idx++) {
-        const mb = MOORED_BOATS[idx];
-        if (!isWater(mb.u, mb.v)) continue;
-        const wx = mb.u * worldW;
-        const wy = mb.v * worldH;
-
+      // 2. Boats at their berths and buoys. In winter those that lie there in spring as well; the others are ashore.
+      const winter = !!ctx.weather && ctx.weather.season === 'winter';
+      const snow = !!(ctx.weather && (Number(ctx.weather.snowCover) > 0.35 || ctx.weather.condition === 'snow'));
+      const pad = 90 * (cam.dpr > 0 ? cam.dpr : 1);
+      for (let i = 0; i < BERTHS.length; i++) {
+        const b = BERTHS[i];
+        if (winter && !b.allYear) continue;
+        const wx = b.u * worldW;
+        const wy = b.v * worldH;
+        const x = cam.offsetX + wx * cam.scale; const y = cam.offsetY + wy * cam.scale;
+        if (x < -pad || x > cam.width + pad || y < -pad || y > cam.height + pad * 2) continue;
         inspectables.push({
           kind: 'boat',
-          id: mb.id,
+          id: `berth:${i}`,
           wx,
           wy,
-          radiusCss: 11,
-          title: mb.name,
-          sub: isNight ? 'Moored at anchor with masthead anchor light' : 'Moored sailboat bobbing in Lake Zurich breeze',
+          radiusCss: 8,
+          title: b.kind === 'sail' ? 'Sailing Boat · Sails Stowed' : (b.kind === 'open' ? 'Motorboat' : 'Boat under its Cover'),
+          sub: b.berth ? 'At its berth in the harbour' : 'At its buoy on the lake',
           specs: [
-            ['Class', 'Moored Keelboat'],
-            ['Status', isNight ? 'At Anchor · Lit' : 'Moored'],
-            ['Wind', `${Math.round(windStrength * 14)} km/h SW`],
+            ['Length', `${b.length.toFixed(1)} m`],
+            ['Place', b.berth ? 'Harbour berth' : 'Buoy field'],
+            ['Season', b.allYear ? 'All year' : 'April to October'],
             ['Waters', 'Lake Zurich'],
           ],
         });
-
+        const d16 = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(wx, wy, 406.2, worldW, worldH, false) : 0;
         drawables.push({
           layer: 'water',
           sortY: wy,
           draw(targetCtx, drawCam) {
-            drawMoored(targetCtx, drawCam, wx, wy, idx, wScale, mode, safeTSec, windStrength, hexToRgb(mb.pen));
+            drawBerthed(targetCtx, depthMgr, drawCam, b, wx, wy, d16, worldW, worldH, wScale, mode, safeTSec, windStrength, snow);
           },
         });
       }
@@ -367,9 +373,9 @@ export function createVesselsPlugin() {
           return { wx: list[i].u * ctx.worldW, wy: list[i].v * ctx.worldH };
         }
       }
-      // Resilient fallback to first moored boat so boat follow always resolves
-      if (MOORED_BOATS.length > 0) {
-        return { wx: MOORED_BOATS[0].u * ctx.worldW, wy: MOORED_BOATS[0].v * ctx.worldH };
+      // Fallback to the first boat at a berth so that following a boat always works
+      if (BERTHS.length > 0) {
+        return { wx: BERTHS[0].u * ctx.worldW, wy: BERTHS[0].v * ctx.worldH };
       }
       return null;
     },
