@@ -334,9 +334,28 @@ def march(Z, valid, y0, dd, sp, cpz, base_z, shift_y, mpp, H, hit, frac):
             prev_ok = True
 
 
-def flatten_streets_in_dem(dem: np.ndarray, sd: StreetData, lake: np.ndarray) -> np.ndarray:
-    """Give every street, track bed and path a level cross-section that melts into the terrain at its edges."""
+def flatten_streets_in_dem(dem: np.ndarray, sd: StreetData, lake: np.ndarray, paved: np.ndarray) -> np.ndarray:
+    """Give every street, track bed and path a level cross-section that melts into the terrain at its edges.
+
+    The laser terrain is first freed from its half-metre staircase; paved yards and car parks become even, and the
+    shore keeps its height right up to the quay wall instead of crumbling into the water.
+    """
     h, w = dem.shape
+    land = (~lake).astype(np.float32)
+    dem = np.where(lake, dem, ndimage.gaussian_filter(dem * land, 1.1) / np.maximum(ndimage.gaussian_filter(land, 1.1), 1e-3))
+    dem = dem.astype(np.float32)
+    pv = ndimage.gaussian_filter(paved.astype(np.float32), 1.5)
+    even = ndimage.gaussian_filter(dem * paved, 7.0) / np.maximum(ndimage.gaussian_filter(paved.astype(np.float32), 7.0), 1e-3)
+    a = np.clip(pv * 1.6 - 0.3, 0.0, 1.0) * np.clip(1.6 - np.abs(even - dem), 0.0, 1.0)
+    dem = dem * (1 - a) + even * a
+    dist = ndimage.distance_transform_edt(~lake).astype(np.float32) * 0.5
+    ring = ((dist > 1.5) & (dist < 6.0)).astype(np.float32)
+    bank = ndimage.gaussian_filter(dem * ring, 6.0) / np.maximum(ndimage.gaussian_filter(ring, 6.0), 1e-4)
+    a = np.clip((3.6 - dist) / 2.4, 0.0, 1.0)                        # carried on below the water line: the wall is upright
+    rr, cc = np.ogrid[:h, :w]
+    ee = E_MIN + (cc + 0.5) * 0.5; nn = N_MAX - (rr + 0.5) * 0.5
+    a = np.where((ee > 2684284) & (ee < 2684332) & (nn > 1241440) & (nn < 1241522), 0.0, a * a * (3 - 2 * a))      # bathing beach
+    dem = np.where(ndimage.gaussian_filter(ring, 6.0) > 1e-3, dem * (1 - a) + np.where(lake, bank, np.minimum(bank, dem + 2.5)) * a, dem).astype(np.float32)
     dem_s = ndimage.gaussian_filter(dem, 1.2)
     out = dem.astype(np.float32).copy()
     for tab, seg, sdf, reach, soft in (
@@ -386,6 +405,12 @@ def paint_turf(e, n, u, y, kind, tone, near_house, far_road, rgb):
             r = _mix(78.0, 122.0, v); g = _mix(116.0, 152.0, v); b = _mix(56.0, 72.0, v)
             t = tone[i]
             r += 0.45 * t; g += 0.55 * t; b += 0.15 * t
+            if far_road[i] > 6.0 and not near_house[i]:              # mown swaths follow the slope of the hill
+                w = _sstep(6.0, 16.0, far_road[i])
+                q = math.sin((e[i] * 0.94 + n[i] * 0.34 + 5.0 * vnoise(e[i] * 0.012, n[i] * 0.012)) * 1.05)
+                q = 1.0 if q > 0.12 else (-1.0 if q < -0.12 else q / 0.12)
+                f = 1.0 + 0.030 * q * w
+                r = r * f + 5.0 * w; g = g * f + 6.0 * w; b *= f
         elif k == 2:
             r = _mix(74.0, 106.0, v); g = _mix(120.0, 150.0, v); b = _mix(58.0, 70.0, v)
         else:
@@ -415,6 +440,25 @@ def paint_turf(e, n, u, y, kind, tone, near_house, far_road, rgb):
                     else:
                         r, g, b = 228.0, 200.0, 84.0
         rgb[i, 0] = r; rgb[i, 1] = g; rgb[i, 2] = b
+
+
+@njit(cache=True)
+def paint_stream(idx, e, n, soft, rgb, z):
+    """A brook in its bed: pebbled banks, clear shallow water, small riffles."""
+    for i in idx:
+        q = _hash(int(math.floor(e[i] / 0.34)), int(math.floor(n[i] / 0.34)))
+        t = (soft[i] - 70.0) / 70.0 + 0.16 * (vnoise(e[i] * 1.3, n[i] * 1.3) - 0.5)
+        if t < 0.34:
+            v = 30.0 * (q - 0.5)
+            rgb[i, 0] = 158.0 + v; rgb[i, 1] = 152.0 + v; rgb[i, 2] = 138.0 + v
+            z[i] -= 0.10
+        else:
+            d = min(1.0, (t - 0.34) / 0.5)
+            w = vnoise(e[i] * 2.6 + 1.5 * vnoise(e[i] * 0.5, n[i] * 0.5), n[i] * 2.6)
+            rgb[i, 0] = _mix(112.0, 66.0, d); rgb[i, 1] = _mix(142.0, 116.0, d); rgb[i, 2] = _mix(132.0, 124.0, d)
+            if w > 0.80:
+                rgb[i, 0] += 62.0; rgb[i, 1] += 56.0; rgb[i, 2] += 52.0
+            z[i] -= 0.30
 
 
 @njit(cache=True, parallel=True)
@@ -463,7 +507,7 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, 
             nx = NX[q, x]; ny = NY[q, x]; nz = NZ[q, x]
             m = MAT[q, x]; o = OBJ[q, x]; sf = SURF[q, x]
             slope = (z1 - z0) / dd
-            if slope > 1.25 and i > 0:
+            if slope > 0.80 and i > 0:
                 a = max(0, i - 6); b = min(nd - 1, i + 5)
                 rise = Z[b, x] - Z[a, x]
                 u = ulo + x * mpp
@@ -496,7 +540,7 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, 
                     nx, ny, nz = vx * 0.6, vy * 0.6, 0.75
                 elif o == 250000:
                     cr *= 0.66; cg *= 0.66; cb *= 0.66
-                elif rise > 0.85 and rise / ((b - a) * dd) > 0.85:   # retaining wall of split Jura stone
+                elif rise > 0.70 and rise / ((b - a) * dd) > 0.72:   # retaining wall of split Jura stone
                     wall = True
                     c = math.floor(z / 0.30)
                     jx = (u + (c % 2) * 0.35 + 0.2 * _hash(int(c), 3)) / 0.72
@@ -506,8 +550,8 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, 
                     if Z[b, x] - z < 0.22:
                         cr, cg, cb = 188.0, 182.0, 168.0
                     sf = 6; m = 6
-                else:
-                    cr *= 0.88; cg *= 0.88; cb *= 0.88
+                elif slope > 1.25:
+                    cr *= 0.90; cg *= 0.90; cb *= 0.90
                 if wall or CLS[i, x] in (2, 3) or PLAT[i, x] == 1:
                     nx, ny, nz = vx, vy, 0.12
             zbuf[r, x] = dep

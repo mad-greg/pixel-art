@@ -599,6 +599,8 @@ class SceneData:
             self.terr_nx = np.load(streets_dir / "terrain_nx.npy", mmap_mode="r")
             self.terr_ny = np.load(streets_dir / "terrain_ny.npy", mmap_mode="r")
             self.terr_nz = np.load(streets_dir / "terrain_nz.npy", mmap_mode="r")
+            for nm in ("pool", "stream", "pitch", "house"):
+                setattr(self, f"soft_{nm}", np.load(streets_dir / f"soft_{nm}.npy", mmap_mode="r"))
 
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
@@ -1977,6 +1979,8 @@ def _shade_drawn_ground_90s(
     lake_sdf: np.ndarray | None = None,
     surf_out: np.ndarray | None = None,
     turf_u: np.ndarray | None = None,
+    pool_rim: np.ndarray | None = None,
+    stream_soft: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """V6.0/v10 Museum-Grade 90s Pixel-Art Ground Shader:
     - Organic wildflower Swiss alpine meadows & lush manicured residential garden lawns (ZERO fake mowing stripes,
@@ -2017,7 +2021,7 @@ def _shade_drawn_ground_90s(
         is_pave = (yp_sdf <= 0.0) & (~glake)
         ro_sm = scene.ortho_roof_smooth_05m[r05, c05].astype(np.float32)
         xw_sdf = scene.crosswalk_sdf_05m[r05, c05].astype(np.float32)
-    is_pool_rim = scene.pool_rim_05m[r05, c05]
+    is_pool_rim = scene.pool_rim_05m[r05, c05] if pool_rim is None else pool_rim
 
     # 1. v19.0c Cohesive 90s Pixel-Art Swiss Turf Meadows & Garden Lawns
     #    gz-aware isometric screen coordinates (0.38m x 0.38m = ~3.4x3.4px true squares even on steep SE hillsides!)
@@ -2160,6 +2164,10 @@ def _shade_drawn_ground_90s(
         yk_joint = (((ge[yard_kerb] + gn[yard_kerb]) % 1.15) < 0.13)
         yard_col[yard_kerb] = np.where(yk_joint[:, None], [148.0, 146.0, 140.0], [164.0, 162.0, 156.0]).astype(np.float32)
 
+    if exact:
+        under = _sample_bilinear_05m(scene.soft_house, ge, gn) > 104.0
+        is_pave = is_pave | (under & (~glake))
+        surf_out[under & (~glake)] = 6
     is_lawn = (~is_pave) | is_for | in_cem | park_gravel
     yard_turf_ao = (~is_pave) & (~is_for) & (~in_cem) & (~park_gravel) & (yp_sdf > 0.0) & (yp_sdf <= 0.35)
     if yard_turf_ao.any():
@@ -2553,6 +2561,11 @@ def _shade_drawn_ground_90s(
         scol[h50[si] < 32] = [74.0, 98.0, 68.0]         # Mossy pebble bank edge
         gcol[si] = scol
         gz[si] -= 0.25
+        if exact:
+            from .smooth_ground import paint_stream
+
+            gz[si] += 0.25
+            paint_stream(si, ge, gn, stream_soft, gcol, gz)
 
     # v19.2: Exact continuous sub-pixel vector SDFs (meters; <=0 inside) for platforms, railways, footpaths, stairs & parking!
     if mpp <= 0.18:
@@ -3096,7 +3109,7 @@ def _shade_drawn_ground_90s(
 
     if exact:
         surf_out[(gsem == G_POOL) | is_pool_rim] = 12
-        surf_out[gsem == G_STREAM] = 9
+        surf_out[gsem == G_STREAM] = np.where(stream_soft[gsem == G_STREAM] < 96.0, 6, 9)
         surf_out[glake] = np.where(gharbor[glake], 13, 9)
     return gcol, gmat, gz, g_seebad_pool
 
@@ -3109,7 +3122,13 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
     def s(a, **kw):
         return _sample_bilinear_05m(a, ge, gn, **kw)
 
-    gsem = scene.sem[r, c]
+    gsem = scene.sem[r, c].copy()
+    pool_soft = s(scene.soft_pool) / 200.0
+    gsem[(gsem == G_POOL) | (gsem == G_STREAM) | (gsem == G_PITCH)] = G_TERRAIN      # outlines come from smooth fields
+    gsem[s(scene.soft_pitch) >= 100.0] = G_PITCH
+    stream_soft = s(scene.soft_stream)
+    gsem[stream_soft >= 70.0] = G_STREAM
+    gsem[pool_soft >= 0.5] = G_POOL
     z0 = s(scene.dem)
     nx, ny, nz = s(scene.terr_nx), s(scene.terr_ny), s(scene.terr_nz)
     lake_sdf = s(scene.lake_sdf_05m)
@@ -3124,6 +3143,7 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
         nx, ny, nz, z0,
         preset_key=preset_key, mpp=0.11, dist_lake=None, gz_smooth=None, pier_sdf=pier,
         pier_h_val=scene.pier_deck_h_05m[r, c], lake_sdf=lake_sdf, surf_out=surf, turf_u=gu,
+        stream_soft=stream_soft, pool_rim=(pool_soft >= 0.15) & (pool_soft < 0.5) & (~glake),
     )
     hedge = s(scene.hedge_edt_05m)
     if (hedge > 0.05).any():
@@ -10472,6 +10492,16 @@ def render_diorama(
                 sky = np.where((m_here == M_WALL)[:, None], np.array([0.54, 0.58, 0.67], dtype=np.float32) * (0.74 + 0.26 * sky_dome), sky)
             sky = sky * (0.30 + 0.70 * ao)[:, None] * (1.0 + 0.34 * (1.0 - vis))[:, None]
             lit_mult = sky + sun_c[None, :] * (0.76 * nl * vis * (0.86 + 0.14 * ao))[:, None]
+            # shaded plaster turns neutral instead of green, clay roofs keep their warmth and get patches of older tiles
+            wall_px = m_here == M_WALL
+            if wall_px.any():
+                bw = base_f[wall_px]
+                lw = (0.36 * bw[:, 0] + 0.52 * bw[:, 1] + 0.12 * bw[:, 2])[:, None]
+                k = (0.18 + 0.34 * (1.0 - nl[wall_px] * vis[wall_px]))[:, None]
+                base_f[wall_px] = bw * (1 - k) + lw * np.array([1.02, 1.0, 0.965], dtype=np.float32) * k
+            from .sunlight import weather_roofs
+
+            weather_roofs(ax + vx0, ay + vy0, camera.ss, m_here == M_ROOF, base_f)
         shaded = base_f * lit_mult
 
         # F5: Preset-adapted Lake Zurich Aquarium Cutaway Water

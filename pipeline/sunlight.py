@@ -9,7 +9,7 @@ from numba import njit, prange
 from scipy import ndimage
 
 from .config import E_MIN, N_MAX
-from .smooth_ground import _bil, _hash
+from .smooth_ground import _bil, _hash, vnoise
 from .trees import MAXB, crown, skeleton, visible_trees
 
 RES = 0.10
@@ -220,3 +220,23 @@ def sun_and_sky(scene, camera, shift_x, shift_y, zbuf, mat_buf, norm_buf, sun_ve
            camera.base_z, camera.mpp, shift_x, shift_y, S, ra, va, a0, b0, RES, solid, trees, TAPS,
            np.asarray(scene.dem[gr0:gr1, gc0:gc1], np.float32), blur, gr0, gc0, sig, wgt, vis, ao)
     return vis, ao
+
+
+@njit(cache=True)
+def weather_roofs(gx, gy, ss, roof, rgb):
+    """Clay and slate roofs: small patches of older and newer tiles (picture-space cells, identical in every tile)."""
+    for i in range(len(gx)):
+        if not roof[i]:
+            continue
+        x = gx[i] / ss; y = gy[i] / ss
+        cy = math.floor(y / 3.0)
+        cx = math.floor((x + 3.0 * (cy % 2)) / 6.0)
+        q = _hash(int(cx), int(cy))
+        big = vnoise(x * 0.018, y * 0.030) - 0.5
+        v = 1.0 + 0.10 * big + 0.075 * (q - 0.5)
+        r, g, b = rgb[i, 0], rgb[i, 1], rgb[i, 2]
+        if r > 1.28 * g:                                             # clay
+            rgb[i, 0] = r * v * 0.955; rgb[i, 1] = g * v * 0.93; rgb[i, 2] = b * v * 0.90
+        else:
+            v = 1.0 + 0.5 * (v - 1.0)
+            rgb[i, 0] = r * v; rgb[i, 1] = g * v; rgb[i, 2] = b * v

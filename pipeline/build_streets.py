@@ -17,6 +17,7 @@ from scipy.spatial import cKDTree
 
 from . import road_network as rn
 from .config import E_MIN, N_MAX, RAW_CACHE_DIR
+from .extract_scene import G_PITCH, G_POOL, G_STREAM
 
 OUT = RAW_CACHE_DIR / "scene_streets"
 MARKER = OUT / ".complete_v1"
@@ -71,7 +72,15 @@ def _terrain() -> str:
     der = RAW_CACHE_DIR / "scene_05m_derived"
     dem = np.load(der / "dem.npy").astype(np.float32)
     lake = np.load(RAW_CACHE_DIR / "scene_05m" / "lake_mask.npy") > 0
-    out = flatten_streets_in_dem(dem, StreetData(), lake)
+    paved = (np.load(der / "parking_sdf_05m.npy") <= 0) | (np.load(der / "yard_pave_sdf_05m.npy") <= 0)
+    paved |= np.load(der / "platform_sdf_05m.npy") <= 0
+    out = flatten_streets_in_dem(dem, StreetData(), lake, paved & (~lake))
+    sem = np.load(der / "sem.npy")
+    for name, code in (("pool", G_POOL), ("stream", G_STREAM), ("pitch", G_PITCH)):
+        soft = ndimage.gaussian_filter((sem == code).astype(np.float32), 1.25)
+        np.save(OUT / f"soft_{name}.npy", np.round(soft * 200).astype(np.uint8))
+    roof = (np.load(der / "bldg_roof_mask.npy") > 0).astype(np.float32)
+    np.save(OUT / "soft_house.npy", np.round(ndimage.gaussian_filter(roof, 1.0) * 200).astype(np.uint8))
     np.save(OUT / "dem_streets_05m.npy", out)
     gy, gx = np.gradient(ndimage.gaussian_filter(out, 1.4), 0.5)
     inv = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)
