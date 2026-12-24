@@ -796,6 +796,9 @@ class Roofs:
             if self.kind[b] != GREEN and c[0] > 12 and c[1] - c[2] < 0.24 * (c[0] - c[2]):
                 c[2] = c[1] - 0.24 * (c[0] - c[2])
             self.tone[b] = np.clip(y + c, 20, 226)
+            if self.kind[b] == GREEN:                                # planted, not painted
+                g = self.tone[b][1]
+                self.tone[b][0], self.tone[b][2] = max(self.tone[b][0], 0.70 * g), max(self.tone[b][2], 0.40 * g)
 
     def colour(self, b, e, n):
         """Clean colour of roof points, and how much of it is something lying on the roof (0..1, 2 = solar panel)."""
@@ -834,6 +837,8 @@ def _roof(B, E, N, IDX, ORG, DATA, RAW, GAIN, TONE, KIND, THINGS, FIRST, out, bu
                 span = out[i, 0] - out[i, 2]
                 if out[i, 0] > out[i, 1] and span > 0.44 * y:         # dry stonecrop is brown, not gold
                     out[i, 0], out[i, 1], out[i, 2] = 1.17 * y, 1.00 * y, 0.72 * y
+                elif out[i, 1] > out[i, 0]:                          # and grass on a roof is no neon sign
+                    out[i, 0], out[i, 2] = max(out[i, 0], 0.70 * out[i, 1]), max(out[i, 2], 0.40 * out[i, 1])
                 busy[i] = 1.0
                 continue
             if T[0] == 4.0:                                          # a dome or a hatch: pale top in a darker frame
@@ -959,3 +964,9 @@ def _roof(B, E, N, IDX, ORG, DATA, RAW, GAIN, TONE, KIND, THINGS, FIRST, out, bu
         out[i, 0] += other * (o0 + k * (t0 - o0) - out[i, 0])
         out[i, 1] += other * (o1 + k * (t1 - o1) - out[i, 1])
         out[i, 2] += other * (o2 + k * (t2 - o2) - out[i, 2])
+        if out[i, 1] > out[i, 0] + 3.0 and out[i, 2] < 0.6 * out[i, 1]:                  # planted, not painted
+            out[i, 0], out[i, 2] = max(out[i, 0], 0.70 * out[i, 1]), max(out[i, 2], 0.40 * out[i, 1])
+        elif 2 <= KIND[b] <= 3 and out[i, 0] > out[i, 1]:
+            y0 = 0.30 * out[i, 0] + 0.59 * out[i, 1] + 0.11 * out[i, 2]
+            if out[i, 0] - out[i, 2] > 0.44 * y0:
+                out[i, 0], out[i, 1], out[i, 2] = 1.17 * y0, y0, 0.72 * y0

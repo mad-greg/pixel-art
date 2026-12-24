@@ -68,7 +68,7 @@ def _crossings(strokes) -> None:
 
 
 def _terrain() -> str:
-    from .smooth_ground import StreetData, flatten_streets_in_dem
+    from .smooth_ground import StreetData, flatten_streets_in_dem, level_pools
 
     der = RAW_CACHE_DIR / "scene_05m_derived"
     dem = np.load(der / "dem.npy").astype(np.float32)
@@ -96,6 +96,7 @@ def _terrain() -> str:
         soft = ndimage.gaussian_filter((sem == code).astype(np.float32), 3.0) / share
         np.save(OUT / f"soft_{name}.npy", np.round(np.clip(soft, 0, 1) * 200).astype(np.uint8))
     np.save(OUT / "soft_house.npy", np.round(ndimage.gaussian_filter(roof, 1.0) * 200).astype(np.uint8))
+    out = level_pools(out, np.load(OUT / "soft_pool.npy"), lake)
     np.save(OUT / "dem_streets_05m.npy", out)
     gy, gx = np.gradient(ndimage.gaussian_filter(out, 1.4), 0.5)
     inv = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)

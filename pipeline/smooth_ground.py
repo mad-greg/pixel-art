@@ -406,6 +406,19 @@ def flatten_streets_in_dem(dem: np.ndarray, sd: StreetData, lake: np.ndarray, pa
     return out.astype(np.float32)
 
 
+def level_pools(dem: np.ndarray, soft: np.ndarray, lake: np.ndarray) -> np.ndarray:
+    """Water lies level: every pool gets one height together with its stone rim, and the ground climbs or falls beside it."""
+    basin = (soft >= 30) & (~lake)
+    lab, count = ndimage.label(basin)
+    if not count:
+        return dem
+    level = np.append(0.0, ndimage.median(dem, lab, np.arange(1, count + 1)))
+    away, near = ndimage.distance_transform_edt(~basin, return_indices=True)
+    a = np.clip(1.0 - (away * 0.5 - 0.4) / 1.5, 0.0, 1.0)
+    a = np.where(lake, 0.0, a * a * (3.0 - 2.0 * a))
+    return (dem * (1.0 - a) + level[lab[near[0], near[1]]] * a).astype(np.float32)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Turf
 # ---------------------------------------------------------------------------------------------------------------------
