@@ -383,11 +383,11 @@ def paint_turf(e, n, u, y, kind, tone, near_house, far_road, rgb):
         q = math.floor(v * 9.0) / 9.0 + 0.055                       # soft posterised brush areas
         v = 0.45 * v + 0.55 * q
         if k == 1:
-            r = _mix(70.0, 116.0, v); g = _mix(118.0, 160.0, v); b = _mix(48.0, 66.0, v)
+            r = _mix(78.0, 122.0, v); g = _mix(116.0, 152.0, v); b = _mix(56.0, 72.0, v)
             t = tone[i]
             r += 0.45 * t; g += 0.55 * t; b += 0.15 * t
         elif k == 2:
-            r = _mix(68.0, 100.0, v); g = _mix(124.0, 158.0, v); b = _mix(50.0, 64.0, v)
+            r = _mix(74.0, 106.0, v); g = _mix(120.0, 150.0, v); b = _mix(58.0, 70.0, v)
         else:
             r = _mix(52.0, 78.0, v); g = _mix(84.0, 104.0, v); b = _mix(42.0, 50.0, v)
         # tufts: short upright strokes on a jittered lattice in picture space
@@ -415,6 +415,26 @@ def paint_turf(e, n, u, y, kind, tone, near_house, far_road, rgb):
                     else:
                         r, g, b = 228.0, 200.0, 84.0
         rgb[i, 0] = r; rgb[i, 1] = g; rgb[i, 2] = b
+
+
+@njit(cache=True, parallel=True)
+def paint_hedges(e, n, inside, height, skip, z0, rgb, z, surf):
+    """Clipped hedges and shrubs: rounded tops in small leaf clumps, part of the terrain profile."""
+    for i in prange(len(e)):
+        if skip[i] or inside[i] < 0.08:
+            continue
+        cx = math.floor(e[i] / 0.30); cy = math.floor(n[i] / 0.30)
+        q = _hash(int(cx), int(cy))
+        d = inside[i] + 0.22 * (vnoise(e[i] * 1.7, n[i] * 1.7) - 0.5) + 0.08 * (q - 0.5)
+        if d < 0.16:
+            continue
+        f = _sstep(0.10, 0.75, d)
+        h = height[i] * (0.55 + 0.45 * f) * (0.93 + 0.14 * vnoise(e[i] * 0.8, n[i] * 0.8))
+        z[i] = z0[i] + h
+        t = 0.25 + 0.45 * f + 0.34 * (q - 0.5) + 0.25 * (vnoise(e[i] * 0.35, n[i] * 0.35) - 0.5)
+        t = math.floor(min(0.99, max(0.0, t)) * 5.0) / 4.0
+        rgb[i, 0] = _mix(42.0, 112.0, t); rgb[i, 1] = _mix(80.0, 152.0, t); rgb[i, 2] = _mix(40.0, 62.0, t)
+        surf[i] = 40
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -468,6 +488,12 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, 
                 elif PLAT[i, x] == 1:
                     cr, cg, cb = 124.0, 121.0, 115.0
                     sf = 6
+                elif sf == 40 or SURF[i, x] == 40:                   # leafy side of a hedge
+                    q2 = _hash(int(math.floor(u / 0.30)), int(math.floor(z / 0.24)))
+                    k = 0.52 + 0.30 * min(1.0, (z - Z[a, x]) / 1.2) + 0.22 * (q2 - 0.5)
+                    cr, cg, cb = 96.0 * k, 138.0 * k, 60.0 * k
+                    sf = 40
+                    nx, ny, nz = vx * 0.6, vy * 0.6, 0.75
                 elif o == 250000:
                     cr *= 0.66; cg *= 0.66; cb *= 0.66
                 elif rise > 0.85 and rise / ((b - a) * dd) > 0.85:   # retaining wall of split Jura stone

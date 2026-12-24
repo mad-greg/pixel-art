@@ -467,6 +467,19 @@ def _mmap_store_npy(out_dir: Path, name: str, arr: np.ndarray) -> np.ndarray:
 class SceneData:
     """Loaded Kilchberg 0.5m rasters, 3D bridges/viaducts, 25cm parapet masks, 3D LOD2 buildings, sports & trees."""
 
+    def sky_surface(self, leaf: bool = True) -> np.ndarray:
+        """Terrain with everything that stands on it, for ambient shade (crowns count half, bare crowns hardly)."""
+        cache = self.__dict__.setdefault("_sky_surface", {})
+        if leaf not in cache:
+            dsm = np.load(RAW_CACHE_DIR / "scene_streets" / "dsm_05m.npy", mmap_mode="r")
+            dem = np.asarray(self.dem, np.float32)
+            up = np.clip(np.asarray(dsm, np.float32) - dem, 0.0, 45.0)
+            solid = np.asarray(self.bldg_roof_mask) > 0
+            up = np.where(solid, up, np.minimum(up, 12.0) * (0.45 if leaf else 0.12))
+            up[np.asarray(self.lake_mask) > 0] = 0.0
+            cache[leaf] = dem + up
+        return cache[leaf]
+
     def evict_mmaps(self) -> None:
         """Advise Linux kernel to drop clean mmap pages for all 0.5m/0.25m/0.10m rasters."""
         for arr in getattr(self, "_mmap_arrays", ()):
@@ -3112,6 +3125,11 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
         preset_key=preset_key, mpp=0.11, dist_lake=None, gz_smooth=None, pier_sdf=pier,
         pier_h_val=scene.pier_deck_h_05m[r, c], lake_sdf=lake_sdf, surf_out=surf, turf_u=gu,
     )
+    hedge = s(scene.hedge_edt_05m)
+    if (hedge > 0.05).any():
+        from .smooth_ground import paint_hedges
+
+        paint_hedges(ge, gn, hedge, np.clip(s(scene.chm), 0.9, 1.7), glake | (gsem == G_POOL), z0, col, z, surf)
     return {
         "rgb": col, "mat": mat, "z": z.astype(np.float32), "z0": z0, "surf": surf, "lake": glake,
         "plat": s(scene.platform_sdf_05m), "block": glake | (gsem == G_POOL) | (gsem == G_PITCH),
@@ -6709,6 +6727,7 @@ def render_diorama(
     out_depth_buf: dict | None = None,
     plate_title: str | None = None,
     plate_subtitle: str | None = None,
+    leaf_on: bool = True,
 ) -> tuple[Image.Image, dict]:
     """Render 100% data-accurate, distinctly drawn 3D isometric 90s pixel-art diorama."""
     preset = PRESETS[preset_key]
@@ -10386,13 +10405,20 @@ def render_diorama(
     # -------------------------------------------------------------------------
     # STAGE 4: Sculpted 90s Pixel-Art 3D Trees & Trimmed Garden Hedges!
     # -------------------------------------------------------------------------
-    _render_sculpted_pixel_art_trees_and_hedges(
-        scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1,
-        sub_mask, sub_dem, sub_chm, sub_shadow,
-        zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-        sun_vec, crop_box_lv95,
-        is_night=preset.is_night,
-    )
+    if exact_ground:
+        from .trees import render_trees
+
+        surf_buf[(mat_buf == M_ROOF)] = 41
+        surf_buf[(mat_buf == M_WALL) | (mat_buf == M_WINDOW_LIT) | (mat_buf == M_WINDOW_DAY)] = 42
+        render_trees(scene, camera, shift_x, shift_y, W, H, sun_vec, leaf_on, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf)
+    else:
+        _render_sculpted_pixel_art_trees_and_hedges(
+            scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1,
+            sub_mask, sub_dem, sub_chm, sub_shadow,
+            zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
+            sun_vec, crop_box_lv95,
+            is_night=preset.is_night,
+        )
 
     # -------------------------------------------------------------------------
     # STAGE 5 (F5-F9): Stepped Lighting + Uplighting + Contact AO + Streetlamp Pools +
@@ -10429,6 +10455,23 @@ def render_diorama(
                 )
 
         base_f = rgb_buf[ay, ax]
+        if exact_ground:
+            from .sunlight import sun_and_sky
+
+            vis_buf, ao_buf = sun_and_sky(scene, camera, shift_x, shift_y, zbuf, mat_buf, norm_buf, sun_vec, leaf_on)
+            vis = vis_buf[ay, ax]
+            ao = ao_buf[ay, ax]
+            nl = np.clip(n_xyz @ sun_vec, 0.0, 1.0)
+            built = (m_here == M_WALL) | (m_here == M_ROOF)
+            nl = np.where(built, 0.55 * np.round(nl * 4.0) / 4.0 + 0.45 * nl, nl)
+            veg = (m_here == M_TREE) | (m_here == M_TRUNK)
+            nl = np.where(veg, max(0.62, float(sun_vec[2])), nl)
+            vis = np.where(veg, 0.30 + 0.70 * vis, np.where(m_here == M_WATER_LAKE, 0.45 + 0.55 * vis, vis))
+            sky = amb[None, :] * (0.72 + 0.28 * sky_dome)
+            if preset_key == "day":
+                sky = np.where((m_here == M_WALL)[:, None], np.array([0.54, 0.58, 0.67], dtype=np.float32) * (0.74 + 0.26 * sky_dome), sky)
+            sky = sky * (0.30 + 0.70 * ao)[:, None] * (1.0 + 0.34 * (1.0 - vis))[:, None]
+            lit_mult = sky + sun_c[None, :] * (0.76 * nl * vis * (0.86 + 0.14 * ao))[:, None]
         shaded = base_f * lit_mult
 
         # F5: Preset-adapted Lake Zurich Aquarium Cutaway Water
@@ -10730,6 +10773,10 @@ def render_diorama(
     dither_map = np.zeros_like(bayer_tiled)
     grad_m = (mat_buf == M_BG) | (mat_buf == M_WATER_LAKE)
     dither_map[grad_m] = bayer_tiled[grad_m]
+
+    if out_depth_buf is not None and out_depth_buf.get("raw"):
+        out_depth_buf.update(zbuf=zbuf, mat_buf=mat_buf, obj_buf=obj_buf, rgb=rgb_buf, surf=surf_buf)
+        return None, {}
 
     final_u8 = quantize_to_90s_palette(rgb_buf, dither_map, preset.dither_strength, preset_key=preset_key)
 
