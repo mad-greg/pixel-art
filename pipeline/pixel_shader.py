@@ -1169,6 +1169,20 @@ class SceneData:
             sf["tone"] = tone = np.median(p, 0).astype(np.float32) if len(p) else np.array([164.0, 100.0, 80.0], np.float32)
             if sf["kind"] in ("tennis", "tennis_pad") and tone[0] - tone[2] < 25:
                 sf["kind"] = "multisport"
+        # glasshouses: middle and direction of the ridge, for rafters and planted rows square to the house
+        self.glass_axis = np.zeros((len(self.buildings), 4))
+        n = self.n_model_tri
+        for b in np.nonzero(np.asarray(self.bldg_style) == 7)[0]:
+            r = np.nonzero((self.bldg_idx[:n] == b) & (self.surf_type[:n] == 1))[0]
+            slope = r[self.normals[r, 2] < 0.97]
+            if len(slope):
+                v = np.asarray(self.verts[r], np.float64).reshape(-1, 3)[:, :2]
+                w = self.normals[slope[0]]
+                d = np.array([-w[1], w[0]], np.float64) / np.hypot(w[0], w[1])
+                o = v[0]
+                a, c = (v - o) @ d, (v - o) @ np.array([-d[1], d[0]])
+                a, c = a.min() + 0.06, 0.5 * (c.min() + c.max())
+                self.glass_axis[b] = [*(o + a * d + c * np.array([-d[1], d[0]])), *d]
         # Evict all read-only mmap pages touched during SceneData init to keep RSS < 450 MB
         self.evict_mmaps()
 
@@ -7391,12 +7405,16 @@ def render_diorama(
                 r_is_gh = r_sty == 7
                 if r_is_gh.any():
                     gi_r = np.nonzero(r_is_gh)[0]
-                    gh_h = ((np.floor(re_r[gi_r] * 1.5).astype(np.int32) * 73856093) ^ (np.floor(rn_r[gi_r] * 1.5).astype(np.int32) * 19349663)) & 15
-                    glass_base = np.array([78.0, 108.0, 136.0] if preset.is_night else [156.0, 198.0, 212.0], dtype=np.float32)
-                    bot_green = np.array([46.0, 74.0, 56.0] if preset.is_night else [82.0, 134.0, 78.0], dtype=np.float32)
-                    g_rf = np.where((gh_h < 7)[:, None], 0.65 * glass_base + 0.35 * bot_green, glass_base).astype(np.float32)
-                    mull_r = (((re_r[gi_r] % 1.65) < 0.16) | ((rn_r[gi_r] % 1.65) < 0.16))
-                    g_rf[mull_r] = [164.0, 172.0, 182.0] if preset.is_night else [226.0, 230.0, 234.0]
+                    ga = scene.glass_axis[r_bi[gi_r]]                 # middle of the house and the direction of its ridge
+                    de, dn = re_r[gi_r] - ga[:, 0], rn_r[gi_r] - ga[:, 1]
+                    along, across = de * ga[:, 2] + dn * ga[:, 3], dn * ga[:, 2] - de * ga[:, 3]
+                    glass = np.array([70.0, 96.0, 118.0] if preset.is_night else [196.0, 206.0, 200.0], dtype=np.float32)
+                    beds = np.array([52.0, 80.0, 70.0] if preset.is_night else [158.0, 172.0, 142.0], dtype=np.float32)
+                    row = np.clip((np.abs(across % 2.0 - 1.0) - 0.30) / 0.12, 0.0, 1.0)[:, None]         # planted beds seen through the glass
+                    g_rf = (row * beds + (1.0 - row) * glass).astype(np.float32)
+                    bar = (along % 1.6 < 0.13) | (np.abs(across) < 0.14)                                  # rafters and the ridge
+                    g_rf[bar] = [150.0, 160.0, 172.0] if preset.is_night else [236.0, 238.0, 236.0]
+                    g_rf[r_norms[gi_r, 2] > 0.97] = [146.0, 145.0, 142.0]                                 # Langholzweg 70h: a slab, glass only on the wing
                     r_alb[gi_r] = g_rf
 
                 # v11 Landmark roof refinements (strictly r_bi != id_lindt_hoc!)
@@ -7600,7 +7618,7 @@ def render_diorama(
                     w_base[sl_i] = np.clip(s_col, 24.0, 248.0)
 
                 # F12: Treibhaus Glass Greenhouses (style 7 — Langholzweg 70g/70h & Uf Stocken!)
-                is_gh_w = w_sty == 7
+                is_gh_w = (w_sty == 7) & ((w_bi != id_san_gh_886) | ((np.abs(w_e - 2683493.5) < 6.3) & (np.abs(w_n - 1242320.0) < 7.9)))
                 if is_gh_w.any():
                     gh_i = np.nonzero(is_gh_w)[0]
                     gh_bi = w_bi[gh_i]
@@ -7614,10 +7632,7 @@ def render_diorama(
                         [64.0, 92.0, 118.0] if preset.is_night else [146.0, 190.0, 206.0],
                         dtype=np.float32,
                     )
-                    # Interior botanical greenery visible through lower glass bays
-                    gh_noise = ((np.floor(gh_u * 2.5).astype(np.int32) * 73856093) ^ (np.floor(gh_h * 3.0).astype(np.int32) * 19349663)) & 15
-                    in_fol = (~is_knee) & (gh_h <= 2.35) & (gh_noise < 9)
-                    g_col_w[in_fol] = [44.0, 74.0, 54.0] if preset.is_night else [86.0, 134.0, 88.0]
+                    g_col_w[(~is_knee) & (gh_h <= 1.55)] = [50.0, 80.0, 76.0] if preset.is_night else [118.0, 160.0, 134.0]   # plants behind the panes
                     # v9.0 Soft warm conservatory lantern glow on Sanatorium greenhouses at Sunset/Night
                     is_san_gh = ((gh_bi == id_san_gh_225) | (gh_bi == id_san_gh_886)) & (~is_knee) & (~is_mull) & (~is_transom)
                     if (preset.is_night or preset_key == "sunset") and is_san_gh.any():
