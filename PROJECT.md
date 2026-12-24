@@ -11,9 +11,9 @@ always a clean geometric shape. No photo pixels are copied into the picture.
 ## Pipeline
 
 ```
-fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► land_survey ─► build_streets ─► piers
-                                                                                                                                   │
-                       docs/ ◄─ render_tiles publish ◄─ surroundings ◄─ render_tiles finish ◄─ render_tiles paint ◄────────────────┘
+fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► land_survey ─► shoreline ─► build_streets ─► piers
+                                                                                                                                                 │
+                       docs/ ◄─ render_tiles publish ◄─ surroundings ◄─ render_tiles finish ◄─ render_tiles paint ◄──────────────────────────────┘
 ```
 
 | Module | What it does |
@@ -21,7 +21,10 @@ fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─�
 | `road_network.py`, `smooth_ground.py`, `build_streets.py` | Street network from centre lines, its distance fields, kerbs, markings, zebra crossings; terrain levelled under it |
 | `bridges.py`, `cutaway.py` | Bridges and viaducts as swept shapes with parapets, piers and arches; the cut edge of the model |
 | `land_survey.py` | Yards, car parks, garden walls, stairs and pools from the official cadastral survey |
+| `shoreline.py` | The shore as the surveyors drew it: straight quays, sharp harbour corners, reed belts |
 | `piers.py` | Jetties and landing stages with straight edges |
+| `solids.py`, `town_objects.py` | Small things as solid shapes: parked cars, benches, fences, lamps, gravestones; carports, bus shelters and fountains of the survey |
+| `harbour_boats.py` | Where boats lie in the harbours and at the buoys, from the aerial photographs (`docs/js/sim/harbour_boats.js`) |
 | `facade_survey.py` | Straightens the leaning walls of eight aerial surveys into front views and measures their colour |
 | `facade_profiles.py`, `facades.py` | One record per house (colour, storeys, kind, balconies, chimneys, dormers), and the painter that draws it |
 | `roof_survey.py` | Covering and colour of every roof slope, solar panels, roof windows, terraces, planted roofs |
@@ -44,12 +47,25 @@ model from the class tiles and measures the colour of the painted lake over its 
 seam. `docs/js/render/towns.js` paints the shapes in pieces of 512 px for the current zoom, light and look in a worker, and cuts
 the model's outline out; `surroundings.js` keeps the pieces and lays them over the picture.
 
-## Boats
+## Everything that moves
 
-`docs/js/render/boats.js` holds the paddle steamer, the motor ship, sailing boats, the mahogany runabout, the rowing boat and
-the paddle boards as small solid models in metres. Each is lit by the sun of the pictures, seen by the same camera and painted
-once per heading (64), light and variant; wake, bow wave, smoke, flags, oars and lamps are drawn live. Boats and jetties share
-the scale of the picture, so a ship lies alongside the landing stage. Far away, small boats are drawn up to 2.2 times larger.
+Moving things are small solid models in metres, lit by the sun of the pictures and seen by the same camera
+(`docs/js/render/solid.js`). They are painted once per heading, light and variant, and kept; lamps, wakes, smoke, flags and
+open doors are drawn live.
+
+| Module in `docs/js/render/` | What it draws |
+|---|---|
+| `boats.js` | Paddle steamer, motor ship, sailing boats, the mahogany runabout, rowing boat, paddle boards |
+| `berths.js` | About 200 boats at their real berths and buoys; those that stay all year lie there in winter too |
+| `wheels.js`, `rail.js` | Cars, vans, lorries, buses, bicycles; S-Bahn double-deckers and Intercity trains |
+| `animals.js`, `birds.js`, `bathers.js` | Cows, donkeys, deer, foxes, cats, hedgehogs, waterfowl and herons; birds in flight; swimmers, divers and parasols |
+| `reeds.js`, `christmas.js` | Reed stands and water lilies; the fir with lights and the market in December |
+
+Boats and jetties share the scale of the picture, so a ship lies alongside the landing stage. Far away, small boats are drawn
+up to 2.2 times larger.
+
+What stands on the ground asks `evalWalkerD16()` in `depth.js` for its depth. The height of the bare ground at each place comes
+from `docs/assets/kilchberg_ground.png`, so people and animals walk on the street and not on the roofs or trees before it.
 
 ## Picture sets
 
@@ -63,7 +79,7 @@ Everything is painted at twice the final resolution and averaged down.
 
 Each set has `{column}_{row}.webp` (28 × 13 tiles of 1024 px), the half-size level `z1/` and, for pictures, `manifest.json`.
 Next to them: `diorama_{set}.webp` (overviews), `kilchberg_depth.png` and `kilchberg_depth_bare.png` (occlusion for moving
-things), `kilchberg_surface.png` (surface codes at 0.88 m), `docs/data/kilchberg_lights.json` (lamps and lit windows).
+things), `kilchberg_ground.png` (height of the bare ground), `kilchberg_surface.png` (surface codes at 0.88 m), `docs/data/kilchberg_lights.json` (lamps and lit windows).
 
 Surface codes: 0 outside, 1 lawn, 3 forest floor, 4 vines, 5 road and parking, 6 pavement, walls, steps, 7 path, 8 rail,
 9 lake, 10 turf, 11 hard court, 12 pool, 13 harbour, 14 brook, 19 trunk, 20–27 leafy crown by species, 30–37 bare branches,

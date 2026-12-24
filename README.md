@@ -19,6 +19,7 @@ shapes. No photograph is copied into the picture.
 - **Trees** are small sculptures: conifers, copper beeches, birches, willows; in winter with bare branches.
 - **Day, sunset and night**, each painted in leaf, with bare trees and under snow. The days in between are put together
   in the browser, tree by tree.
+- **Boats** lie at the berths and buoys where the aerial photographs show them.
 - **Rain, snow, fog and clouds** belong to the model: each drop falls onto its own spot on the ground.
 
 | | |
@@ -48,7 +49,7 @@ shapes. No photograph is copied into the picture.
 
 ## Painting it yourself
 
-Python 3.11 or newer and the `cwebp` tool. Painting takes about four hours with three painters on four cores.
+Python 3.11 or newer and the `cwebp` tool. Painting takes about three hours with three painters on four cores.
 
 ```bash
 pip install -r requirements.txt
@@ -60,8 +61,10 @@ python -m pipeline.facade_profiles                  # one record per house
 python -m pipeline.roof_survey                      # roofs
 python -m pipeline.tree_survey                      # kinds of trees
 python -m pipeline.land_survey                      # yards, walls, pools
+python -m pipeline.shoreline                        # quays and harbours
 python -m pipeline.build_streets                    # streets, terrain
 python -m pipeline.piers                            # jetties
+python -m pipeline.harbour_boats                    # boats at their berths
 
 export KILCHBERG_TILES_DIR=/path/to/masters
 python -m pipeline.render_tiles paint               # start it several times side by side
