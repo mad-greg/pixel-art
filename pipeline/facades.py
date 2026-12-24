@@ -283,6 +283,7 @@ class Facades:
             quad([lift(p0, z0), lift(p1, z0), lift(p1, z1), lift(p0, z1)], rail, col, b, [(0, 0), (w, 0), (w, 1), (0, 1)], inner)
             for s0, s1 in ((o, p0), (p1, o + ax)):
                 quad([lift(s0, z0), lift(s1, z0), lift(s1, z1), lift(s0, z1)], rail, col, b, [(0, 0), (d, 0), (d, 1), (0, 1)], inner)
+        self.flues = []                                              # house, place and top of every chimney
         per: dict[int, int] = {}
         for b, what, e, n_, z, peak, we, wn, gx, gy, wide in sorted(self.roof_objects.tolist(), key=lambda r: -r[5]):
             b = int(b)
@@ -306,6 +307,7 @@ class Facades:
                 col = (166, 110, 88) if self.kind[b] in (OLD, INTERWAR) and r < 0.45 else ((198, 192, 180) if r < 0.75 else (134, 132, 130))
                 box(c - t * hw - n * hd, t * 2 * hw, n * 2 * hd, z - 0.9, top, SHAFT, col, b)
                 box(c - t * (hw + 0.07) - n * (hd + 0.07), t * 2 * (hw + 0.07), n * 2 * (hd + 0.07), top, top + 0.12, CAP, (92, 92, 94), b)
+                self.flues.append((b, e, n_, top + 0.12))
             elif what == 1:
                 hw, hd = np.clip(we / 2, 0.45, 5.0), np.clip(wn / 2, 0.45, 5.0)
                 box(c - t * hw - n * hd, t * 2 * hw, n * 2 * hd, z - 0.1, z + float(np.clip(peak, 0.5, 3.4)), UNIT, (176, 178, 180), b)

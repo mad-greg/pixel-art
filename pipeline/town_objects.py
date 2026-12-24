@@ -216,3 +216,44 @@ def draw(pen, dem, house, on_model):
         else:
             pen.box(post, way, 0.15, 0.17, top - 0.1, top + 0.85, STONE, oid, top=STONE_TOP)
             pen.bar((*(post + way * 0.15), top + 0.62), (*(post + way * 0.45), top + 0.56), 0.07, (70, 74, 78), oid)
+
+
+def water(proj_uv, dem, on_model) -> list[dict]:
+    """Where the water of each fountain runs: from the spout, to the surface (picture coordinates)."""
+    names = {(2683370.4, 1241298.5): "Dorfplatz (Reformierte Kirche)", (2683711.7, 1241492.3): "C.F. Meyer-Haus (Alte Landstrasse)",
+             (2683512.9, 1242451.5): "Sanatorium", (2683282.9, 1242025.5): "Stockengut", (2683769.9, 1241223.4): "Broelberg",
+             (2683994.3, 1241917.5): "Bendlikon", (2683932.9, 1241938.6): "Bahnhofstrasse"}
+    out = []
+    for r, ring, post, way in fountains():
+        mid = (r.min(0) + r.max(0)) / 2
+        if not on_model(*mid):
+            continue
+        top = max(dem(*p) for p in r) + (0.42 if ring else 0.58)
+        if ring:
+            reach = 0.55 * float(np.linalg.norm(r - mid, axis=1).mean())
+            ways = [np.array([np.cos(a), np.sin(a)]) for a in np.radians((12.0, 102.0 + 45.0, -168.0, -33.0))]
+            runs = [((*(post + w * 0.12), top + 0.86), (*(post + w * reach), top)) for w in ways]
+        else:
+            reach = min(0.95, 0.6 * float(np.linalg.norm(r[1] - r[0])))
+            runs = [((*(post + way * 0.45), top + 0.56), (*(post + way * reach), top))]
+        near = min(names, key=lambda k: np.hypot(k[0] - mid[0], k[1] - mid[1]))
+        u, v = proj_uv(*mid, top)
+        item = {"u": u, "v": v, "z": round(float(top), 2), "jets": [[*proj_uv(*a), *proj_uv(*b)] for a, b in runs]}
+        if np.hypot(near[0] - mid[0], near[1] - mid[1]) < 3.0:
+            item["name"] = names[near]
+        out.append(item)
+    return out
+
+
+def smoke(proj_uv, flues, on_model, apart: float = 55.0, most: int = 72) -> list[dict]:
+    """Chimneys that smoke on a cold day, spread evenly over the town."""
+    out, taken = [], []
+    for b, e, n, top in sorted(flues, key=lambda f: (f[0] * 7919 + int(f[1] * 10) * 104729) % 10007):
+        if len(out) == most:
+            break
+        if not on_model(e, n) or any(np.hypot(e - x, n - y) < apart for x, y in taken):
+            continue
+        taken.append((e, n))
+        u, v = proj_uv(e, n, top)
+        out.append({"u": u, "v": v, "phase": round(len(out) * 0.6180339887 % 1.0, 2)})
+    return out

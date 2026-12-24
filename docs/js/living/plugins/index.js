@@ -1,12 +1,13 @@
 /**
  * Default Plugin Manifest for Kilchberg Pixel-Art Diorama v15.0 Living Layer.
- * Registers all 18 modular living-world plugins in deterministic priority order.
+ * Registers all modular living-world plugins in deterministic priority order.
  */
 
 import { createShorelinePlugin } from './shoreline.js?v=20.0';
 import { createVesselsPlugin } from './vessels.js?v=20.0';
 import { createWildlifePlugin } from './wildlife.js?v=20.0';
 import { createWildlifeLandPlugin } from './wildlife_land.js?v=20.0';
+import { createFountainsPlugin } from './fountains.js?v=20.0';
 import { createSeebadPlugin } from './seebad.js?v=20.0';
 import { createTrafficPlugin } from './traffic.js?v=20.0';
 import { createSportsPlugin } from './sports.js?v=20.0';
@@ -32,6 +33,7 @@ export function registerDefaultPlugins(engine) {
     createVesselsPlugin(),         // 20
     createWildlifePlugin(),        // 25
     createWildlifeLandPlugin(),    // 26
+    createFountainsPlugin(),       // 27
     createSeebadPlugin(),          // 28
     createTrafficPlugin(),         // 30
     createSportsPlugin(),          // 32

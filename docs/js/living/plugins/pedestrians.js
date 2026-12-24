@@ -25,12 +25,6 @@ function isCitizenDataset(list) {
   ));
 }
 
-function isInRailUnderpass(wx, wy, worldW, worldH) {
-  if (!worldW || !worldH) return false;
-  const u = wx / worldW;
-  const v = wy / worldH;
-  return u >= 0.4035 && u <= 0.4130 && v >= 0.5805 && v <= 0.5920;
-}
 
 export function createPedestriansPlugin() {
   let pedSim = null;
@@ -242,7 +236,7 @@ export function createPedestriansPlugin() {
         drawables.push({
           layer: 'ground_y',
           sortY: pItem.pos.wy,
-          depthMasked: !isInRailUnderpass(pItem.pos.wx, pItem.pos.wy, worldW, worldH),
+          depthMasked: true,
           wx: pItem.pos.wx,
           wy: pItem.pos.wy,
           bounds,
@@ -286,7 +280,7 @@ export function createPedestriansPlugin() {
         drawables.push({
           layer: 'ground_y',
           sortY: cItem.pos.wy,
-          depthMasked: !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
+          depthMasked: true,
           wx: cItem.pos.wx,
           wy: cItem.pos.wy,
           bounds,

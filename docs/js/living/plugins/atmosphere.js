@@ -1,35 +1,18 @@
 /**
- * Village Atmosphere, Fountains, Vineyards, Laundry & Night Sky Plugin (Kilchberg v13.0).
+ * Village life in the air and on the slopes: people working in the vines, flags, smoke from chimneys on cold days, steam of
+ * the chocolate factory, fireflies and moths on warm nights, and the two harbour beacons.
  *
- * Layers:
- *   - 'ground_y' (depthMasked: true, extraVertPx: 2.0):
- *       * Terraced vineyard workers tending Alte Landstrasse slopes (day & sunset, inspectable)
- *       * Shimmering Dorfbrunnen village fountains (water arcs + concentric ripples)
- *   - 'air':
- *       * Swiss flags (skipping fIdx === 3 Gemeindehaus duplicate)
- *       * Lindt Hochkamin steam plume (SW->NE wind-coherent)
- *       * Village chimney smoke curls (sunset & night)
- *       * Fluttering wind-synced Swiss village laundry lines (day & sunset)
- *       * Nighttime park fireflies across 12 Kilchberg groves
- *   - 'overlay':
-
- *       * Moths around the street lamps on mild nights
- *       * Harbor navigation beacons (Bendlikon Pier & Seebad)
-
- *
- * 100% deterministic seeded rendering, cached glow sprites, pure vector/pixel geometry.
- * Counts reported under livingCounts (vineyardWorkers, fireflies, laundryLines), NEVER simStats.pedestrians.
+ * Everything follows from the time alone. Counts go to livingCounts (vineyardWorkers, fireflies), never to
+ * simStats.pedestrians.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=20.0';
 import { townLights } from '../town_lights.js?v=20.0';
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=20.0';
+import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
-  drawWaterRipples,
 } from '../draw.js?v=20.0';
 
 const depthTo16 = (d) => Math.round(((d + 2400) / 4800) * 65535);
@@ -52,39 +35,25 @@ const VINEYARD_WORKERS = [
   { id: 'vineyard:schooren_slope', u0: 0.3910, v0: 0.5620, u1: 0.3960, v1: 0.5585, spd: 0.042, ph: 0.81, coat: '#2563eb', hat: '#d6b87c' },
 ];
 
-// Charming wind-synced Swiss village garden laundry lines (day & sunset)
-const LAUNDRY_LINES = [
-  { u0: 0.5190, v0: 0.3940, u1: 0.5228, v1: 0.3924, cols: ['#f8fafc', '#93c5fd', '#fca5a5', '#fef3c7'] },
-  { u0: 0.4540, v0: 0.4650, u1: 0.4576, v1: 0.4634, cols: ['#ffffff', '#cbd5e1', '#86efac', '#f8fafc'] },
-  { u0: 0.5980, v0: 0.3620, u1: 0.6016, v1: 0.3604, cols: ['#fef9c3', '#f8fafc', '#bfdbfe', '#fda4af'] },
-];
-
-const BAYER4 = [
-   0,  8,  2, 10,
-  12,  4, 14,  6,
-   3, 11,  1,  9,
-  15,  7, 13,  5,
-];
-
 export function createAtmospherePlugin() {
-  let counts = { vineyardWorkers: 0, fireflies: 0, laundryLines: 0 };
+  let counts = { vineyardWorkers: 0, fireflies: 0 };
   let cachedInspectables = [];
 
   return {
     id: 'atmosphere',
-    name: 'Village Atmosphere, Fountains, Vineyards & Night Sky',
+    name: 'Village Atmosphere, Vineyards & Night Sky',
     category: 'atmosphere',
     layers: ['ground_y', 'air', 'overlay'],
     priority: 50,
     enabledByDefault: true,
 
     init(ctx) {
-      counts = { vineyardWorkers: 0, fireflies: 0, laundryLines: 0 };
+      counts = { vineyardWorkers: 0, fireflies: 0 };
       cachedInspectables = [];
     },
 
     getDrawables(cam, ctx) {
-      const { animData, meta, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s, wind } = ctx;
+      const { animData, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s, wind } = ctx;
       const amb = (animData && animData.ambient) || {};
       const vig = amb.vignettes || {};
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
@@ -96,8 +65,8 @@ export function createAtmospherePlugin() {
       const wTemp = (weatherActive && Number.isFinite(weather.temperatureC)) ? weather.temperatureC : null;
 
       const showVineyard = !isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'snow'));
-      const showChimneys = isSunset || isNight || (weatherActive && (wSeason === 'winter' || wCond === 'snow' || (wTemp !== null && wTemp <= 6)));
-      const showLaundry = !isNight && !(weatherActive && (wCond === 'rain' || wCond === 'snow'));
+      const cold = wSeason === 'winter' || wCond === 'snow' || (wTemp !== null && wTemp <= 8);
+      const showChimneys = cold || ((isSunset || isNight) && wSeason !== 'summer');
       const showFireflies = isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
 
       const drawables = [];
@@ -105,7 +74,6 @@ export function createAtmospherePlugin() {
       counts = {
         vineyardWorkers: showVineyard ? VINEYARD_WORKERS.length : 0,
         fireflies: showFireflies ? 36 : 0,
-        laundryLines: showLaundry ? LAUNDRY_LINES.length : 0,
       };
 
       // ── 1. GROUND_Y: Terraced Vineyard Workers (Day & Sunset, depth-masked, inspectable) ──
@@ -166,52 +134,7 @@ export function createAtmospherePlugin() {
         }
       }
 
-      // ── 2. GROUND_Y / AIR: Shimmering Dorfbrunnen Village Fountains ──
-      if (s >= 0.30 && Array.isArray(amb.fountains) && amb.fountains.length > 0) {
-        drawables.push({
-          layer: 'air',
-          sortY: 0.45 * worldH,
-          draw(targetCtx) {
-            const fts = amb.fountains;
-            targetCtx.save();
-            for (let fi = 0; fi < fts.length; fi++) {
-              const ft = fts[fi];
-              const sx = ctx.toX(ft.u);
-              const sy = ctx.toY(ft.v);
-              if (!ctx.inView(sx, sy, 32)) continue;
-              const basinCol = isNight ? '#2d6488' : (isSunset ? '#5aaec4' : '#42b8d8');
-              const jetCol = isNight ? '#93c5fd' : (isSunset ? '#ffe4c8' : '#e8fbff');
-              const dropCol = isNight ? '#60a5fa' : '#7dd3fc';
-              targetCtx.fillStyle = basinCol;
-              targetCtx.fillRect(Math.round(sx - 2.2 * s), Math.round(sy - 1.1 * s), Math.max(3, Math.round(4.5 * s)), Math.max(2, Math.round(2.4 * s)));
-              drawWaterRipples(targetCtx, sx, sy, s, tSec, {
-                count: 2,
-                speed: 0.85,
-                phaseOff: fi * 0.37,
-                minR: 1.1,
-                maxR: 3.4,
-                isNight,
-                isSunset,
-                alpha: isNight ? 0.45 : 0.65,
-              });
-              const jetH = (3.2 + 0.6 * Math.sin(tSec * 6.5 + fi * 2.1)) * s;
-              targetCtx.fillStyle = jetCol;
-              targetCtx.fillRect(Math.round(sx - 0.5 * s), Math.round(sy - jetH), Math.max(1, Math.round(1.1 * s)), Math.max(2, Math.round(jetH)));
-              targetCtx.fillStyle = dropCol;
-              for (let d = 0; d < 3; d++) {
-                const dp = (((tSec * 2.4 + fi * 0.4 + d / 3) % 1) + 1) % 1;
-                const dx = (d - 1) * (1.2 + dp * 1.4) * s;
-                const dy = -jetH * (1 - dp * dp) - Math.sin(dp * Math.PI) * 1.4 * s;
-                const dSz = Math.max(1, Math.round(1.0 * s));
-                targetCtx.fillRect(Math.round(sx + dx), Math.round(sy + dy), dSz, dSz);
-              }
-            }
-            targetCtx.restore();
-          },
-        });
-      }
-
-      // ── 3. AIR: Swiss Flags (skipping fIdx === 3 Gemeindehaus duplicate), Hochkamin Steam, Village Chimneys, Laundry Lines & Fireflies ──
+      // ── 3. AIR: Swiss Flags (skipping fIdx === 3 Gemeindehaus duplicate), steam, chimneys and fireflies ──
       drawables.push({
         layer: 'air',
         sortY: 0.5 * worldH,
@@ -227,33 +150,19 @@ export function createAtmospherePlugin() {
             drawSwissOrMuniFlag(targetCtx, fx, fy, s, tSec, wind, 'swiss', { isNight, phaseIdx: fIdx });
           }
 
-          // 3b. Lindt Hochkamin steam plume drifting along unified SW->NE breeze
+          // 3b. steam of the Lindt chimney, 43.6 m high
           if (amb.chimney_steam) {
-            const stUv = amb.chimney_steam.uv;
-            const cxWorld = stUv[0] * worldW;
-            const cyWorld = stUv[1] * worldH;
-            if (ctx.inView(ctx.toX(stUv[0]), ctx.toY(stUv[1]), 96)) {
-              for (let p = 0; p < 10; p++) {
-                const age = (((tSec * 0.28 + p / 10) % 1) + 1) % 1;
-                const driftX = age * 34 * wind.wx * wScale + Math.sin(age * 6.5 + p * 1.4) * 2.6 * wScale;
-                const riseY = -(3 + age * 44) * wScale + age * 10 * wind.wy * wScale;
-                const pxWorld = Math.round(cxWorld + driftX);
-                const pyWorld = Math.round(cyWorld + riseY);
-                const alpha = (1 - age) * (age < 0.12 ? age / 0.12 : 0.72);
-                const sz = 2.6 + age * 7.8;
-                const shadeCol = isNight
-                  ? `rgba(110,126,158,${(alpha * 0.48).toFixed(2)})`
-                  : (isSunset ? `rgba(218,174,162,${(alpha * 0.62).toFixed(2)})` : `rgba(204,210,220,${(alpha * 0.60).toFixed(2)})`);
-                const litCol = isNight
-                  ? `rgba(154,170,204,${(alpha * 0.56).toFixed(2)})`
-                  : (isSunset ? `rgba(255,226,200,${(alpha * 0.78).toFixed(2)})` : `rgba(248,248,244,${(alpha * 0.78).toFixed(2)})`);
-                drawPixelRectWorld(targetCtx, cam, pxWorld - sz * 0.48 * wScale, pyWorld - sz * 0.25 * wScale, sz, sz * 0.68, shadeCol, wScale);
-                drawPixelRectWorld(targetCtx, cam, pxWorld - sz * 0.56 * wScale, pyWorld - sz * 0.50 * wScale, sz * 0.82, sz * 0.52, litCol, wScale);
-              }
+            const [su, sv] = amb.chimney_steam.uv;
+            const sx = ctx.toX(su);
+            const sy = ctx.toY(sv);
+            if (ctx.inView(sx, sy, 160)) {
+              drawSmokePuffs(targetCtx, sx, sy, s, tSec, wind, {
+                count: 14, rate: 0.085, phaseOff: 0.17, drift: 62, rise: 46, baseSz: 5, growSz: 17, isNight, isSunset, alpha: isNight ? 0.34 : 0.62,
+              });
             }
           }
 
-          // 3c. Village chimney smoke curls (sunset, night, or cold/winter/snow daytime)
+          // 3c. Village chimney smoke curls (cold days, and cool evenings outside summer)
           if (showChimneys && s >= 0.22 && Array.isArray(amb.village_chimneys)) {
             const chimneys = amb.village_chimneys;
             for (let ci = 0; ci < chimneys.length; ci++) {
@@ -262,48 +171,17 @@ export function createAtmospherePlugin() {
               const sy = ctx.toY(c.v);
               if (!ctx.inView(sx, sy, 48)) continue;
               drawSmokePuffs(targetCtx, sx, sy, s, tSec, wind, {
-                count: 4,
-                rate: 0.22,
+                count: 9,
+                rate: 0.11,
                 phaseOff: c.phase || 0,
-                drift: 15,
-                rise: 19,
-                baseSz: 1.4,
-                growSz: 3.2,
+                drift: 24,
+                rise: 20,
+                baseSz: 2,
+                growSz: 6.5,
                 isNight,
                 isSunset,
-                alpha: isNight ? 0.36 : 0.44,
+                alpha: isNight ? 0.30 : 0.55,
               });
-            }
-          }
-
-          // 3d. New v13.0 Fluttering Wind-Synced Village Laundry Lines (day & sunset, hidden in rain/snow)
-          if (showLaundry && s >= 0.55) {
-            for (let li = 0; li < LAUNDRY_LINES.length; li++) {
-              const ln = LAUNDRY_LINES[li];
-              const x0 = ctx.toX(ln.u0);
-              const y0 = ctx.toY(ln.v0);
-              const x1 = ctx.toX(ln.u1);
-              const y1 = ctx.toY(ln.v1);
-              if (!ctx.inView(x0, y0, 32) && !ctx.inView(x1, y1, 32)) continue;
-              const sag = 1.6 * s;
-              targetCtx.strokeStyle = 'rgba(71, 85, 105, 0.58)';
-              targetCtx.lineWidth = Math.max(0.7, 0.45 * s);
-              targetCtx.beginPath();
-              targetCtx.moveTo(x0, y0 - 2.2 * s);
-              targetCtx.quadraticCurveTo(0.5 * (x0 + x1), 0.5 * (y0 + y1) - 2.2 * s + sag, x1, y1 - 2.2 * s);
-              targetCtx.stroke();
-
-              for (let ci = 0; ci < ln.cols.length; ci++) {
-                const ft = (ci + 0.65) / (ln.cols.length + 0.3);
-                const omt = 1 - ft;
-                const gx = omt * omt * x0 + 2 * omt * ft * (0.5 * (x0 + x1)) + ft * ft * x1;
-                const gy = omt * omt * (y0 - 2.2 * s) + 2 * omt * ft * (0.5 * (y0 + y1) - 2.2 * s + sag) + ft * ft * (y1 - 2.2 * s);
-                const sway = Math.sin(wind.wavePhase * 1.15 + li * 1.9 + ci * 1.3) * 0.9 * wind.strength * s;
-                const gw = Math.max(1.5, Math.round(1.6 * s));
-                const gh = Math.max(2, Math.round(2.1 * s));
-                targetCtx.fillStyle = shadeHex(ln.cols[ci], 1.0, mode);
-                targetCtx.fillRect(Math.round(gx + sway * 0.4 - gw * 0.5), Math.round(gy), gw, gh);
-              }
             }
           }
 

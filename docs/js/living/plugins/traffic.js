@@ -21,16 +21,6 @@ import { drawMiniPerson } from '../draw.js?v=20.0';
 
 const CW_COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20'];
 const CW_HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
-// SBB railway underpass envelope at u≈0.408, v≈0.586 (nearest building 36.6 m away).
-// Disabling noisy LiDAR depthMasked inside this envelope lets vehicles & pedestrians pass
-// cleanly UNDER the opaque flat `pre_rail` railway bridge deck without jagged d16 clipping.
-function isInRailUnderpass(wx, wy, worldW, worldH) {
-  if (!worldW || !worldH) return false;
-  const u = wx / worldW;
-  const v = wy / worldH;
-  return u >= 0.4035 && u <= 0.4130 && v >= 0.5805 && v <= 0.5920;
-}
-
 export function createTrafficPlugin() {
   let trafficSim = null;
   let unsubBusSpecs = null;
@@ -262,13 +252,10 @@ export function createTrafficPlugin() {
           const busSortY = (bItem.type === 'bus_artic' && bItem.pFront && bItem.pRear)
             ? Math.max(bItem.pFront.wy, bItem.pRear.wy) - 1.5 * wScale
             : bItem.pos.wy;
-          const busInUnderpass = isInRailUnderpass(bItem.pos.wx, bItem.pos.wy, worldW, worldH)
-            || (bItem.pFront && isInRailUnderpass(bItem.pFront.wx, bItem.pFront.wy, worldW, worldH))
-            || (bItem.pRear && isInRailUnderpass(bItem.pRear.wx, bItem.pRear.wy, worldW, worldH));
           drawables.push({
             layer: 'ground_y',
             sortY: busSortY,
-            depthMasked: !busInUnderpass,
+            depthMasked: true,
             wx: bItem.pos.wx,
             wy: bItem.pos.wy,
             bounds,
@@ -392,7 +379,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cItem.pos.wy,
-            depthMasked: !isInRailUnderpass(cItem.pos.wx, cItem.pos.wy, worldW, worldH),
+            depthMasked: true,
             wx: cItem.pos.wx,
             wy: cItem.pos.wy,
             bounds,
@@ -455,7 +442,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cycItem.pos.wy,
-            depthMasked: !isInRailUnderpass(cycItem.pos.wx, cycItem.pos.wy, worldW, worldH),
+            depthMasked: true,
             wx: cycItem.pos.wx,
             wy: cycItem.pos.wy,
             bounds,
@@ -476,7 +463,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cwW.pos.wy,
-            depthMasked: !isInRailUnderpass(cwW.pos.wx, cwW.pos.wy, worldW, worldH),
+            depthMasked: true,
             wx: cwW.pos.wx,
             wy: cwW.pos.wy,
             bounds: { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
@@ -548,7 +535,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: pv.pos.wy,
-            depthMasked: !isInRailUnderpass(pv.pos.wx, pv.pos.wy, worldW, worldH),
+            depthMasked: true,
             wx: pv.pos.wx,
             wy: pv.pos.wy,
             bounds: {
@@ -605,7 +592,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: ps.pos.wy,
-            depthMasked: !isInRailUnderpass(ps.pos.wx, ps.pos.wy, worldW, worldH),
+            depthMasked: true,
             wx: ps.pos.wx,
             wy: ps.pos.wy,
             bounds: { ex: 8 * wScale, eyUp: 11 * wScale, eyDn: 5 * wScale },
@@ -661,7 +648,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cc.pos.wy,
-            depthMasked: !isInRailUnderpass(cc.pos.wx, cc.pos.wy, worldW, worldH),
+            depthMasked: true,
             wx: cc.pos.wx,
             wy: cc.pos.wy,
             bounds: {
@@ -705,7 +692,7 @@ export function createTrafficPlugin() {
           drawables.push({
             layer: 'ground_y',
             sortY: cb.pos.wy,
-            depthMasked: !isInRailUnderpass(cb.pos.wx, cb.pos.wy, worldW, worldH),
+            depthMasked: true,
             wx: cb.pos.wx,
             wy: cb.pos.wy,
             bounds: { ex: (isNight ? 14 : 7) * wScale, eyUp: 11 * wScale, eyDn: (isNight ? 9 : 4) * wScale },

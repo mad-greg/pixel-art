@@ -16,7 +16,7 @@ def lay_snow(gx0, gy0, ss, surf, norm, rgb):
     for r in prange(H):
         for c in range(W):
             s = surf[r, c]
-            if s == 0 or s == 9 or s == 12 or s == 19:
+            if s == 0 or s == 9 or s == 19:
                 continue
             x = (c + gx0) / ss; y = (r + gy0) / ss
             R = rgb[r, c, 0]; G = rgb[r, c, 1]; B = rgb[r, c, 2]
@@ -58,6 +58,9 @@ def lay_snow(gx0, gy0, ss, surf, norm, rgb):
                 keep = 0.25
             elif s == 8:
                 a = 0.12 if (lum > 190.0 or lum < 86.0) else 0.74 + 0.22 * mid
+                keep = 0.40
+            elif s == 12:                                             # on the winter cover of a pool
+                a = 0.94 * _sstep(0.45, 0.80, nz)
                 keep = 0.40
             elif s == 13:
                 a = 0.80 * _sstep(0.45, 0.80, nz)

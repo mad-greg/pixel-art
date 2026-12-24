@@ -3161,10 +3161,12 @@ def _shade_drawn_ground_90s(
                 lane = in_seebad & ((((ge[p_i] * 0.85 - gn[p_i] * 0.52) % 2.4) < 0.24))
                 pcol[lane] = [34.0, 102.0, 138.0]
         else:
-            pcol = np.where(shimmer[:, None], [116.0, 218.0, 238.0], [64.0, 186.0, 218.0]).astype(np.float32)
+            pcol = np.where(shimmer[:, None], [118.0, 206.0, 220.0], [84.0, 180.0, 200.0]).astype(np.float32)
             if in_seebad.any():
                 lane = in_seebad & ((((ge[p_i] * 0.85 - gn[p_i] * 0.52) % 2.4) < 0.24))
                 pcol[lane] = [42.0, 134.0, 178.0]
+        if winter:                                                    # under a cover until spring
+            pcol[:] = {"night": (24.0, 34.0, 46.0), "sunset": (92.0, 100.0, 116.0)}.get(preset_key, (96.0, 118.0, 126.0))
         gcol[p_i] = pcol
         gnx[p_i], gny[p_i], gnz[p_i] = 0.0, 0.0, 1.0
 
@@ -10014,6 +10016,9 @@ def render_diorama(
                 elif preset_key == "sunset":
                     shaded[is_emissive] = 0.88 * base_f[is_emissive] + 0.12 * shaded[is_emissive]
 
+            if snow_pass:                                            # sunlit snow stays below pure white, so its structure shows
+                over = np.maximum(shaded - 198.0, 0.0)
+                shaded = np.where(over > 0.0, 198.0 + 54.0 * (1.0 - np.exp(-over / 54.0)), shaded)
             rgb_buf[ay, ax] = np.clip(shaded, 0.0, 255.0)
 
         # F7 + v10: Exact tagged underwater turquoise-teal glow on Seebad Kilchberg pool ONLY at Night (ZERO lawn/shore bleed!)

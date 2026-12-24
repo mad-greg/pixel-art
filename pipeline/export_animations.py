@@ -54,6 +54,7 @@ from .extract_scene import (
     _load_mvt_features,
     build_diorama_polygon,
 )
+from . import town_objects
 from .pixel_shader import compute_full_canvas_geometry
 
 DEPTH_MIN = -2400.0
@@ -74,19 +75,6 @@ BUS_STOP_CATALOG: list[tuple[str, float, float]] = [
 ]
 
 # Curated pitched-roof Kilchberg residential buildings (bldg_idx, smoke phase)
-VILLAGE_CHIMNEY_SPECS: list[tuple[int, float]] = [
-    (1506, 0.05),  # Dorfstrasse 118 (Lebern / Dorf)
-    (1546, 0.17),  # C.-F.-Meyer-Strasse 18 (Böndler)
-    (1640, 0.29),  # Schoorenstrasse 38 (Schooren)
-    (939,  0.41),  # Brunnenmoosstrasse 4 (Schwelle / St. Elisabeth)
-    (1809, 0.53),  # Stockenstrasse 117 (Stocken Ridge)
-    (1560, 0.62),  # Dorfstrasse 5 (Bendlikon)
-    (1241, 0.71),  # Alte Landstrasse 134 (Schwelle / C.F. Meyer)
-    (537,  0.80),  # Mönchhofstrasse 14 (Schwelle / Mönchhof)
-    (203,  0.89),  # Stockenstrasse 55 (Im Breitloo / Weinberg)
-    (103,  0.96),  # Rennweg 100 (Mönchhof / Horn)
-]
-
 # Verified village Dorfbrunnen (name, E, N) — clear of all buildings, bridges, and road lanes
 FOUNTAIN_SPECS: list[tuple[str, float, float]] = [
     ("Dorfplatz (Reformierte Kirche)",     2683429.0, 1241314.0),
@@ -234,6 +222,13 @@ def _load_anim_scene(cache_dir: Path = RAW_CACHE_DIR) -> _AnimScene:
         bldg_idx=bldg_idx,
         meta=meta,
     )
+
+
+def _painted_scene():
+    """The scene as the painter sees it, with chimneys, dormers and balconies."""
+    from .pixel_shader import SceneData
+
+    return SceneData()
 
 
 def _snap_key(pt: tuple[float, float], tol: float) -> tuple[int, int]:
@@ -2089,19 +2084,11 @@ def export_animations(mpp_full: float = 0.11) -> Path:
         {"name": "Bahnhof / Gemeindehaus", "uv": gem_flag_uv},
     ]
 
-    # 10 curated pitched-roof residential chimneys projected dynamically from 3D LOD2 ridge vertices
-    village_chimneys_out = []
-    for bidx, ph in VILLAGE_CHIMNEY_SPECS:
-        re, rn, rz = _bldg_ridge_apex(scene, bidx)
-        cuv = proj_uv(re, rn, rz + 0.8)
-        village_chimneys_out.append({"u": cuv[0], "v": cuv[1], "phase": ph})
+    # smoke rises from chimneys that the picture really shows
+    village_chimneys_out = town_objects.smoke(proj_uv, _painted_scene().facades.flues, lambda e, n: dpoly_rail.contains(Point(e, n)))
 
-    # 3 verified Kilchberg Dorfbrunnen fountains projected at bilinear DEM + 0.5 m
-    fountains_out = []
-    for fname, fe, fn in FOUNTAIN_SPECS:
-        fz = float(_sample_bilinear_dem(scene.dem, np.array([fe]), np.array([fn]))[0]) + 0.5
-        fuv = proj_uv(fe, fn, fz)
-        fountains_out.append({"u": fuv[0], "v": fuv[1], "name": fname})
+    # the fountains of the official survey, with the run of their water
+    fountains_out = town_objects.water(proj_uv, lambda e, n: float(_sample_bilinear_dem(scene.dem, np.array([e]), np.array([n]))[0]), lambda e, n: dpoly_rail.contains(Point(e, n)))
 
     # 4 open-water Lake Zurich gull orbits (canonical pixel-radii schema)
     gulls_out = [

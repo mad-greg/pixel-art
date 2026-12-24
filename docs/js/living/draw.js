@@ -562,37 +562,57 @@ export function drawSplashPlume(ctx, x, y, s, progress, opts = {}) {
   ctx.restore();
 }
 
-/**
- * Reusable wind-synced pixel-art steam/smoke curls.
- */
+const PUFFS = new Map();
+
+/** A round puff in three tones: shaded below, lit from the upper left, thinner towards its edge. */
+function puff(rgb) {
+  let c = PUFFS.get(rgb);
+  if (c) return c;
+  const n = 20;
+  c = document.createElement('canvas');
+  c.width = n;
+  c.height = n;
+  const g = c.getContext('2d');
+  const img = g.createImageData(n, n);
+  const [r0, g0, b0] = rgb.split(',').map(Number);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dx = (x + 0.5) / n * 2 - 1;
+      const dy = (y + 0.5) / n * 2 - 1;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.96) continue;
+      const lit = -0.5 * dx - 0.85 * dy;
+      const tone = lit > 0.28 ? 1.04 : (lit > -0.32 ? 0.95 : 0.84);
+      const i = (y * n + x) * 4;
+      img.data[i] = Math.min(255, r0 * tone);
+      img.data[i + 1] = Math.min(255, g0 * tone);
+      img.data[i + 2] = Math.min(255, b0 * (tone * 0.7 + 0.3));
+      img.data[i + 3] = d < 0.55 ? 255 : (d < 0.78 ? 190 : 100);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  PUFFS.set(rgb, c);
+  return c;
+}
+
+/** Smoke or steam from (x, y): round puffs that rise, grow, lean with the wind and thin out. */
 export function drawSmokePuffs(ctx, x, y, s, tSec, wind, opts = {}) {
-  const count = opts.count != null ? opts.count : 5;
-  const rate = opts.rate != null ? opts.rate : 0.28;
-  const phaseOff = opts.phaseOff || 0;
-  const driftScale = (opts.drift != null ? opts.drift : 18) * s;
-  const riseScale = (opts.rise != null ? opts.rise : 22) * s;
-  const baseSz = (opts.baseSz != null ? opts.baseSz : 1.8) * s;
-  const growSz = (opts.growSz != null ? opts.growSz : 3.6) * s;
-  const isNight = !!opts.isNight;
-  const isSunset = !!opts.isSunset;
+  const { count = 5, rate = 0.28, phaseOff = 0, drift = 18, rise = 22, baseSz = 1.8, growSz = 3.6, isNight = false, isSunset = false } = opts;
   const alphaMul = opts.alpha != null ? opts.alpha : (isNight ? 0.44 : 0.62);
   const wx = wind ? wind.wx : 0.96;
   const wy = wind ? wind.wy : -0.28;
-
-  const colRgb = opts.colRgb || (isNight ? '168, 186, 216' : (isSunset ? '255, 224, 198' : '244, 248, 252'));
+  const sprite = puff(opts.colRgb || (isNight ? '150,166,196' : (isSunset ? '250,216,192' : '240,243,246')));
+  const was = ctx.globalAlpha;
   for (let p = 0; p < count; p++) {
     const age = (((tSec * rate + phaseOff + p / count) % 1) + 1) % 1;
-    const px = x + age * driftScale * wx + Math.sin(age * 5.8 + p * 1.7) * 1.6 * s;
-    const py = y - (1.5 * s + age * riseScale) + age * riseScale * 0.22 * wy;
-    const a = (1 - age) * (age < 0.16 ? age / 0.16 : 1.0) * alphaMul;
+    const a = Math.min(1, age / 0.1) * Math.pow(1 - age, 1.3) * alphaMul;
     if (a <= 0.02) continue;
-    const sz = baseSz + age * growSz;
-    ctx.fillStyle = `rgba(${colRgb}, ${a.toFixed(2)})`;
-    ctx.fillRect(
-      Math.round(px - sz * 0.5),
-      Math.round(py - sz * 0.36),
-      Math.max(1, Math.round(sz)),
-      Math.max(1, Math.round(sz * 0.72)),
-    );
+    const up = 1 - (1 - age) * (1 - age) * 0.6 - 0.4 * (1 - age);       // quick at the mouth, slower above
+    const sz = Math.max(1.5, (baseSz + Math.sqrt(age) * growSz) * s);
+    const px = x + (age * age * 0.6 + age * 0.4) * drift * s * wx + Math.sin(age * 5.8 + p * 1.7) * 0.5 * s;
+    const py = y - sz * 0.3 - up * rise * s + age * rise * s * 0.22 * wy;
+    ctx.globalAlpha = was * a;
+    ctx.drawImage(sprite, px - sz * 0.5, py - sz * 0.5, sz, sz);
   }
+  ctx.globalAlpha = was;
 }
