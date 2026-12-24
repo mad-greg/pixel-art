@@ -220,6 +220,16 @@ def _join_one(b):
         for c in range(3):
             v[i, :, :, c] = _job["curves"][i][c][p[:, :, c]]
     v[~seen] = np.where(seen.any(0), 0, 128)[None].repeat(3, 0)[~seen][:, None]
+    new = USE.index("z2026")                                         # re-roofed since: the newest picture alone counts
+    lum = v @ np.array([0.30, 0.59, 0.11], np.float32)
+    both = inside & seen.all(0)
+    if both.sum() > 400:
+        lit = [float(np.percentile(lum[i][both], 70)) for i in range(3)]
+        old = [l for i, l in enumerate(lit) if i != new]
+        if min(abs(lit[new] - l) for l in old) > 34 and abs(old[0] - old[1]) < 22:
+            v[:] = v[new]
+            seen[:] = seen[new]
+            print(f"[roofs] house {b} has a new roof", flush=True)
     n_ok = seen.sum(0)
     lo, hi = v.min(0), np.where(seen[..., None], v, -1).max(0)
     m = np.where((n_ok == 3)[..., None], v.sum(0) - v.min(0) - v.max(0), np.where((n_ok == 0)[..., None], 128.0, hi))

@@ -1,0 +1,185 @@
+"""Ground of the official survey: yards, car parks, garden walls, stairs and pools exactly where the surveyors put them.
+
+    python3 -m pipeline.land_survey            # about a minute; then: python3 -m pipeline.build_streets terrain
+
+Source: Amtliche Vermessung, canton Zurich, open data (https://maps.zh.ch/wfs/OGDZHWFS), kept in <cache>/survey/.
+Streets and paths are drawn from their own centre lines (road_network.py); what is surveyed as street only fills the
+gaps between those and the yards.
+"""
+
+from __future__ import annotations
+
+import json
+
+import cv2
+import numpy as np
+from scipy import ndimage
+
+from .config import E_MIN, N_MAX, RAW_CACHE_DIR
+
+SRC, OUT = RAW_CACHE_DIR / "survey", RAW_CACHE_DIR / "scene_streets"
+FINE = 4                                                              # raster cells per metre while drawing
+SLAB, WARM, GRAVEL, ASPHALT = 1, 2, 3, 4                              # what a yard is covered with
+
+
+def rings(feature) -> list[np.ndarray]:
+    g = feature["geometry"]
+    parts = g["coordinates"] if g["type"].startswith("Multi") else [g["coordinates"]]
+    if g["type"].endswith("LineString"):
+        return [np.asarray(p, np.float64)[:, :2] for p in parts]
+    return [np.asarray(r, np.float64)[:, :2] for p in parts for r in p]
+
+
+def cells(r: np.ndarray, k: float = FINE) -> np.ndarray:
+    """World metres -> fixed point raster coordinates (3 bits), pixel centres on whole numbers."""
+    return np.round(np.stack([(r[:, 0] - E_MIN) * k - 0.5, (N_MAX - r[:, 1]) * k - 0.5], 1) * 8).astype(np.int32)
+
+
+def load(name: str) -> list[dict]:
+    return json.load(open(SRC / f"{name}.json"))["features"]
+
+
+def signed(mask: np.ndarray) -> np.ndarray:
+    """Metres to the outline, negative inside, on the half-metre grid."""
+    d = cv2.distanceTransform((mask == 0).astype(np.uint8), cv2.DIST_L2, 5) - cv2.distanceTransform((mask > 0).astype(np.uint8), cv2.DIST_L2, 5)
+    d = d - np.sign(d) * 0.5
+    h, w = d.shape
+    return (np.clip(d, -24, 24).reshape(h // 2, 2, w // 2, 2).mean((1, 3)) / FINE).astype(np.float32)
+
+
+def main() -> None:
+    der = RAW_CACHE_DIR / "scene_05m_derived"
+    gh, gw = np.load(der / "dem.npy", mmap_mode="r").shape
+    shape = (gh * 2, gw * 2)
+    cover, single, lines = load("bodenbedeckung_f"), load("einzelobjekte_f"), load("einzelobjekte_l")
+
+    def draw(items, kinds) -> np.ndarray:
+        m = np.zeros(shape, np.uint8)
+        for f in items:
+            if f["properties"]["artzh"] in kinds:
+                cv2.fillPoly(m, [cells(r) for r in rings(f)], 1, cv2.LINE_8, 3)
+        return m
+
+    # yards and car parks, reaching under the edge of the streets beside them
+    yard = draw(cover, {"Hausumschwung befestigt", "Andere befestigte Fläche"})
+    park = draw(cover, {"Parkplatz"})
+    road = draw(cover, {"Strasse, Weg", "Trottoir", "Veloweg, Fussweg", "Verkehrsinsel befestigt", "Landwirtschaftsstrasse"})
+    near = lambda m, metres: cv2.distanceTransform((m == 0).astype(np.uint8), cv2.DIST_L2, 5) < metres * FINE
+    yard |= (near(yard, 1.6) & (road > 0) & (park == 0)).astype(np.uint8)
+    park |= (near(park, 1.0) & (road > 0) & (yard == 0)).astype(np.uint8)
+    np.save(OUT / "yard_sdf.npy", signed(yard).astype(np.float16))
+    np.save(OUT / "parking_sdf.npy", signed(park).astype(np.float16))
+
+    # what the yards are covered with, from the photograph; bays square to the long side of every car park
+    photo = np.load(RAW_CACHE_DIR / "ortho_10cm.npy", mmap_mode="r")
+    small = np.asarray(photo[2::5, 2::5, :3])[:gh, :gw]
+    kind = np.zeros((gh, gw), np.uint8)
+    lot, table = np.zeros((gh, gw), np.uint8), [np.zeros(6)]
+    count = np.zeros(5, int)
+    for f in cover:
+        art = f["properties"]["artzh"]
+        if art not in ("Hausumschwung befestigt", "Andere befestigte Fläche", "Parkplatz"):
+            continue
+        rr = [cells(r, 2.0) for r in rings(f)]
+        xy = np.concatenate(rr) / 8.0
+        x0, y0 = np.floor(xy.min(0)).astype(int) - 4
+        x1, y1 = np.ceil(xy.max(0)).astype(int) + 5
+        x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, gw), min(y1, gh)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        m = np.zeros((y1 - y0, x1 - x0), np.uint8)
+        cv2.fillPoly(m, [r - np.array([x0, y0]) * 8 for r in rr], 1, cv2.LINE_8, 3)
+        wide = cv2.dilate(m, np.ones((7, 7), np.uint8)) > 0
+        if art == "Parkplatz" and len(table) < 255:
+            (cx, cy), (a, b), ang = cv2.minAreaRect(rings(f)[0].astype(np.float32) - np.float32([E_MIN, N_MAX]))
+            if a < b:
+                a, b, ang = b, a, ang + 90
+            t = np.radians(ang)
+            table.append(np.array([np.cos(t), np.sin(t), cx + E_MIN, cy + N_MAX, a, b]))
+            sub = lot[y0:y1, x0:x1]
+            sub[wide & ((sub == 0) | (m > 0))] = len(table) - 1
+            continue
+        # wide yards and narrow paths of one polygon are judged apart
+        broad = cv2.dilate(cv2.morphologyEx(np.pad(m, 6), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))), np.ones((5, 5), np.uint8))[6:-6, 6:-6]
+        sub = kind[y0:y1, x0:x1]
+        for part, is_broad in (((m > 0) & (broad == 0), False), ((m > 0) & (broad > 0), True)):
+            lab, cnt = ndimage.label(part)
+            for i, sl in enumerate(ndimage.find_objects(lab), 1):
+                q = lab[sl] == i
+                c = small[y0:y1, x0:x1][sl][q].astype(np.float32)
+                lum = c @ np.array([0.3, 0.59, 0.11], np.float32)
+                c = c[(lum > 92) & (c[:, 1] - c[:, 0] < 4)]           # without shade, cars and branches
+                if len(c) < 6:
+                    k = ASPHALT if is_broad else WARM
+                else:
+                    c = np.median(c, 0)
+                    y, warm = float(c @ np.array([0.3, 0.59, 0.11])), float(c[0] - c[2])
+                    if is_broad:
+                        k = ASPHALT if y < 176 and warm < 24 else GRAVEL if warm > 13 else SLAB
+                    else:
+                        k = ASPHALT if y < 122 and warm < 8 else GRAVEL if warm > 17 else WARM if warm > 7 else SLAB
+                count[k] += 1
+                sub[sl][q] = k
+        ring = wide & (sub == 0)                                     # one cell further, for the smooth edge
+        if ring.any():
+            near_i = ndimage.distance_transform_edt(m == 0, return_indices=True)[1]
+            sub[ring] = sub[near_i[0], near_i[1]][ring]
+    np.save(OUT / "yard_kind.npy", kind)
+    np.save(OUT / "parking_lot.npy", lot)
+    np.save(OUT / "parking_table.npy", np.array(table))
+
+    # garden and retaining walls; quay walls belong to the shore, house walls to the houses
+    wall = draw(single, {"Mauer"})
+    cv2_line = [cells(r) for f in lines if f["properties"]["artzh"] == "Mauer" for r in rings(f)]
+    cv2.polylines(wall, cv2_line, False, 1, 1, cv2.LINE_8, 3)
+    d = cv2.distanceTransform((wall == 0).astype(np.uint8), cv2.DIST_L2, 5) / FINE
+    d = np.where(d > 0, d, -cv2.distanceTransform(wall, cv2.DIST_L2, 5) / FINE)
+    d = d.reshape(gh, 2, gw, 2).mean((1, 3))
+    lake = np.load(RAW_CACHE_DIR / "scene_05m" / "lake_mask.npy") > 0
+    soft = np.clip(0.55 - d / 1.0, 0, 1)                             # 0.42 is the outline: at least 0.3 m wide
+    soft[(ndimage.distance_transform_edt(~lake) < 5) | (np.load(der / "bldg_roof_mask.npy") > 0)] = 0
+    np.save(OUT / "soft_wall.npy", np.round(soft * 200).astype(np.uint8))
+
+    # pools and basins: a stone rim outside, water inside
+    pool = draw(cover, {"Wasserbecken"})
+    s = signed(pool)
+    np.save(OUT / "soft_pool_survey.npy", np.round(np.clip(0.5 - s / 0.8, 0, 1) * 200).astype(np.uint8))
+
+    # stairs with their real treads: the direction is measured on the drawn edges of the steps
+    stair = draw(single, {"Treppe"})
+    mids, dirs = [], []
+    for f in lines:
+        if f["properties"]["artzh"] == "Treppe":
+            for r in rings(f):
+                v = np.diff(r, axis=0); l = np.hypot(*v.T)
+                for i in np.nonzero(l > 0.5)[0]:
+                    mids.append((r[i] + r[i + 1]) / 2); dirs.append((v[i, 0] / l[i], v[i, 1] / l[i], l[i]))
+    mids, dirs = np.array(mids), np.array(dirs)
+    ang = np.zeros((gh, gw), np.float32)
+    keep = np.zeros(shape, np.uint8)
+    n = 0
+    for f in single:
+        if f["properties"]["artzh"] != "Treppe":
+            continue
+        r = rings(f)
+        lo, hi = r[0].min(0) - 0.2, r[0].max(0) + 0.2
+        inside = (mids > lo).all(1) & (mids < hi).all(1)
+        if inside.sum() >= 2:
+            a = 2 * np.arctan2(dirs[inside, 1], dirs[inside, 0]); w = dirs[inside, 2]
+            t = 0.5 * np.arctan2((w * np.sin(a)).sum(), (w * np.cos(a)).sum()) + np.pi / 2
+        else:                                                        # no edges drawn: steps lie across the long way
+            (_, (a, b), deg) = cv2.minAreaRect(r[0].astype(np.float32) - np.float32([E_MIN, N_MAX]))
+            t = np.radians(deg if a >= b else deg + 90)
+        q = np.array([cells(np.array([lo, hi]), 2.0) / 8.0]).reshape(2, 2)
+        x0, y1, x1, y0 = int(q[0, 0]) - 2, int(q[0, 1]) + 3, int(q[1, 0]) + 3, int(q[1, 1]) - 2
+        ang[max(y0, 0) : max(y1, 0), max(x0, 0) : max(x1, 0)] = t
+        cv2.fillPoly(keep, [cells(x) for x in r], 1, cv2.LINE_8, 3)
+        n += 1
+    np.save(OUT / "steps_sdf.npy", signed(keep).astype(np.float16))
+    np.save(OUT / "steps_ang.npy", ang)
+    print(f"[survey] yards: slabs {count[SLAB]}, warm {count[WARM]}, gravel {count[GRAVEL]}, asphalt {count[ASPHALT]}; "
+          f"{len(table) - 1} car parks, {n} stairs, {ndimage.label(pool)[1]} pools, {(wall > 0).sum() / FINE**2:.0f} m2 of walls")
+
+
+if __name__ == "__main__":
+    main()

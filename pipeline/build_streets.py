@@ -15,6 +15,7 @@ import shapely
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from . import land_survey
 from . import road_network as rn
 from .config import E_MIN, N_MAX, RAW_CACHE_DIR
 from .extract_scene import G_PITCH, G_POOL, G_STREAM
@@ -72,28 +73,23 @@ def _terrain() -> str:
     der = RAW_CACHE_DIR / "scene_05m_derived"
     dem = np.load(der / "dem.npy").astype(np.float32)
     lake = np.load(RAW_CACHE_DIR / "scene_05m" / "lake_mask.npy") > 0
-    paved = (np.load(der / "parking_sdf_05m.npy") <= 0) | (np.load(der / "yard_pave_sdf_05m.npy") <= 0)
+    if not (OUT / "yard_sdf.npy").exists():
+        land_survey.main()
+    paved = (np.load(OUT / "parking_sdf.npy") <= 0) | (np.load(OUT / "yard_sdf.npy") <= 0)
     paved |= np.load(der / "platform_sdf_05m.npy") <= 0
     out = flatten_streets_in_dem(dem, StreetData(), lake, paved & (~lake))
     sem = np.load(der / "sem.npy")
     for name, code in (("pool", G_POOL), ("stream", G_STREAM), ("pitch", G_PITCH)):
-        soft = ndimage.gaussian_filter((sem == code).astype(np.float32), 1.25)
+        m = sem == code
+        if name == "pool":                                           # surveyed basins; others only where the survey has none
+            real = np.load(OUT / "soft_pool_survey.npy")
+            lab, _ = ndimage.label(m)
+            m &= ~np.isin(lab, np.unique(lab[ndimage.binary_dilation(real >= 100, iterations=4)]))
+        soft = ndimage.gaussian_filter(m.astype(np.float32), 1.25)
+        if name == "pool":
+            soft = np.maximum(soft, real / 200.0)
         np.save(OUT / f"soft_{name}.npy", np.round(soft * 200).astype(np.uint8))
     roof = (np.load(der / "bldg_roof_mask.npy") > 0).astype(np.float32)
-    # retaining walls: long steep steps of the laser terrain, drawn with one smooth outline
-    gy, gx = np.gradient(ndimage.gaussian_filter(dem.astype(np.float32), 0.7), 0.5)
-    steep = np.hypot(gx, gy) > 0.95
-    steep &= (~lake) & (ndimage.distance_transform_edt(roof < 0.5) > 2.0) & (ndimage.distance_transform_edt(~lake) > 3)
-    steep = ndimage.binary_closing(steep, iterations=2)
-    lab, cnt = ndimage.label(steep, np.ones((3, 3)))
-    size = np.bincount(lab.ravel()); keep = np.zeros(cnt + 1, bool)
-    for i, sl in enumerate(ndimage.find_objects(lab), 1):
-        ext = max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start)
-        width = size[i] / max(ext, 1)
-        keep[i] = size[i] >= 70 and ext >= 20 and width < 8.0      # a wall is long and thin, a steep meadow is not
-    wall = ndimage.gaussian_filter(keep[lab].astype(np.float32), 1.3)
-    np.save(OUT / "soft_wall.npy", np.round(np.clip(wall, 0, 1) * 200).astype(np.uint8))
-    print("[streets] retaining walls:", int(keep.sum()))
     np.save(OUT / "soft_house.npy", np.round(ndimage.gaussian_filter(roof, 1.0) * 200).astype(np.uint8))
     np.save(OUT / "dem_streets_05m.npy", out)
     gy, gx = np.gradient(ndimage.gaussian_filter(out, 1.4), 0.5)

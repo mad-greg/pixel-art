@@ -602,6 +602,14 @@ class SceneData:
             self.terr_nz = np.load(streets_dir / "terrain_nz.npy", mmap_mode="r")
             for nm in ("pool", "stream", "pitch", "house", "wall"):
                 setattr(self, f"soft_{nm}", np.load(streets_dir / f"soft_{nm}.npy", mmap_mode="r"))
+            # yards, car parks and stairs of the official survey (pipeline/land_survey.py)
+            self.yard_pave_sdf_05m = np.load(streets_dir / "yard_sdf.npy", mmap_mode="r")
+            self.parking_sdf_05m = np.load(streets_dir / "parking_sdf.npy", mmap_mode="r")
+            self.steps_sdf_05m = np.load(streets_dir / "steps_sdf.npy", mmap_mode="r")
+            self.steps_ang_05m = self.steps_ang = np.load(streets_dir / "steps_ang.npy", mmap_mode="r")
+            self.yard_kind = np.load(streets_dir / "yard_kind.npy", mmap_mode="r")
+            self.parking_lot = np.load(streets_dir / "parking_lot.npy", mmap_mode="r")
+            self.parking_table = np.load(streets_dir / "parking_table.npy")
 
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
@@ -1076,6 +1084,15 @@ class SceneData:
         self.n_model_tri = len(self.verts)
         kept = {int(i) for i in self.lm_idx.values()} | {i for i in range(len(self.buildings)) if self.bldg_style[i] not in (0, 1, 6)}
         self.facades = _facades.Facades(kept, self.n_model_tri)
+        v, roof = np.asarray(self.verts, np.float64), np.asarray(self.surf_type) == 1
+        c = np.cross(v[roof, 1] - v[roof, 0], v[roof, 2] - v[roof, 0]) / 2
+        who = np.asarray(self.bldg_idx)[roof]
+        flat = np.bincount(who, np.abs(c[:, 2]), len(self.buildings))
+        steep = np.bincount(who, np.hypot(c[:, 0], c[:, 1]), len(self.buildings))
+        low = steep < 0.21 * flat                                    # flatter than 12 degrees: tiles would leak, so there are none
+        low[list(kept)] = False
+        low[[self.lm_idx[k] for k in ("hallenbad_pool_1448", "hallenbad_entry_1628") if k in self.lm_idx]] = True
+        self.bldg_is_pitched = np.asarray(self.bldg_is_pitched) & ~low
         self.roofs = _facades.Roofs(self.bldg_is_pitched, self.facades.walls)
         P, N, B, M, C, U = self.facades.geometry(self.roofs.tone)
         self.part_mat, self.part_rgb = M, C.astype(np.float32)
@@ -1083,7 +1100,7 @@ class SceneData:
         self.part_h = (P[:, :, 2].max(1) - P[:, :, 2].min(1)).astype(np.float32)
         self.casts = np.concatenate([np.ones(self.n_model_tri, bool), (M != _facades.BARS) & (M != _facades.GLASS)])
         n = len(P)
-        self.verts = np.concatenate([np.asarray(self.verts), P.astype(self.verts.dtype)])
+        self.verts = np.concatenate([v, P])                          # double precision, for bars 6 cm thick
         self.normals = np.concatenate([np.asarray(self.normals), N.astype(self.normals.dtype)])
         self.bldg_idx = np.concatenate([np.asarray(self.bldg_idx), B.astype(self.bldg_idx.dtype)])
         self.surf_type = np.concatenate([np.asarray(self.surf_type), np.full(n, 5, self.surf_type.dtype)])
@@ -2215,6 +2232,13 @@ def _shade_drawn_ground_90s(
     is_warm_yard = (ro_sm[:, 0] - ro_sm[:, 2]) > 10.0
     yard_col = np.where(is_warm_yard[:, None], [164.0, 160.0, 152.0], [156.0, 156.0, 152.0]).astype(np.float32)
     yard_col[pave_joint] *= 0.94
+    if exact:                                                        # what the photograph shows: slabs, warm stone, gravel, asphalt
+        yk = scene.yard_kind[r05, c05]
+        yard_col = np.where((yk == 2)[:, None], np.where(pave_joint[:, None], [160.0, 152.0, 138.0], [173.0, 165.0, 150.0]), yard_col).astype(np.float32)
+        m = yk == 3
+        yard_col[m] = np.where((h50[m] < 26)[:, None], [178.0, 166.0, 142.0], np.where((h50[m] > 232)[:, None], [200.0, 190.0, 168.0], [189.0, 178.0, 155.0]))
+        m = yk == 4
+        yard_col[m] = np.where((m_noise[m] > 0.45)[:, None], [122.0, 126.0, 133.0], np.where((m_noise[m] < -0.45)[:, None], [112.0, 116.0, 124.0], [117.0, 121.0, 128.0]))
     yard_inner_sh = is_pave & (yp_sdf <= -0.22) & (yp_sdf > -0.42)
     yard_col[yard_inner_sh] *= 0.94
     yard_kerb = is_pave & (yp_sdf > -0.22)
@@ -2732,20 +2756,23 @@ def _shade_drawn_ground_90s(
         if gz_smooth is not None:
             gz[ki] = gz_smooth[ki]
         kcol = np.full((len(ki), 3), [92.0, 98.0, 108.0], dtype=np.float32)
-        pk_ang = math.radians(28.5)
-        ck, sk = math.cos(pk_ang), math.sin(pk_ang)
-        ku = (ge[ki] - E_MIN) * ck + (gn[ki] - N_MIN) * sk
-        kv = -(ge[ki] - E_MIN) * sk + (gn[ki] - N_MIN) * ck
-        # Structured 15.4m parking module: 4.8m bay A + 0.2m head stripe + 4.8m bay B + 5.6m clean driving aisle
-        kv_m = kv % 15.4
-        in_bay = kv_m < 9.8
-        head_line = np.abs(kv_m - 4.9) < 0.18
-        stall_div = in_bay & ((ku % 2.65) < 0.20)
-        end_tick = (np.abs(kv_m) < 0.18) | (np.abs(kv_m - 9.8) < 0.18)
-        kcol[stall_div | head_line] = [226.0, 228.0, 230.0]
-        kcol[end_tick & ((ku % 2.65) < 0.55)] = [210.0, 212.0, 216.0]
-        aisle_mid = (kv_m >= 11.4) & (kv_m <= 13.8)
-        kcol[aisle_mid] *= 0.96
+        # bays square to the long side of every surveyed car park: one row in a narrow one, rows on both sides of a lane in a wide one
+        T = scene.parking_table[scene.parking_lot[r05[ki], c05[ki]]]
+        de, dn = ge[ki] - T[:, 2], gn[ki] - T[:, 3]
+        ku = de * T[:, 0] + dn * T[:, 1] + T[:, 4] / 2
+        kv = -de * T[:, 1] + dn * T[:, 0] + T[:, 5] / 2
+        width, long = T[:, 5], np.maximum(T[:, 4], 1.0)
+        lengthwise = (width < 3.6) & (long > 5.0)                    # cars parked along the kerb
+        pitch = np.where(lengthwise, 5.6, 2.5)
+        pitch = long / np.maximum(np.round(long / pitch), 1.0)
+        module = np.where(width > 21.0, width / np.maximum(np.round(width / 16.0), 1.0), np.maximum(width, 1.0))
+        km = np.mod(kv, module)
+        one = module < 13.5
+        in_bay = np.where(one, km < np.minimum(5.2, module), (km < 5.0) | (km > module - 5.0))
+        off = np.abs(np.mod(ku + pitch / 2, pitch) - pitch / 2)
+        inside = pk_sdf[ki] < -0.3
+        kcol[inside & in_bay & (off < 0.085) & (ku > 0.6) & (ku < long - 0.6)] = [214.0, 217.0, 222.0]
+        kcol[inside & ~in_bay] *= 0.965
         pk_curb = pk_sdf[ki] > -0.24
         kcol[pk_curb] = [146.0, 144.0, 138.0]
         gcol[ki] = kcol
@@ -7735,8 +7762,8 @@ def render_diorama(
                 frag_y.append(f_py[keep])
                 frag_d.append(f_d[keep])
                 frag_t.append(tg)
-                frag_e.append(bw0 * verts_v[tg, 0, 0] + bw1 * verts_v[tg, 1, 0] + bw2 * verts_v[tg, 2, 0])
-                frag_n.append(bw0 * verts_v[tg, 0, 1] + bw1 * verts_v[tg, 1, 1] + bw2 * verts_v[tg, 2, 1])
+                frag_e.append(np.float64(1) * verts_v[tg, 0, 0] + bw1 * (verts_v[tg, 1, 0] - verts_v[tg, 0, 0]) + bw2 * (verts_v[tg, 2, 0] - verts_v[tg, 0, 0]))
+                frag_n.append(np.float64(1) * verts_v[tg, 0, 1] + bw1 * (verts_v[tg, 1, 1] - verts_v[tg, 0, 1]) + bw2 * (verts_v[tg, 2, 1] - verts_v[tg, 0, 1]))
                 frag_z.append(bw0 * verts_v[tg, 0, 2] + bw1 * verts_v[tg, 1, 2] + bw2 * verts_v[tg, 2, 2])
                 frag_u.append(bw0 * u_wall_v[tg, 0] + bw1 * u_wall_v[tg, 1] + bw2 * u_wall_v[tg, 2])
 
@@ -7772,8 +7799,8 @@ def render_diorama(
                 frag_y.append(f_py[keep])
                 frag_d.append(f_d[keep])
                 frag_t.append(np.full(nk, ti, dtype=np.int32))
-                frag_e.append(bw0 * verts_v[ti, 0, 0] + bw1 * verts_v[ti, 1, 0] + bw2 * verts_v[ti, 2, 0])
-                frag_n.append(bw0 * verts_v[ti, 0, 1] + bw1 * verts_v[ti, 1, 1] + bw2 * verts_v[ti, 2, 1])
+                frag_e.append(np.float64(1) * verts_v[ti, 0, 0] + bw1 * (verts_v[ti, 1, 0] - verts_v[ti, 0, 0]) + bw2 * (verts_v[ti, 2, 0] - verts_v[ti, 0, 0]))
+                frag_n.append(np.float64(1) * verts_v[ti, 0, 1] + bw1 * (verts_v[ti, 1, 1] - verts_v[ti, 0, 1]) + bw2 * (verts_v[ti, 2, 1] - verts_v[ti, 0, 1]))
                 frag_z.append(bw0 * verts_v[ti, 0, 2] + bw1 * verts_v[ti, 1, 2] + bw2 * verts_v[ti, 2, 2])
                 frag_u.append(bw0 * u_wall_v[ti, 0] + bw1 * u_wall_v[ti, 1] + bw2 * u_wall_v[ti, 2])
 
@@ -7782,7 +7809,7 @@ def render_diorama(
             fy = np.concatenate(frag_y)
             fd = np.concatenate(frag_d)
             ft = np.concatenate(frag_t)
-            fe = np.concatenate(frag_e)
+            fe = np.concatenate(frag_e)                               # double precision: single resolves only 25 cm at these coordinates
             fn = np.concatenate(frag_n)
             fz = np.concatenate(frag_z)
             fu = np.concatenate(frag_u)

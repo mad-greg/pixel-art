@@ -735,6 +735,9 @@ class Roofs:
             if c[1] - c[0] > 3 and c[1] - c[2] > 12:
                 self.kind[b] = GREEN
                 self.tone[b] = np.clip(y * 0.92 + d * 1.9, 20, 200)
+            elif pitched[b] and y > 186 and c[0] - c[1] < 12:         # light sheet or membrane
+                self.kind[b] = METAL
+                self.tone[b] = np.clip(y * 0.96 + d * 1.2, 26, 226)
             elif pitched[b] and warm >= 13:
                 self.kind[b] = CLAY
                 k = min(1.0, (warm - 13) / 26.0)                    # haze took colour from the photographs: tiles are redder than they look from 3 km up
@@ -746,7 +749,7 @@ class Roofs:
                 self.tone[b] = np.clip(float(np.clip(y * 0.80 - 14, 54, 150)) + d * 1.5, 24, 218)
             else:
                 self.kind[b] = METAL if y > 192 else GRAVEL
-                k = min(1.0, max(0.0, (warm - 8) / 14.0))            # beds of stonecrop: russet, not olive
+                k = min(1.0, max(0.0, (warm - 8) / 14.0)) * min(1.0, max(0.0, (165 - y) / 15.0))            # beds of stonecrop: russet, not olive
                 self.tone[b] = np.clip(float(np.clip(y * 0.94, 84, 212)) + d * 1.45 + k * np.array([9.0, -7.0, -5.0]), 26, 226)
 
     def colour(self, b, e, n):
@@ -804,6 +807,8 @@ def _roof(B, E, N, IDX, ORG, DATA, RAW, TONE, KIND, ALONG, out, busy):
         d0, d1, d2 = s0 - RAW[b, 0], s1 - RAW[b, 1], s2 - RAW[b, 2]
         dy = 0.30 * d0 + 0.59 * d1 + 0.11 * d2
         m = max(abs(dy), 0.8 * abs((d0 - d2)))
+        if KIND[b] in (CLAY, SLATE) and (d0 - d2 > -5.0 if dy < 0 else d0 - d2 > -7.0):
+            continue                                                 # soot, moss, shade and glare; a roof window is bluish
         quiet = 9.0 if KIND[b] == GREEN else (24.0 if KIND[b] in (CLAY, SLATE) else 15.0)
         k = max(0.0, min(1.0, (m - quiet) / 9.0))                    # crisp edges
         if k <= 0:
