@@ -296,9 +296,13 @@ def publish() -> None:
             f.unlink()
     with Pool(os.cpu_count()) as pool:
         size = sum(pool.imap_unordered(_publish_one, jobs, chunksize=8))
+    data = Path(os.environ.get("KILCHBERG_DATA_DIR", DOCS_DIR / "data"))
     if ASSETS.resolve() != (DOCS_DIR / "assets").resolve():
-        for f in [*ASSETS.glob("diorama_*.webp"), *ASSETS.glob("kilchberg_*.png")]:
+        for f in [*ASSETS.glob("diorama_*.webp"), *ASSETS.glob("kilchberg_*.png"), ASSETS / "surroundings_relief.webp"]:
             shutil.copyfile(f, DOCS_DIR / "assets" / f.name)
+    if data.resolve() != (DOCS_DIR / "data").resolve():
+        for name in ("kilchberg_lights.json", "kilchberg_surroundings.json"):
+            shutil.copyfile(data / name, DOCS_DIR / "data" / name)
     print(f"[tiles] published {len(jobs)} files, {size / 1e6:.0f} MB")
 
 

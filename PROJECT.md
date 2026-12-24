@@ -13,7 +13,7 @@ always a clean geometric shape. No photo pixels are copied into the picture.
 ```
 fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─► roof_survey ─► tree_survey ─► land_survey ─► build_streets
                                                                                                                     │
-                          docs/assets/tiles ◄─ render_tiles publish ◄─ render_tiles finish ◄─ render_tiles paint ◄──┘
+                       docs/ ◄─ render_tiles publish ◄─ surroundings ◄─ render_tiles finish ◄─ render_tiles paint ◄──┘
 ```
 
 | Module | What it does |
@@ -27,10 +27,21 @@ fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─�
 | `tree_survey.py`, `trees.py` | Conifer, copper beech or ordinary tree; crowns as bunches of leafy spheres, bare branch skeletons for winter |
 | `sunlight.py`, `snow.py` | One sun-shadow map for everything; snow that lies where it would lie |
 | `pixel_shader.py` | Puts it all together: rasteriser, materials, light, outlines |
+| `surroundings.py` | The neighbouring towns as plain shapes, the outline of the model, the colour of the lake |
 | `render_tiles.py` | `paint` (several processes side by side, resumable), `finish` (overviews, depth, manifests), `publish` (into `docs/`) |
 
 Things a photograph cannot settle are kept as short hand-checked lists in the code (`BY_HAND`, `PIPES`, `SOLAR_SEEN`,
 `SOLAR_TILES` in `roof_survey.py`, `RUNNING_TRACKS` and the landmark colours in `pixel_shader.py`).
+
+## The land around the model
+
+Rüschlikon, Adliswil and Wollishofen stand around the model as plain blocks on their real terrain, like the grey surroundings
+in an architect's model. `pipeline/surroundings.py` projects streets, rails, woods, trees, houses and the lake from swisstopo's
+vector map with the camera of the model (`docs/data/kilchberg_surroundings.json`) and puts terrain light, lake depth and the
+fade into the distance into one small picture (`docs/assets/surroundings_relief.webp`). It also traces the outline of the
+model from the class tiles and measures the colour of the painted lake over its depth, so that the water runs on without a
+seam. `docs/js/render/towns.js` paints the shapes in pieces of 512 px for the current zoom, light and look in a worker, and cuts
+the model's outline out; `surroundings.js` keeps the pieces and lays them over the picture.
 
 ## Picture sets
 

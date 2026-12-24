@@ -65,6 +65,7 @@ python -m pipeline.build_streets                    # streets, terrain
 export KILCHBERG_TILES_DIR=/path/to/masters
 python -m pipeline.render_tiles paint               # start it several times side by side
 python -m pipeline.render_tiles finish              # overviews, depth maps
+python -m pipeline.surroundings                     # the neighbouring towns
 python -m pipeline.render_tiles publish             # into docs/
 
 python -m pipeline.verify_quality                   # checks the result

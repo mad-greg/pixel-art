@@ -1,23 +1,15 @@
 /**
- * Flat Crisp Swiss Cartographic Surroundings Renderer & Strict Kilchberg Bounds.
+ * The land around the model: the neighbouring towns as plain blocks on their real terrain, like the grey surroundings in
+ * an architect's model. Streets, rails, trees and the lake carry on where Kilchberg ends; with distance everything sinks
+ * into the dark backdrop.
  *
- * Completely removes the baked 3D geological cliff and Lake Zurich vertical aquarium wall
- * with ZERO blur (no box-blur, no ctx.filter, no createRadialGradient, no Math.random()):
- *   - High-resolution (1748 x 768) top-lip surface mask using depthMgr.occMask hard-stop +
- *     7-tap median filter + spike smoothing + concave W/NW & NE trims + exact analytical
- *     Lake Zurich meniscus equations.
- *   - Seamless flat Lake Zurich continuation matching day/sunset/night + seasonal water RGBs,
- *     with coastal shallow-water continuation along Rüschlikon & Wollishofen and fine 1px
- *     pixel-art water ripples (no aquarium wall).
- *   - Understated Swiss topographic surroundings (muted alpine slate-sage in day, dusk-slate
- *     in sunset, midnight-slate at night; snow/autumn/fog/rain harmonized) with crisp 1px
- *     Zimmerberg elevation contours, refined A3/Seestrasse/SBB/Alte Landstrasse road stubs,
- *     a clean dashed Swiss municipal border along the land edge, and built-in 5x7 pixel-art
- *     cartographic labels (RÜSCHLIKON, ADLISWIL, ZÜRICH-WOLLISHOFEN, ZÜRICHSEE).
+ * towns.js paints them in square pieces at the resolution of the current zoom, in a worker, with the outline of the model
+ * cut out of every piece. Here the finished pieces are kept and laid over the picture; moving the view only moves pieces.
  */
 
-// Verified 14-vertex Kilchberg surface polygon in normalized UV space (clockwise, +u right, +v down).
-// Preserved unchanged for camera.js strict pan/zoom clamping.
+import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=20.0';
+
+// Kilchberg in normalized picture coordinates (clockwise, +u right, +v down); the camera stays inside it.
 export const KILCHBERG_BOUNDS_POLY = [
   [0.018, 0.345], // W/NW corner (Rueschlikon upper border / A3)
   [0.140, 0.240], // NW ridge (Stockengut / A3)
@@ -46,81 +38,15 @@ const POLY_CENTROID = (() => {
   return [sx / POLY_LEN, sy / POLY_LEN];
 })();
 
-// World scale & isometric ground-plane distance constants
-const MASTER_W = 27971;
-const MASTER_H = 12294;
-const MPP = 0.11;
-const ISO_Y_SCALE = 1.5;
-const WORLD_W_M = MASTER_W * MPP;                   // 3076.81 m
-const WORLD_H_M_ISO = MASTER_H * MPP * ISO_Y_SCALE; // 2028.51 m
-
-// Extended backdrop domain covering full pan/fit margins
-const EXT_U0 = -0.45;
-const EXT_U1 = 1.45;
-const EXT_V0 = -0.65;
-const EXT_V1 = 1.65;
-const EXT_DU = EXT_U1 - EXT_U0;
-const EXT_DV = EXT_V1 - EXT_V0;
-
-// High-res top-lip SDF dimensions (1.76 m/px horizontal)
-const SDF_W = 1748;
-const SDF_H = 768;
-const SDF_DX_M = WORLD_W_M / SDF_W;
-const SDF_DY_M = WORLD_H_M_ISO / SDF_H;
-
-// Overview / fit-level pre-rendered canvas (mobile 0.1x dpr=2 uses crisp med chunks)
-const FIT_W = 1520;
-const FIT_H = 760;
-const FIT_LOD_MAX_SCALE = 0.16;
-
-// High-zoom lazy crisp chunk cache (zero gutter, zero blur)
-const CHUNK_SIZE = 256;
-const MAX_CHUNKS = 96;
-const SAFE_DIST_IN_M = 12.0;
-
 const EDGE_EPS = 1e-9;
 const INWARD_NUDGE = 1e-6;
+const MAX_PIECES = 72;
+const MAX_LOOKS = 4;               // looks whose coarse picture is kept (day, sunset, night and the one before)
+const NAMES = {
+  land: { day: 'rgba(255,255,255,0.74)', sunset: 'rgba(255,232,216,0.72)', night: 'rgba(170,196,228,0.62)' },
+  lake: { day: 'rgba(214,236,250,0.52)', sunset: 'rgba(214,236,250,0.52)', night: 'rgba(150,196,236,0.46)' },
+};
 
-// 4x4 Bayer ordered-dithering threshold matrix normalized to [0, 1)
-const BAYER_4X4 = new Float32Array([
-   0 / 16,  8 / 16,  2 / 16, 10 / 16,
-  12 / 16,  4 / 16, 14 / 16,  6 / 16,
-   3 / 16, 11 / 16,  1 / 16,  9 / 16,
-  15 / 16,  7 / 16, 13 / 16,  5 / 16,
-]);
-
-// Subtle continuing Swiss transport corridors (real Kilchberg exit headings)
-const CORRIDOR_SPECS = [
-  // A3 Autobahn (SW Thalwil/Rüschlikon -> NE Zürich-Wollishofen)
-  { type: 'highway', u0: 0.055, v0: 0.395, u1: 0.295, v1: 0.185, halfW: 3.4 },
-  // Seestrasse along Lake Zurich shore
-  { type: 'road',    u0: 0.295, v0: 0.770, u1: 0.942, v1: 0.285, halfW: 2.1 },
-  // SBB Linksufrige Zürichseebahn railway
-  { type: 'rail',    u0: 0.268, v0: 0.728, u1: 0.924, v1: 0.262, halfW: 1.6 },
-  // Alte Landstrasse upper village spine
-  { type: 'road',    u0: 0.195, v0: 0.568, u1: 0.875, v1: 0.190, halfW: 1.8 },
-];
-
-const CORRIDORS = CORRIDOR_SPECS.map((s) => {
-  const x0 = s.u0 * WORLD_W_M;
-  const y0 = s.v0 * WORLD_H_M_ISO;
-  const x1 = s.u1 * WORLD_W_M;
-  const y1 = s.v1 * WORLD_H_M_ISO;
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const len = Math.hypot(dx, dy) || 1;
-  return {
-    type: s.type,
-    x0, y0,
-    ux: dx / len,
-    uy: dy / len,
-    nx: -dy / len,
-    ny: dx / len,
-    halfW: s.halfW,
-  };
-});
-
-// Compact 5x7 pixel-art bitmap font (zero external font dependency, crisp on all OS/browsers)
 const PIXEL_FONT_5X7 = {
   A: [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
   C: [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
@@ -143,16 +69,6 @@ const PIXEL_FONT_5X7 = {
 };
 
 // Cartographic neighbor & lake labels (UV positions cleanly outside Kilchberg)
-const MAP_LABELS = [
-  { text: 'RÜSCHLIKON',         u: 0.10, v: 0.69, kind: 'land' },
-  { text: 'ADLISWIL',           u: 0.16, v: 0.10, kind: 'land' },
-  { text: 'ZÜRICH-WOLLISHOFEN', u: 0.87, v: 0.08, kind: 'land' },
-  { text: 'ZÜRICHSEE',          u: 0.72, v: 0.84, kind: 'lake' },
-];
-
-// ============================================================================
-// Camera Bounds Helpers (preserved verbatim for camera.js)
-// ============================================================================
 
 function projectPointToSegment(px, py, ax, ay, bx, by) {
   const dx = bx - ax;
@@ -225,373 +141,6 @@ export function clampUvToKilchberg(u, v) {
   return { u: bestX, v: bestY, clamped: true };
 }
 
-// ============================================================================
-// Pure Utilities & Exact Anisotropic Euclidean SDF
-// ============================================================================
-
-function makeCanvas(w, h) {
-  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    return c;
-  }
-  if (typeof OffscreenCanvas === 'function') {
-    return new OffscreenCanvas(w, h);
-  }
-  return null;
-}
-
-function clampByte(v) {
-  return v <= 0 ? 0 : (v >= 255 ? 255 : (v + 0.5) | 0);
-}
-
-function clamp01(v) {
-  return v <= 0 ? 0 : (v >= 1 ? 1 : v);
-}
-
-function normalizeMode(mode) {
-  if (mode === 'sunset' || mode === 'night') return mode;
-  return 'day';
-}
-
-function normalizeWeatherSnap(weatherSnap) {
-  const s = weatherSnap && typeof weatherSnap === 'object' ? weatherSnap : null;
-  const seasonRaw = s && typeof s.season === 'string' ? s.season.toLowerCase() : 'summer';
-  const season = (seasonRaw === 'spring' || seasonRaw === 'autumn' || seasonRaw === 'winter')
-    ? seasonRaw
-    : 'summer';
-  const condRaw = s && typeof s.condition === 'string' ? s.condition.toLowerCase() : 'sunny';
-  const condition = (condRaw === 'cloudy' || condRaw === 'rain' || condRaw === 'snow' || condRaw === 'fog')
-    ? condRaw
-    : 'sunny';
-  let snowCover = s && Number.isFinite(s.snowCover) ? s.snowCover : (condition === 'snow' ? 0.85 : 0);
-  if (snowCover < 0) snowCover = 0;
-  else if (snowCover > 1) snowCover = 1;
-  const snowBucket = Math.round(snowCover * 10) / 10;
-  const fogDensity = s && Number.isFinite(s.fogDensity)
-    ? Math.max(0, Math.min(1, s.fogDensity))
-    : (condition === 'fog' ? 0.65 : 0);
-  const rainIntensity = s && Number.isFinite(s.rainIntensity)
-    ? Math.max(0, Math.min(1, s.rainIntensity))
-    : (condition === 'rain' ? 0.65 : 0);
-  return {
-    season,
-    condition,
-    snowCover: snowBucket,
-    fogDensity,
-    rainIntensity,
-    key: `${season}:${condition}:${snowBucket.toFixed(1)}`,
-  };
-}
-
-function hash2i(ix, iy, seed) {
-  let h = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(seed | 0, 1442695041)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
-  h = (h ^ (h >>> 16)) >>> 0;
-  return h / 4294967296;
-}
-
-function valueNoise2(x, y, seed) {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx);
-  const uy = fy * fy * (3 - 2 * fy);
-  const a = hash2i(ix, iy, seed);
-  const b = hash2i(ix + 1, iy, seed);
-  const c = hash2i(ix, iy + 1, seed);
-  const d = hash2i(ix + 1, iy + 1, seed);
-  return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
-}
-
-function edt1d(f, d, n, v, z) {
-  let k = 0;
-  v[0] = 0;
-  z[0] = -1e20;
-  z[1] = 1e20;
-  for (let q = 1; q < n; q++) {
-    const fq = f[q];
-    let s;
-    while (true) {
-      const r = v[k];
-      s = ((fq + q * q) - (f[r] + r * r)) / (2 * (q - r));
-      if (s <= z[k]) {
-        k--;
-        if (k < 0) {
-          k = 0;
-          break;
-        }
-      } else {
-        break;
-      }
-    }
-    k++;
-    v[k] = q;
-    z[k] = s;
-    z[k + 1] = 1e20;
-  }
-  k = 0;
-  for (let q = 0; q < n; q++) {
-    while (z[k + 1] < q) k++;
-    const r = v[k];
-    const dq = q - r;
-    d[q] = dq * dq + f[r];
-  }
-}
-
-function computeAnisotropicSdfDecimeters(fg, w, h, dxM, dyM) {
-  const total = w * h;
-  const INF = 1e14;
-  const dx2 = dxM * dxM;
-  const dy2 = dyM * dyM;
-  const invDy2 = 1 / dy2;
-  const maxDim = w > h ? w : h;
-  const fLine = new Float64Array(maxDim);
-  const dLine = new Float64Array(maxDim);
-  const vBuf = new Int32Array(maxDim);
-  const zBuf = new Float64Array(maxDim + 1);
-  const pass1 = new Float32Array(total);
-  const outDist = new Float32Array(total);
-
-  function computeUnsigned(targetVal) {
-    for (let y = 0; y < h; y++) {
-      const row = y * w;
-      for (let x = 0; x < w; x++) {
-        fLine[x] = fg[row + x] === targetVal ? 0 : INF;
-      }
-      edt1d(fLine, dLine, w, vBuf, zBuf);
-      for (let x = 0; x < w; x++) {
-        pass1[row + x] = dLine[x] * dx2;
-      }
-    }
-    for (let x = 0; x < w; x++) {
-      for (let y = 0; y < h; y++) {
-        fLine[y] = pass1[y * w + x] * invDy2;
-      }
-      edt1d(fLine, dLine, h, vBuf, zBuf);
-      for (let y = 0; y < h; y++) {
-        outDist[y * w + x] = Math.sqrt(Math.max(0, dLine[y] * dy2));
-      }
-    }
-    return new Float32Array(outDist);
-  }
-
-  const dOutside = computeUnsigned(1);
-  const dInside = computeUnsigned(0);
-  const sdfDm = new Int16Array(total);
-  for (let i = 0; i < total; i++) {
-    const signedM = fg[i] === 1 ? -dInside[i] : dOutside[i];
-    let dm = Math.round(signedM * 10);
-    if (dm > 32760) dm = 32760;
-    else if (dm < -32760) dm = -32760;
-    sdfDm[i] = dm;
-  }
-  return sdfDm;
-}
-
-function computeInscribedSafeAABBFromSdf(sdfDm, w, h, minDistInDm) {
-  const threshold = -Math.abs(minDistInDm);
-  const heights = new Int32Array(w);
-  const stackX = new Int32Array(w + 1);
-  const stackH = new Int32Array(w + 1);
-
-  let bestArea = 0;
-  let bestX0 = Math.floor(w * 0.42);
-  let bestX1 = Math.floor(w * 0.62);
-  let bestY0 = Math.floor(h * 0.34);
-  let bestY1 = Math.floor(h * 0.56);
-
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      heights[x] = sdfDm[row + x] <= threshold ? (heights[x] + 1) : 0;
-    }
-    let sp = 0;
-    for (let x = 0; x <= w; x++) {
-      const ch = x < w ? heights[x] : 0;
-      let startX = x;
-      while (sp > 0 && stackH[sp - 1] > ch) {
-        sp--;
-        const hh = stackH[sp];
-        const sx = stackX[sp];
-        const area = hh * (x - sx);
-        if (area > bestArea) {
-          bestArea = area;
-          bestX0 = sx;
-          bestX1 = x;
-          bestY0 = y - hh + 1;
-          bestY1 = y + 1;
-        }
-        startX = sx;
-      }
-      if (sp === 0 || stackH[sp - 1] < ch) {
-        stackX[sp] = startX;
-        stackH[sp] = ch;
-        sp++;
-      }
-    }
-  }
-  return {
-    u0: bestX0 / w,
-    u1: bestX1 / w,
-    v0: bestY0 / h,
-    v1: bestY1 / h,
-  };
-}
-
-// ============================================================================
-// Lake Zurich Shoreline & Harmonized Swiss Cartographic Palettes
-// ============================================================================
-
-// Analytical Lake Zurich shoreline v(u) continuing smoothly SW (Rüschlikon) and NE (Wollishofen)
-function shoreVAtU(u) {
-  const base = 0.822 - (u - 0.310) * 0.835;
-  if (u < 0.28 || u > 0.96) {
-    return base + Math.sin(u * 14.0) * 0.007;
-  }
-  return base;
-}
-
-function mixRgb(a, b, t) {
-  return [
-    a[0] + (b[0] - a[0]) * t,
-    a[1] + (b[1] - a[1]) * t,
-    a[2] + (b[2] - a[2]) * t,
-  ];
-}
-
-function buildCartoPalette(mode, wNorm) {
-  const m = normalizeMode(mode);
-  const { season, condition, snowCover, fogDensity, rainIntensity } = wNorm;
-
-  // 1. Exact Lake Zurich deep-water & shallow-coast RGBs matching diorama_{day,sunset,night}.webp + z1 tiles
-  let lakeSW, lakeNE, lakeShallow;
-  if (m === 'night') {
-    lakeSW      = [22, 40, 68];
-    lakeNE      = [13, 25, 48];
-    lakeShallow = [28, 52, 84];
-  } else if (m === 'sunset') {
-    lakeSW      = [37, 64, 85];
-    lakeNE      = [25, 49, 72];
-    lakeShallow = [52, 78, 82];
-  } else {
-    lakeSW      = [42, 82, 112];
-    lakeNE      = [42, 82, 112];
-    lakeShallow = [45, 102, 120];
-  }
-
-  // Match seasons.js seasonal Lake Zurich water tinting
-  if (season === 'winter') {
-    const wt = [56, 84, 116];
-    const mul = m === 'night' ? 0.14 : 0.24;
-    lakeSW = mixRgb(lakeSW, wt, mul);
-    lakeNE = mixRgb(lakeNE, wt, mul);
-    lakeShallow = mixRgb(lakeShallow, wt, mul * 0.8);
-  } else if (season === 'spring') {
-    const wt = [48, 122, 145];
-    const mul = m === 'night' ? 0.08 : 0.16;
-    lakeSW = mixRgb(lakeSW, wt, mul);
-    lakeNE = mixRgb(lakeNE, wt, mul);
-    lakeShallow = mixRgb(lakeShallow, wt, mul);
-  } else if (season === 'autumn') {
-    const wt = [50, 84, 114];
-    const mul = m === 'night' ? 0.10 : 0.18;
-    lakeSW = mixRgb(lakeSW, wt, mul);
-    lakeNE = mixRgb(lakeNE, wt, mul);
-  }
-
-  // 2. Harmonious muted Swiss cartographic land palette
-  let landLo, landHi, contourMin, contourMaj, borderCol, borderOuter, roadCol, railCol, shoreCol;
-  let labelLand, labelLake;
-
-  if (m === 'night') {
-    landLo      = [13, 19, 30];
-    landHi      = [19, 27, 42];
-    contourMin  = [26, 37, 56];
-    contourMaj  = [38, 53, 80];
-    borderCol   = [94, 126, 162];
-    borderOuter = [8, 12, 20];
-    roadCol     = [30, 42, 62];
-    railCol     = [44, 60, 86];
-    shoreCol    = [44, 68, 98];
-    labelLand   = 'rgba(138, 168, 204, 0.48)';
-    labelLake   = 'rgba(134, 182, 226, 0.38)';
-  } else if (m === 'sunset') {
-    landLo      = [46, 38, 52];
-    landHi      = [60, 48, 60];
-    contourMin  = [74, 60, 72];
-    contourMaj  = [96, 76, 86];
-    borderCol   = [192, 148, 138];
-    borderOuter = [32, 24, 38];
-    roadCol     = [84, 68, 76];
-    railCol     = [106, 86, 92];
-    shoreCol    = [68, 94, 114];
-    labelLand   = 'rgba(222, 188, 178, 0.52)';
-    labelLake   = 'rgba(170, 204, 228, 0.40)';
-  } else {
-    landLo      = [34, 47, 62];
-    landHi      = [44, 59, 76];
-    contourMin  = [54, 72, 92];
-    contourMaj  = [72, 94, 118];
-    borderCol   = [148, 176, 204];
-    borderOuter = [20, 30, 42];
-    roadCol     = [60, 78, 98];
-    railCol     = [80, 100, 122];
-    shoreCol    = [68, 106, 138];
-    labelLand   = 'rgba(182, 206, 230, 0.52)';
-    labelLake   = 'rgba(184, 218, 244, 0.42)';
-  }
-
-  // Seasonal & weather harmonization
-  if (snowCover > 0.05) {
-    const st = snowCover * (m === 'night' ? 0.18 : 0.26);
-    const frost = m === 'night' ? [38, 50, 70] : (m === 'sunset' ? [112, 98, 112] : [78, 94, 114]);
-    landLo = mixRgb(landLo, frost, st);
-    landHi = mixRgb(landHi, frost, st);
-    contourMaj = mixRgb(contourMaj, m === 'night' ? [76, 98, 126] : [138, 158, 178], st * 0.6);
-  } else if (season === 'autumn' && m !== 'night') {
-    const warm = m === 'sunset' ? [78, 54, 56] : [54, 54, 62];
-    landLo = mixRgb(landLo, warm, 0.18);
-    landHi = mixRgb(landHi, warm, 0.18);
-  }
-
-  if (condition === 'cloudy' && m === 'day') {
-    const ovc = [44, 52, 64];
-    landLo = mixRgb(landLo, ovc, 0.20);
-    landHi = mixRgb(landHi, ovc, 0.20);
-  }
-
-  if (fogDensity > 0.05) {
-    const ft = fogDensity * (m === 'night' ? 0.24 : 0.34);
-    const mist = m === 'night' ? [30, 38, 52] : (m === 'sunset' ? [82, 68, 78] : [88, 98, 110]);
-    landLo = mixRgb(landLo, mist, ft);
-    landHi = mixRgb(landHi, mist, ft);
-    lakeSW = mixRgb(lakeSW, mist, ft * 0.55);
-    lakeNE = mixRgb(lakeNE, mist, ft * 0.55);
-    lakeShallow = mixRgb(lakeShallow, mist, ft * 0.55);
-  }
-
-  if (rainIntensity > 0.05) {
-    const rt = rainIntensity * 0.20;
-    const wet = m === 'night' ? [8, 12, 22] : [24, 34, 48];
-    landLo = mixRgb(landLo, wet, rt);
-    landHi = mixRgb(landHi, wet, rt);
-  }
-
-  return {
-    mode: m,
-    lakeSW, lakeNE, lakeShallow,
-    landLo, landHi,
-    contourMin, contourMaj,
-    borderCol, borderOuter,
-    roadCol, railCol, shoreCol,
-    labelLand, labelLake,
-    detailOpacity: 1.0 - fogDensity * 0.45,
-  };
-}
-
 // Crisp 5x7 pixel-art bitmap string renderer (zero font dependency, 100% deterministic)
 function drawPixelLabel(ctx2d, text, cx, cy, pxSize, fillStyle) {
   const charStep = 7 * pxSize; // 5px glyph + 2px crisp tracking
@@ -618,761 +167,268 @@ function drawPixelLabel(ctx2d, text, cx, cy, pxSize, fillStyle) {
   }
 }
 
-// ============================================================================
-// Main Renderer Factory
-// ============================================================================
+// ---------------------------------------------------------------------------------------------------------------------
+// Renderer
+// ---------------------------------------------------------------------------------------------------------------------
 
-export function createSurroundingsRenderer(_opts = {}) {
-  let maskReady = false;
-  let sdfDm = null; // Int16Array(SDF_W * SDF_H), signed decimeters (<0 inside Kilchberg flat surface, >0 outside)
-  let safeAABB = null;
+export function createSurroundingsRenderer() {
+  let info = null;                 // { view, names } once the towns are loaded
+  let painter = null;              // on the page: for still pictures, or where the worker fails
+  let worker = null;
+  let nextId = 1;
+  const running = new Map();       // id -> key of a piece being painted
+  const pieces = new Map();        // 'mode|look|level:cx:cy' -> picture or null, least recently used first
+  const coarse = new Map();        // 'mode|look' -> Map of its coarsest pieces, always at hand
+  let current = null;              // the look on show
+  let wanted = [];                 // pieces for idle moments
+  let frame = 0;
+  const stats = { skipped: true, drawMs: 0, buildMs: 0, visible: 0, built: 0, pending: 0, level: -1 };
+  const now = () => performance.now();
+  const drop = (c) => { if (c && c.close) c.close(); };
 
-  const activeWeatherKeyByMode = Object.create(null);
-
-  const FIT_LRU_MAX = 12;
-  const fitLru = new Map();
-  const paletteCache = new Map();
-  const chunkCache = new Map();
-  const emptyChunkKeys = new Set();
-  const chunkCanvasPool = [];
-  let chunkCacheKey = '';
-  let idleCtx = null;
-
-  let lastSkipped = false;
-  let lastDrawMs = 0;
-  let lastBuildMs = 0;
-  let activeLod = 'skipped';
-  let lastVisibleChunks = 0;
-  let lastBuiltChunks = 0;
-  let lastPendingChunks = 0;
-
-  function getCachedPalette(m, wNorm, stateKey) {
-    let pal = paletteCache.get(stateKey);
-    if (!pal) {
-      pal = buildCartoPalette(m, wNorm);
-      if (paletteCache.size >= 16) paletteCache.clear();
-      paletteCache.set(stateKey, pal);
-    }
-    return pal;
+  function paintHere(version) {
+    worker = null;
+    running.clear();
+    painter = createTownPainter();
+    return painter.load('', version).then(() => { info = painter.info(); return !!info; }).catch(() => false);
   }
 
-  function acquireChunkCanvas() {
-    if (chunkCanvasPool.length > 0) return chunkCanvasPool.pop();
-    return makeCanvas(CHUNK_SIZE, CHUNK_SIZE);
-  }
-
-  function releaseChunkCanvas(canvas) {
-    if (canvas && chunkCanvasPool.length < MAX_CHUNKS) {
-      chunkCanvasPool.push(canvas);
-    }
-  }
-
-  function clearCaches() {
-    fitLru.clear();
-    paletteCache.clear();
-    for (const v of chunkCache.values()) {
-      if (v && v.canvas) releaseChunkCanvas(v.canvas);
-    }
-    chunkCache.clear();
-    emptyChunkKeys.clear();
-    chunkCacheKey = '';
-    idleCtx = null;
-    lastPendingChunks = 0;
-  }
-
-  function sampleSdfM(u, v) {
-    if (!sdfDm) return 100.0;
-    const fx = u * SDF_W - 0.5;
-    const fy = v * SDF_H - 0.5;
-    const ix = Math.floor(fx);
-    const iy = Math.floor(fy);
-    const tx = fx - ix;
-    const ty = fy - iy;
-    const x0 = ix < 0 ? 0 : (ix >= SDF_W ? SDF_W - 1 : ix);
-    const x1 = (ix + 1) < 0 ? 0 : ((ix + 1) >= SDF_W ? SDF_W - 1 : (ix + 1));
-    const y0 = iy < 0 ? 0 : (iy >= SDF_H ? SDF_H - 1 : iy);
-    const y1 = (iy + 1) < 0 ? 0 : ((iy + 1) >= SDF_H ? SDF_H - 1 : (iy + 1));
-    const d00 = sdfDm[y0 * SDF_W + x0];
-    const d10 = sdfDm[y0 * SDF_W + x1];
-    const d01 = sdfDm[y1 * SDF_W + x0];
-    const d11 = sdfDm[y1 * SDF_W + x1];
-    const top = d00 + (d10 - d00) * tx;
-    const bot = d01 + (d11 - d01) * tx;
-    let dM = (top + (bot - top) * ty) * 0.1;
-
-    let ex = 0;
-    let ey = 0;
-    if (u < 0) ex = -u * WORLD_W_M;
-    else if (u > 1) ex = (u - 1) * WORLD_W_M;
-    if (v < 0) ey = -v * WORLD_H_M_ISO;
-    else if (v > 1) ey = (v - 1) * WORLD_H_M_ISO;
-    if (ex > 0 || ey > 0) {
-      dM += Math.hypot(ex, ey);
-    }
-    return dM;
-  }
-
-  // --------------------------------------------------------------------------
-  // Where the model ends: taken from the surface map of the renderer (0 = outside or cut face)
-  // --------------------------------------------------------------------------
-  function initSurfaceMask(depthMgr) {
-    const s = depthMgr && typeof depthMgr.getSurface === 'function' ? depthMgr.getSurface() : null;
-    if (!s) return false;
-    const total = SDF_W * SDF_H;
-    const fg = new Uint8Array(total);
-    for (let y = 0; y < SDF_H; y++) {
-      const y0 = Math.floor((y * s.h) / SDF_H);
-      const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * s.h) / SDF_H));
-      for (let x = 0; x < SDF_W; x++) {
-        const x0 = Math.floor((x * s.w) / SDF_W);
-        const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * s.w) / SDF_W));
-        let n = 0;
-        for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) if (s.codes[yy * s.w + xx] !== 0) n++;
-        fg[y * SDF_W + x] = n * 2 > (y1 - y0) * (x1 - x0) ? 1 : 0;
+  /** opts.still: everything is painted on the page, at once, as a still picture needs it. */
+  function load(version, opts = {}) {
+    if (opts.still || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') return paintHere(version);
+    return new Promise((resolve) => {
+      const giveUp = () => resolve(paintHere(version));
+      try {
+        worker = new Worker(new URL(`./towns_worker.js?v=${version}`, import.meta.url), { type: 'module' });
+      } catch (_) {
+        giveUp();
+        return;
       }
-    }
-    sdfDm = computeAnisotropicSdfDecimeters(fg, SDF_W, SDF_H, SDF_DX_M, SDF_DY_M);
-    safeAABB = computeInscribedSafeAABBFromSdf(sdfDm, SDF_W, SDF_H, Math.round(SAFE_DIST_IN_M * 10));
-    clearCaches();
-    maskReady = true;
-    return true;
-  }
-
-  // --------------------------------------------------------------------------
-  // Crisp Flat Pixel Evaluator (Seamless Lake Zurich + Swiss Cartographic Land)
-  // --------------------------------------------------------------------------
-  function evalPixel(u, v, dM, px, py, pal, lineHalfM, out) {
-    const bayer = BAYER_4X4[((py & 3) << 2) | (px & 3)];
-    const shV = shoreVAtU(u);
-    const lakeDepthV = v - shV; // > 0 on Lake Zurich side, <= 0 on land side
-
-    // 1. Lake Zurich flat seamless continuation (zero aquarium wall, zero blur)
-    if (lakeDepthV > 0) {
-      const ut = clamp01((u - 0.35) / 0.55);
-      let r = pal.lakeSW[0] + (pal.lakeNE[0] - pal.lakeSW[0]) * ut;
-      let g = pal.lakeSW[1] + (pal.lakeNE[1] - pal.lakeSW[1]) * ut;
-      let b = pal.lakeSW[2] + (pal.lakeNE[2] - pal.lakeSW[2]) * ut;
-
-      // Subtle shallow-water coastal continuation along neighboring Rüschlikon / Wollishofen coast
-      if (lakeDepthV < 0.004 && (u < 0.31 || u > 0.945)) {
-        r += (pal.shoreCol[0] - r) * 0.60;
-        g += (pal.shoreCol[1] - g) * 0.60;
-        b += (pal.shoreCol[2] - b) * 0.60;
-      } else if (lakeDepthV < 0.032 && (u < 0.315 || u > 0.940)) {
-        const shT = clamp01(1.0 - (lakeDepthV - 0.004) / 0.028);
-        const sStep = Math.floor(shT * 3);
-        const sQ = (sStep + ((shT * 3 - sStep) > bayer ? 1 : 0)) / 3;
-        const shMix = sQ * 0.55;
-        r += (pal.lakeShallow[0] - r) * shMix;
-        g += (pal.lakeShallow[1] - g) * shMix;
-        b += (pal.lakeShallow[2] - b) * shMix;
-      } else {
-        // Calm offshore depth deepening via 4x4 Bayer ordered dithering
-        const offT = clamp01((lakeDepthV - 0.09) * 1.15);
-        const dStep = Math.floor(offT * 5);
-        const qOff = (dStep + ((offT * 5 - dStep) > bayer ? 1 : 0)) / 5;
-        const dim = 1.0 - qOff * 0.16;
-        r *= dim;
-        g *= dim;
-        b *= dim;
-      }
-
-      // Fine 1px horizontal pixel-art water ripples (sparse 3px dashes, never blocky)
-      if ((py & 3) === 1) {
-        const dashCell = px >> 2;
-        const h = hash2i(dashCell, py >> 2, 73);
-        if (h > 0.935 && (px & 3) < 3) {
-          r += 5;
-          g += 8;
-          b += 9;
+      worker.onerror = () => { if (worker) worker.terminate(); giveUp(); };
+      worker.onmessage = (ev) => {
+        const m = ev.data;
+        if ('info' in m) {
+          info = m.info;
+          if (info) resolve(true); else giveUp();
+          return;
         }
-      }
+        const key = running.get(m.id);
+        running.delete(m.id);
+        stats.buildMs = m.ms;
+        if (key) store(key, m.bmp); else drop(m.bmp);
+      };
+      worker.postMessage({ load: new URL('.', document.baseURI).href, version });
+    });
+  }
 
-      out[0] = clampByte(r);
-      out[1] = clampByte(g);
-      out[2] = clampByte(b);
+  function store(key, c) {
+    const [mode, id, place] = key.split('|');
+    const look = `${mode}|${id}`;
+    stats.built++;
+    if (place.startsWith(`${TOP}:`)) {
+      if (coarse.has(look)) coarse.get(look).set(place, c); else drop(c);
       return;
     }
-
-    // 2. Flat Swiss Cartographic Land Surroundings
-    const wxM = u * WORLD_W_M;
-    const wyM = v * WORLD_H_M_ISO;
-    const ridgeDist = Math.max(0, -lakeDepthV) * 1450;
-    const elevM = ridgeDist * 0.14
-      + valueNoise2(wxM * 0.0014, wyM * 0.0014, 19) * 34
-      + valueNoise2(wxM * 0.0038, wyM * 0.0038, 41) * 12;
-
-    // Subtle elevation-tinted base quantized via 4x4 Bayer dithering
-    const eNorm = clamp01(elevM / 170);
-    const eSteps = 8;
-    const eScaled = eNorm * eSteps;
-    const eFloor = Math.floor(eScaled);
-    const eQ = (eFloor + ((eScaled - eFloor) > bayer ? 1 : 0)) / eSteps;
-
-    let r = pal.landLo[0] + (pal.landHi[0] - pal.landLo[0]) * eQ;
-    let g = pal.landLo[1] + (pal.landHi[1] - pal.landLo[1]) * eQ;
-    let b = pal.landLo[2] + (pal.landHi[2] - pal.landLo[2]) * eQ;
-
-    // Gentle radial edge darkening toward far outer viewport via Bayer dithering
-    const rad = Math.hypot((u - 0.50) * 1.15, (v - 0.48) * 1.35);
-    const vig = clamp01((rad - 0.48) * 0.65);
-    const vSteps = 5;
-    const vScaled = vig * vSteps;
-    const vFloor = Math.floor(vScaled);
-    const vQ = (vFloor + ((vScaled - vFloor) > bayer ? 1 : 0)) / vSteps;
-    const vigMul = 1.0 - vQ * 0.22;
-    r *= vigMul;
-    g *= vigMul;
-    b *= vigMul;
-
-    const detVis = clamp01(1.0 - (dM - 260) / 680) * pal.detailOpacity;
-
-    // 2a. Crisp Swiss topographic elevation contour lines (20m minor, 100m index)
-    if (dM > lineHalfM * 2.2 && detVis > bayer * 0.85) {
-      const c20 = Math.abs((((elevM % 20) + 30) % 20) - 10);
-      const c100 = Math.abs((((elevM % 100) + 150) % 100) - 50);
-      const isMaj = c100 < (lineHalfM * 0.44);
-      const isMin = !isMaj && c20 < (lineHalfM * 0.26);
-      if (isMaj) {
-        const mix = 0.50 * detVis;
-        r += (pal.contourMaj[0] - r) * mix;
-        g += (pal.contourMaj[1] - g) * mix;
-        b += (pal.contourMaj[2] - b) * mix;
-      } else if (isMin) {
-        const mix = 0.30 * detVis;
-        r += (pal.contourMin[0] - r) * mix;
-        g += (pal.contourMin[1] - g) * mix;
-        b += (pal.contourMin[2] - b) * mix;
-      }
-    }
-
-    // 2b. Refined continuing Swiss road/rail stubs fading gracefully over ~140m
-    if (dM > lineHalfM * 1.6 && dM < 175 && detVis > bayer * 0.85) {
-      const roadFade = clamp01(1.0 - (dM - 25) / 145);
-      for (let i = 0; i < CORRIDORS.length; i++) {
-        const c = CORRIDORS[i];
-        const rx = wxM - c.x0;
-        const ry = wyM - c.y0;
-        const lat = Math.abs(rx * c.nx + ry * c.ny);
-        const hw = Math.min(c.halfW, Math.max(lineHalfM * 0.85, c.halfW * 0.65));
-        if (lat < hw) {
-          const along = rx * c.ux + ry * c.uy;
-          const isRailTick = c.type === 'rail' && ((((along % 12) + 12) % 12) < 4);
-          const col = (c.type === 'rail' && !isRailTick) ? pal.railCol : pal.roadCol;
-          const mix = (c.type === 'highway' ? 0.52 : 0.40) * roadFade * pal.detailOpacity;
-          r += (col[0] - r) * mix;
-          g += (col[1] - g) * mix;
-          b += (col[2] - b) * mix;
-          break;
-        }
-      }
-    }
-
-    // 2c. Clean Swiss municipal border line right along Kilchberg's flat land edge
-    const bInner = lineHalfM * 1.25;
-    const bOuter = lineHalfM * 2.45;
-    if (dM >= 0 && dM < bOuter) {
-      if (dM < bInner) {
-        const dash = (Math.floor((wxM + wyM) / 14) & 3) !== 3;
-        const col = dash ? pal.borderCol : pal.borderOuter;
-        const mix = dash ? 0.80 : 0.45;
-        r += (col[0] - r) * mix;
-        g += (col[1] - g) * mix;
-        b += (col[2] - b) * mix;
-      } else {
-        r += (pal.borderOuter[0] - r) * 0.34;
-        g += (pal.borderOuter[1] - g) * 0.34;
-        b += (pal.borderOuter[2] - b) * 0.34;
-      }
-    }
-
-    out[0] = clampByte(r);
-    out[1] = clampByte(g);
-    out[2] = clampByte(b);
-  }
-
-  // --------------------------------------------------------------------------
-  // Pre-rendered Fit Canvas (overview zoom only)
-  // --------------------------------------------------------------------------
-  function ensureFitCanvas(mode, wNorm) {
-    if (!maskReady) return null;
-    const key = `${mode}|${wNorm.key}`;
-    if (fitLru.has(key)) {
-      const c = fitLru.get(key);
-      fitLru.delete(key);
-      fitLru.set(key, c);
-      return c;
-    }
-
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    const canvas = makeCanvas(FIT_W, FIT_H);
-    if (!canvas) return null;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-
-    const imgData = ctx.createImageData(FIT_W, FIT_H);
-    const data = imgData.data;
-    const pal = buildCartoPalette(mode, wNorm);
-    const rgb = [0, 0, 0];
-
-    for (let y = 0; y < FIT_H; y++) {
-      const v = EXT_V0 + ((y + 0.5) / FIT_H) * EXT_DV;
-      const rowOff = y * FIT_W;
-      for (let x = 0; x < FIT_W; x++) {
-        const u = EXT_U0 + ((x + 0.5) / FIT_W) * EXT_DU;
-        const dM = sampleSdfM(u, v);
-        const o = (rowOff + x) << 2;
-        if (dM <= -1.2) {
-          data[o + 3] = 0;
-          continue;
-        }
-        const alpha = dM >= 1.2 ? 255 : clampByte(((dM + 1.2) / 2.4) * 255);
-        evalPixel(u, v, Math.max(0, dM), x, y, pal, 2.4, rgb);
-        data[o] = rgb[0];
-        data[o + 1] = rgb[1];
-        data[o + 2] = rgb[2];
-        data[o + 3] = alpha;
-      }
-    }
-
-    ctx.putImageData(imgData, 0, 0);
-    fitLru.set(key, canvas);
-    if (fitLru.size > FIT_LRU_MAX) {
-      const oldest = fitLru.keys().next().value;
-      if (oldest !== undefined) fitLru.delete(oldest);
-    }
-    lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
-    return canvas;
-  }
-
-  // --------------------------------------------------------------------------
-  // Crisp High-Zoom Chunk Builder (zero blur, LOD-aware 1px line widths)
-  // --------------------------------------------------------------------------
-  function buildChunk(lod, cx, cy, worldW, worldH, pal) {
-    const isHigh = lod === 'high';
-    const chunkWorldPx = isHigh ? 512 : 1024;
-    const lineHalfM = isHigh ? 0.45 : 0.85;
-
-    const u0 = (cx * chunkWorldPx) / worldW;
-    const u1 = ((cx + 1) * chunkWorldPx) / worldW;
-    const v0 = (cy * chunkWorldPx) / worldH;
-    const v1 = ((cy + 1) * chunkWorldPx) / worldH;
-
-    let allDeepInside = true;
-    for (let sy = 0; sy <= 2 && allDeepInside; sy++) {
-      const vv = v0 + (v1 - v0) * (sy * 0.5);
-      for (let sx = 0; sx <= 2; sx++) {
-        const uu = u0 + (u1 - u0) * (sx * 0.5);
-        if (sampleSdfM(uu, vv) > -28) {
-          allDeepInside = false;
-          break;
-        }
-      }
-    }
-    if (allDeepInside) return { empty: true, canvas: null };
-
-    const canvas = acquireChunkCanvas();
-    if (!canvas) return { empty: true, canvas: null };
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return { empty: true, canvas: null };
-
-    const imgData = ctx.createImageData(CHUNK_SIZE, CHUNK_SIZE);
-    const data = imgData.data;
-    const rgb = [0, 0, 0];
-    const du = (u1 - u0) / CHUNK_SIZE;
-    const dv = (v1 - v0) / CHUNK_SIZE;
-    const basePx = cx * CHUNK_SIZE;
-    const basePy = cy * CHUNK_SIZE;
-    let anyOpaque = false;
-
-    for (let y = 0; y < CHUNK_SIZE; y++) {
-      const v = v0 + (y + 0.5) * dv;
-      const rowOff = y * CHUNK_SIZE;
-      const py = basePy + y;
-      for (let x = 0; x < CHUNK_SIZE; x++) {
-        const u = u0 + (x + 0.5) * du;
-        const dM = sampleSdfM(u, v);
-        const o = (rowOff + x) << 2;
-        if (dM <= -0.8) {
-          data[o + 3] = 0;
-          continue;
-        }
-        anyOpaque = true;
-        const alpha = dM >= 0.8 ? 255 : clampByte(((dM + 0.8) / 1.6) * 255);
-        evalPixel(u, v, Math.max(0, dM), basePx + x, py, pal, lineHalfM, rgb);
-        data[o] = rgb[0];
-        data[o + 1] = rgb[1];
-        data[o + 2] = rgb[2];
-        data[o + 3] = alpha;
-      }
-    }
-
-    if (!anyOpaque) {
-      releaseChunkCanvas(canvas);
-      return { empty: true, canvas: null };
-    }
-    ctx.putImageData(imgData, 0, 0);
-    return { empty: false, canvas };
-  }
-
-  function drawLabels(ctx2d, ox, oy, ww, wh, sc, cssScale, dpr, vw, vh, pal) {
-    if (cssScale > 0.36) return;
-    const basePx = cssScale < 0.18 ? 2 : 3;
-    const pxSize = Math.max(1, Math.round(basePx * dpr));
-    for (let i = 0; i < MAP_LABELS.length; i++) {
-      const lbl = MAP_LABELS[i];
-      const sx = ox + lbl.u * ww * sc;
-      const sy = oy + lbl.v * wh * sc;
-      if (sx < -220 * dpr || sx > vw + 220 * dpr || sy < -40 * dpr || sy > vh + 40 * dpr) continue;
-      drawPixelLabel(
-        ctx2d,
-        lbl.text,
-        sx,
-        sy,
-        pxSize,
-        lbl.kind === 'lake' ? pal.labelLake : pal.labelLand
-      );
+    pieces.set(key, c);
+    if (pieces.size > MAX_PIECES) {
+      const [oldest] = pieces.keys();
+      drop(pieces.get(oldest));
+      pieces.delete(oldest);
     }
   }
 
-  function lruGet(key) {
-    if (!chunkCache.has(key)) return null;
-    const val = chunkCache.get(key);
-    chunkCache.delete(key);
-    chunkCache.set(key, val);
-    return val;
-  }
+  const busy = (key) => { for (const k of running.values()) if (k === key) return true; return false; };
 
-  function lruSet(key, val) {
-    if (chunkCache.has(key)) chunkCache.delete(key);
-    chunkCache.set(key, val);
-    if (chunkCache.size > MAX_CHUNKS) {
-      const oldestKey = chunkCache.keys().next().value;
-      if (oldestKey !== undefined) {
-        const oldVal = chunkCache.get(oldestKey);
-        chunkCache.delete(oldestKey);
-        if (oldVal && oldVal.canvas) releaseChunkCanvas(oldVal.canvas);
+  /** Orders a piece from the worker, or paints it here if `limit` allows. */
+  function request(mode, look, level, cx, cy, here) {
+    const key = `${mode}|${look.id}|${level}:${cx}:${cy}`;
+    if (worker) {
+      if (!busy(key)) {
+        running.set(nextId, key);
+        worker.postMessage({ id: nextId++, mode, look, level, cx, cy });
       }
+      return false;
     }
-  }
-
-  function buildForMode(mode, buildOpts = {}) {
-    const m = normalizeMode(mode);
-    if (!maskReady) return false;
-    const wNorm = normalizeWeatherSnap(buildOpts.weatherSnap);
-    activeWeatherKeyByMode[m] = wNorm.key;
-    ensureFitCanvas(m, wNorm);
+    if (!painter || !here) return false;
+    const t0 = now();
+    store(key, painter.paint(mode, look, level, cx, cy));
+    stats.buildMs = now() - t0;
     return true;
   }
 
+  /** The whole surroundings at the coarsest level; true once they stand. */
+  function prepare(mode, look, limitMs) {
+    const name = `${mode}|${look.id}`;
+    let set = coarse.get(name);
+    if (!set) {
+      set = new Map();
+      coarse.set(name, set);
+      if (coarse.size > MAX_LOOKS) {
+        const old = [...coarse.keys()].find((k) => k !== name && k !== (current && current.name));
+        for (const c of coarse.get(old).values()) drop(c);
+        coarse.delete(old);
+        for (const [k, c] of pieces) if (k.startsWith(`${old}|`)) { drop(c); pieces.delete(k); }
+      }
+    }
+    const w = PIECE << TOP;
+    const [x0, y0, x1, y1] = info.view;
+    const t0 = now();
+    let done = true;
+    for (let cy = Math.floor(y0 / w); cy * w < y1; cy++) {
+      for (let cx = Math.floor(x0 / w); cx * w < x1; cx++) {
+        if (set.has(`${TOP}:${cx}:${cy}`)) continue;
+        if (!request(mode, look, TOP, cx, cy, now() - t0 < limitMs)) done = false;
+      }
+    }
+    return done;
+  }
+
+  function buildForMode(mode, look) {
+    if (info && look) prepare(normalizeMode(mode), look, Infinity);
+  }
+
+  /** Work for idle moments: pieces just outside the view. */
   function idleBuild(budgetMs = 8) {
-    if (!maskReady || !idleCtx || !idleCtx.queue || idleCtx.queue.length === 0) return false;
-    if (idleCtx.stateKey !== chunkCacheKey) {
-      idleCtx = null;
-      return false;
+    const t0 = now();
+    while (wanted.length && (worker ? running.size < 2 : now() - t0 < budgetMs * 0.5)) {
+      const q = wanted.shift();
+      if (!pieces.has(q.key)) request(q.mode, q.look, q.level, q.cx, q.cy, true);
     }
-    const tStart = typeof performance !== 'undefined' ? performance.now() : 0;
-    const limit = Math.max(1, Number.isFinite(budgetMs) ? budgetMs : 8);
-    const { lod, ww, wh, m, wNorm, stateKey, queue } = idleCtx;
-    const pal = getCachedPalette(m, wNorm, stateKey);
-    let builtAny = false;
-
-    while (queue.length > 0) {
-      const item = queue.shift();
-      if (!item || emptyChunkKeys.has(item.cKey) || chunkCache.has(item.cKey)) continue;
-      const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
-      const chunk = buildChunk(lod, item.cx, item.cy, ww, wh, pal);
-      if (chunk.empty) {
-        emptyChunkKeys.add(item.cKey);
-      } else {
-        lruSet(item.cKey, chunk);
-        builtAny = true;
-        lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - bt0) : 0;
-      }
-      if (typeof performance !== 'undefined' && (performance.now() - tStart) >= limit) {
-        break;
-      }
-    }
-    return builtAny;
   }
 
-  function draw(ctx2d, cam, viewW, viewH, worldW, worldH, mode, weatherSnap, drawOpts = null) {
-    if (!ctx2d || !cam) return false;
+  function draw(g, cam, viewW, viewH, worldW, worldH, wantedMode, wantedLook, opts = null) {
+    stats.visible = 0;
+    stats.built = 0;
+    stats.pending = 0;
+    if (!info || !wantedLook || !(cam.scale > 0) || viewW <= 0 || viewH <= 0) return false;
+    const t0 = now();
+    const o = opts || {};
+    const sync = !!o.syncBuild && !worker;
+    frame++;
 
-    let ox = cam.offsetX;
-    let oy = cam.offsetY;
-    let sc = cam.scale;
-    const dpr = (cam.dpr && cam.dpr > 0) ? cam.dpr : 1;
-    const cssScale = sc / dpr;
-    let vw = viewW;
-    let vh = viewH;
-    let ww = worldW;
-    let wh = worldH;
-    let activeMode = mode;
-    let activeWeather = weatherSnap;
-
-    if (typeof viewW === 'string') {
-      activeMode = viewW;
-      vw = cam.width || 0;
-      vh = cam.height || 0;
-      ww = cam.worldW || 0;
-      wh = cam.worldH || 0;
-      activeWeather = worldW;
-    }
-
-    if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(sc)
-      || !Number.isFinite(ww) || !Number.isFinite(wh)
-      || !Number.isFinite(vw) || !Number.isFinite(vh)
-      || sc <= 0 || ww <= 0 || wh <= 0 || vw <= 0 || vh <= 0) {
-      lastSkipped = false;
-      lastDrawMs = 0;
-      activeLod = 'skipped';
-      lastPendingChunks = 0;
-      return false;
-    }
-
-    // Fast-path O(1) early-out if viewport is strictly inside Kilchberg safeAABB
-    const invW = 1 / (ww * sc);
-    const invH = 1 / (wh * sc);
-    const vu0 = (0 - ox) * invW;
-    const vu1 = (vw - ox) * invW;
-    const vv0 = (0 - oy) * invH;
-    const vv1 = (vh - oy) * invH;
-
-    if (safeAABB && vu0 >= safeAABB.u0 && vu1 <= safeAABB.u1 && vv0 >= safeAABB.v0 && vv1 <= safeAABB.v1) {
-      lastSkipped = true;
-      lastDrawMs = 0;
-      activeLod = 'skipped';
-      lastVisibleChunks = 0;
-      lastBuiltChunks = 0;
-      lastPendingChunks = 0;
-      return false;
-    }
-
-    if (!maskReady) return false;
-
-    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    const m = normalizeMode(activeMode);
-    const wNorm = normalizeWeatherSnap(activeWeather);
-    const stateKey = `${m}|${wNorm.key}`;
-    activeWeatherKeyByMode[m] = wNorm.key;
-
-    lastVisibleChunks = 0;
-    lastBuiltChunks = 0;
-    lastPendingChunks = 0;
-
-    const prevSmooth = ctx2d.imageSmoothingEnabled;
-    ctx2d.imageSmoothingEnabled = false;
-    const pal = getCachedPalette(m, wNorm, stateKey);
-
-    // Gate Fit vs chunk LOD by CSS zoom so mobile dpr=2 at 0.1x uses the single cached fitCanvas
-    if (cssScale < FIT_LOD_MAX_SCALE) {
-      activeLod = 'fit';
-      const fitCanvas = ensureFitCanvas(m, wNorm);
-      if (fitCanvas) {
-        ctx2d.drawImage(
-          fitCanvas,
-          ox + EXT_U0 * ww * sc,
-          oy + EXT_V0 * wh * sc,
-          EXT_DU * ww * sc,
-          EXT_DV * wh * sc
-        );
-      }
+    // the look that was asked for, or the one before until it stands
+    let show = { mode: normalizeMode(wantedMode), look: wantedLook };
+    show.name = `${show.mode}|${show.look.id}`;
+    if (prepare(show.mode, show.look, sync ? Infinity : 5)) {
+      if (!o.second) current = show;
     } else {
-      const lod = cssScale >= 0.55 ? 'high' : 'med';
-      activeLod = lod;
-      if (chunkCacheKey !== stateKey) {
-        for (const v of chunkCache.values()) {
-          if (v && v.canvas) releaseChunkCanvas(v.canvas);
-        }
-        chunkCache.clear();
-        chunkCacheKey = stateKey;
-        idleCtx = null;
-      }
-
-      const syncBuild = !!(
-        (drawOpts && drawOpts.syncBuild)
-        || (typeof location !== 'undefined' && location.search && /[?&]t=/.test(location.search))
-      );
-      const deferBuild = !syncBuild && !!((drawOpts && drawOpts.deferBuild) || cam.moving);
-
-      const chunkWorldPx = lod === 'high' ? 512 : 1024;
-      const cx0 = Math.floor((vu0 * ww) / chunkWorldPx);
-      const cx1 = Math.floor((vu1 * ww) / chunkWorldPx);
-      const cy0 = Math.floor((vv0 * wh) / chunkWorldPx);
-      const cy1 = Math.floor((vv1 * wh) / chunkWorldPx);
-      const vcx = (cx0 + cx1) * 0.5;
-      const vcy = (cy0 + cy1) * 0.5;
-
-      const visChunks = [];
-      const missing = [];
-
-      for (let cy = cy0; cy <= cy1; cy++) {
-        for (let cx = cx0; cx <= cx1; cx++) {
-          const cKey = `${lod}:${cx}:${cy}`;
-          if (emptyChunkKeys.has(cKey)) continue;
-          const chunk = lruGet(cKey);
-          if (chunk) {
-            if (!chunk.empty && chunk.canvas) visChunks.push({ cx, cy, chunk });
-          } else {
-            missing.push({ cKey, cx, cy, d: Math.hypot(cx - vcx, cy - vcy) });
-          }
-        }
-      }
-
-      if (missing.length > 0) {
-        missing.sort((a, b) => a.d - b.d);
-        if (syncBuild) {
-          for (let i = 0; i < missing.length; i++) {
-            const item = missing[i];
-            const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
-            const chunk = buildChunk(lod, item.cx, item.cy, ww, wh, pal);
-            if (chunk.empty) {
-              emptyChunkKeys.add(item.cKey);
-            } else {
-              lruSet(item.cKey, chunk);
-              visChunks.push({ cx: item.cx, cy: item.cy, chunk });
-              lastBuiltChunks++;
-              lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - bt0) : 0;
-            }
-          }
-          missing.length = 0;
-        } else if (!deferBuild) {
-          // Stationary interactive frame: build at most 1 chunk/frame (<= 4ms budget) to stay 60fps
-          const frameBudgetMs = (drawOpts && Number.isFinite(drawOpts.buildBudgetMs))
-            ? drawOpts.buildBudgetMs
-            : 4;
-          const bStart = typeof performance !== 'undefined' ? performance.now() : 0;
-          let idx = 0;
-          while (idx < missing.length && lastBuiltChunks < 1) {
-            const item = missing[idx++];
-            const bt0 = typeof performance !== 'undefined' ? performance.now() : 0;
-            const chunk = buildChunk(lod, item.cx, item.cy, ww, wh, pal);
-            if (chunk.empty) {
-              emptyChunkKeys.add(item.cKey);
-            } else {
-              lruSet(item.cKey, chunk);
-              visChunks.push({ cx: item.cx, cy: item.cy, chunk });
-              lastBuiltChunks++;
-              lastBuildMs = typeof performance !== 'undefined' ? (performance.now() - bt0) : 0;
-            }
-            if (typeof performance !== 'undefined' && (performance.now() - bStart) >= frameBudgetMs) {
-              break;
-            }
-          }
-          if (idx > 0) missing.splice(0, idx);
-        }
-      }
-
-      lastPendingChunks = missing.length;
-
-      // Zero-cost fallback ONLY for actually-missing chunks, clipped strictly to each
-      // missing chunk rect (never drawn when missing.length === 0 or over cached chunks).
-      if (missing.length > 0) {
-        const fallbackFit = fitLru.get(stateKey) || ensureFitCanvas(m, wNorm);
-        if (fallbackFit) {
-          const fw = fallbackFit.width;
-          const fh = fallbackFit.height;
-          ctx2d.imageSmoothingEnabled = true;
-          for (let i = 0; i < missing.length; i++) {
-            const { cx, cy } = missing[i];
-            const cu0 = (cx * chunkWorldPx) / ww;
-            const cu1 = ((cx + 1) * chunkWorldPx) / ww;
-            const cv0 = (cy * chunkWorldPx) / wh;
-            const cv1 = ((cy + 1) * chunkWorldPx) / wh;
-            const sx0 = ((cu0 - EXT_U0) / EXT_DU) * fw;
-            const sy0 = ((cv0 - EXT_V0) / EXT_DV) * fh;
-            const sw = ((cu1 - cu0) / EXT_DU) * fw;
-            const sh = ((cv1 - cv0) / EXT_DV) * fh;
-            if (sx0 + sw <= 0 || sy0 + sh <= 0 || sx0 >= fw || sy0 >= fh) continue;
-            const x0 = Math.floor(ox + cx * chunkWorldPx * sc);
-            const y0 = Math.floor(oy + cy * chunkWorldPx * sc);
-            const x1 = Math.floor(ox + (cx + 1) * chunkWorldPx * sc);
-            const y1 = Math.floor(oy + (cy + 1) * chunkWorldPx * sc);
-            ctx2d.drawImage(
-              fallbackFit,
-              sx0, sy0, sw, sh,
-              x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)
-            );
-          }
-          ctx2d.imageSmoothingEnabled = false;
-        }
-      }
-
-      for (let i = 0; i < visChunks.length; i++) {
-        const { cx, cy, chunk } = visChunks[i];
-        lastVisibleChunks++;
-        const x0 = Math.floor(ox + cx * chunkWorldPx * sc);
-        const y0 = Math.floor(oy + cy * chunkWorldPx * sc);
-        const x1 = Math.floor(ox + (cx + 1) * chunkWorldPx * sc);
-        const y1 = Math.floor(oy + (cy + 1) * chunkWorldPx * sc);
-        ctx2d.drawImage(chunk.canvas, x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
-      }
-
-      // Queue remaining visible chunks + 1-chunk prefetch ring for idleBuild()
-      if (!syncBuild) {
-        const queue = missing.slice();
-        for (let cy = cy0 - 1; cy <= cy1 + 1; cy++) {
-          for (let cx = cx0 - 1; cx <= cx1 + 1; cx++) {
-            if (cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1) continue;
-            const cKey = `${lod}:${cx}:${cy}`;
-            if (emptyChunkKeys.has(cKey) || chunkCache.has(cKey)) continue;
-            queue.push({ cKey, cx, cy, d: 100 + Math.hypot(cx - vcx, cy - vcy) });
-          }
-        }
-        idleCtx = queue.length > 0 ? { lod, ww, wh, m, wNorm, stateKey, queue } : null;
-      }
+      stats.pending++;
+      if (o.second || !current || !coarse.has(current.name)) return false;
+      show = current;
     }
 
-    ctx2d.imageSmoothingEnabled = prevSmooth;
-
-    drawLabels(ctx2d, ox, oy, ww, wh, sc, cssScale, dpr, vw, vh, pal);
-
-    lastSkipped = false;
-    lastDrawMs = typeof performance !== 'undefined' ? (performance.now() - t0) : 0;
+    const sc = cam.scale;
+    const level = Math.max(0, Math.min(TOP, Math.floor(Math.log2(1 / sc) + 0.35)));
+    stats.level = level;
+    const smooth = g.imageSmoothingEnabled;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'medium';
+    const put = (c, lv, cx, cy) => {
+      const s = (PIECE << lv) * sc;
+      const e = ((PIECE + 1) << lv) * sc;
+      g.drawImage(c, cam.offsetX + cx * s, cam.offsetY + cy * s, e, e);
+      stats.visible++;
+    };
+    const far = coarse.get(show.name);
+    if (level === TOP) {
+      for (const [k, c] of far) if (c) { const [, cx, cy] = k.split(':'); put(c, TOP, +cx, +cy); }
+      wanted = [];
+    } else {
+      const w = PIECE << level;
+      const at = (v) => Math.floor(v / w);
+      const cx0 = at(-cam.offsetX / sc); const cx1 = at((viewW - cam.offsetX) / sc);
+      const cy0 = at(-cam.offsetY / sc); const cy1 = at((viewH - cam.offsetY) / sc);
+      const mx = (cx0 + cx1) / 2; const my = (cy0 + cy1) / 2;
+      const missing = [];
+      const around = [];
+      for (let cy = cy0 - 1; cy <= cy1 + 1; cy++) {
+        for (let cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+          const key = `${show.name}|${level}:${cx}:${cy}`;
+          const inView = cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1;
+          if (pieces.has(key)) {
+            if (!inView) continue;
+            const c = pieces.get(key);
+            pieces.delete(key);
+            pieces.set(key, c);
+            if (c) put(c, level, cx, cy);
+          } else (inView ? missing : around).push({ cx, cy, key, level, mode: show.mode, look: show.look, d: Math.hypot(cx - mx, cy - my) });
+        }
+      }
+      missing.sort((a, b) => a.d - b.d);
+      // the worker takes a few at a time; on the page one per frame while the view rests, every third one while it moves
+      let allow = sync ? missing.length : (worker ? Math.max(0, 4 - running.size) : (!o.deferBuild || frame % 3 === 0 ? 1 : 0));
+      for (const q of missing) {
+        if (allow > 0) {
+          if (request(q.mode, q.look, level, q.cx, q.cy, true)) {
+            const c = pieces.get(q.key);
+            if (c) { put(c, level, q.cx, q.cy); allow--; }
+            continue;
+          }
+          allow--;
+        }
+        stats.pending++;
+        standIn(g, cam, far, level, q);
+      }
+      around.sort((a, b) => a.d - b.d);
+      wanted = missing.length || (cx1 - cx0 + 3) * (cy1 - cy0 + 3) > MAX_PIECES ? [] : around;
+    }
+    g.imageSmoothingEnabled = smooth;
+    drawNames(g, cam, viewW, viewH, show.mode);
+    stats.skipped = stats.visible === 0;
+    stats.drawMs = now() - t0;
     return true;
   }
 
-  function isMaskReady() {
-    return maskReady;
+  /** Until a piece is ready, the same part of the coarse picture stands in for it. */
+  function standIn(g, cam, far, level, q) {
+    const k = TOP - level;
+    const c = far.get(`${TOP}:${q.cx >> k}:${q.cy >> k}`);
+    if (!c) return;
+    const part = PIECE >> k;
+    const s = (PIECE << level) * cam.scale;
+    g.drawImage(c, (q.cx - ((q.cx >> k) << k)) * part, (q.cy - ((q.cy >> k) << k)) * part, part, part, cam.offsetX + q.cx * s, cam.offsetY + q.cy * s, s + 0.5, s + 0.5);
   }
 
-  function getPendingCollarChunks() {
-    return lastPendingChunks;
+  function drawNames(g, cam, viewW, viewH, mode) {
+    const dpr = cam.dpr > 0 ? cam.dpr : 1;
+    const zoom = cam.scale / dpr;
+    if (zoom > 0.36) return;
+    const size = Math.max(1, Math.round((zoom < 0.18 ? 2 : 3) * dpr));
+    for (const [text, x, y] of info.names) {
+      const sx = cam.offsetX + x * cam.scale;
+      const sy = cam.offsetY + y * cam.scale;
+      const half = text.length * 3.5 * size + 8 * dpr;                  // only names that fit into the view
+      if (sx < half || sx > viewW - half || sy < 24 * dpr || sy > viewH - 24 * dpr) continue;
+      drawPixelLabel(g, text, sx, sy, size, NAMES[text === 'ZÜRICHSEE' ? 'lake' : 'land'][mode]);
+    }
   }
 
   function getDebugState() {
     return {
       enabled: true,
       clampedToKilchberg: true,
-      maskReady,
-      cachedModes: Object.keys(activeWeatherKeyByMode),
-      activeWeatherKeyByMode: { ...activeWeatherKeyByMode },
-      lastSkipped,
-      lastDrawMs,
-      safeAABB: safeAABB ? { ...safeAABB } : null,
-      bounds: KILCHBERG_BOUNDS_POLY,
-      extDomain: { u0: EXT_U0, u1: EXT_U1, v0: EXT_V0, v1: EXT_V1 },
-      architecture: 'flat-crisp-swisstopo',
-      blurTransitionM: 0,
-      cliffMasked: true,
-      sdfResolution: { w: SDF_W, h: SDF_H, mpp: 1.76 },
-      activeLod,
-      collarChunksCached: chunkCache.size,
-      collarChunksVisible: lastVisibleChunks,
-      collarChunksBuiltLastFrame: lastBuiltChunks,
-      collarChunksPending: lastPendingChunks,
-      lastBuildMs,
+      maskReady: !!info,
+      architecture: 'neighbouring-towns',
+      cachedModes: [...coarse.keys()],
+      inWorker: !!worker,
+      lastSkipped: stats.skipped,
+      lastDrawMs: stats.drawMs,
+      lastBuildMs: stats.buildMs,
+      level: stats.level,
+      collarChunksCached: pieces.size,
+      collarChunksVisible: stats.visible,
+      collarChunksBuiltLastFrame: stats.built,
+      collarChunksPending: stats.pending,
     };
   }
 
   return {
-    initSurfaceMask,
+    load,
     buildForMode,
     draw,
-    isMaskReady,
-    getPendingCollarChunks,
     idleBuild,
+    isMaskReady: () => !!info,
+    getPendingCollarChunks: () => stats.pending,
     isInsideKilchberg,
     isPointInKilchberg: isInsideKilchberg,
     clampUvToKilchberg,

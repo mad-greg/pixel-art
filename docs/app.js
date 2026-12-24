@@ -819,7 +819,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
         tileMgr._idleWarmScheduled = false;
         if (moving || fixedAnimTime !== null || timelapseCtrl.isRunning()) return;
         tileMgr._lastIdleWarmMs = performance.now();
-        // Advance time-sliced surroundings collar synthesis (visible + 1-chunk ring) within the idle slice
+        // Prepare the surroundings just outside the view
         if (typeof surroundingsRenderer.idleBuild === 'function') {
           const idleMs = deadline && typeof deadline.timeRemaining === 'function' ? deadline.timeRemaining() - 1 : 4;
           if (idleMs > 1) surroundingsRenderer.idleBuild(Math.min(10, idleMs));
@@ -857,20 +857,20 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     }
 
     const segT2 = performance.now();
-    // 4. Draw blurred fake-continuation surroundings (transparent inside Kilchberg, opaque outside)
+    // 4. The neighbouring towns, with the outline of the model cut out
     if (ov && !surroundingsBuiltModes.has(currentMode) && surroundingsRenderer.isMaskReady()) {
-      surroundingsRenderer.buildForMode(currentMode, { weatherSnap });
+      surroundingsRenderer.buildForMode(currentMode, look);
       surroundingsBuiltModes.add(currentMode);
     }
-    surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, weatherSnap, {
+    surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, look, {
       syncBuild: fixedAnimTime !== null,
       deferBuild: fixedAnimTime === null && (moving || smoothSettleAlpha > 0.01 || timelapseCtrl.isRunning()),
     });
     if (isTwilightBlend && surroundingsBuiltModes.has(activeTimelapseTwilight.secondaryMode)) {
       const prevAlpha = ctx.globalAlpha;
       ctx.globalAlpha = prevAlpha * Math.max(0, Math.min(1, activeTimelapseTwilight.blendAlpha));
-      surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, activeTimelapseTwilight.secondaryMode, weatherSnap, {
-        syncBuild: false,
+      surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, activeTimelapseTwilight.secondaryMode, look, {
+        second: true,
         deferBuild: true,
       });
       ctx.globalAlpha = prevAlpha;
@@ -2023,7 +2023,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
       const ov = await loadModeOverview(m);
       if (ov) getOverviewMip(m, ov);
       if (ov && surroundingsRenderer.isMaskReady()) {
-        surroundingsRenderer.buildForMode(m, { weatherSnap: wSnap, prewarmFitCollar: true });
+        surroundingsRenderer.buildForMode(m, look);
         surroundingsBuiltModes.add(m);
       }
       onProgress(0.45 + 0.25 * ((i + 1) / modes.length), `Synthesizing surroundings & lighting (${i + 1}/3)…`);
@@ -3192,11 +3192,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     setTimeout(scheduleNext, 4500);
   }
 
-  /** Lake, streets and the edge of the model, from the surface map; then the land around it. */
-  function initMasks() {
-    surroundingsRenderer.initSurfaceMask(depthMgr);
-  }
-
   // Boot
   {
     const snap = livingRuntime.getClockSnapshot(fixedAnimTime !== null ? fixedAnimTime : 0);
@@ -3205,7 +3200,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
   const stage1OverviewP = loadModeOverview(currentMode);
   const stage1ManifestP = loadTileManifest(currentMode);
   const stage1MetaP = fetch(`data/kilchberg_interactive.json?v=${ASSET_VER}`).then((r) => r.json()).catch(() => null);
-  const stage2DepthP = Promise.all([depthMgr.loadDepthMap(ASSET_VER, look.leaf < 0.5), depthMgr.loadSurface(ASSET_VER)]);
+  const stage2DepthP = Promise.all([depthMgr.loadDepthMap(ASSET_VER, look.leaf < 0.5), depthMgr.loadSurface(ASSET_VER), surroundingsRenderer.load(ASSET_VER, { still: fixedAnimTime !== null })]);
   const stage2AnimP = fetch(`data/kilchberg_animations.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage2PlacesP = fetch(`data/kilchberg_places.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage3CitizensP = fetch(`data/kilchberg_citizens.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
@@ -3226,7 +3221,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
       depthMgr.setAnimData(animData);
       const bootClockSnap = livingRuntime.getClockSnapshot(fixedAnimTime);
       const bootWeatherSnap = weatherService.getSnapshot(bootClockSnap);
-      initMasks();
       if (loadedCitizens) {
         specRegistry.loadCitizensJson(loadedCitizens, { replace: true });
       }
@@ -3239,7 +3233,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
         if (livingEngine._ctx.shared) livingEngine._ctx.shared.weather = bootWeatherSnap;
       }
       if (overviewImages[currentMode] && surroundingsRenderer.isMaskReady()) {
-        surroundingsRenderer.buildForMode(currentMode, { weatherSnap: bootWeatherSnap });
+        surroundingsRenderer.buildForMode(currentMode, look);
         surroundingsBuiltModes.add(currentMode);
       }
       if (animData) {
@@ -3325,7 +3319,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
       const bootClockSnap = livingRuntime.getClockSnapshot(0);
       const bootWeatherSnap = weatherService.getSnapshot(bootClockSnap);
       await yieldWhenStill();
-      initMasks();
       if (livingEngine._ctx) {
         livingEngine._ctx.interactiveData = meta;
         livingEngine._ctx.placesData = loadedPlaces;
@@ -3336,7 +3329,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
       }
       if (overviewImages[currentMode] && surroundingsRenderer.isMaskReady()) {
         await yieldWhenStill();
-        surroundingsRenderer.buildForMode(currentMode, { weatherSnap: bootWeatherSnap });
+        surroundingsRenderer.buildForMode(currentMode, look);
         surroundingsBuiltModes.add(currentMode);
       }
       bootLoader.completeMilestone('masks', 'Waking SBB trains, ships & village…');
