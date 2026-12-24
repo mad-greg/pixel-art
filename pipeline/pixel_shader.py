@@ -599,7 +599,7 @@ class SceneData:
             self.terr_nx = np.load(streets_dir / "terrain_nx.npy", mmap_mode="r")
             self.terr_ny = np.load(streets_dir / "terrain_ny.npy", mmap_mode="r")
             self.terr_nz = np.load(streets_dir / "terrain_nz.npy", mmap_mode="r")
-            for nm in ("pool", "stream", "pitch", "house"):
+            for nm in ("pool", "stream", "pitch", "house", "wall"):
                 setattr(self, f"soft_{nm}", np.load(streets_dir / f"soft_{nm}.npy", mmap_mode="r"))
 
         self.harbor_obj_mask = self.pier_only_mask_05m
@@ -3172,6 +3172,7 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
 
     gsem = scene.sem[r, c].copy()
     pool_soft = s(scene.soft_pool) / 200.0
+    wall_soft = s(scene.soft_wall) / 200.0
     gsem[(gsem == G_POOL) | (gsem == G_STREAM) | (gsem == G_PITCH)] = G_TERRAIN      # outlines come from smooth fields
     gsem[s(scene.soft_pitch) >= 100.0] = G_PITCH
     stream_soft = s(scene.soft_stream)
@@ -3200,7 +3201,7 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
         paint_hedges(ge, gn, hedge, np.clip(s(scene.chm), 0.9, 1.7), glake | (gsem == G_POOL), winter, z0, col, z, surf)
     return {
         "rgb": col, "mat": mat, "z": z.astype(np.float32), "z0": z0, "surf": surf, "lake": glake,
-        "plat": s(scene.platform_sdf_05m), "block": glake | (gsem == G_POOL) | (gsem == G_PITCH),
+        "wall": wall_soft.astype(np.float32), "plat": s(scene.platform_sdf_05m), "block": glake | (gsem == G_POOL) | (gsem == G_PITCH),
         "obj": np.where(pool, 259999, np.where(mat == M_HARBOR_OBJ, 250000, 0)).astype(np.int32),
         "n": (nx, ny, nz), "fade": (~(scene.kpoly_mask[r, c] > 0)) & (~glake),
     }
@@ -7499,6 +7500,7 @@ def render_diorama(
         is_night=preset.is_night,
         surf_buf=surf_buf if exact_ground else None,
     )
+    ground_z = zbuf.copy() if exact_ground else None
 
     # -------------------------------------------------------------------------
     # STAGE 2.6: Clipped 3D Sports, Enclosures, Parked Cars, Streetlamps & Micro-Props!
@@ -10476,6 +10478,8 @@ def render_diorama(
     if exact_ground:
         from .trees import render_trees
 
+        placed = zbuf < ground_z - 1e-4                                # cars, benches, signs ... set down after the ground
+        surf_buf[placed & (mat_buf != M_BRIDGE)] = 43
         surf_buf[(mat_buf == M_ROOF)] = 41
         surf_buf[(mat_buf == M_WALL) | (mat_buf == M_WINDOW_LIT) | (mat_buf == M_WINDOW_DAY)] = 42
         render_trees(scene, camera, shift_x, shift_y, W, H, sun_vec, leaf_on, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf)
@@ -10492,368 +10496,384 @@ def render_diorama(
     # STAGE 5 (F5-F9): Stepped Lighting + Uplighting + Contact AO + Streetlamp Pools +
     #                  Window Halos + Shoreline Reflections + Shimmer + Sel-Out + 256-Color CLUT
     # -------------------------------------------------------------------------
-    active_px = mat_buf > M_DROP_SHADOW
-    ay, ax = np.nonzero(active_px)
+    raw_out = out_depth_buf is not None and bool(out_depth_buf.get("raw"))
+    want_snow = raw_out and exact_ground and bool(out_depth_buf.get("snow"))
+    snow_albedo = None
+    if want_snow:                                                     # the same picture once more under fresh snow
+        from .snow import lay_snow
 
-    if len(ay) > 0:
-        n_xyz = norm_buf[ay, ax]
-        m_here = mat_buf[ay, ax]
-        ndotl = np.clip(
-            n_xyz[:, 0] * sun_vec[0] + n_xyz[:, 1] * sun_vec[1] + n_xyz[:, 2] * sun_vec[2],
-            0.0,
-            1.0,
-        )
-        # F8/v12: Crisp 4-step cel-shaded lighting with punchy warm-sun vs cool-blue shadow contrast!
-        sh_fac = np.where((m_here == M_ROOF) | (m_here == M_WALL), 0.22, 0.14).astype(np.float32)
-        ndotl = np.where(shadow_buf[ay, ax], ndotl * sh_fac, ndotl)
-        ndotl_step = np.round(ndotl * 3.0) / 3.0
+        snow_albedo = rgb_buf.copy()
+        lay_snow(vx0, vy0, camera.ss, surf_buf, norm_buf, snow_albedo)
+    light = None
+    for snow_pass in (False, True) if want_snow else (False,):
+        if snow_pass:
+            out_depth_buf["rgb"] = rgb_buf
+            rgb_buf = snow_albedo
+        active_px = mat_buf > M_DROP_SHADOW
+        ay, ax = np.nonzero(active_px)
 
-        amb = np.array(preset.amb_rgb, dtype=np.float32)
-        sun_c = np.array(preset.sun_rgb, dtype=np.float32)
-        sky_dome = (0.5 + 0.5 * np.clip(n_xyz[:, 2], -1.0, 1.0))[:, None]
-        lit_mult = amb[None, :] * (0.72 + 0.28 * sky_dome) + sun_c[None, :] * ndotl_step[:, None] * 0.72
-        # v17.5: Warm luminous ambient bounce for shaded Swiss plaster walls in Day preset (kills battleship-grey cast)
-        if preset_key == "day":
-            is_wall_m = m_here == M_WALL
-            if is_wall_m.any():
-                amb_wall = np.array([0.56, 0.59, 0.66], dtype=np.float32)
-                lit_mult[is_wall_m] = (
-                    amb_wall[None, :] * (0.72 + 0.28 * sky_dome[is_wall_m])
-                    + sun_c[None, :] * ndotl_step[is_wall_m, None] * 0.72
-                )
-
-        base_f = rgb_buf[ay, ax]
-        if exact_ground:
-            from .sunlight import sun_and_sky
-
-            vis_buf, ao_buf = sun_and_sky(scene, camera, shift_x, shift_y, zbuf, mat_buf, norm_buf, sun_vec, leaf_on)
-            vis = vis_buf[ay, ax]
-            ao = ao_buf[ay, ax]
-            nl = np.clip(n_xyz @ sun_vec, 0.0, 1.0)
-            built = (m_here == M_WALL) | (m_here == M_ROOF)
-            nl = np.where(built, 0.55 * np.round(nl * 4.0) / 4.0 + 0.45 * nl, nl)
-            veg = (m_here == M_TREE) | (m_here == M_TRUNK)
-            nl = np.where(veg, max(0.62, float(sun_vec[2])), nl)
-            vis = np.where(veg, 0.30 + 0.70 * vis, np.where(m_here == M_WATER_LAKE, 0.45 + 0.55 * vis, vis))
-            sky = amb[None, :] * (0.72 + 0.28 * sky_dome)
-            if preset_key == "day":
-                sky = np.where((m_here == M_WALL)[:, None], np.array([0.54, 0.58, 0.67], dtype=np.float32) * (0.74 + 0.26 * sky_dome), sky)
-            sky = sky * (0.30 + 0.70 * ao)[:, None] * (1.0 + 0.34 * (1.0 - vis))[:, None]
-            lit_mult = sky + sun_c[None, :] * (0.76 * nl * vis * (0.86 + 0.14 * ao))[:, None]
-            # shaded plaster turns neutral instead of green, clay roofs keep their warmth and get patches of older tiles
-            wall_px = m_here == M_WALL
-            if wall_px.any():
-                bw = base_f[wall_px]
-                lw = (0.36 * bw[:, 0] + 0.52 * bw[:, 1] + 0.12 * bw[:, 2])[:, None]
-                k = (0.18 + 0.34 * (1.0 - nl[wall_px] * vis[wall_px]))[:, None]
-                base_f[wall_px] = bw * (1 - k) + lw * np.array([1.02, 1.0, 0.965], dtype=np.float32) * k
-            from .sunlight import weather_roofs
-
-            weather_roofs(ax + vx0, ay + vy0, camera.ss, m_here == M_ROOF, base_f)
-        shaded = base_f * lit_mult
-
-        # F5: Preset-adapted Lake Zurich Aquarium Cutaway Water
-        is_cut_w = m_here == M_CUTAWAY_WATER
-        if is_cut_w.any():
-            if preset_key == "night":
-                shaded[is_cut_w] = base_f[is_cut_w] * np.array([0.36, 0.44, 0.62], dtype=np.float32)
-            elif preset_key == "sunset":
-                shaded[is_cut_w] = base_f[is_cut_w] * np.array([1.02, 0.86, 0.84], dtype=np.float32)
-            else:
-                shaded[is_cut_w] = base_f[is_cut_w] * 0.94
-
-        # F6: Physically accurate scotopic Night Purkinje shift (attenuates Red, keeps Green softly muted, lifts Blue -> moonlit slate-emerald/Prussian-blue, ZERO muddy brown & ZERO neon green!)
-        if preset.is_night:
-            is_veg_or_g = (m_here == M_GROUND) | (m_here == M_TREE)
-            if is_veg_or_g.any():
-                sv = shaded[is_veg_or_g]
-                lum_v = (0.299 * sv[:, 0] + 0.587 * sv[:, 1] + 0.114 * sv[:, 2])[:, None]
-                sv = lum_v + 0.42 * (sv - lum_v)
-                sv[:, 0] *= 0.80
-                sv[:, 1] *= 0.92
-                sv[:, 2] *= 1.15
-                shaded[is_veg_or_g] = sv
-            # v13.0: Gently attenuate pale silver-birch M_TRUNK at night (~0.62) so trunks stay moonlit, never neon white
-            is_trunk_n = m_here == M_TRUNK
-            if is_trunk_n.any():
-                st = shaded[is_trunk_n]
-                lum_t = 0.299 * st[:, 0] + 0.587 * st[:, 1] + 0.114 * st[:, 2]
-                pale_att = np.where(lum_t > 60.0, 0.62, 0.85)[:, None].astype(np.float32)
-                st *= pale_att
-                st[:, 0] *= 0.88
-                st[:, 2] *= 1.12
-                shaded[is_trunk_n] = st
-
-        # F7: Emissive lit windows, shopfronts, signs & streetlamp globes (Night full, Sunset dusk warm!)
-        is_emissive = m_here == M_WINDOW_LIT
-        if is_emissive.any():
-            if preset.is_night:
-                shaded[is_emissive] = base_f[is_emissive]
-            elif preset_key == "sunset":
-                shaded[is_emissive] = 0.88 * base_f[is_emissive] + 0.12 * shaded[is_emissive]
-
-        rgb_buf[ay, ax] = np.clip(shaded, 0.0, 255.0)
-
-    # F7 + v10: Exact tagged underwater turquoise-teal glow on Seebad Kilchberg pool ONLY at Night (ZERO lawn/shore bleed!)
-    if preset.is_night:
-        is_sb_pool = obj_buf == 259999
-        if is_sb_pool.any():
-            rgb_buf[is_sb_pool] = np.clip(
-                rgb_buf[is_sb_pool] * np.array([1.25, 1.85, 1.75], dtype=np.float32),
+        if len(ay) > 0:
+            n_xyz = norm_buf[ay, ax]
+            m_here = mat_buf[ay, ax]
+            ndotl = np.clip(
+                n_xyz[:, 0] * sun_vec[0] + n_xyz[:, 1] * sun_vec[1] + n_xyz[:, 2] * sun_vec[2],
                 0.0,
-                255.0,
+                1.0,
             )
+            # F8/v12: Crisp 4-step cel-shaded lighting with punchy warm-sun vs cool-blue shadow contrast!
+            sh_fac = np.where((m_here == M_ROOF) | (m_here == M_WALL), 0.22, 0.14).astype(np.float32)
+            ndotl = np.where(shadow_buf[ay, ax], ndotl * sh_fac, ndotl)
+            ndotl_step = np.round(ndotl * 3.0) / 3.0
 
-    # F7: Architectural Landmark Uplighting (Night full, Sunset 0.25x) via exact obj_buf!
-    if preset_key in ("night", "sunset"):
-        up_scale = 1.0 if preset.is_night else 0.25
-        up_targets = (
-            (id_ref_kirche,   np.array([112.0, 78.0, 34.0], dtype=np.float32), 0.55),
-            (id_lindt_hoc,    np.array([118.0, 84.0, 38.0], dtype=np.float32), 0.42),
-            (id_lindt_chim,   np.array([98.0,  66.0, 28.0], dtype=np.float32), 0.50),
-            (id_st_el_twr,    np.array([78.0,  82.0, 86.0], dtype=np.float32), 0.35),
-            (id_bhf_stn,      np.array([76.0,  52.0, 22.0], dtype=np.float32), 0.35),
-            # v11 heritage & civic uplighting (photo-balanced night ambiance)
-            (id_gem_main,     np.array([96.0,  68.0, 30.0], dtype=np.float32), 0.45),
-            (id_schul_al_868, np.array([84.0,  60.0, 26.0], dtype=np.float32), 0.36),
-            (id_cfm_1033,     np.array([96.0,  68.0, 30.0], dtype=np.float32), 0.44),
-            (lm.get("sanatorium_633", -1), np.array([76.0, 70.0, 58.0], dtype=np.float32), 0.28),
-            (lm.get("sanatorium_81", -1),  np.array([76.0, 70.0, 58.0], dtype=np.float32), 0.28),
-            (lm.get("sanatorium_521", -1), np.array([72.0, 68.0, 58.0], dtype=np.float32), 0.26),
-            (lm.get("sanatorium_483", -1), np.array([70.0, 66.0, 56.0], dtype=np.float32), 0.24),
-            (id_hb_main,      np.array([58.0,  86.0, 92.0], dtype=np.float32), 0.36),
-            (lm.get("moenchhof_hafenbeiz_243", -1), np.array([68.0, 46.0, 20.0], dtype=np.float32), 0.18),
-            (lm.get("moenchhof_hafenbeiz_843", -1), np.array([68.0, 46.0, 20.0], dtype=np.float32), 0.15),
-            (id_broel_manor,  np.array([82.0,  60.0, 30.0], dtype=np.float32), 0.28),
-            (id_spin_villa,   np.array([84.0,  60.0, 26.0], dtype=np.float32), 0.36),
-        )
-        for bid_u, tint_u, strength_u in up_targets:
-            if bid_u < 0:
-                continue
-            m_u = (obj_buf == (bid_u + 1)) & ((mat_buf == M_WALL) | (mat_buf == M_ROOF))
-            if not m_u.any():
-                continue
-            uy, ux = np.nonzero(m_u)
-            y_bot_u = float(uy.max())
-            y_span_u = max(8.0, y_bot_u - float(uy.min()))
-            # Warm upward wash strongest near facade base/mid, tapering gracefully up the spire/parapet
-            t_up = np.clip(1.0 - 0.58 * ((y_bot_u - uy.astype(np.float32)) / y_span_u), 0.32, 1.0)
-            fac_u = t_up * (strength_u * up_scale)
-            rgb_buf[uy, ux] = np.clip(rgb_buf[uy, ux] + fac_u[:, None] * tint_u[None, :], 0.0, 255.0)
-
-    # F8 + v10: Fast Vectorized zbuf Screen-Space Contact Ambient Occlusion scaled by px_scale!
-    px_scale = 0.25 / max(0.08, float(camera.mpp))
-    s_ao = max(1, int(round(px_scale)))
-    occ_sum = np.zeros((H, W), dtype=np.float32)
-    z_valid = zbuf < 1e8
-    ao_taps = [
-        (-1 * s_ao, 0, 1.0), (1 * s_ao, 0, 1.0), (0, -1 * s_ao, 1.0), (0, 1 * s_ao, 1.0),
-        (-2 * s_ao, -1 * s_ao, 0.5), (-2 * s_ao, 1 * s_ao, 0.5), (2 * s_ao, -1 * s_ao, 0.5), (2 * s_ao, 1 * s_ao, 0.5),
-    ]
-    if px_scale >= 1.5:
-        ao_taps.extend([
-            (-3 * s_ao, 0, 0.35), (3 * s_ao, 0, 0.35), (0, -3 * s_ao, 0.35), (0, 3 * s_ao, 0.35),
-        ])
-    ao_norm_div = 6.9 if px_scale >= 1.5 else 5.5
-    for dy_ao, dx_ao, w_ao in ao_taps:
-        sy0_a, sy1_a = max(0, dy_ao), min(H, H + dy_ao)
-        sx0_a, sx1_a = max(0, dx_ao), min(W, W + dx_ao)
-        dy0_a, dy1_a = sy0_a - dy_ao, sy1_a - dy_ao
-        dx0_a, dx1_a = sx0_a - dx_ao, sx1_a - dx_ao
-        dz_ao = zbuf[dy0_a:dy1_a, dx0_a:dx1_a] - zbuf[sy0_a:sy1_a, sx0_a:sx1_a]
-        hit_ao = (
-            z_valid[dy0_a:dy1_a, dx0_a:dx1_a]
-            & z_valid[sy0_a:sy1_a, sx0_a:sx1_a]
-            & (dz_ao > 0.35)
-            & (dz_ao < 5.5)
-        )
-        occ_sum[dy0_a:dy1_a, dx0_a:dx1_a] += np.where(hit_ao, w_ao * (1.0 - dz_ao / 5.5), 0.0)
-    ao_recv = (mat_buf == M_GROUND) | (mat_buf == M_WALL) | (mat_buf == M_ROOF) | (mat_buf == M_BRIDGE)
-    ao_str = 0.14 if preset.is_night else 0.18
-    ao_fac = 1.0 - np.clip(occ_sum / ao_norm_div, 0.0, 1.0) * ao_str
-    rgb_buf[ao_recv] *= ao_fac[ao_recv, None]
-    del occ_sum, ao_fac, z_valid
-
-    # F7 + v10: World-Projected Warm Sodium-Amber Streetlamp Ground Pools + Lantern-Head Air Bloom (scaled by px_scale!)
-    if preset_key in ("night", "sunset") and len(scene.lamp_e) > 0:
-        pool_scale = 1.0 if preset.is_night else 0.32
-        px_lb, py_lb, pd_lb = camera.project(scene.lamp_e, scene.lamp_n, scene.lamp_z)
-        sx_lb = px_lb + shift_x
-        sy_lb = py_lb + shift_y
-        vp_m_l = 28.0 * px_scale
-        in_lvp = (sx_lb >= -vp_m_l) & (sx_lb <= W + vp_m_l) & (sy_lb >= -vp_m_l) & (sy_lb <= H + vp_m_l)
-        if in_lvp.any():
-            li_vp = np.nonzero(in_lvp)[0]
-            pool_tint = np.array([174.0, 108.0, 36.0], dtype=np.float32) * pool_scale * (1.15 if preset.is_night else 1.0)
-            bloom_tint = np.array([166.0, 112.0, 42.0], dtype=np.float32) * pool_scale
-            for idx_l in li_vp:
-                le_i = float(scene.lamp_e[idx_l])
-                ln_i = float(scene.lamp_n[idx_l])
-                lz_i = float(scene.lamp_z[idx_l])
-                lk_i = int(scene.lamp_kind[idx_l])
-                if crop_box_lv95 is not None and not (
-                    crop_box_lv95[0] + 1.5 <= le_i <= crop_box_lv95[2] - 1.5
-                    and crop_box_lv95[1] + 1.5 <= ln_i <= crop_box_lv95[3] - 1.5
-                ):
-                    continue
-                rc_l = int(np.clip((N_MAX - ln_i) / GRID_RES, 0, GRID_H - 1))
-                cc_l = int(np.clip((le_i - E_MIN) / GRID_RES, 0, GRID_W - 1))
-                if not active_mask[rc_l, cc_l]:
-                    continue
-                cx_l = float(sx_lb[idx_l])
-                cy_l = float(sy_lb[idx_l])
-                d_l = float(pd_lb[idx_l])
-                rx_p = ((26.0 if lk_i in (0, 1) else 21.0) if preset.is_night else (20.0 if lk_i in (0, 1) else 16.0)) * px_scale
-                ry_p = rx_p * 0.52
-                x0_p = max(0, int(math.floor(cx_l - rx_p)))
-                x1_p = min(W, int(math.ceil(cx_l + rx_p)) + 1)
-                y0_p = max(0, int(math.floor(cy_l - ry_p)))
-                y1_p = min(H, int(math.ceil(cy_l + ry_p)) + 1)
-                if x1_p > x0_p and y1_p > y0_p:
-                    gx_p, gy_p = np.meshgrid(
-                        np.arange(x0_p, x1_p, dtype=np.float32) - cx_l,
-                        np.arange(y0_p, y1_p, dtype=np.float32) - cy_l,
+            amb = np.array(preset.amb_rgb, dtype=np.float32)
+            sun_c = np.array(preset.sun_rgb, dtype=np.float32)
+            sky_dome = (0.5 + 0.5 * np.clip(n_xyz[:, 2], -1.0, 1.0))[:, None]
+            lit_mult = amb[None, :] * (0.72 + 0.28 * sky_dome) + sun_c[None, :] * ndotl_step[:, None] * 0.72
+            # v17.5: Warm luminous ambient bounce for shaded Swiss plaster walls in Day preset (kills battleship-grey cast)
+            if preset_key == "day":
+                is_wall_m = m_here == M_WALL
+                if is_wall_m.any():
+                    amb_wall = np.array([0.56, 0.59, 0.66], dtype=np.float32)
+                    lit_mult[is_wall_m] = (
+                        amb_wall[None, :] * (0.72 + 0.28 * sky_dome[is_wall_m])
+                        + sun_c[None, :] * ndotl_step[is_wall_m, None] * 0.72
                     )
-                    r2_p = (gx_p / rx_p) ** 2 + (gy_p / ry_p) ** 2
-                    sub_m_p = mat_buf[y0_p:y1_p, x0_p:x1_p]
-                    sub_z_p = zbuf[y0_p:y1_p, x0_p:x1_p]
-                    ok_p = (
-                        (r2_p < 1.0)
-                        & ((sub_m_p == M_GROUND) | (sub_m_p == M_BRIDGE) | (sub_m_p == M_RAIL) | (sub_m_p == M_WALL))
-                        & (np.abs(sub_z_p - d_l) < 10.5)
-                    )
-                    if ok_p.any():
-                        w_p = (1.0 - r2_p[ok_p]) ** 1.65
-                        sub_rgb_p = rgb_buf[y0_p:y1_p, x0_p:x1_p]
-                        sub_rgb_p[ok_p] = np.clip(sub_rgb_p[ok_p] + w_p[:, None] * pool_tint[None, :], 0.0, 255.0)
-                # Soft warm air bloom around lantern head itself (scaled by px_scale!)
-                h_pole = 4.8 if lk_i in (0, 1) else (4.2 if lk_i == 2 else 3.6)
-                px_h, py_h, pd_h = camera.project(np.array([le_i]), np.array([ln_i]), np.array([lz_i + h_pole]))
-                hx_f, hy_f, hd_f = float(px_h[0] + shift_x), float(py_h[0] + shift_y), float(pd_h[0])
-                hi_x, hi_y = int(round(hx_f)), int(round(hy_f))
-                if 0 <= hi_x < W and 0 <= hi_y < H and zbuf[hi_y, hi_x] >= (hd_f - 1.5):
-                    rb_h = max(4, int(round(6.0 * px_scale)))
-                    bx0, bx1 = max(0, hi_x - rb_h), min(W, hi_x + rb_h + 1)
-                    by0, by1 = max(0, hi_y - rb_h), min(H, hi_y + rb_h + 1)
-                    gx_b, gy_b = np.meshgrid(
-                        np.arange(bx0, bx1, dtype=np.float32) - hx_f,
-                        np.arange(by0, by1, dtype=np.float32) - hy_f,
-                    )
-                    r2_b = (gx_b * gx_b + gy_b * gy_b) / float(rb_h * rb_h)
-                    sub_mb = mat_buf[by0:by1, bx0:bx1]
-                    ok_b = (r2_b < 1.0) & (sub_mb > M_DROP_SHADOW) & (sub_mb != M_WINDOW_LIT)
-                    if ok_b.any():
-                        w_b = (1.0 - r2_b[ok_b]) ** 2.0
-                        sub_rb = rgb_buf[by0:by1, bx0:bx1]
-                        sub_rb[ok_b] = np.clip(sub_rb[ok_b] + w_b[:, None] * bloom_tint[None, :], 0.0, 255.0)
 
-    # F7: Subtle Warm Window-Spill Glow Halos on Surrounding Facades & Ground (scaled by px_scale!)
-    if preset_key in ("night", "sunset"):
-        lit_mask = mat_buf == M_WINDOW_LIT
-        if lit_mask.any():
-            halo = ndimage.gaussian_filter(lit_mask.astype(np.float32), sigma=1.75 * px_scale, truncate=3.0)
-            halo_scale = 1.0 if preset.is_night else 0.38
-            spill_ok = (mat_buf > M_DROP_SHADOW) & (~lit_mask) & (mat_buf != M_WATER_LAKE) & (halo > 0.018)
-            if spill_ok.any():
-                sy_h, sx_h = np.nonzero(spill_ok)
-                hv = np.minimum(0.55, halo[sy_h, sx_h]) * halo_scale
-                rgb_buf[sy_h, sx_h, 0] = np.minimum(255.0, rgb_buf[sy_h, sx_h, 0] + hv * 172.0)
-                rgb_buf[sy_h, sx_h, 1] = np.minimum(255.0, rgb_buf[sy_h, sx_h, 1] + hv * 106.0)
-                rgb_buf[sy_h, sx_h, 2] = np.minimum(255.0, rgb_buf[sy_h, sx_h, 2] + hv * 32.0)
-            del halo
+            base_f = rgb_buf[ay, ax]
+            if exact_ground:
+                from .sunlight import sun_and_sky
 
-    # F9: Seam-Free Inverted Screen-Space Shoreline Reflections + Solar/Lunar Specular Shimmer on Lake Zurich!
-    is_water_s5 = mat_buf == M_WATER_LAKE
-    if is_water_s5.any():
-        can_refl = (
-            (mat_buf == M_GROUND)
-            | (mat_buf == M_WALL)
-            | (mat_buf == M_ROOF)
-            | (mat_buf == M_WINDOW_LIT)
-            | (mat_buf == M_WINDOW_DAY)
-            | (mat_buf == M_TREE)
-            | (mat_buf == M_TRUNK)
-            | (mat_buf == M_BRIDGE)
-            | (mat_buf == M_HARBOR_OBJ)
-        )
-        row_idx = np.arange(H, dtype=np.int32)[:, None]
-        shore_seed = np.where(can_refl, row_idx, -1000)
-        y_shore = np.maximum.accumulate(shore_seed, axis=0)
-        d_below = row_idx - y_shore
-        D_MAX_REFL = max(14, int(round(28.0 * px_scale)))
-        in_refl = is_water_s5 & (d_below >= 1) & (d_below <= D_MAX_REFL)
-        if in_refl.any():
-            ry, rx = np.nonzero(in_refl)
-            db = d_below[ry, rx]
-            ys = y_shore[ry, rx]
-            y_src = np.clip(ys - np.round(db * 0.85).astype(np.int32), 0, H - 1)
-            # Global coordinates (ry + vy0, rx + vx0) guarantee 0 macro-tile seams!
-            gy_r = ry + vy0
-            gx_r = rx + vx0
-            rip = (np.sin(gy_r * 0.55 + gx_r * 0.14) * 1.4).astype(np.int32)
-            x_src = np.clip(rx + rip, 0, W - 1)
-            src_ok = can_refl[y_src, x_src]
-            if src_ok.any():
-                ry, rx, db = ry[src_ok], rx[src_ok], db[src_ok]
-                gy_r, gx_r = gy_r[src_ok], gx_r[src_ok]
-                y_src, x_src = y_src[src_ok], x_src[src_ok]
-                src_col = rgb_buf[y_src, x_src]
-                src_is_lit = mat_buf[y_src, x_src] == M_WINDOW_LIT
-                t_fade = (1.0 - db.astype(np.float32) / float(D_MAX_REFL + 1)) ** 1.35
-                rip_mod = np.where(((gy_r + (gx_r >> 2)) & 1) == 0, 1.0, 0.72).astype(np.float32)
-                base_a = 0.28 if preset_key == "day" else (0.42 if preset_key == "sunset" else 0.44)
-                alpha = np.where(src_is_lit, np.minimum(0.75, t_fade * 0.78), t_fade * base_a) * rip_mod
-                if preset_key == "sunset":
-                    src_col = src_col * np.array([1.08, 0.96, 0.86], dtype=np.float32)
-                elif preset_key == "night":
-                    src_col = np.where(
-                        src_is_lit[:, None],
-                        src_col * np.array([1.05, 0.88, 0.65], dtype=np.float32),
-                        src_col * np.array([0.82, 0.88, 1.05], dtype=np.float32),
-                    )
-                rgb_buf[ry, rx] = np.clip((1.0 - alpha[:, None]) * rgb_buf[ry, rx] + alpha[:, None] * src_col, 0.0, 255.0)
-        del shore_seed, y_shore, d_below
+                if light is None:
+                    light = sun_and_sky(scene, camera, shift_x, shift_y, zbuf, mat_buf, norm_buf, sun_vec, leaf_on)
+                vis_buf, ao_buf = light
+                vis = vis_buf[ay, ax]
+                ao = ao_buf[ay, ax]
+                nl = np.clip(n_xyz @ sun_vec, 0.0, 1.0)
+                built = (m_here == M_WALL) | (m_here == M_ROOF)
+                nl = np.where(built, 0.55 * np.round(nl * 4.0) / 4.0 + 0.45 * nl, nl)
+                veg = (m_here == M_TREE) | (m_here == M_TRUNK)
+                nl = np.where(veg, max(0.62, float(sun_vec[2])), nl)
+                vis = np.where(veg, 0.30 + 0.70 * vis, np.where(m_here == M_WATER_LAKE, 0.45 + 0.55 * vis, vis))
+                sky = amb[None, :] * (0.72 + 0.28 * sky_dome)
+                if preset_key == "day":
+                    sky = np.where((m_here == M_WALL)[:, None], np.array([0.54, 0.58, 0.67], dtype=np.float32) * (0.74 + 0.26 * sky_dome), sky)
+                sky = sky * (0.30 + 0.70 * ao)[:, None] * (1.0 + 0.34 * (1.0 - vis))[:, None]
+                lit_mult = sky + sun_c[None, :] * (0.76 * nl * vis * (0.86 + 0.14 * ao))[:, None]
+                # shaded plaster turns neutral instead of green, clay roofs keep their warmth and get patches of older tiles
+                wall_px = m_here == M_WALL
+                if wall_px.any():
+                    bw = base_f[wall_px]
+                    lw = (0.36 * bw[:, 0] + 0.52 * bw[:, 1] + 0.12 * bw[:, 2])[:, None]
+                    k = (0.18 + 0.34 * (1.0 - nl[wall_px] * vis[wall_px]))[:, None]
+                    base_f[wall_px] = bw * (1 - k) + lw * np.array([1.02, 1.0, 0.965], dtype=np.float32) * k
+                from .sunlight import weather_roofs
 
-        # Solar / Lunar Specular Shimmer Path (100% global coordinates -> 0 seams!)
-        wy_s, wx_s = np.nonzero(is_water_s5)
-        gx_w = wx_s + vx0
-        gy_w = wy_s + vy0
-        gx_n = gx_w.astype(np.float32) / float(max(1, W_full))
-        gy_n = gy_w.astype(np.float32) / float(max(1, H_full))
-        corridor = np.exp(-((((gx_n - 0.56) + (gy_n - 0.62) * 0.45) / 0.24) ** 2))
-        s_hash = (((gx_w >> 1) * 73856093) ^ (gy_w * 19349663)) & 0xFF
-        if preset_key == "sunset":
-            sheen = corridor[:, None] * np.array([28.0, 14.0, 4.0], dtype=np.float32)
-            spk = (corridor > 0.22) & (s_hash < 28) & ((gx_w & 1) == 0)
-            rgb_buf[wy_s, wx_s] = np.clip(rgb_buf[wy_s, wx_s] + sheen, 0.0, 255.0)
-            if spk.any():
-                rgb_buf[wy_s[spk], wx_s[spk]] = np.clip(
-                    rgb_buf[wy_s[spk], wx_s[spk]] + corridor[spk, None] * np.array([96.0, 58.0, 18.0], dtype=np.float32),
+                weather_roofs(ax + vx0, ay + vy0, camera.ss, m_here == M_ROOF, base_f)
+            shaded = base_f * lit_mult
+
+            # F5: Preset-adapted Lake Zurich Aquarium Cutaway Water
+            is_cut_w = m_here == M_CUTAWAY_WATER
+            if is_cut_w.any():
+                if preset_key == "night":
+                    shaded[is_cut_w] = base_f[is_cut_w] * np.array([0.36, 0.44, 0.62], dtype=np.float32)
+                elif preset_key == "sunset":
+                    shaded[is_cut_w] = base_f[is_cut_w] * np.array([1.02, 0.86, 0.84], dtype=np.float32)
+                else:
+                    shaded[is_cut_w] = base_f[is_cut_w] * 0.94
+
+            # F6: Physically accurate scotopic Night Purkinje shift (attenuates Red, keeps Green softly muted, lifts Blue -> moonlit slate-emerald/Prussian-blue, ZERO muddy brown & ZERO neon green!)
+            if preset.is_night:
+                is_veg_or_g = (m_here == M_GROUND) | (m_here == M_TREE)
+                if is_veg_or_g.any():
+                    sv = shaded[is_veg_or_g]
+                    lum_v = (0.299 * sv[:, 0] + 0.587 * sv[:, 1] + 0.114 * sv[:, 2])[:, None]
+                    sv = lum_v + 0.42 * (sv - lum_v)
+                    sv[:, 0] *= 0.80
+                    sv[:, 1] *= 0.92
+                    sv[:, 2] *= 1.15
+                    shaded[is_veg_or_g] = sv
+                # v13.0: Gently attenuate pale silver-birch M_TRUNK at night (~0.62) so trunks stay moonlit, never neon white
+                is_trunk_n = m_here == M_TRUNK
+                if is_trunk_n.any():
+                    st = shaded[is_trunk_n]
+                    lum_t = 0.299 * st[:, 0] + 0.587 * st[:, 1] + 0.114 * st[:, 2]
+                    pale_att = np.where(lum_t > 60.0, 0.62, 0.85)[:, None].astype(np.float32)
+                    st *= pale_att
+                    st[:, 0] *= 0.88
+                    st[:, 2] *= 1.12
+                    shaded[is_trunk_n] = st
+
+            # F7: Emissive lit windows, shopfronts, signs & streetlamp globes (Night full, Sunset dusk warm!)
+            is_emissive = m_here == M_WINDOW_LIT
+            if is_emissive.any():
+                if preset.is_night:
+                    shaded[is_emissive] = base_f[is_emissive]
+                elif preset_key == "sunset":
+                    shaded[is_emissive] = 0.88 * base_f[is_emissive] + 0.12 * shaded[is_emissive]
+
+            rgb_buf[ay, ax] = np.clip(shaded, 0.0, 255.0)
+
+        # F7 + v10: Exact tagged underwater turquoise-teal glow on Seebad Kilchberg pool ONLY at Night (ZERO lawn/shore bleed!)
+        if preset.is_night:
+            is_sb_pool = obj_buf == 259999
+            if is_sb_pool.any():
+                rgb_buf[is_sb_pool] = np.clip(
+                    rgb_buf[is_sb_pool] * np.array([1.25, 1.85, 1.75], dtype=np.float32),
                     0.0,
                     255.0,
                 )
-        elif preset_key == "night":
-            sheen = corridor[:, None] * np.array([12.0, 16.0, 26.0], dtype=np.float32)
-            spk = (corridor > 0.22) & (s_hash < 20) & ((gx_w & 1) == 0)
-            rgb_buf[wy_s, wx_s] = np.clip(rgb_buf[wy_s, wx_s] + sheen, 0.0, 255.0)
-            if spk.any():
-                rgb_buf[wy_s[spk], wx_s[spk]] = np.clip(
-                    rgb_buf[wy_s[spk], wx_s[spk]] + corridor[spk, None] * np.array([62.0, 74.0, 96.0], dtype=np.float32),
-                    0.0,
-                    255.0,
-                )
-        # Day: no static specular speckle on the lake; the live app.js lake-glint layer animates sun glitter,
-        # and baked bright pixels read as floating islands in open water.
 
-    _apply_pixel_art_outlines_float(rgb_buf, zbuf, obj_buf, mat_buf, norm_buf, preset.is_night, preset_key=preset_key)
+        # F7: Architectural Landmark Uplighting (Night full, Sunset 0.25x) via exact obj_buf!
+        if preset_key in ("night", "sunset"):
+            up_scale = 1.0 if preset.is_night else 0.25
+            up_targets = (
+                (id_ref_kirche,   np.array([112.0, 78.0, 34.0], dtype=np.float32), 0.55),
+                (id_lindt_hoc,    np.array([118.0, 84.0, 38.0], dtype=np.float32), 0.42),
+                (id_lindt_chim,   np.array([98.0,  66.0, 28.0], dtype=np.float32), 0.50),
+                (id_st_el_twr,    np.array([78.0,  82.0, 86.0], dtype=np.float32), 0.35),
+                (id_bhf_stn,      np.array([76.0,  52.0, 22.0], dtype=np.float32), 0.35),
+                # v11 heritage & civic uplighting (photo-balanced night ambiance)
+                (id_gem_main,     np.array([96.0,  68.0, 30.0], dtype=np.float32), 0.45),
+                (id_schul_al_868, np.array([84.0,  60.0, 26.0], dtype=np.float32), 0.36),
+                (id_cfm_1033,     np.array([96.0,  68.0, 30.0], dtype=np.float32), 0.44),
+                (lm.get("sanatorium_633", -1), np.array([76.0, 70.0, 58.0], dtype=np.float32), 0.28),
+                (lm.get("sanatorium_81", -1),  np.array([76.0, 70.0, 58.0], dtype=np.float32), 0.28),
+                (lm.get("sanatorium_521", -1), np.array([72.0, 68.0, 58.0], dtype=np.float32), 0.26),
+                (lm.get("sanatorium_483", -1), np.array([70.0, 66.0, 56.0], dtype=np.float32), 0.24),
+                (id_hb_main,      np.array([58.0,  86.0, 92.0], dtype=np.float32), 0.36),
+                (lm.get("moenchhof_hafenbeiz_243", -1), np.array([68.0, 46.0, 20.0], dtype=np.float32), 0.18),
+                (lm.get("moenchhof_hafenbeiz_843", -1), np.array([68.0, 46.0, 20.0], dtype=np.float32), 0.15),
+                (id_broel_manor,  np.array([82.0,  60.0, 30.0], dtype=np.float32), 0.28),
+                (id_spin_villa,   np.array([84.0,  60.0, 26.0], dtype=np.float32), 0.36),
+            )
+            for bid_u, tint_u, strength_u in up_targets:
+                if bid_u < 0:
+                    continue
+                m_u = (obj_buf == (bid_u + 1)) & ((mat_buf == M_WALL) | (mat_buf == M_ROOF))
+                if not m_u.any():
+                    continue
+                uy, ux = np.nonzero(m_u)
+                y_bot_u = float(uy.max())
+                y_span_u = max(8.0, y_bot_u - float(uy.min()))
+                # Warm upward wash strongest near facade base/mid, tapering gracefully up the spire/parapet
+                t_up = np.clip(1.0 - 0.58 * ((y_bot_u - uy.astype(np.float32)) / y_span_u), 0.32, 1.0)
+                fac_u = t_up * (strength_u * up_scale)
+                rgb_buf[uy, ux] = np.clip(rgb_buf[uy, ux] + fac_u[:, None] * tint_u[None, :], 0.0, 255.0)
 
-    # v12: ZERO 4x4 Bayer dithering on ALL solid surfaces! Subtle <= 1.5 dither strictly on sky/lake gradients.
-    dither_map = np.zeros_like(bayer_tiled)
-    grad_m = (mat_buf == M_BG) | (mat_buf == M_WATER_LAKE)
-    dither_map[grad_m] = bayer_tiled[grad_m]
+        # F8 + v10: Fast Vectorized zbuf Screen-Space Contact Ambient Occlusion scaled by px_scale!
+        px_scale = 0.25 / max(0.08, float(camera.mpp))
+        s_ao = max(1, int(round(px_scale)))
+        occ_sum = np.zeros((H, W), dtype=np.float32)
+        z_valid = zbuf < 1e8
+        ao_taps = [
+            (-1 * s_ao, 0, 1.0), (1 * s_ao, 0, 1.0), (0, -1 * s_ao, 1.0), (0, 1 * s_ao, 1.0),
+            (-2 * s_ao, -1 * s_ao, 0.5), (-2 * s_ao, 1 * s_ao, 0.5), (2 * s_ao, -1 * s_ao, 0.5), (2 * s_ao, 1 * s_ao, 0.5),
+        ]
+        if px_scale >= 1.5:
+            ao_taps.extend([
+                (-3 * s_ao, 0, 0.35), (3 * s_ao, 0, 0.35), (0, -3 * s_ao, 0.35), (0, 3 * s_ao, 0.35),
+            ])
+        ao_norm_div = 6.9 if px_scale >= 1.5 else 5.5
+        for dy_ao, dx_ao, w_ao in ao_taps:
+            sy0_a, sy1_a = max(0, dy_ao), min(H, H + dy_ao)
+            sx0_a, sx1_a = max(0, dx_ao), min(W, W + dx_ao)
+            dy0_a, dy1_a = sy0_a - dy_ao, sy1_a - dy_ao
+            dx0_a, dx1_a = sx0_a - dx_ao, sx1_a - dx_ao
+            dz_ao = zbuf[dy0_a:dy1_a, dx0_a:dx1_a] - zbuf[sy0_a:sy1_a, sx0_a:sx1_a]
+            hit_ao = (
+                z_valid[dy0_a:dy1_a, dx0_a:dx1_a]
+                & z_valid[sy0_a:sy1_a, sx0_a:sx1_a]
+                & (dz_ao > 0.35)
+                & (dz_ao < 5.5)
+            )
+            occ_sum[dy0_a:dy1_a, dx0_a:dx1_a] += np.where(hit_ao, w_ao * (1.0 - dz_ao / 5.5), 0.0)
+        ao_recv = (mat_buf == M_GROUND) | (mat_buf == M_WALL) | (mat_buf == M_ROOF) | (mat_buf == M_BRIDGE)
+        ao_str = 0.14 if preset.is_night else 0.18
+        ao_fac = 1.0 - np.clip(occ_sum / ao_norm_div, 0.0, 1.0) * ao_str
+        rgb_buf[ao_recv] *= ao_fac[ao_recv, None]
+        del occ_sum, ao_fac, z_valid
+
+        # F7 + v10: World-Projected Warm Sodium-Amber Streetlamp Ground Pools + Lantern-Head Air Bloom (scaled by px_scale!)
+        if preset_key in ("night", "sunset") and len(scene.lamp_e) > 0:
+            pool_scale = 1.0 if preset.is_night else 0.32
+            px_lb, py_lb, pd_lb = camera.project(scene.lamp_e, scene.lamp_n, scene.lamp_z)
+            sx_lb = px_lb + shift_x
+            sy_lb = py_lb + shift_y
+            vp_m_l = 28.0 * px_scale
+            in_lvp = (sx_lb >= -vp_m_l) & (sx_lb <= W + vp_m_l) & (sy_lb >= -vp_m_l) & (sy_lb <= H + vp_m_l)
+            if in_lvp.any():
+                li_vp = np.nonzero(in_lvp)[0]
+                pool_tint = np.array([174.0, 108.0, 36.0], dtype=np.float32) * pool_scale * (1.15 if preset.is_night else 1.0)
+                bloom_tint = np.array([166.0, 112.0, 42.0], dtype=np.float32) * pool_scale
+                for idx_l in li_vp:
+                    le_i = float(scene.lamp_e[idx_l])
+                    ln_i = float(scene.lamp_n[idx_l])
+                    lz_i = float(scene.lamp_z[idx_l])
+                    lk_i = int(scene.lamp_kind[idx_l])
+                    if crop_box_lv95 is not None and not (
+                        crop_box_lv95[0] + 1.5 <= le_i <= crop_box_lv95[2] - 1.5
+                        and crop_box_lv95[1] + 1.5 <= ln_i <= crop_box_lv95[3] - 1.5
+                    ):
+                        continue
+                    rc_l = int(np.clip((N_MAX - ln_i) / GRID_RES, 0, GRID_H - 1))
+                    cc_l = int(np.clip((le_i - E_MIN) / GRID_RES, 0, GRID_W - 1))
+                    if not active_mask[rc_l, cc_l]:
+                        continue
+                    cx_l = float(sx_lb[idx_l])
+                    cy_l = float(sy_lb[idx_l])
+                    d_l = float(pd_lb[idx_l])
+                    rx_p = ((26.0 if lk_i in (0, 1) else 21.0) if preset.is_night else (20.0 if lk_i in (0, 1) else 16.0)) * px_scale
+                    ry_p = rx_p * 0.52
+                    x0_p = max(0, int(math.floor(cx_l - rx_p)))
+                    x1_p = min(W, int(math.ceil(cx_l + rx_p)) + 1)
+                    y0_p = max(0, int(math.floor(cy_l - ry_p)))
+                    y1_p = min(H, int(math.ceil(cy_l + ry_p)) + 1)
+                    if x1_p > x0_p and y1_p > y0_p:
+                        gx_p, gy_p = np.meshgrid(
+                            np.arange(x0_p, x1_p, dtype=np.float32) - cx_l,
+                            np.arange(y0_p, y1_p, dtype=np.float32) - cy_l,
+                        )
+                        r2_p = (gx_p / rx_p) ** 2 + (gy_p / ry_p) ** 2
+                        sub_m_p = mat_buf[y0_p:y1_p, x0_p:x1_p]
+                        sub_z_p = zbuf[y0_p:y1_p, x0_p:x1_p]
+                        ok_p = (
+                            (r2_p < 1.0)
+                            & ((sub_m_p == M_GROUND) | (sub_m_p == M_BRIDGE) | (sub_m_p == M_RAIL) | (sub_m_p == M_WALL))
+                            & (np.abs(sub_z_p - d_l) < 10.5)
+                        )
+                        if ok_p.any():
+                            w_p = (1.0 - r2_p[ok_p]) ** 1.65
+                            sub_rgb_p = rgb_buf[y0_p:y1_p, x0_p:x1_p]
+                            sub_rgb_p[ok_p] = np.clip(sub_rgb_p[ok_p] + w_p[:, None] * pool_tint[None, :], 0.0, 255.0)
+                    # Soft warm air bloom around lantern head itself (scaled by px_scale!)
+                    h_pole = 4.8 if lk_i in (0, 1) else (4.2 if lk_i == 2 else 3.6)
+                    px_h, py_h, pd_h = camera.project(np.array([le_i]), np.array([ln_i]), np.array([lz_i + h_pole]))
+                    hx_f, hy_f, hd_f = float(px_h[0] + shift_x), float(py_h[0] + shift_y), float(pd_h[0])
+                    hi_x, hi_y = int(round(hx_f)), int(round(hy_f))
+                    if 0 <= hi_x < W and 0 <= hi_y < H and zbuf[hi_y, hi_x] >= (hd_f - 1.5):
+                        rb_h = max(4, int(round(6.0 * px_scale)))
+                        bx0, bx1 = max(0, hi_x - rb_h), min(W, hi_x + rb_h + 1)
+                        by0, by1 = max(0, hi_y - rb_h), min(H, hi_y + rb_h + 1)
+                        gx_b, gy_b = np.meshgrid(
+                            np.arange(bx0, bx1, dtype=np.float32) - hx_f,
+                            np.arange(by0, by1, dtype=np.float32) - hy_f,
+                        )
+                        r2_b = (gx_b * gx_b + gy_b * gy_b) / float(rb_h * rb_h)
+                        sub_mb = mat_buf[by0:by1, bx0:bx1]
+                        ok_b = (r2_b < 1.0) & (sub_mb > M_DROP_SHADOW) & (sub_mb != M_WINDOW_LIT)
+                        if ok_b.any():
+                            w_b = (1.0 - r2_b[ok_b]) ** 2.0
+                            sub_rb = rgb_buf[by0:by1, bx0:bx1]
+                            sub_rb[ok_b] = np.clip(sub_rb[ok_b] + w_b[:, None] * bloom_tint[None, :], 0.0, 255.0)
+
+        # F7: Subtle Warm Window-Spill Glow Halos on Surrounding Facades & Ground (scaled by px_scale!)
+        if preset_key in ("night", "sunset"):
+            lit_mask = mat_buf == M_WINDOW_LIT
+            if lit_mask.any():
+                halo = ndimage.gaussian_filter(lit_mask.astype(np.float32), sigma=1.75 * px_scale, truncate=3.0)
+                halo_scale = 1.0 if preset.is_night else 0.38
+                spill_ok = (mat_buf > M_DROP_SHADOW) & (~lit_mask) & (mat_buf != M_WATER_LAKE) & (halo > 0.018)
+                if spill_ok.any():
+                    sy_h, sx_h = np.nonzero(spill_ok)
+                    hv = np.minimum(0.55, halo[sy_h, sx_h]) * halo_scale
+                    rgb_buf[sy_h, sx_h, 0] = np.minimum(255.0, rgb_buf[sy_h, sx_h, 0] + hv * 172.0)
+                    rgb_buf[sy_h, sx_h, 1] = np.minimum(255.0, rgb_buf[sy_h, sx_h, 1] + hv * 106.0)
+                    rgb_buf[sy_h, sx_h, 2] = np.minimum(255.0, rgb_buf[sy_h, sx_h, 2] + hv * 32.0)
+                del halo
+
+        # F9: Seam-Free Inverted Screen-Space Shoreline Reflections + Solar/Lunar Specular Shimmer on Lake Zurich!
+        is_water_s5 = mat_buf == M_WATER_LAKE
+        if is_water_s5.any():
+            can_refl = (
+                (mat_buf == M_GROUND)
+                | (mat_buf == M_WALL)
+                | (mat_buf == M_ROOF)
+                | (mat_buf == M_WINDOW_LIT)
+                | (mat_buf == M_WINDOW_DAY)
+                | (mat_buf == M_TREE)
+                | (mat_buf == M_TRUNK)
+                | (mat_buf == M_BRIDGE)
+                | (mat_buf == M_HARBOR_OBJ)
+            )
+            row_idx = np.arange(H, dtype=np.int32)[:, None]
+            shore_seed = np.where(can_refl, row_idx, -1000)
+            y_shore = np.maximum.accumulate(shore_seed, axis=0)
+            d_below = row_idx - y_shore
+            D_MAX_REFL = max(14, int(round(28.0 * px_scale)))
+            in_refl = is_water_s5 & (d_below >= 1) & (d_below <= D_MAX_REFL)
+            if in_refl.any():
+                ry, rx = np.nonzero(in_refl)
+                db = d_below[ry, rx]
+                ys = y_shore[ry, rx]
+                y_src = np.clip(ys - np.round(db * 0.85).astype(np.int32), 0, H - 1)
+                # Global coordinates (ry + vy0, rx + vx0) guarantee 0 macro-tile seams!
+                gy_r = ry + vy0
+                gx_r = rx + vx0
+                rip = (np.sin(gy_r * 0.55 + gx_r * 0.14) * 1.4).astype(np.int32)
+                x_src = np.clip(rx + rip, 0, W - 1)
+                src_ok = can_refl[y_src, x_src]
+                if src_ok.any():
+                    ry, rx, db = ry[src_ok], rx[src_ok], db[src_ok]
+                    gy_r, gx_r = gy_r[src_ok], gx_r[src_ok]
+                    y_src, x_src = y_src[src_ok], x_src[src_ok]
+                    src_col = rgb_buf[y_src, x_src]
+                    src_is_lit = mat_buf[y_src, x_src] == M_WINDOW_LIT
+                    t_fade = (1.0 - db.astype(np.float32) / float(D_MAX_REFL + 1)) ** 1.35
+                    rip_mod = np.where(((gy_r + (gx_r >> 2)) & 1) == 0, 1.0, 0.72).astype(np.float32)
+                    base_a = 0.28 if preset_key == "day" else (0.42 if preset_key == "sunset" else 0.44)
+                    alpha = np.where(src_is_lit, np.minimum(0.75, t_fade * 0.78), t_fade * base_a) * rip_mod
+                    if preset_key == "sunset":
+                        src_col = src_col * np.array([1.08, 0.96, 0.86], dtype=np.float32)
+                    elif preset_key == "night":
+                        src_col = np.where(
+                            src_is_lit[:, None],
+                            src_col * np.array([1.05, 0.88, 0.65], dtype=np.float32),
+                            src_col * np.array([0.82, 0.88, 1.05], dtype=np.float32),
+                        )
+                    rgb_buf[ry, rx] = np.clip((1.0 - alpha[:, None]) * rgb_buf[ry, rx] + alpha[:, None] * src_col, 0.0, 255.0)
+            del shore_seed, y_shore, d_below
+
+            # Solar / Lunar Specular Shimmer Path (100% global coordinates -> 0 seams!)
+            wy_s, wx_s = np.nonzero(is_water_s5)
+            gx_w = wx_s + vx0
+            gy_w = wy_s + vy0
+            gx_n = gx_w.astype(np.float32) / float(max(1, W_full))
+            gy_n = gy_w.astype(np.float32) / float(max(1, H_full))
+            corridor = np.exp(-((((gx_n - 0.56) + (gy_n - 0.62) * 0.45) / 0.24) ** 2))
+            s_hash = (((gx_w >> 1) * 73856093) ^ (gy_w * 19349663)) & 0xFF
+            if preset_key == "sunset":
+                sheen = corridor[:, None] * np.array([28.0, 14.0, 4.0], dtype=np.float32)
+                spk = (corridor > 0.22) & (s_hash < 28) & ((gx_w & 1) == 0)
+                rgb_buf[wy_s, wx_s] = np.clip(rgb_buf[wy_s, wx_s] + sheen, 0.0, 255.0)
+                if spk.any():
+                    rgb_buf[wy_s[spk], wx_s[spk]] = np.clip(
+                        rgb_buf[wy_s[spk], wx_s[spk]] + corridor[spk, None] * np.array([96.0, 58.0, 18.0], dtype=np.float32),
+                        0.0,
+                        255.0,
+                    )
+            elif preset_key == "night":
+                sheen = corridor[:, None] * np.array([12.0, 16.0, 26.0], dtype=np.float32)
+                spk = (corridor > 0.22) & (s_hash < 20) & ((gx_w & 1) == 0)
+                rgb_buf[wy_s, wx_s] = np.clip(rgb_buf[wy_s, wx_s] + sheen, 0.0, 255.0)
+                if spk.any():
+                    rgb_buf[wy_s[spk], wx_s[spk]] = np.clip(
+                        rgb_buf[wy_s[spk], wx_s[spk]] + corridor[spk, None] * np.array([62.0, 74.0, 96.0], dtype=np.float32),
+                        0.0,
+                        255.0,
+                    )
+            # Day: no static specular speckle on the lake; the live app.js lake-glint layer animates sun glitter,
+            # and baked bright pixels read as floating islands in open water.
+
+        _apply_pixel_art_outlines_float(rgb_buf, zbuf, obj_buf, mat_buf, norm_buf, preset.is_night, preset_key=preset_key)
+
+        # v12: ZERO 4x4 Bayer dithering on ALL solid surfaces! Subtle <= 1.5 dither strictly on sky/lake gradients.
+        dither_map = np.zeros_like(bayer_tiled)
+        grad_m = (mat_buf == M_BG) | (mat_buf == M_WATER_LAKE)
+        dither_map[grad_m] = bayer_tiled[grad_m]
 
     if out_depth_buf is not None and out_depth_buf.get("raw"):
-        out_depth_buf.update(zbuf=zbuf, mat_buf=mat_buf, obj_buf=obj_buf, rgb=rgb_buf, surf=surf_buf)
+        out_depth_buf.update(zbuf=zbuf, mat_buf=mat_buf, obj_buf=obj_buf, surf=surf_buf)
+        out_depth_buf["rgb_snow" if want_snow else "rgb"] = rgb_buf
         return None, {}
 
     final_u8 = quantize_to_90s_palette(rgb_buf, dither_map, preset.dither_strength, preset_key=preset_key)

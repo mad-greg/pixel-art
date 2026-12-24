@@ -137,6 +137,21 @@ def _sstep(a, b, x):
     return t * t * (3 - 2 * t)
 
 
+@njit(cache=True, inline="always")
+def road_snow(lat, hw, kind, e, n):
+    """Snow left on a carriageway, 0..15: main roads are ploughed, side streets keep it between the wheel tracks."""
+    al = abs(lat)
+    edge = _sstep(hw - 0.75, hw - 0.15, al + 0.5 * (vnoise(e * 0.7, n * 0.7) - 0.5))
+    if kind <= 2.5:
+        v = max(0.10, 0.85 * edge)
+    else:
+        w = abs(al - 0.52 * hw) if hw > 2.2 else abs(al - 0.78)
+        v = max(0.86 * _sstep(0.16, 0.52, w), edge)
+        if kind <= 3.5:
+            v *= 0.72
+    return int(min(15.0, max(0.0, 15.0 * v)))
+
+
 @njit(cache=True)
 def street_rgb(carr, walk, dist, lat, s, hw, sw, kind, marks, xw, yd, e, n, out):
     """Paint one point of a street. Returns 0 outside, 1 carriageway, 2 kerb, 3 sidewalk. Used by ground and bridges."""
@@ -204,7 +219,7 @@ def street_rgb(carr, walk, dist, lat, s, hw, sw, kind, marks, xw, yd, e, n, out)
 
 @njit(cache=True, parallel=True)
 def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sdf, rail_seg, rl, plat, lake, block,
-                  rgb, zoff, cls):
+                  rgb, zoff, cls, snow):
     """Overlay streets, railways and paths on painted ground (flat point arrays).
 
     cls: 0 untouched, 1 carriageway, 2 kerb, 3 sidewalk, 4 path, 5 railway, 6 darkened verge
@@ -235,6 +250,8 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
                 if q > 0:
                     rgb[i, 0] = out[0]; rgb[i, 1] = out[1]; rgb[i, 2] = out[2]
                     cls[i] = q
+                    if q == 1:
+                        snow[i] = 64 + road_snow(lat, hw, st[j, 5], e[i], n[i])
                     zoff[i] = 0.0 if q == 1 else 0.13
                     continue
                 verge = min(carr if sw < 0.45 else walk, verge)
@@ -500,7 +517,7 @@ def paint_hedges(e, n, inside, height, skip, winter, z0, rgb, z, surf):
 # From lattice to picture
 # ---------------------------------------------------------------------------------------------------------------------
 @njit(cache=True, parallel=True)
-def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, dd, sp, cp, zex, base_z, lake_z, ulo, mpp,
+def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, WALL, y0, dd, sp, cp, zex, base_z, lake_z, ulo, mpp,
             vx, vy, zbuf, rgb, mat, obj, surf, norm):
     H, W = hit.shape
     nd = Z.shape[0]
@@ -522,7 +539,7 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, 
             nx = NX[q, x]; ny = NY[q, x]; nz = NZ[q, x]
             m = MAT[q, x]; o = OBJ[q, x]; sf = SURF[q, x]
             slope = (z1 - z0) / dd
-            if slope > 0.80 and i > 0:
+            if (slope > 0.80 or (slope > 0.25 and WALL[q, x] > 0.42)) and i > 0:
                 a = max(0, i - 6); b = min(nd - 1, i + 5)
                 rise = Z[b, x] - Z[a, x]
                 u = ulo + x * mpp
@@ -556,16 +573,21 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, 
                     nx, ny, nz = vx * 0.6, vy * 0.6, 0.75
                 elif o == 250000:
                     cr *= 0.66; cg *= 0.66; cb *= 0.66
-                elif rise > 0.70 and rise / ((b - a) * dd) > 0.72:   # retaining wall of split Jura stone
+                elif WALL[p, x] + (WALL[i, x] - WALL[p, x]) * f > 0.42:   # retaining wall of split Jura stone
                     wall = True
                     c = math.floor(z / 0.30)
                     jx = (u + (c % 2) * 0.35 + 0.2 * _hash(int(c), 3)) / 0.72
                     t = 15.0 * (_hash(int(math.floor(jx)), int(c)) - 0.5)
                     k = -20.0 if (jx % 1.0) < 0.09 or (z / 0.30 % 1.0) < 0.17 else 0.0
                     cr, cg, cb = 158.0 + t + k, 151.0 + t + k, 137.0 + t + k
-                    if Z[b, x] - z < 0.22:
+                    top = 0.0
+                    for g in range(1, 8):
+                        if i + g < nd and WALL[i + g, x] < 0.42:
+                            top = 1.0
+                            break
+                    if top > 0.0:
                         cr, cg, cb = 188.0, 182.0, 168.0
-                    sf = 6; m = 6
+                    sf = 6; m = 6; o = 0
                 elif slope > 1.25:
                     cr *= 0.90; cg *= 0.90; cb *= 0.90
                 if wall or CLS[i, x] in (2, 3) or PLAT[i, x] == 1:
@@ -615,6 +637,7 @@ def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active,
     OBJ = np.zeros((nd, W), np.int32); LAKE = np.zeros((nd, W), np.uint8); PLAT = np.zeros((nd, W), np.uint8)
     NX = np.zeros((nd, W), np.float32); NY = np.zeros((nd, W), np.float32); NZ = np.ones((nd, W), np.float32)
     OK = np.zeros((nd, W), np.bool_)
+    WALL = np.zeros((nd, W), np.float32)
     for a in range(0, nd, chunk_rows):
         b = min(nd, a + chunk_rows)
         ds = y0 + np.arange(a, b) * dd
@@ -633,22 +656,24 @@ def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active,
         g = shade(e, n, U[ok])
         cls = np.zeros(len(e), np.uint8)
         zoff = np.zeros(len(e), np.float32)
+        snow = np.zeros(len(e), np.uint8)
         paint_streets(e, n, sd.carr, sd.walk, sd.seg, sd.st, sd.path_sdf, sd.path_seg, sd.pt, sd.rail_sdf, sd.rail_seg, sd.rl,
-                      g["plat"], g["lake"], g["block"], g["rgb"], zoff, cls)
+                      g["plat"], g["lake"], g["block"], g["rgb"], zoff, cls, snow)
         fade = g["fade"]                                             # neighbouring villages step back a little
         g["rgb"][fade] = 0.80 * g["rgb"][fade] + 0.20 * g["rgb"][fade].mean(axis=1, keepdims=True)
         road = (cls >= 1) & (cls <= 5)
         z = np.where(road, g["z0"] + zoff, g["z"])
         surf = g["surf"]
-        surf[cls == 1] = 5; surf[(cls == 2) | (cls == 3)] = 6; surf[cls == 4] = 7; surf[cls == 5] = 8
+        surf[cls == 1] = snow[cls == 1]; surf[(cls == 2) | (cls == 3)] = 6; surf[cls == 4] = 7; surf[cls == 5] = 8
         mat = g["mat"]
         mat[road] = 6; mat[cls == 5] = 14
         Z[a:b][ok] = z; RGB[a:b][ok] = g["rgb"]; MAT[a:b][ok] = mat; SURF[a:b][ok] = surf; CLS[a:b][ok] = cls
         OBJ[a:b][ok] = np.where(road, 0, g["obj"]); LAKE[a:b][ok] = g["lake"]
+        WALL[a:b][ok] = np.where(road | g["lake"], 0.0, g["wall"])
         PLAT[a:b][ok] = (g["plat"] <= 0.0) & (~g["lake"])
         nx, ny, nz = g["n"]
         NX[a:b][ok] = nx; NY[a:b][ok] = ny; NZ[a:b][ok] = nz
     hit = np.full((H, W), -1, np.int32); frac = np.zeros((H, W), np.float32)
     march(Z, OK, y0, dd, sp, cp * camera.z_exag, camera.base_z, shift_y, mpp, H, hit, frac)
-    resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, dd, sp, cp, camera.z_exag, camera.base_z,
+    resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, WALL, y0, dd, sp, cp, camera.z_exag, camera.base_z,
             lake_z, us[0], mpp, -ed[0], -ed[1], zbuf, rgb_buf, mat_buf, obj_buf, surf_buf, norm_buf)

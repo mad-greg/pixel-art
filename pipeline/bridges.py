@@ -13,7 +13,7 @@ from numba import njit
 from scipy import ndimage
 
 from .config import E_MIN, N_MAX, RAW_CACHE_DIR
-from .smooth_ground import _hash, street_rgb, vnoise
+from .smooth_ground import road_snow, _hash, street_rgb, vnoise
 
 (B_DECK, B_RAIL_DECK, B_PATH_DECK, B_COPING, B_FASCIA, B_WALL, B_COLUMN, B_RAILING, B_GUARD) = range(9)
 NA = 9        # attributes per vertex: s, lat, hw, sw, height above ground, e, n, z below deck, mark flag
@@ -279,7 +279,7 @@ def _raster(px, py, pd, attr, mat, nrm, obj, kind, vdir0, vdir1, zbuf, rgb, matb
                     q = street_rgb(abs(lat) - hw, abs(lat) - hw - sw, abs(lat), lat, s, hw, sw, kind[t], at[8], 99.0, 99.0, e, n, out)
                     if q == 0:
                         out[0] = 176.0; out[1] = 174.0; out[2] = 167.0
-                    sf = 5 if q == 1 else 6
+                    sf = 64 + road_snow(lat, hw, kind[t], e, n) if q == 1 else 6
                 elif m == 1:
                     v = 14.0 * (_hash(int(e * 7.0), int(n * 7.0)) - 0.5)
                     out[0] = 126.0 + v; out[1] = 120.0 + v; out[2] = 111.0 + v

@@ -80,6 +80,20 @@ def _terrain() -> str:
         soft = ndimage.gaussian_filter((sem == code).astype(np.float32), 1.25)
         np.save(OUT / f"soft_{name}.npy", np.round(soft * 200).astype(np.uint8))
     roof = (np.load(der / "bldg_roof_mask.npy") > 0).astype(np.float32)
+    # retaining walls: long steep steps of the laser terrain, drawn with one smooth outline
+    gy, gx = np.gradient(ndimage.gaussian_filter(dem.astype(np.float32), 0.7), 0.5)
+    steep = np.hypot(gx, gy) > 0.95
+    steep &= (~lake) & (ndimage.distance_transform_edt(roof < 0.5) > 2.0) & (ndimage.distance_transform_edt(~lake) > 3)
+    steep = ndimage.binary_closing(steep, iterations=2)
+    lab, cnt = ndimage.label(steep, np.ones((3, 3)))
+    size = np.bincount(lab.ravel()); keep = np.zeros(cnt + 1, bool)
+    for i, sl in enumerate(ndimage.find_objects(lab), 1):
+        ext = max(sl[0].stop - sl[0].start, sl[1].stop - sl[1].start)
+        width = size[i] / max(ext, 1)
+        keep[i] = size[i] >= 70 and ext >= 20 and width < 8.0      # a wall is long and thin, a steep meadow is not
+    wall = ndimage.gaussian_filter(keep[lab].astype(np.float32), 1.3)
+    np.save(OUT / "soft_wall.npy", np.round(np.clip(wall, 0, 1) * 200).astype(np.uint8))
+    print("[streets] retaining walls:", int(keep.sum()))
     np.save(OUT / "soft_house.npy", np.round(ndimage.gaussian_filter(roof, 1.0) * 200).astype(np.uint8))
     np.save(OUT / "dem_streets_05m.npy", out)
     gy, gx = np.gradient(ndimage.gaussian_filter(out, 1.4), 0.5)
