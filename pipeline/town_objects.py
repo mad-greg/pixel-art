@@ -184,6 +184,21 @@ def _posts(rings, house):
                     yield p
 
 
+def crane(pen, corners, z, oid):
+    """A triangle of steel beams on posts with a trolley, for lifting boats out of the water."""
+    steel = np.array([206.0, 210.0, 212.0])
+    for a, b in zip(corners, np.roll(corners, -1, 0)):
+        pen.bar((*a, z), (*b, z), 0.34, steel, oid)
+    side = [float(np.linalg.norm(corners[(k + 1) % 3] - corners[(k + 2) % 3])) for k in range(3)]
+    k = int(np.argmin(side))                                         # the rail runs from the short side out to the far corner
+    a, b = (corners[(k + 1) % 3] + corners[(k + 2) % 3]) / 2, corners[k]
+    pen.bar((*a, z + 0.05), (*b, z + 0.05), 0.26, steel * 0.86, oid)
+    c = a + 0.55 * (b - a)
+    pen.box(c, (b - a) / np.linalg.norm(b - a), 0.45, 0.3, z - 0.5, z + 0.15, (226, 178, 62), oid)
+    pen.bar((*c, z - 0.5), (*c, z - 2.1), 0.07, POST, oid, cast=False)
+    pen.box(c, (1.0, 0.0), 0.14, 0.14, z - 2.4, z - 2.1, (70, 74, 82), oid)
+
+
 def draw(pen, dem, house, on_model):
     """Draws all of them that are in the picture. `dem(e, n)`: ground; `house(e, n)`: is there a building?"""
     for i, (rings, h, tone) in enumerate(shelters()):
@@ -197,6 +212,10 @@ def draw(pen, dem, house, on_model):
             g = dem(*p)
             if g < z - 1.2:
                 pen.bar((*p, g), (*p, z - 0.1), 0.14, POST, SHELTER_ID + i)
+        corners = cv2.approxPolyDP((r - mid).astype(np.float32).reshape(-1, 1, 2), 0.6, True).reshape(-1, 2) + mid
+        if len(corners) == 3 and h > 4.0:                            # three sides, high above the quay: the harbour's boat crane
+            crane(pen, corners, z, SHELTER_ID + i)
+            continue
         slab(pen, rings, z, 0.22, tone, SHELTER_ID + i, edge=np.minimum(tone * 1.12 + 8, 236))
     for i, (r, ring, post, way) in enumerate(fountains()):
         mid = (r.min(0) + r.max(0)) / 2

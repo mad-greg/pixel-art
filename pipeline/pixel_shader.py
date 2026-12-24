@@ -475,6 +475,15 @@ RUNNING_TRACKS = (
 )
 
 
+# Known places drawn from the survey like every other house (the rest have a painter of their own, after photographs and
+# articles). True: the colour of the walls is on record all the same.
+MEASURED_LANDMARKS = {
+    "moenchhof_villa_727": False, "moenchhof_villa_890": False, "moenchhof_villa_781": False, "moenchhof_villa_303": False,
+    "moenchhof_villa_527": False, "stockengut_house_279": False, "stockengut_house_574": False, "cf_meyer_pin_villa": False,
+    "chez_fritz": True, "chez_fritz_pavilion": True, "morfanlage_villa_423": True, "morfanlage_villa_771": True,
+    "villa_naville_1582": True, "villa_naville_1695": True, "schooren_981": True, "schooren_1823": True,
+    "schulhaus_alteland_437": True, "sanatorium_483": True, "sanatorium_521": True, "sanatorium_655": True, "sanatorium_853": True,
+}
 # boathouses of Mönchhof, whose surveyed models are full of slivers: middle, half length and width, direction, foot, eaves, ridge
 BOATHOUSES = {
     0: (2683515.75, 1243161.05, 5.85, 3.35, (0.857, 0.515), 405.9, 411.5, 414.3),
@@ -1167,7 +1176,9 @@ class SceneData:
         """Measured walls and roofs, and the balconies, chimneys and dormers as real geometry at the end of the mesh."""
         self.n_model_tri = len(self.verts)
         kept = {int(i) for i in self.lm_idx.values()} | {i for i in range(len(self.buildings)) if self.bldg_style[i] not in (0, 1, 6)}
-        self.facades = _facades.Facades(kept, self.n_model_tri)
+        kept -= {int(self.lm_idx[k]) for k in MEASURED_LANDMARKS if k in self.lm_idx}
+        known = {int(self.lm_idx[k]): self.bldg_wall_rgb[self.lm_idx[k]] for k, on_record in MEASURED_LANDMARKS.items() if on_record and k in self.lm_idx}
+        self.facades = _facades.Facades(kept, self.n_model_tri, known)
         v, roof = np.asarray(self.verts, np.float64), np.asarray(self.surf_type) == 1
         c = np.cross(v[roof, 1] - v[roof, 0], v[roof, 2] - v[roof, 0]) / 2
         who = np.asarray(self.bldg_idx)[roof]
@@ -6135,6 +6146,16 @@ def _render_sculpted_pixel_art_trees_and_hedges(
         shadow_buf[gy_w, gx_w] = False
 
 
+def _own_roof(scene, b, r0, c0, shape):
+    """Which cells of a window of the ground raster lie well inside the roof of house `b`."""
+    up = (np.asarray(scene.bldg_idx) == b) & (np.asarray(scene.normals)[:, 2] > 0.3)
+    im = Image.new("1", (shape[1], shape[0]))
+    pen = ImageDraw.Draw(im)
+    for t in np.asarray(scene.verts)[up]:
+        pen.polygon([((e - E_MIN) / GRID_RES - c0 - 0.5, (N_MAX - n) / GRID_RES - r0 - 0.5) for e, n in t[:, :2]], fill=1)
+    return ndimage.binary_erosion(np.asarray(im), np.ones((3, 3)), iterations=2)
+
+
 def render_diorama(
     scene: SceneData,
     camera: IsometricCamera,
@@ -7156,7 +7177,7 @@ def render_diorama(
             # same-building facade/balcony pixels (eliminates saw-tooth wall spikes poking through roof eaves!)
             is_steep_dormer_f = (
                 (stype_v[ft] == 1)
-                & (np.abs(norms_v[ft, 2]) < 0.45)
+                & (np.abs(norms_v[ft, 2]) < np.where(scene.facades.mine[bidx_v[ft]], 0.10, 0.45))   # mansards and spires are roofs
                 & (bidx_v[ft] != id_lindt_hoc)
                 & (bidx_v[ft] != id_st_el_nave)
                 & (bidx_v[ft] != id_st_el_twr)
@@ -9614,7 +9635,7 @@ def render_diorama(
                     norm_buf[iy_g[win_g], ix_g[win_g]] = [0.25, -0.25, 0.93]
                     shadow_buf[iy_g[win_g], ix_g[win_g]] = False
 
-    # F11: 3D Rooftop Brick Chimneys with Twin Terracotta Pots & LiDAR-Verified Flat-Roof Superstructures!
+    # Housings on the flat roofs of the landmarks, where the laser survey saw one (chimneys: facades.py)
     for b in scene.buildings:
         bi_r = b["idx"]
         obj_r = b["objektart"]
@@ -9633,67 +9654,7 @@ def render_diorama(
         if px_r[0] + shift_x < -20 or px_r[0] + shift_x > W + 20 or py_r[0] + shift_y < -20 or py_r[0] + shift_y > H + 20:
             continue
 
-        b_seed = ((bi_r * 73856093) ^ 0x5A3C) & 0xFF
-        if scene.bldg_is_pitched[bi_r] and obj_r != "Sakrales Gebaeude":
-            if (b_seed % 5) < 3:
-                off_e = (((b_seed & 7) / 7.0) - 0.5) * min(2.4, fw * 0.24)
-                off_n = ((((b_seed >> 3) & 7) / 7.0) - 0.5) * min(2.4, fl * 0.24)
-                ch_e, ch_n = be_c + off_e, bn_c + off_n
-                ch_ok = True
-                if crop_box_lv95 is not None:
-                    if not (crop_box_lv95[0] + 2.0 <= ch_e <= crop_box_lv95[2] - 2.0 and crop_box_lv95[1] + 2.0 <= ch_n <= crop_box_lv95[3] - 2.0):
-                        ch_ok = False
-                r_ch = int(np.floor((N_MAX - ch_n) / GRID_RES))
-                c_ch = int(np.floor((ch_e - E_MIN) / GRID_RES))
-                if ch_ok and (2 <= r_ch < GRID_H - 2 and 2 <= c_ch < GRID_W - 2):
-                    if (
-                        scene.bldg_roof_mask[r_ch - 2 : r_ch + 3, c_ch - 2 : c_ch + 3].all()
-                        and active_mask[r_ch - 2 : r_ch + 3, c_ch - 2 : c_ch + 3].all()
-                        and not scene.pv_clean_05m[r_ch - 1 : r_ch + 2, c_ch - 1 : c_ch + 2].any()
-                    ):
-                        z_lidar_ch = float(scene.dem[r_ch, c_ch] + scene.chm[r_ch, c_ch])
-                        if z_lidar_ch >= b["z_ground"] + 2.2:
-                            z_top_ch = min(b["z_roof"] + 0.95, z_lidar_ch + 1.35)
-                            z_bot_ch = max(
-                                b["z_ground"] + 1.5,
-                                min(z_lidar_ch - 1.5, b["z_ground"] + 0.50 * (b["z_roof"] - b["z_ground"])),
-                            )
-                            ch_col = (156.0, 94.0, 72.0) if (b_seed & 1) == 0 else (180.0, 174.0, 162.0)
-                            # Dark lead base flashing collar
-                            _draw_3d_box_column(
-                                camera, shift_x, shift_y, W, H,
-                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                ch_e, ch_n, z_bot_ch, min(z_top_ch - 0.25, z_bot_ch + 0.35),
-                                0.44, (66.0, 70.0, 76.0), bi_r + 1, M_WALL,
-                            )
-                            _draw_3d_box_column(
-                                camera, shift_x, shift_y, W, H,
-                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                ch_e, ch_n, z_bot_ch + 0.12, z_top_ch,
-                                0.38, ch_col, bi_r + 1, M_WALL,
-                            )
-                            _draw_3d_box_column(
-                                camera, shift_x, shift_y, W, H,
-                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                ch_e, ch_n, z_top_ch - 0.14, z_top_ch + 0.14,
-                                0.46, (68.0, 72.0, 78.0), bi_r + 1, M_WALL,
-                            )
-                            # Twin terracotta chimney pots with dark flue openings!
-                            for pe_o, pn_o in ((-0.18, -0.10), (0.18, 0.10)):
-                                _draw_3d_box_column(
-                                    camera, shift_x, shift_y, W, H,
-                                    zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                    ch_e + pe_o, ch_n + pn_o, z_top_ch + 0.10, z_top_ch + 0.46,
-                                    0.11, (184.0, 98.0, 64.0), bi_r + 1, M_WALL,
-                                )
-                                _draw_3d_box_column(
-                                    camera, shift_x, shift_y, W, H,
-                                    zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                    ch_e + pe_o, ch_n + pn_o, z_top_ch + 0.43, z_top_ch + 0.49,
-                                    0.08, (36.0, 30.0, 28.0), bi_r + 1, M_WALL,
-                                )
-        elif (not scene.bldg_is_pitched[bi_r]) and fw >= 8.5 and fl >= 8.5:
-            # F11 + v19.0: LiDAR-verified flat-roof HVAC / elevator superstructures + tasteful skylight domes / compact units!
+        if (not scene.bldg_is_pitched[bi_r]) and fw >= 8.5 and fl >= 8.5:
             rc_b = int(np.clip((N_MAX - bn_c) / GRID_RES, 0, GRID_H - 1))
             cc_b = int(np.clip((be_c - E_MIN) / GRID_RES, 0, GRID_W - 1))
             rad = max(2, int(min(fw, fl) * 0.34 / GRID_RES))
@@ -9703,8 +9664,9 @@ def render_diorama(
                 continue
             z_rf = float(b["z_roof"])
             diff = (scene.dem[r_lo:r_hi, c_lo:c_hi] + scene.chm[r_lo:r_hi, c_lo:c_hi]) - z_rf
+            own = _own_roof(scene, bi_r, r_lo, c_lo, diff.shape)
+            diff = np.where(own, diff, -9.0)
             n_bump = int((diff >= 0.75).sum())
-            drew_lidar_unit = False
             if n_bump >= 3 and float(diff.max()) <= 6.5:
                 diff_sm = ndimage.uniform_filter(diff, size=3)
                 pk_flat = int(np.argmax(diff_sm))
@@ -9744,65 +9706,6 @@ def render_diorama(
                                 zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
                                 ep, np_c, z_rf + h_box - 0.05, z_rf + h_box + 0.16,
                                 hw_box * 0.55, (108.0, 114.0, 122.0), bi_r + 1, M_WALL,
-                            )
-                            drew_lidar_unit = True
-            if (
-                not drew_lidar_unit
-                and ((b_seed % 3) == 0)
-                and fw >= 9.0
-                and bi_r not in (id_hb_main, id_hb_pool, id_hb_entry)
-            ):
-                off_u_e = (((b_seed & 3) - 1.5) * 0.11) * fw
-                off_u_n = ((((b_seed >> 2) & 3) - 1.5) * 0.11) * fl
-                ep = be_c + off_u_e
-                np_c = bn_c + off_u_n
-                rp = int(np.floor((N_MAX - np_c) / GRID_RES))
-                cp = int(np.floor((ep - E_MIN) / GRID_RES))
-                u_ok = (2 <= rp < GRID_H - 2 and 2 <= cp < GRID_W - 2)
-                if crop_box_lv95 is not None:
-                    if not (crop_box_lv95[0] + 2.0 <= ep <= crop_box_lv95[2] - 2.0 and crop_box_lv95[1] + 2.0 <= np_c <= crop_box_lv95[3] - 2.0):
-                        u_ok = False
-                if (
-                    u_ok
-                    and scene.bldg_roof_mask[rp - 2 : rp + 3, cp - 2 : cp + 3].all()
-                    and active_mask[rp - 2 : rp + 3, cp - 2 : cp + 3].all()
-                    and not scene.pv_clean_05m[rp - 1 : rp + 2, cp - 1 : cp + 2].any()
-                ):
-                    c_hr = int(np.clip((ep - E_MIN) / scene.ortho_res, 1, scene.ortho_w - 2))
-                    r_hr = int(np.clip((N_MAX - np_c) / scene.ortho_res, 1, scene.ortho_h - 2))
-                    patch25 = np.asarray(scene.ortho_hr[r_hr - 1 : r_hr + 2, c_hr - 1 : c_hr + 2], dtype=np.float32)
-                    mean_rgb = patch25.mean(axis=(0, 1))
-                    mean_lum = float(0.299 * mean_rgb[0] + 0.587 * mean_rgb[1] + 0.114 * mean_rgb[2])
-                    if mean_lum <= 186.0 and (float(mean_rgb[2]) - float(mean_rgb[0])) <= 10.0:
-                        if (b_seed & 1) == 0:
-                            # Low-profile glazed roof-access skylight dome (Lichtkuppel)
-                            _draw_3d_box_column(
-                                camera, shift_x, shift_y, W, H,
-                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                ep, np_c, z_rf - 0.10, z_rf + 0.24,
-                                0.62, (186.0, 190.0, 196.0), bi_r + 1, M_WALL,
-                            )
-                            dome_lit = preset.is_night and ((b_seed & 4) == 0)
-                            _draw_3d_box_column(
-                                camera, shift_x, shift_y, W, H,
-                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                ep, np_c, z_rf + 0.22, z_rf + 0.44,
-                                0.50, (238.0, 196.0, 112.0) if dome_lit else (92.0, 126.0, 156.0),
-                                bi_r + 1, M_WINDOW_LIT if dome_lit else M_WALL,
-                            )
-                        else:
-                            # Compact anodized HVAC ventilation unit
-                            _draw_3d_box_column(
-                                camera, shift_x, shift_y, W, H,
-                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                ep, np_c, z_rf - 0.10, z_rf + 0.66,
-                                0.72, (158.0, 164.0, 172.0), bi_r + 1, M_WALL,
-                            )
-                            _draw_3d_box_column(
-                                camera, shift_x, shift_y, W, H,
-                                zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                                ep, np_c, z_rf + 0.63, z_rf + 0.75,
-                                0.46, (66.0, 72.0, 80.0), bi_r + 1, M_WALL,
                             )
 
     # v9.0 Landmark 3D Rooftop Finials & Heimatstil Roof-Ridge Bell Cupolas (strictly crop_box_lv95 inset >= 2.0m + active_mask!)

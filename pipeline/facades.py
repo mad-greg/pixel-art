@@ -54,7 +54,8 @@ SHUTTERS = [(66, 98, 74), (84, 112, 88), (104, 112, 116), (126, 72, 56), (92, 74
 class Facades:
     """Everything the painter needs, laid out in flat arrays."""
 
-    def __init__(self, landmarks: set[int], n_tri: int):
+    def __init__(self, landmarks: set[int], n_tri: int, known=None):
+        """`known`: walls whose colour is on record, {house: colour}; it goes before the one measured in the photographs."""
         z = np.load(PROFILES)
         self.tri_wall = z["tri_wall"].astype(np.int64)
         assert len(self.tri_wall) == n_tri, "facade profiles belong to another building model"
@@ -66,14 +67,14 @@ class Facades:
         nb_ = len(self.kind)
         self.mine = np.ones(nb_, bool)
         self.mine[[i for i in landmarks if i >= 0]] = False
-        self._colours(z["rgb"], z["sure"])
+        self._colours(z["rgb"], z["sure"], known or {})
         self._columns()
         self._platforms(z["balconies"])
         self.roof_objects = self._rows(z["roof_objects"].copy())
 
     # -- colours --------------------------------------------------------------------------------------------------------
 
-    def _colours(self, rgb, sure) -> None:
+    def _colours(self, rgb, sure, known) -> None:
         n = len(self.kind)
         self.rgb = np.zeros((n, 3), np.float32)
         self.material = np.zeros(n, np.int64)
@@ -96,6 +97,8 @@ class Facades:
                 c = c * trust + usual * (1 - trust)
             else:
                 c = usual
+            if b in known:
+                c = np.array(known[b], float)
             y = _luma(c)
             warm = c[0] - c[2]
             self.rgb[b] = c
@@ -289,8 +292,8 @@ class Facades:
             b = int(b)
             if what == ROW and not pitched[b]:
                 what = 0
-            if not self.mine[b] and what != ROW:
-                continue
+            if not self.mine[b] and what != ROW and not (what == 0 and pitched[b]):
+                continue                                             # landmarks bring their own roofs; their chimneys are surveyed
             per[b] = per.get(b, 0) + (what != ROW)
             if what != ROW and per[b] > (9 if self.kind[b] in (WORKS, PUBLIC) else 4):
                 continue
@@ -734,6 +737,9 @@ def paint_parts(M, C, U, V, H, ID, mode, out, code, keep):
 CLAY, SLATE, GRAVEL, GREEN, METAL = range(5)
 
 
+UNDER_TREES = (303, 527)                                             # Rennweg 24 and 26
+
+
 class Roofs:
     """The measured roof of every house: one clean tone, and what lies on it (roof windows, panels, terraces, beds)."""
 
@@ -744,6 +750,13 @@ class Roofs:
         self.raw, self.tone, self.kind = tone, np.zeros((n, 3), np.float32), np.zeros(n, np.uint8)
         self.has = (self.index[:, 1] > 0) & (tone.sum(1) > 60)
         self.things, self.first = z["things"], z["first"].astype(np.int64)      # solar panels and roof windows as exact shapes
+        self.data = np.array(self.data)
+        for b in UNDER_TREES:                                        # leaves tint the photographs: back to the roof's own colour
+            at, h, w = self.index[b]
+            p = self.data[at:at + 4 * h * w].reshape(-1, 4)
+            d = p[:, :3].astype(float) - self.raw[b]
+            cast = (p[:, 3] == 255) & ((d[:, 2] - d[:, 0] > 6) | (d[:, 1] - d[:, 0] > 6))
+            p[cast, :3] = np.clip(np.round(self.raw[b]), 0, 255).astype(p.dtype)
         true = np.minimum(z["colour"] * 1.10, 236.0)                 # as the roofs look in clear light
         self.gain = np.clip((true @ [0.30, 0.59, 0.11]) / np.maximum(tone @ [0.30, 0.59, 0.11], 1.0), 0.74, 1.08)      # the joined pictures are brighter
         self.gain[true.sum(1) < 60] = 0.9
