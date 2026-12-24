@@ -1055,6 +1055,8 @@ class SceneData:
                 "lamp_z": self.lamp_z.tolist(),
                 "lamp_kind": self.lamp_kind.tolist(),
             }))
+        if self.streets is not None:
+            self._snap_props_to_streets()
 
         # F12/F13: Precompute per-building facade styles & vernacular flags once
         (
@@ -1230,6 +1232,47 @@ class SceneData:
                         self.tri_bound_edge[t, idx_e, 0] = nxe
                         self.tri_bound_edge[t, idx_e, 1] = nye
                         self.tri_bound_edge[t, idx_e, 2] = ce_v
+
+    def _snap_props_to_streets(self) -> None:
+        """Lamps move to the back edge of the sidewalk (or onto the bridge beam); parked cars never stand in a street."""
+        from scipy.spatial import cKDTree
+
+        tab = self.streets.st
+        tree = cKDTree(tab[:, :2])
+        d, j = tree.query(np.stack([self.lamp_e, self.lamp_n], 1))
+        ok = d < 9.0
+        k = np.clip(j, tab[j, 9].astype(int), tab[j, 10].astype(int) - 2)
+        te, tn = tab[k + 1, 0] - tab[k, 0], tab[k + 1, 1] - tab[k, 1]
+        ln = np.maximum(np.hypot(te, tn), 1e-6)
+        side = np.where(te * (self.lamp_n - tab[k, 1]) - tn * (self.lamp_e - tab[k, 0]) >= 0, 1.0, -1.0)
+        off = side * (tab[k, 3] + np.where(tab[k, 4] > 0.5, tab[k, 4] - 0.22, 0.40))
+        self.lamp_e = np.where(ok, tab[k, 0] - tn / ln * off, self.lamp_e).astype(np.float32)
+        self.lamp_n = np.where(ok, tab[k, 1] + te / ln * off, self.lamp_n).astype(np.float32)
+        z = _sample_bilinear_05m(self.dem, self.lamp_e.astype(np.float64), self.lamp_n.astype(np.float64))
+        deck = self.deck_height(self.lamp_e, self.lamp_n)
+        self.lamp_z = np.where(np.isfinite(deck), deck + 0.13, z).astype(np.float32)
+        keep = []
+        for c in self.parked_cars:
+            r4 = min(self.streets.carr.shape[0] - 1, max(0, int((N_MAX - c[1]) * 4)))
+            c4 = min(self.streets.carr.shape[1] - 1, max(0, int((c[0] - E_MIN) * 4)))
+            if self.streets.carr[r4, c4] > 1300:
+                zc = float(_sample_bilinear_05m(self.dem, np.array([c[0]]), np.array([c[1]]))[0])
+                keep.append((c[0], c[1], zc, c[3], c[4]))
+        self.parked_cars = keep
+
+    def deck_height(self, e, n) -> np.ndarray:
+        """Deck level where (e, n) lies on a bridge, NaN elsewhere."""
+        e = np.asarray(e, np.float64); n = np.asarray(n, np.float64)
+        out = np.full(e.shape, np.nan)
+        for b in (self.bridge_mesh or {"info": []})["info"]:
+            p = b["pts"]
+            near = (e > p[:, 0].min() - 8) & (e < p[:, 0].max() + 8) & (n > p[:, 1].min() - 8) & (n < p[:, 1].max() + 8)
+            for i in np.nonzero(near)[0]:
+                d2 = (p[:, 0] - e[i]) ** 2 + (p[:, 1] - n[i]) ** 2
+                q = int(np.argmin(d2))
+                if d2[q] <= b["half"] ** 2 and 0 < q < len(p) - 1:
+                    out[i] = b["z"][q] if np.isnan(out[i]) else max(out[i], b["z"][q])
+        return out
 
     def _precompute_parked_cars(self) -> list[tuple[float, float, float, int, float]]:
         """Precompute valid parked cars strictly inside diorama_mask & G_PARKING (all 5 points verified)."""
@@ -1981,6 +2024,7 @@ def _shade_drawn_ground_90s(
     turf_u: np.ndarray | None = None,
     pool_rim: np.ndarray | None = None,
     stream_soft: np.ndarray | None = None,
+    winter: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """V6.0/v10 Museum-Grade 90s Pixel-Art Ground Shader:
     - Organic wildflower Swiss alpine meadows & lush manicured residential garden lawns (ZERO fake mowing stripes,
@@ -2096,7 +2140,7 @@ def _shade_drawn_ground_90s(
 
         t_kind = np.where(is_for, 3, np.where(gsem == G_PARK_CEMETERY, 2, 1)).astype(np.uint8)
         t_kind[is_pave & (~is_for)] = 0
-        paint_turf(ge, gn, turf_u, y_iso, t_kind, ptone, scene.bldg_near9m_05m[r05, c05] > 0, rd_dist, lawn_col)
+        paint_turf(ge, gn, turf_u, y_iso, t_kind, ptone, scene.bldg_near9m_05m[r05, c05] > 0, rd_dist, winter, lawn_col)
         surf_out[:] = np.where(is_for, 3, np.where(is_pave, 6, 1))
 
     # Manicured park, orchard & cemetery emerald turf with smooth SDF warm limestone gravel walkways + Ref. Kirche headstones
@@ -2359,6 +2403,10 @@ def _shade_drawn_ground_90s(
             [98.0, 148.0, 54.0],
             np.where(((u_row < 0.68) & (clump_v > 0.28))[:, None], [70.0, 116.0, 44.0], [48.0, 86.0, 34.0]),
         ).astype(np.float32)
+        if winter:                                                    # pruned vines: brown canes above dormant grass
+            vcol[cover_crop] = [122.0, 128.0, 82.0]
+            vine_leaf = np.where((clump_v > 0.62)[:, None], [120.0, 96.0, 74.0], [92.0, 76.0, 62.0]).astype(np.float32)
+            on_vine = on_vine & (np.abs(u_row - 0.36) < 0.20)
         vcol[on_vine] = vine_leaf[on_vine]
         # Crisp wooden trellis end-posts every 11m
         on_post = ((v_along % 11.0) < 0.38) & (u_row >= 0.22) & (u_row <= 0.62)
@@ -3114,7 +3162,7 @@ def _shade_drawn_ground_90s(
     return gcol, gmat, gz, g_seebad_pool
 
 
-def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: np.ndarray, gu: np.ndarray) -> dict:
+def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: np.ndarray, gu: np.ndarray, winter: bool = False) -> dict:
     """Everything on the ground that is not a street, path or track, evaluated at exact world positions."""
     c = np.clip(((ge - E_MIN) * 2.0).astype(np.int32), 0, GRID_W - 1)
     r = np.clip(((N_MAX - gn) * 2.0).astype(np.int32), 0, GRID_H - 1)
@@ -3142,14 +3190,14 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
         s(scene.rail_dist, max_jump=4.0), s(scene.rail_along, max_jump=3.0), np.zeros(len(ge), np.bool_),
         nx, ny, nz, z0,
         preset_key=preset_key, mpp=0.11, dist_lake=None, gz_smooth=None, pier_sdf=pier,
-        pier_h_val=scene.pier_deck_h_05m[r, c], lake_sdf=lake_sdf, surf_out=surf, turf_u=gu,
+        pier_h_val=scene.pier_deck_h_05m[r, c], lake_sdf=lake_sdf, surf_out=surf, turf_u=gu, winter=winter,
         stream_soft=stream_soft, pool_rim=(pool_soft >= 0.15) & (pool_soft < 0.5) & (~glake),
     )
     hedge = s(scene.hedge_edt_05m)
     if (hedge > 0.05).any():
         from .smooth_ground import paint_hedges
 
-        paint_hedges(ge, gn, hedge, np.clip(s(scene.chm), 0.9, 1.7), glake | (gsem == G_POOL), z0, col, z, surf)
+        paint_hedges(ge, gn, hedge, np.clip(s(scene.chm), 0.9, 1.7), glake | (gsem == G_POOL), winter, z0, col, z, surf)
     return {
         "rgb": col, "mat": mat, "z": z.astype(np.float32), "z0": z0, "surf": surf, "lake": glake,
         "plat": s(scene.platform_sdf_05m), "block": glake | (gsem == G_POOL) | (gsem == G_PITCH),
@@ -7052,7 +7100,7 @@ def render_diorama(
 
         render_ground(
             scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active_mask,
-            lambda e, n, u: _shade_ground_exact(scene, preset_key, e, n, u), LAKE_SURFACE_Z,
+            lambda e, n, u: _shade_ground_exact(scene, preset_key, e, n, u, not leaf_on), LAKE_SURFACE_Z,
             zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf,
         )
     elif sub_mask.any():

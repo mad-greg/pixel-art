@@ -42,7 +42,7 @@ def _tri(a, b, t, res, m):
 @njit(cache=True)
 def _tree_shadow(e, n, z, hh, rad, sp, tid, ra, va, sa, a0, b0, res, leaf, m):
     h, w = m.shape
-    B = np.empty((MAXB, 4)); S = np.empty((420, 8))
+    B = np.empty((MAXB, 4)); S = np.empty((620, 8))
     for q in range(len(e)):
         s = sp[q]
         wood = (not leaf) and not (s == 1 or s == 4)
@@ -75,7 +75,7 @@ def _tree_shadow(e, n, z, hh, rad, sp, tid, ra, va, sa, a0, b0, res, leaf, m):
             y0 = (E0 * va[0] + N0 * va[1] + Z0 * va[2] - b0) / res; y1 = (E1 * va[0] + N1 * va[1] + Z1 * va[2] - b0) / res
             t0 = E0 * sa[0] + N0 * sa[1] + Z0 * sa[2]; t1 = E1 * sa[0] + N1 * sa[1] + Z1 * sa[2]
             half = max(0.5, 0.5 * S[i, 6] / res)
-            if S[i, 6] < 0.022:
+            if S[i, 6] < 0.035:
                 continue
             ln = math.hypot(x1 - x0, y1 - y0)
             for k in range(int(ln * 1.5) + 2):

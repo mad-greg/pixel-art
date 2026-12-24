@@ -118,62 +118,100 @@ def _seg(x0, y0, d0, x1, y1, d1, w0, w1, col, lit, zbuf, rgb, mat, obj, surf, no
             zbuf[y, x] = d
             rgb[y, x, 0] = col[0] * f; rgb[y, x, 1] = col[1] * f; rgb[y, x, 2] = col[2] * f
             mat[y, x] = m; obj[y, x] = o
-            surf[y, x] = sfs if (ey < 0 or half < 0.8) and abs(dx) > 0.35 * abs(dy) else sf
-            norm[y, x, 0] = 0.0; norm[y, x, 1] = 0.0; norm[y, x, 2] = 1.0
+            surf[y, x] = sf
+            snow = 0.0
+            if sfs > 0 and ey <= 0.0:
+                snow = min(1.0, 1.5 * abs(dx) / ln)
+            norm[y, x, 0] = snow; norm[y, x, 1] = 0.0; norm[y, x, 2] = 1.0
 
 
 @njit(cache=True)
 def skeleton(sp, h, rad, tid, S):
-    """Branch segments (x0 y0 z0 x1 y1 z1 w0 w1) of a leafless tree, relative to its foot."""
+    """Branch segments (x0 y0 z0 x1 y1 z1 w0 w1) of a leafless tree, relative to its foot.
+
+    Limbs grow into the same crown the tree carries in summer, so its shape and its shadow stay recognisable.
+    """
     cap = S.shape[0]
     n = 0
-    up = 0.62 if sp == 4 else (0.30 if sp == 2 else 0.16)
-    R = max(0.20 * h, rad * 1.1)
+    tf = 0.24 if sp != 3 else 0.20
+    R = max(0.23 * h, rad * 1.18)
+    if sp == 4:
+        R = 0.13 * h
+    elif sp == 2:
+        R = max(0.18 * h, rad * 0.95)
+    top = h * (1.0 - tf)
+    R = min(R, 0.80 * top)
     w0 = min(0.62, 0.05 * h ** 0.85 + 0.04)
-    tt = h * (0.34 if sp != 5 else 0.26)
-    lx = (_hash(tid, 5) - 0.5) * 0.10 * h; ly = (_hash(tid, 6) - 0.5) * 0.10 * h
-    S[n, :] = np.array([0.0, 0.0, -0.1, lx * 0.5, ly * 0.5, tt, w0, w0 * 0.74]); n += 1
-    qx = np.empty((cap, 9))
+    tt = h * tf
+    lx = (_hash(tid, 5) - 0.5) * 0.06 * h; ly = (_hash(tid, 6) - 0.5) * 0.06 * h
+    # the leader runs up into the crown in three slightly bent pieces
+    px = 0.0; py = 0.0; pz = -0.1; w = w0
+    ax = np.empty((4, 4))
+    for i in range(3):
+        f = (0.42, 0.62, 0.82)[i]
+        qx_ = lx * f + (_hash(tid, 12 + i) - 0.5) * 0.05 * h; qy_ = ly * f + (_hash(tid, 15 + i) - 0.5) * 0.05 * h
+        S[n, 0] = px; S[n, 1] = py; S[n, 2] = pz; S[n, 3] = qx_; S[n, 4] = qy_; S[n, 5] = h * f
+        S[n, 6] = w; S[n, 7] = w * (0.74, 0.60, 0.40)[i]
+        ax[i, 0] = qx_; ax[i, 1] = qy_; ax[i, 2] = h * f; ax[i, 3] = S[n, 7]
+        w = S[n, 7]; px = qx_; py = qy_; pz = h * f
+        n += 1
+    q = np.empty((cap, 10))
     head = 0; tail = 0
-    # leader and main limbs
-    nb = 5 + int(_hash(tid, 9) * 2.99)
+    nb = 8 if h > 5.0 else 6
     a0 = _hash(tid, 11) * 6.283
-    for i in range(nb + 1):
-        if i == nb:
-            el = 1.42; az = a0; ln = (h - tt) * 0.44
-        else:
-            az = a0 + 6.283 * i / nb + (_hash(tid, 20 + i) - 0.5) * 0.7
-            el = 0.55 + 0.45 * _hash(tid, 30 + i) + up
-            ln = (0.40 + 0.18 * _hash(tid, 40 + i)) * max(R, 0.55 * (h - tt))
-        s0 = tt * (0.74 + 0.26 * _hash(tid, 50 + i)) if i < nb else tt
-        f = s0 / tt
-        qx[tail, :] = np.array([lx * 0.5 * f, ly * 0.5 * f, s0, az, min(el, 1.45), ln, w0 * (0.50 if i < nb else 0.66), 1.0, float(i)])
+    for i in range(nb):
+        f = 0.22 + 0.56 * i / (nb - 1) + 0.05 * (_hash(tid, 60 + i) - 0.5)      # height on the leader
+        z = h * f
+        k = 0
+        z0 = -0.1; x0 = 0.0; y0 = 0.0
+        while k < 2 and z > ax[k, 2]:
+            z0 = ax[k, 2]; x0 = ax[k, 0]; y0 = ax[k, 1]; k += 1
+        g = (z - z0) / (ax[k, 2] - z0)
+        az = a0 + 2.39996 * i + (_hash(tid, 20 + i) - 0.5) * 0.5
+        el = 0.42 + 0.62 * (i / (nb - 1.0)) + 0.22 * (_hash(tid, 30 + i) - 0.5)
+        if sp == 4:
+            el = 1.15
+        elif sp == 2:
+            el += 0.22
+        # reach the crown ellipsoid in this direction
+        cz = tt + 0.5 * top; hz = 0.5 * top
+        reach = 0.0
+        for m in range(1, 24):
+            l = m * 0.045 * h
+            dz = (z + l * math.sin(el) - cz) / hz; dr = l * math.cos(el) / R
+            if dz * dz + dr * dr > 1.0:
+                break
+            reach = l
+        reach = max(reach, 0.16 * h)
+        q[tail, 0] = x0 + (ax[k, 0] - x0) * g; q[tail, 1] = y0 + (ax[k, 1] - y0) * g; q[tail, 2] = z
+        q[tail, 3] = az; q[tail, 4] = el; q[tail, 5] = reach * 0.46; q[tail, 6] = w0 * (0.52 - 0.22 * i / nb)
+        q[tail, 7] = 1.0; q[tail, 8] = i; q[tail, 9] = reach
         tail += 1
     while head < tail and n < cap - 1:
-        x, y, z, az, el, ln, w, lev, key = qx[head]
+        x, y, z, az, el, ln, w, lev, key, reach = q[head]
         head += 1
         x1 = x + ln * math.cos(el) * math.cos(az); y1 = y + ln * math.cos(el) * math.sin(az); z1 = z + ln * math.sin(el)
-        if sp == 3 and lev >= 3.0:
-            z1 = z - ln * 0.85; x1 = x + 0.35 * ln * math.cos(az); y1 = y + 0.35 * ln * math.sin(az)
-        if z1 > h:
-            z1 = h
-        S[n, 0] = x; S[n, 1] = y; S[n, 2] = z; S[n, 3] = x1; S[n, 4] = y1; S[n, 5] = z1; S[n, 6] = w; S[n, 7] = w * 0.62
+        if sp == 3 and lev >= 3.0:                                    # willow twigs hang
+            z1 = z - ln * 1.25; x1 = x + 0.30 * ln * math.cos(az); y1 = y + 0.30 * ln * math.sin(az)
+        z1 = min(z1, h)
+        S[n, 0] = x; S[n, 1] = y; S[n, 2] = z; S[n, 3] = x1; S[n, 4] = y1; S[n, 5] = z1; S[n, 6] = w; S[n, 7] = w * 0.60
         n += 1
-        if lev >= 5.0 or ln < 0.16:
+        if lev >= 4.0:
             continue
-        kids = 3 if lev <= 3.0 else 2
+        kids = 4 if lev == 2.0 else 3
         for c in range(kids):
             k = int(key) * 5 + c + 1
             r1 = _hash(tid * 3 + k, 71 + int(lev)); r2 = _hash(tid * 5 + k, 171 + int(lev)); r3 = _hash(tid * 7 + k, 271)
             if tail >= cap:
                 break
-            t = 1.0 if c == 0 else 0.48 + 0.44 * r3
-            spread_a = (r1 - 0.5) * (0.6 if c == 0 else 2.3)
-            qx[tail, 0] = x + (x1 - x) * t; qx[tail, 1] = y + (y1 - y) * t; qx[tail, 2] = z + (z1 - z) * t
-            qx[tail, 3] = az + spread_a
-            qx[tail, 4] = min(1.45, max(0.05, el + (r2 - 0.42) * 0.8 + 0.10 * up))
-            qx[tail, 5] = ln * (0.60 + 0.20 * r2); qx[tail, 6] = w * (0.62 if c == 0 else 0.50)
-            qx[tail, 7] = lev + 1.0; qx[tail, 8] = k % 100000
+            t = 1.0 if c == 0 else 0.34 + 0.58 * (c - 1 + r3) / (kids - 1)
+            side = 1.0 if (c + int(key)) % 2 == 0 else -1.0
+            q[tail, 0] = x + (x1 - x) * t; q[tail, 1] = y + (y1 - y) * t; q[tail, 2] = z + (z1 - z) * t
+            q[tail, 3] = az + (0.35 * (r1 - 0.5) if c == 0 else side * (0.55 + 0.75 * r1))
+            q[tail, 4] = min(1.45, max(0.0, el + (0.18 + 0.5 * (r2 - 0.5) if sp != 3 else 0.1)))
+            q[tail, 5] = ln * (0.74 if c == 0 else 0.62) * (0.80 + 0.36 * r2)
+            q[tail, 6] = w * (0.60 if c == 0 else 0.46)
+            q[tail, 7] = lev + 1.0; q[tail, 8] = k % 100000; q[tail, 9] = reach
             tail += 1
     return n
 
@@ -181,7 +219,7 @@ def skeleton(sp, h, rad, tid, S):
 @njit(cache=True)
 def paint_trees(px, py, pd, dem_dummy, h, rad, sp, tid, er, ed, sps, cps, zex, mpp, L, leaf, zbuf, rgb, mat, obj, surf, norm):
     H, W = zbuf.shape
-    B = np.empty((MAXB, 4)); S = np.empty((420, 8))
+    B = np.empty((MAXB, 4)); S = np.empty((620, 8))
     out = np.empty(3)
     CX, CY = 0.40, 0.27                                               # leaf clump size in metres
     for q in range(len(px)):
@@ -204,14 +242,14 @@ def paint_trees(px, py, pd, dem_dummy, h, rad, sp, tid, er, ed, sps, cps, zex, m
                 for c in range(3):
                     out[c] = (TWIG[s, c] + (BARK[s, c] - TWIG[s, c]) * f) * jit
                 _seg(x0, y0, d0, x1, y1, d1, a[6] / mpp, a[7] / mpp, out, -1.0 if L[0] < 0 else 1.0,
-                     zbuf, rgb, mat, obj, surf, norm, 12, oid, 30 + s, 38)
+                     zbuf, rgb, mat, obj, surf, norm, 12, oid, 30 + s, 1)
             continue
         # trunk
         w0 = min(0.60, 0.05 * hh ** 0.85 + 0.05) * (0.8 if s == 2 else 1.0)
         for c in range(3):
             out[c] = BARK[s, c] * jit
         _seg(px[q], py[q], pd[q] - 0.1, px[q], py[q] - tt * vz, pd[q] - sps * zex * tt, w0 / mpp, 0.7 * w0 / mpp, out,
-             -1.0 if L[0] < 0 else 1.0, zbuf, rgb, mat, obj, surf, norm, 12, oid, 19, 19)
+             -1.0 if L[0] < 0 else 1.0, zbuf, rgb, mat, obj, surf, norm, 12, oid, 19, 0)
         if s == 2:                                                    # birch bark marks
             for j in range(5):
                 yy = int(py[q] - (0.12 + 0.17 * j + 0.05 * _hash(t, j)) * tt * vz)
@@ -224,7 +262,7 @@ def paint_trees(px, py, pd, dem_dummy, h, rad, sp, tid, er, ed, sps, cps, zex, m
                 ln = 0.30 * hh * (0.7 + 0.5 * _hash(t, j + 9))
                 x0 = px[q]; y0 = py[q] - tt * vz * (0.42 + 0.10 * j); d0 = pd[q] - sps * zex * tt * (0.42 + 0.10 * j)
                 _seg(x0, y0, d0, x0 + ln * 0.8 * math.cos(a) / mpp, y0 - ln * vz * 0.75, d0 - sps * zex * 0.75 * ln,
-                     0.5 * w0 / mpp, 0.2 * w0 / mpp, out, 1.0, zbuf, rgb, mat, obj, surf, norm, 12, oid, 19, 19)
+                     0.5 * w0 / mpp, 0.2 * w0 / mpp, out, 1.0, zbuf, rgb, mat, obj, surf, norm, 12, oid, 19, 0)
         # crown box in picture space
         xa = 1e9; xb = -1e9; ya = 1e9; yb = -1e9
         zlo = 1e9; zhi = -1e9; rmax = 0.0
@@ -317,7 +355,7 @@ def paint_trees(px, py, pd, dem_dummy, h, rad, sp, tid, er, ed, sps, cps, zex, m
                 zbuf[y, x] = d
                 rgb[y, x, 0] = out[0] + warm * (0 if s == 1 else 1); rgb[y, x, 1] = out[1] + 0.35 * warm; rgb[y, x, 2] = out[2]
                 mat[y, x] = 11; obj[y, x] = oid; surf[y, x] = 20 + s
-                norm[y, x, 0] = 0.0; norm[y, x, 1] = 0.0; norm[y, x, 2] = 1.0
+                norm[y, x, 0] = min(1.0, max(0.0, (tone - 0.34) * 3.2)); norm[y, x, 1] = 0.0; norm[y, x, 2] = 1.0
 
 
 def visible_trees(scene, margin: float = 0.0):

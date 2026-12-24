@@ -387,7 +387,7 @@ def flatten_streets_in_dem(dem: np.ndarray, sd: StreetData, lake: np.ndarray, pa
 # Turf
 # ---------------------------------------------------------------------------------------------------------------------
 @njit(cache=True, parallel=True)
-def paint_turf(e, n, u, y, kind, tone, near_house, far_road, rgb):
+def paint_turf(e, n, u, y, kind, tone, near_house, far_road, winter, rgb):
     """Calm, painterly grass: broad soft tone drifts, small brush-stroke tufts, sparse flowers in open meadows.
 
     kind: 0 skip, 1 garden/meadow, 2 park, 3 forest floor
@@ -427,7 +427,17 @@ def paint_turf(e, n, u, y, kind, tone, near_house, far_road, rgb):
                 if a < 0.045:
                     f = 1.13 if h < 0.17 else 0.86
                     r *= f; g *= f; b *= f
-        if k == 1 and far_road[i] > 7.0 and not near_house[i]:
+        if winter:                                                    # dormant turf, leaf litter below the trees
+            l = 0.35 * r + 0.55 * g + 0.10 * b
+            if k == 3:
+                q = _hash(int(math.floor(u[i] / 0.33)), int(math.floor(y[i] / 0.22)))
+                f = l / 92.0 * (0.86 + 0.28 * q)
+                r, g, b = 128.0 * f, 104.0 * f, 74.0 * f
+            else:
+                f = l / 128.0
+                w = 0.45 + 0.5 * vnoise(e[i] * 0.05 + 11.0, n[i] * 0.05)
+                r = f * _mix(118.0, 142.0, w); g = f * _mix(134.0, 138.0, w); b = f * _mix(82.0, 92.0, w)
+        elif k == 1 and far_road[i] > 7.0 and not near_house[i]:
             cx = math.floor(u[i] / 2.3); cy = math.floor(y[i] / 1.5)
             h = _hash(int(cx) + 311, int(cy) - 77)
             patch = vnoise(e[i] * 0.045 + 40.0, n[i] * 0.045)
@@ -462,7 +472,7 @@ def paint_stream(idx, e, n, soft, rgb, z):
 
 
 @njit(cache=True, parallel=True)
-def paint_hedges(e, n, inside, height, skip, z0, rgb, z, surf):
+def paint_hedges(e, n, inside, height, skip, winter, z0, rgb, z, surf):
     """Clipped hedges and shrubs: rounded tops in small leaf clumps, part of the terrain profile."""
     for i in prange(len(e)):
         if skip[i] or inside[i] < 0.08:
@@ -478,6 +488,11 @@ def paint_hedges(e, n, inside, height, skip, z0, rgb, z, surf):
         t = 0.25 + 0.45 * f + 0.34 * (q - 0.5) + 0.25 * (vnoise(e[i] * 0.35, n[i] * 0.35) - 0.5)
         t = math.floor(min(0.99, max(0.0, t)) * 5.0) / 4.0
         rgb[i, 0] = _mix(42.0, 112.0, t); rgb[i, 1] = _mix(80.0, 152.0, t); rgb[i, 2] = _mix(40.0, 62.0, t)
+        if winter:                                                    # box and yew stay green, beech hedges turn copper
+            if _hash(int(math.floor(e[i] / 9.0)), int(math.floor(n[i] / 9.0))) < 0.42:
+                rgb[i, 0] = _mix(84.0, 156.0, t); rgb[i, 1] = _mix(60.0, 116.0, t); rgb[i, 2] = _mix(44.0, 74.0, t)
+            else:
+                rgb[i, 0] = _mix(38.0, 88.0, t); rgb[i, 1] = _mix(66.0, 122.0, t); rgb[i, 2] = _mix(42.0, 66.0, t)
         surf[i] = 40
 
 
@@ -535,7 +550,8 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, y0, 
                 elif sf == 40 or SURF[i, x] == 40:                   # leafy side of a hedge
                     q2 = _hash(int(math.floor(u / 0.30)), int(math.floor(z / 0.24)))
                     k = 0.52 + 0.30 * min(1.0, (z - Z[a, x]) / 1.2) + 0.22 * (q2 - 0.5)
-                    cr, cg, cb = 96.0 * k, 138.0 * k, 60.0 * k
+                    k *= 1.25
+                    cr, cg, cb = cr * k, cg * k, cb * k
                     sf = 40
                     nx, ny, nz = vx * 0.6, vy * 0.6, 0.75
                 elif o == 250000:
