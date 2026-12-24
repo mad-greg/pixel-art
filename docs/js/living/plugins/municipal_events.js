@@ -19,7 +19,7 @@
 import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=20.0';
 import { uvToMeters } from '../../sim/spatial.js?v=20.0';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.0';
-import { fillPoly, shadeHex } from '../../render/vehicles.js?v=20.0';
+import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=20.0';
 import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=20.0';
 
@@ -262,7 +262,6 @@ export function createMunicipalEventsPlugin() {
     lindtVisitors: 0,
     matchSpectators: 0,
     activeFireworks: 0,
-    adventGarlands: 0,
   };
 
   // Cached scene geometry populated in init(ctx)
@@ -273,25 +272,6 @@ export function createMunicipalEventsPlugin() {
   let lindtStopFracSB = 0.72;
   let lindtStopFracNB = 0.28;
   let lindtVisitorSlots = [];
-  let adventGarlands = [];
-  let adventTreePos = { u: 0.5283, v: 0.3814, d16: 33590 };
-  let marketSlots = [];
-  let kircheMarketSlots = [];
-  // Verified 100% open (!isOcc, !road) paved forecourt plaza in front of Schulhaus Alte Landstrasse / Gemeindehaus
-  let marketPos = { u: 0.5284, v: 0.3830, d16: 33560 };
-  // Secondary cozy Glühwein & Maroni chalet on the open cobblestone triangle NE of Reformierte Kirche
-  const KIRCHE_MARKET_POS = { u: 0.2981, v: 0.3210, d16: 34535 };
-  const MARKET_STALLS = [
-    { du: -0.0028, dv: -0.0024, roof: '#b91c1c', stripe: '#f8fafc', steam: true, label: 'Glühwein & Punsch' },
-    { du: 0.0024, dv: -0.0024, roof: '#78350f', stripe: '#b45309', steam: true, label: 'Heissi Maroni' },
-    { du: -0.0033, dv: 0.0012, roof: '#b91c1c', stripe: '#fef2f2', steam: false, label: 'Chlaus-Guetzli' },
-    { du: 0.0030, dv: 0.0010, roof: '#14532d', stripe: '#eab308', steam: false, label: 'Kerzen & Kränze' },
-  ];
-  const MARKET_TABLES = [
-    { du: -0.0014, dv: 0.0003 },
-    { du: 0.0012, dv: 0.0004 },
-    { du: -0.0001, dv: 0.0022 },
-  ];
   // Verified 100% open (!isOcc, !road) 42m snowy meadow slope SW of Friedhof Kirchhügel
   const SLED_HILL = {
     lanes: [
@@ -393,93 +373,6 @@ export function createMunicipalEventsPlugin() {
         isPhotographer: i % 4 === 0,
       });
     }
-
-    // 3. Precompute December Advent garland strands across Bahnhofstrasse, Schwelle, Gemeindehaus, Kirche
-    adventGarlands = [];
-    const bahnhofFeeder = feedersById.get('feeder_bahnhofstrasse');
-    if (bahnhofFeeder && bahnhofFeeder.pts.length >= 6) {
-      const pts = bahnhofFeeder.pts;
-      for (let sIdx = 0; sIdx < 4; sIdx++) {
-        const i0 = Math.floor(((sIdx + 0.15) / 4.2) * (pts.length - 1));
-        const i1 = Math.min(pts.length - 1, i0 + 4);
-        adventGarlands.push({
-          id: `bahnhofstrasse_${sIdx}`,
-          u0: pts[i0][0],
-          v0: pts[i0][1],
-          u1: pts[i1][0],
-          v1: pts[i1][1],
-          bulbs: 7,
-          sagPx: 4.5,
-        });
-      }
-    } else {
-      adventGarlands.push({
-        id: 'bahnhofstrasse_fallback',
-        u0: 0.556,
-        v0: 0.495,
-        u1: 0.570,
-        v1: 0.506,
-        bulbs: 7,
-        sagPx: 4.5,
-      });
-    }
-
-    const addPlazaGarlands = (prefix, cu, cv) => {
-      adventGarlands.push(
-        { id: `${prefix}_a`, u0: cu - 0.0042, v0: cv - 0.0022, u1: cu + 0.0042, v1: cv + 0.0022, bulbs: 8, sagPx: 5.0 },
-        { id: `${prefix}_b`, u0: cu - 0.0026, v0: cv + 0.0034, u1: cu + 0.0034, v1: cv - 0.0028, bulbs: 7, sagPx: 4.5 },
-      );
-    };
-    const schwelle = poisById.get('poi_bus_schwelle');
-    const gemeinde = poisById.get('poi_gemeindehaus');
-    const kirche = poisById.get('poi_kirche');
-    const sU = schwelle ? schwelle.u : 0.46609;
-    const sV = schwelle ? schwelle.v : 0.40255;
-    const gU = gemeinde ? gemeinde.u : 0.56415;
-    const gV = gemeinde ? gemeinde.v : 0.37280;
-    const kU = kirche ? kirche.u : 0.29732;
-    const kV = kirche ? kirche.v : 0.32408;
-
-    addPlazaGarlands('schwelle', sU, sV);
-    addPlazaGarlands('gemeindehaus', gU, gV);
-    addPlazaGarlands('kirche', kU, kV);
-
-    marketPos = { u: 0.5284, v: 0.3830, d16: 33560 };
-    adventTreePos = { u: 0.5283, v: 0.3814, d16: 33610 };
-    // 16 Chlausmarkt visitors mingling around Stehtische & timber chalets on open Alte Landstrasse plaza
-    const mRng = mulberry32(hashString('kilchberg_chlausmarkt_v18_5'));
-    marketSlots = [];
-    for (let i = 0; i < 16; i++) {
-      const anchor = i < 9
-        ? MARKET_TABLES[i % MARKET_TABLES.length]
-        : MARKET_STALLS[(i - 9) % MARKET_STALLS.length];
-      const isTable = i < 9;
-      const ang = (i * 2.15) + (mRng() - 0.5) * 0.6;
-      const rU = isTable ? (0.00045 + mRng() * 0.00045) : (0.00035 + mRng() * 0.00055);
-      const rV = isTable ? (0.00032 + mRng() * 0.00032) : (0.00045 + mRng() * 0.00045);
-      const su = Math.max(0.5253, Math.min(0.5313, marketPos.u + anchor.du + Math.cos(ang) * rU));
-      const sv = Math.max(0.3812, Math.min(0.3858, marketPos.v + anchor.dv + (isTable ? 0 : 0.0009) + Math.sin(ang) * rV));
-      marketSlots.push({
-        u: su,
-        v: sv,
-        d16: Math.round(marketPos.d16 - (sv - marketPos.v) * 12294 * 5.89),
-        coat: TOURIST_COATS[Math.floor(mRng() * TOURIST_COATS.length)],
-        pants: TOURIST_PANTS[Math.floor(mRng() * TOURIST_PANTS.length)],
-        hair: TOURIST_HAIRS[Math.floor(mRng() * TOURIST_HAIRS.length)],
-        hat: mRng() < 0.55 ? (i % 2 === 0 ? '#991b1b' : '#fef08a') : null,
-        scarf: mRng() < 0.65 ? (i % 3 === 0 ? '#dc2626' : '#fde68a') : null,
-        phaseOffset: mRng() * Math.PI * 2,
-        isChatting: isTable || i % 2 === 0,
-        strollRadius: (!isTable && i % 3 === 0) ? 0.00030 : 0.0,
-        facing: Math.cos(ang) >= 0 ? -1 : 1,
-      });
-    }
-    kircheMarketSlots = [
-      { u: 0.2978, v: 0.3218, d16: 34515, coat: '#b91c1c', pants: '#1e293b', hair: '#3a3430', hat: '#fef08a', scarf: '#f8fafc', phaseOffset: 0.4, facing: 1 },
-      { u: 0.2983, v: 0.3222, d16: 34505, coat: '#1d4ed8', pants: '#334155', hair: '#5c4028', hat: null, scarf: '#fde047', phaseOffset: 1.7, facing: -1 },
-      { u: 0.2987, v: 0.3219, d16: 34512, coat: '#15803d', pants: '#1f2937', hair: '#2d241c', hat: '#991b1b', scarf: '#f8fafc', phaseOffset: 3.1, facing: -1 },
-      { u: 0.2984, v: 0.3224, d16: 34498, coat: '#b45309', pants: '#3f3f46', hair: '#8a6842', hat: '#f8fafc', scarf: '#dc2626', phaseOffset: 4.5, facing: 1 },
-    ];
 
     // 4. Precompute FC Kilchberg weekend matchday touchline spectator slots (outside playing field & non-overlapping sports.js)
     const fanRng = mulberry32(hashString('kilchberg_fc_matchday_v15'));
@@ -696,8 +589,7 @@ export function createMunicipalEventsPlugin() {
         lindtVisitors: 0,
         matchSpectators: 0,
         activeFireworks: 0,
-        adventGarlands: 0,
-      };
+          };
       publishTelemetry(ctx);
     },
 
@@ -708,6 +600,8 @@ export function createMunicipalEventsPlugin() {
       const clockSnap = ctx.clock || ctx.clockSnap || null;
       const weatherSnap = ctx.weather || ctx.weatherSnap || (ctx.shared && ctx.shared.weather) || null;
       lastActiveEvents = evalActiveEvents(clockSnap, weatherSnap, eventOverride);
+
+      if (ctx.shared) ctx.shared.eventOverride = eventOverride;         // read by christmas.js
 
       const secOfDay = extractSecOfDay(clockSnap);
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
@@ -819,7 +713,6 @@ export function createMunicipalEventsPlugin() {
         lindtVisitors: lastActiveEvents.lindtTourism.active ? lastActiveEvents.lindtTourism.plazaCrowdCount : 0,
         matchSpectators: lastActiveEvents.fcKilchbergMatch ? matchSpectatorSlots.length : 0,
         activeFireworks: lastActiveEvents.august1Fireworks ? fireworkBarges.length : 0,
-        adventGarlands: lastActiveEvents.adventLights.active ? adventGarlands.length : 0,
       };
 
       publishTelemetry(ctx);
@@ -852,7 +745,6 @@ export function createMunicipalEventsPlugin() {
       const useDetail = s >= 0.35;
       const vehicleBounds = { ex: 32 * wScale, eyUp: 28 * wScale, eyDn: 18 * wScale };
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
-      const stallBounds = { ex: 13.0 * wScale, eyUp: 21.0 * wScale, eyDn: 4.0 * wScale };
       const sledBounds = { ex: 8.5 * wScale, eyUp: 10.5 * wScale, eyDn: 4.5 * wScale };
 
       // ---------------------------------------------------------------------
@@ -1266,333 +1158,6 @@ export function createMunicipalEventsPlugin() {
       }
 
       // ---------------------------------------------------------------------
-      // E0. CHLAUSMARKT: 4 timber market chalets, lit Christmas fir, Lichterketten,
-      //     Stehtische, Maroni/Glühwein steam & mingling crowd on open !isOcc plaza
-      //     + cozy Kirchplatz chalet NE of Reformierte Kirche
-      // ---------------------------------------------------------------------
-      if (ev.chlausmarkt && marketSlots.length > 0) {
-        const mu = marketPos.u;
-        const mv = marketPos.v;
-        const glowMul = isNight ? 1.0 : (mode === 'sunset' ? 0.82 : 0.48);
-
-        const drawChalet = (targetCtx, su, sv, roofCol, stripeCol, hasSteam, seedIdx) => {
-          const cx = ctx.toX(su);
-          const cy = ctx.toY(sv);
-          const w = Math.max(10, 16.5 * s);
-          const h = Math.max(6.5, 10.0 * s);
-          // Ground shadow
-          targetCtx.fillStyle = isNight ? 'rgba(8,12,24,0.42)' : 'rgba(24,28,38,0.24)';
-          targetCtx.fillRect(Math.round(cx - w * 0.54), Math.round(cy - 1), Math.round(w * 1.08), Math.max(2, Math.round(2.4 * s)));
-          // Timber booth body
-          targetCtx.fillStyle = shadeHex('#6b3e1b', 1.0, mode);
-          targetCtx.fillRect(Math.round(cx - w * 0.5), Math.round(cy - h), Math.round(w), Math.round(h));
-          // Warm golden lit service window
-          targetCtx.fillStyle = isNight ? '#fde047' : '#fef08a';
-          const winW = Math.round(w * 0.76);
-          const winH = Math.max(2, Math.round(h * 0.44));
-          targetCtx.fillRect(Math.round(cx - winW * 0.5), Math.round(cy - h * 0.88), winW, winH);
-          // Wooden serving counter & tiny Glühwein mugs
-          targetCtx.fillStyle = shadeHex('#b45309', 1.05, mode);
-          targetCtx.fillRect(Math.round(cx - w * 0.54), Math.round(cy - h * 0.44), Math.round(w * 1.08), Math.max(2, Math.round(h * 0.16)));
-          const mugSz = Math.max(1, Math.round(1.4 * s));
-          targetCtx.fillStyle = '#dc2626';
-          targetCtx.fillRect(Math.round(cx - w * 0.24), Math.round(cy - h * 0.54), mugSz, mugSz);
-          targetCtx.fillStyle = '#f8fafc';
-          targetCtx.fillRect(Math.round(cx + w * 0.14), Math.round(cy - h * 0.54), mugSz, mugSz);
-          // Pitched chalet roof + Swiss red/white or timber stripes
-          const rHalf = w * 0.64;
-          const rTop = cy - h * 1.72;
-          fillPoly(targetCtx, [[cx - rHalf, cy - h * 0.96], [cx + rHalf, cy - h * 0.96], [cx, rTop]], shadeHex(roofCol, 1.0, mode));
-          if (stripeCol) {
-            fillPoly(targetCtx, [[cx - rHalf * 0.42, cy - h * 0.96], [cx + rHalf * 0.42, cy - h * 0.96], [cx, rTop]], shadeHex(stripeCol, 0.98, mode));
-            fillPoly(targetCtx, [[cx - rHalf * 0.14, cy - h * 0.96], [cx + rHalf * 0.14, cy - h * 0.96], [cx, rTop]], shadeHex(roofCol, 1.0, mode));
-          }
-          // Eave micro-garland bulbs
-          const bSz = Math.max(1, Math.round(1.3 * s));
-          targetCtx.fillStyle = '#fef08a';
-          for (let bi = -2; bi <= 2; bi++) {
-            targetCtx.fillRect(Math.round(cx + bi * w * 0.21 - bSz * 0.5), Math.round(cy - h * 0.98), bSz, bSz);
-          }
-          // Rising Maroni / Glühwein steam wisps
-          if (hasSteam && !ev.chlausmarktLateGlow) {
-            targetCtx.save();
-            for (let wi = 0; wi < 3; wi++) {
-              const p = ((tSec * 0.55 + seedIdx * 0.37 + wi * 0.33) % 1 + 1) % 1;
-              const wxOff = Math.sin(tSec * 1.8 + wi * 2.1 + seedIdx) * 2.2 * s;
-              const wyOff = (3.0 + p * 8.5) * s;
-              targetCtx.globalAlpha = (1 - p) * 0.52;
-              targetCtx.fillStyle = '#f8fafc';
-              const wSz = Math.max(1, Math.round((1.3 + p * 1.1) * s));
-              targetCtx.fillRect(Math.round(cx + w * 0.18 + wxOff), Math.round(cy - h * 0.55 - wyOff), wSz, wSz);
-            }
-            targetCtx.restore();
-          }
-          blitGlow(targetCtx, cx, cy - h * 0.65, Math.max(11, 16 * s), 'warm', 0.58 * glowMul);
-        };
-
-        const drawStehtisch = (targetCtx, tu, tv) => {
-          const cx = ctx.toX(tu);
-          const cy = ctx.toY(tv);
-          const r = Math.max(2.2, 3.3 * s);
-          const legH = Math.max(2.5, 4.0 * s);
-          targetCtx.fillStyle = shadeHex('#451a03', 1.0, mode);
-          targetCtx.fillRect(Math.round(cx - 0.8 * s), Math.round(cy - legH), Math.max(1, Math.round(1.6 * s)), Math.round(legH));
-          targetCtx.fillStyle = shadeHex('#b45309', 1.08, mode);
-          targetCtx.beginPath();
-          targetCtx.ellipse(cx, cy - legH, r, r * 0.58, 0, 0, Math.PI * 2);
-          targetCtx.fill();
-          const mSz = Math.max(1, Math.round(1.2 * s));
-          targetCtx.fillStyle = '#fef08a';
-          targetCtx.fillRect(Math.round(cx - r * 0.45), Math.round(cy - legH - mSz), mSz, mSz);
-          targetCtx.fillStyle = '#ef4444';
-          targetCtx.fillRect(Math.round(cx + r * 0.2), Math.round(cy - legH - mSz), mSz, mSz);
-        };
-
-        // Main Alte Landstrasse / Gemeindehaus Forecourt Chlausmarkt
-        if (typeof ctx.boxInView !== 'function' || ctx.boxInView(mu - 0.010, mv - 0.010, mu + 0.010, mv + 0.010)) {
-          inspectables.push({
-            kind: 'municipal_event',
-            id: 'event:chlausmarkt_kilchberg',
-            wx: mu * worldW,
-            wy: mv * worldH,
-            radiusCss: 22,
-            title: 'Kilchberg Chlausmarkt · Adventsmarkt',
-            sub: ev.chlausmarktLateGlow ? 'Evening Stall Lights (until 21:00)' : 'Glühwein, Heissi Maroni & Chlaus-Guetzli',
-            specs: [
-              ['Location', 'Alte Landstrasse / Schulhaus Forecourt'],
-              ['Hours', 'Advent Weekends 14:00–20:00 (Lights to 21:00)'],
-              ['Stalls', '4 Swiss Timber Chalets & 3 Stehtische'],
-            ],
-          });
-
-          // 4 timber chalets
-          for (let si = 0; si < MARKET_STALLS.length; si++) {
-            const st = MARKET_STALLS[si];
-            const su = mu + st.du;
-            const sv = mv + st.dv;
-            const swy = sv * worldH;
-            const sd16 = Math.round(marketPos.d16 - (sv - mv) * 12294 * 5.89);
-            drawables.push({
-              layer: 'ground_y',
-              sortY: swy,
-              depthMasked: !!depthMgr,
-              wx: su * worldW,
-              wy: swy,
-              bounds: stallBounds,
-              d16: sd16,
-              extraVertPx: 6.0,
-              draw(targetCtx) {
-                drawChalet(targetCtx, su, sv, st.roof, st.stripe, st.steam, si);
-              },
-            });
-          }
-
-          // Central Chlausmarkt Christmas Fir (always visible during Chlausmarkt even in daytime!)
-          {
-            const fu = adventTreePos.u;
-            const fv = adventTreePos.v;
-            const fwy = fv * worldH;
-            drawables.push({
-              layer: 'ground_y',
-              sortY: fwy,
-              depthMasked: !!depthMgr,
-              wx: fu * worldW,
-              wy: fwy,
-              bounds: stallBounds,
-              d16: adventTreePos.d16,
-              extraVertPx: 7.5,
-              draw(targetCtx) {
-                const cx = ctx.toX(fu);
-                const cy = ctx.toY(fv);
-                const h = Math.max(11, 17.5 * s);
-                const w = Math.max(7, 10.5 * s);
-                targetCtx.fillStyle = shadeHex('#5c3a21', 0.9, mode);
-                targetCtx.fillRect(Math.round(cx - w * 0.14), Math.round(cy - h * 0.18), Math.max(2, Math.round(w * 0.28)), Math.max(2, Math.round(h * 0.22)));
-                for (let tier = 0; tier < 3; tier++) {
-                  const tw = w * (1.0 - tier * 0.23);
-                  const yBot = cy - h * (0.16 + tier * 0.26);
-                  const yTop = yBot - h * 0.36;
-                  fillPoly(targetCtx, [[cx - tw * 0.5, yBot], [cx + tw * 0.5, yBot], [cx, yTop]], shadeHex(tier === 2 ? '#15803d' : '#14532d', 1.0, mode));
-                }
-                const orn = [[-0.24, 0.28, '#fbbf24'], [0.22, 0.32, '#ef4444'], [-0.15, 0.52, '#fde047'], [0.17, 0.56, '#fbbf24'], [-0.08, 0.72, '#ef4444'], [0.09, 0.74, '#fef08a']];
-                const oSz = Math.max(1.5, Math.round(1.6 * s));
-                for (let oi = 0; oi < orn.length; oi++) {
-                  const twk = 0.72 + 0.28 * Math.sin(tSec * 3.4 + oi * 1.7);
-                  targetCtx.globalAlpha = twk;
-                  targetCtx.fillStyle = orn[oi][2];
-                  targetCtx.fillRect(Math.round(cx + orn[oi][0] * w - oSz * 0.5), Math.round(cy - orn[oi][1] * h - oSz * 0.5), oSz, oSz);
-                }
-                targetCtx.globalAlpha = 1;
-                const starSz = Math.max(2, Math.round(2.2 * s));
-                targetCtx.fillStyle = '#fef08a';
-                targetCtx.fillRect(Math.round(cx - starSz * 0.5), Math.round(cy - h * 1.05 - starSz * 0.5), starSz, starSz);
-                blitGlow(targetCtx, cx, cy - h * 0.58, Math.max(12, 18 * s), 'gold', 0.52 * glowMul);
-              },
-            });
-          }
-
-          // 3 wooden Stehtische high tables
-          for (let ti = 0; ti < MARKET_TABLES.length; ti++) {
-            const tb = MARKET_TABLES[ti];
-            const tu = mu + tb.du;
-            const tv = mv + tb.dv;
-            const twy = tv * worldH;
-            drawables.push({
-              layer: 'ground_y',
-              sortY: twy,
-              depthMasked: !!depthMgr,
-              wx: tu * worldW,
-              wy: twy,
-              bounds: walkerBounds,
-              d16: Math.round(marketPos.d16 - (tv - mv) * 12294 * 5.89),
-              extraVertPx: 2.0,
-              draw(targetCtx) {
-                drawStehtisch(targetCtx, tu, tv);
-              },
-            });
-          }
-
-          // Overhead golden Lichterketten string lights radiating from the fir tree to all 4 chalets
-          drawables.push({
-            layer: 'overlay',
-            sortY: 0,
-            draw(targetCtx) {
-              const fx = ctx.toX(adventTreePos.u);
-              const fy = ctx.toY(adventTreePos.v) - Math.max(10, 16 * s);
-              const bSz = Math.max(1.5, Math.round(1.6 * s));
-              for (let si = 0; si < MARKET_STALLS.length; si++) {
-                const st = MARKET_STALLS[si];
-                const sx1 = ctx.toX(mu + st.du);
-                const sy1 = ctx.toY(mv + st.dv) - Math.max(8, 13 * s);
-                targetCtx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
-                targetCtx.lineWidth = Math.max(0.7, 0.55 * s);
-                targetCtx.beginPath();
-                targetCtx.moveTo(fx, fy);
-                targetCtx.quadraticCurveTo((fx + sx1) * 0.5, (fy + sy1) * 0.5 + 3.2 * s, sx1, sy1);
-                targetCtx.stroke();
-                for (let bi = 1; bi <= 5; bi++) {
-                  const t = bi / 6;
-                  const inv = 1 - t;
-                  const bx = inv * inv * fx + 2 * inv * t * ((fx + sx1) * 0.5) + t * t * sx1;
-                  const by = inv * inv * fy + 2 * inv * t * ((fy + sy1) * 0.5 + 3.2 * s) + t * t * sy1;
-                  const twk = 0.78 + 0.22 * Math.sin(tSec * 3.1 + si * 1.4 + bi);
-                  blitGlow(targetCtx, bx, by, Math.max(4, 5.5 * s), 'gold', 0.34 * glowMul * twk);
-                  targetCtx.fillStyle = bi % 2 === 0 ? '#fef08a' : '#fde68a';
-                  targetCtx.fillRect(Math.round(bx - bSz * 0.5), Math.round(by - bSz * 0.5), bSz, bSz);
-                }
-              }
-            },
-          });
-
-          // 16 mingling Chlausmarkt visitors (4 lingering late strollers 20:00–21:00)
-          const nShow = ev.chlausmarktLateGlow ? 4 : marketSlots.length;
-          for (let i = 0; i < nShow; i++) {
-            const sl = marketSlots[i];
-            const driftU = sl.strollRadius > 0 ? Math.cos(tSec * 0.32 + sl.phaseOffset) * sl.strollRadius : 0;
-            const driftV = sl.strollRadius > 0 ? Math.sin(tSec * 0.32 + sl.phaseOffset) * sl.strollRadius * 0.6 : 0;
-            const vu = sl.u + driftU;
-            const vv = sl.v + driftV;
-            const wy = vv * worldH;
-            const guardedD16 = (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function')
-              ? depthMgr.guardGroundWalkerD16(vu, vv, sl.d16 || 0, false)
-              : (sl.d16 || 0);
-            drawables.push({
-              layer: 'ground_y',
-              sortY: wy,
-              depthMasked: !!depthMgr,
-              wx: vu * worldW,
-              wy,
-              bounds: walkerBounds,
-              d16: guardedD16,
-              extraVertPx: 2.0,
-              draw(targetCtx) {
-                drawMiniPersonV2(targetCtx, ctx.toX(vu), ctx.toY(vv), s * 0.90, {
-                  coatCol: shadeHex(sl.coat, 1.0, mode),
-                  pantsCol: sl.pants,
-                  hairCol: sl.hair,
-                  hatCol: sl.hat,
-                  scarfCol: sl.scarf,
-                  facing: sl.facing,
-                  isNight,
-                  phase: sl.strollRadius > 0 ? (tSec * 2.4 + sl.phaseOffset) : (tSec * 1.6 + sl.phaseOffset),
-                  isChatting: sl.isChatting,
-                  canvasW: camW,
-                  canvasH: camH,
-                });
-              },
-            });
-          }
-        }
-
-        // Secondary cozy Kirchplatz Maroni & Glühwein stand on open cobblestone triangle NE of Reformierte Kirche
-        const ku = KIRCHE_MARKET_POS.u;
-        const kv = KIRCHE_MARKET_POS.v;
-        if (typeof ctx.boxInView !== 'function' || ctx.boxInView(ku - 0.006, kv - 0.006, ku + 0.006, kv + 0.006)) {
-          drawables.push({
-            layer: 'ground_y',
-            sortY: kv * worldH,
-            depthMasked: !!depthMgr,
-            wx: ku * worldW,
-            wy: kv * worldH,
-            bounds: stallBounds,
-            d16: KIRCHE_MARKET_POS.d16,
-            extraVertPx: 5.5,
-            draw(targetCtx) {
-              drawChalet(targetCtx, ku, kv, '#b91c1c', '#f8fafc', true, 7);
-            },
-          });
-          const ktu = ku + 0.0004;
-          const ktv = kv + 0.0010;
-          drawables.push({
-            layer: 'ground_y',
-            sortY: ktv * worldH,
-            depthMasked: !!depthMgr,
-            wx: ktu * worldW,
-            wy: ktv * worldH,
-            bounds: walkerBounds,
-            d16: KIRCHE_MARKET_POS.d16 - 20,
-            extraVertPx: 2.0,
-            draw(targetCtx) {
-              drawStehtisch(targetCtx, ktu, ktv);
-            },
-          });
-          const kCount = ev.chlausmarktLateGlow ? 2 : kircheMarketSlots.length;
-          for (let ki = 0; ki < kCount; ki++) {
-            const ks = kircheMarketSlots[ki];
-            const kwy = ks.v * worldH;
-            const kd16 = (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function')
-              ? depthMgr.guardGroundWalkerD16(ks.u, ks.v, ks.d16, false)
-              : ks.d16;
-            drawables.push({
-              layer: 'ground_y',
-              sortY: kwy,
-              depthMasked: !!depthMgr,
-              wx: ks.u * worldW,
-              wy: kwy,
-              bounds: walkerBounds,
-              d16: kd16,
-              extraVertPx: 2.0,
-              draw(targetCtx) {
-                drawMiniPersonV2(targetCtx, ctx.toX(ks.u), ctx.toY(ks.v), s * 0.88, {
-                  coatCol: shadeHex(ks.coat, 1.0, mode),
-                  pantsCol: ks.pants,
-                  hairCol: ks.hair,
-                  hatCol: ks.hat,
-                  scarfCol: ks.scarf,
-                  facing: ks.facing,
-                  isNight,
-                  phase: tSec * 1.6 + ks.phaseOffset,
-                  isChatting: true,
-                  canvasW: camW,
-                  canvasH: camH,
-                });
-              },
-            });
-          }
-        }
-      }
-
-      // ---------------------------------------------------------------------
       // E1. KIRCHHÜGEL SCHLITTELN: Active downhill Davoser sledding run on open
       //     snowy meadow SW of Friedhof (daytime 09:00–17:00 in snow)
       // ---------------------------------------------------------------------
@@ -1803,106 +1368,6 @@ export function createMunicipalEventsPlugin() {
         }
       }
 
-      // ---------------------------------------------------------------------
-      // E. DECEMBER ADVENT / CHRISTMAS LIGHTS & VILLAGE TREE (ground_y + overlay)
-      // ---------------------------------------------------------------------
-      if (ev.adventLights.active && ev.adventLights.intensity > 0) {
-        const intensity = ev.adventLights.intensity;
-
-        // Decorated Christmas tree on open plaza (skip duplicate when Chlausmarkt fir is already drawn)
-        const tx = ctx.toX(adventTreePos.u);
-        const ty = ctx.toY(adventTreePos.v);
-        if (!ev.chlausmarkt && (typeof ctx.inView !== 'function' || ctx.inView(tx, ty, 64))) {
-          const treeWx = adventTreePos.u * worldW;
-          const treeWy = adventTreePos.v * worldH;
-          drawables.push({
-            layer: 'ground_y',
-            sortY: treeWy,
-            depthMasked: false,
-            draw(targetCtx) {
-              const cx = ctx.toX(adventTreePos.u);
-              const cy = ctx.toY(adventTreePos.v);
-              const h = Math.max(8, 13 * s);
-              const w = Math.max(5, 7.5 * s);
-              // Trunk
-              targetCtx.fillStyle = shadeHex('#5c3a21', 0.9, mode);
-              targetCtx.fillRect(Math.round(cx - w * 0.14), Math.round(cy - h * 0.18), Math.max(2, Math.round(w * 0.28)), Math.max(2, Math.round(h * 0.22)));
-              // 3 spruce foliage tiers
-              for (let tier = 0; tier < 3; tier++) {
-                const tw = w * (1.0 - tier * 0.24);
-                const yBot = cy - h * (0.16 + tier * 0.26);
-                const yTop = yBot - h * 0.36;
-                fillPoly(
-                  targetCtx,
-                  [[cx - tw * 0.5, yBot], [cx + tw * 0.5, yBot], [cx, yTop]],
-                  shadeHex(tier === 2 ? '#166534' : '#14532d', 1.0, mode),
-                );
-              }
-              // Twinkling pixel ornaments & golden star topper
-              const orn = [
-                [-0.22, 0.28, '#fbbf24'], [0.20, 0.32, '#ef4444'],
-                [-0.14, 0.52, '#fde047'], [0.16, 0.56, '#fbbf24'],
-                [0.0, 0.72, '#ef4444'],
-              ];
-              const oSz = Math.max(1.5, Math.round(1.3 * s));
-              for (let oi = 0; oi < orn.length; oi++) {
-                const twinkle = 0.65 + 0.35 * Math.sin(tSec * 3.5 + oi * 1.9);
-                targetCtx.globalAlpha = intensity * twinkle;
-                targetCtx.fillStyle = orn[oi][2];
-                targetCtx.fillRect(Math.round(cx + orn[oi][0] * w - oSz * 0.5), Math.round(cy - orn[oi][1] * h - oSz * 0.5), oSz, oSz);
-              }
-              targetCtx.globalAlpha = 1;
-              // Star topper + warm glow
-              const starY = cy - h * 1.04;
-              targetCtx.fillStyle = '#fef08a';
-              targetCtx.fillRect(Math.round(cx - oSz * 0.6), Math.round(starY - oSz * 0.6), Math.ceil(oSz * 1.2), Math.ceil(oSz * 1.2));
-              blitGlow(targetCtx, cx, cy - h * 0.55, Math.max(10, 14 * s), 'warm', 0.42 * intensity);
-            },
-          });
-        }
-
-        // Overhead warm festive garland strands across Bahnhofstrasse, Schwelle, Gemeindehaus, Kirche
-        drawables.push({
-          layer: 'overlay',
-          sortY: 0,
-          draw(targetCtx) {
-            const bulbSz = Math.max(1.5, Math.round(1.6 * s));
-            const glowR = Math.max(4.5, 5.5 * s);
-            for (let gi = 0; gi < adventGarlands.length; gi++) {
-              const g = adventGarlands[gi];
-              const x0 = ctx.toX(g.u0);
-              const y0 = ctx.toY(g.v0) - 6 * s;
-              const x1 = ctx.toX(g.u1);
-              const y1 = ctx.toY(g.v1) - 6 * s;
-              if (typeof ctx.inView === 'function' && !ctx.inView((x0 + x1) * 0.5, (y0 + y1) * 0.5, 96)) continue;
-
-              // Subtle catenary wire
-              targetCtx.strokeStyle = `rgba(30, 41, 59, ${(0.35 * intensity).toFixed(2)})`;
-              targetCtx.lineWidth = Math.max(0.8, 0.6 * s);
-              targetCtx.beginPath();
-              targetCtx.moveTo(x0, y0);
-              targetCtx.quadraticCurveTo((x0 + x1) * 0.5, (y0 + y1) * 0.5 + g.sagPx * s, x1, y1);
-              targetCtx.stroke();
-
-              // Crisp warm-gold/amber pixel bulbs along the catenary
-              for (let bi = 0; bi < g.bulbs; bi++) {
-                const t = (bi + 0.5) / g.bulbs;
-                const inv = 1 - t;
-                const bx = inv * inv * x0 + 2 * inv * t * ((x0 + x1) * 0.5) + t * t * x1;
-                const by = inv * inv * y0 + 2 * inv * t * ((y0 + y1) * 0.5 + g.sagPx * s) + t * t * y1;
-                const twinkle = 0.78 + 0.22 * Math.sin(tSec * 2.8 + gi * 1.7 + bi * 0.9);
-                const alpha = intensity * twinkle;
-                blitGlow(targetCtx, bx, by, glowR, bi % 3 === 0 ? 'gold' : 'warm', 0.34 * alpha);
-                targetCtx.fillStyle = bi % 3 === 0 ? '#fef08a' : '#fde68a';
-                targetCtx.globalAlpha = Math.min(1, 0.95 * alpha);
-                targetCtx.fillRect(Math.round(bx - bulbSz * 0.5), Math.round(by - bulbSz * 0.5), bulbSz, bulbSz);
-              }
-              targetCtx.globalAlpha = 1;
-            }
-          },
-        });
-      }
-
       cachedInspectables = inspectables;
       return drawables;
     },
@@ -1926,7 +1391,6 @@ export function createMunicipalEventsPlugin() {
       activeVehicles = [];
       cachedInspectables = [];
       lindtVisitorSlots = [];
-      adventGarlands = [];
       matchSpectatorSlots = [];
       fireworkBarges = [];
       lastActiveEvents = null;
@@ -1938,8 +1402,7 @@ export function createMunicipalEventsPlugin() {
         lindtVisitors: 0,
         matchSpectators: 0,
         activeFireworks: 0,
-        adventGarlands: 0,
-      };
+          };
       initialized = false;
     },
   };

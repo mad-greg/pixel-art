@@ -15,6 +15,7 @@ import { createLindenstrasse26Plugin } from './lindenstrasse_26.js?v=20.0';
 import { createSportsTeamsPlugin } from './sports_teams.js?v=20.0';
 import { createPedestriansPlugin } from './pedestrians.js?v=20.0';
 import { createMunicipalEventsPlugin } from './municipal_events.js?v=20.0';
+import { createChristmasPlugin } from './christmas.js?v=20.0';
 import { createTrainsPlugin } from './trains.js?v=20.0';
 import { createLandmarksPlugin } from './landmarks.js?v=20.0';
 import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=20.0';
@@ -41,6 +42,7 @@ export function registerDefaultPlugins(engine) {
     createSportsTeamsPlugin(),     // 34
     createPedestriansPlugin(),     // 35
     createMunicipalEventsPlugin(), // 35
+    createChristmasPlugin(),       // 36
     createTrainsPlugin(),          // 40
     createLandmarksPlugin(),       // 40
     createEasterEggsBigPlugin(),   // 42

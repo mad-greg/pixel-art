@@ -28,7 +28,7 @@ def lay_snow(gx0, gy0, ss, surf, norm, rgb):
             keep = 0.10                                               # how much of the texture below still shows
             if s >= 64:
                 a = (s - 64) / 15.0
-                a = _sstep(0.10, 0.72, a + 0.34 * (mid - 0.5)) * 0.96
+                a = _sstep(0.10, 0.72, a + 0.10 * (mid - 0.5)) * 0.96
             elif 20 <= s < 40:
                 a = 0.94 * norm[r, c, 0]
                 keep = 0.16
@@ -48,13 +48,13 @@ def lay_snow(gx0, gy0, ss, surf, norm, rgb):
             elif s == 4:
                 a = 0.96 if G >= R else 0.30
             elif s == 3:
-                a = 0.62 + 0.36 * _sstep(0.25, 0.55, mid)
+                a = 0.74 + 0.22 * big
                 keep = 0.35
             elif s == 6:
-                a = (0.52 + 0.46 * _sstep(0.30, 0.62, 0.55 * mid + 0.45 * big)) * _sstep(0.30, 0.75, nz)
+                a = (0.88 + 0.08 * big) * _sstep(0.30, 0.75, nz)       # trodden, a little greyer than the meadows
                 keep = 0.22
             elif s == 7:
-                a = 0.66 + 0.32 * _sstep(0.30, 0.60, mid)
+                a = 0.86 + 0.10 * big
                 keep = 0.25
             elif s == 8:
                 a = 0.12 if (lum > 190.0 or lum < 86.0) else 0.74 + 0.22 * mid
