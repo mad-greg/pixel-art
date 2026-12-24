@@ -393,47 +393,36 @@ export function createTrainsPlugin() {
       const hasDepth = !!(depthMgr && depthMgr.hasDepthMap && depthMgr.hasDepthMap());
       const vig = (animData.ambient && animData.ambient.vignettes) || {};
       const bh = vig.bahnhof_kilchberg || {};
-      const platSw = bh.plat_sw || [0.55049, 0.50304];
-      const platNe = bh.plat_ne || [0.56449, 0.49558];
+      const platSw = bh.plat_sw || [0.55075, 0.5039];
+      const platNe = bh.plat_ne || [0.56477, 0.4965];
 
-      // 1. Pre-rail: NW platform Bahnhof departure board & SBB Mondaine clocks
+      // 1. Pre-rail: departure board and station clock at the back of the mountain platform
       if (s >= 0.35) {
-        const midU = 0.5 * (platSw[0] + platNe[0]);
-        const midV = 0.5 * (platSw[1] + platNe[1]) - 0.0006;
+        const midU = 0.5 * (platSw[0] + platNe[0]) - 0.0002;
+        const midV = 0.5 * (platSw[1] + platNe[1]) - 0.0004;
         drawables.push({
           layer: 'pre_rail',
           sortY: midV * worldH,
           draw(targetCtx) {
             const bx = ctx.toX(midU);
             const by = ctx.toY(midV);
+            const k = 4 * s;                                         // canvas points per metre
+            if (!ctx.inView(bx, by, 5 * k + 20)) return;
             targetCtx.save();
-            if (ctx.inView(bx, by, 30)) {
-              const bw = Math.max(6, 8.2 * s);
-              const bhPx = Math.max(3, 3.8 * s);
-              if (isNight || isSunset) {
-                blitGlow(targetCtx, bx, by, 9.5 * s, 'blue', isNight ? 0.42 : 0.22);
-              }
-              targetCtx.fillStyle = isNight ? '#1d4ed8' : '#2563eb';
-              targetCtx.fillRect(Math.round(bx - bw * 0.5), Math.round(by - bhPx * 0.5), Math.round(bw), Math.round(bhPx));
-              // Crisp pixel-art LED departure rows (zero fillText)
-              const flip = (Math.floor(tSec / 18) % 2) === 0;
-              targetCtx.fillStyle = '#f8fafc';
-              targetCtx.fillRect(
-                Math.round(bx - bw * 0.38),
-                Math.round(by - bhPx * 0.22),
-                Math.max(2, Math.round(bw * (flip ? 0.58 : 0.48))),
-                Math.max(1, Math.round(0.8 * s)),
-              );
-              targetCtx.fillStyle = '#fde047';
-              targetCtx.fillRect(
-                Math.round(bx - bw * 0.38),
-                Math.round(by + bhPx * 0.08),
-                Math.max(2, Math.round(bw * (flip ? 0.42 : 0.54))),
-                Math.max(1, Math.round(0.8 * s)),
-              );
-              const ckX = bx + bw * 0.68 + 1.4 * s;
-              drawSwissClockDial(targetCtx, ckX, by, 1.95 * s, tSec, { mode, style: 'sbb', s, detailAlpha, clock });
-            }
+            const post = (dx, h) => targetCtx.fillRect(bx + dx * k - 0.07 * k, by - h * k, 0.14 * k, h * k);
+            targetCtx.fillStyle = isNight ? '#3b4656' : '#5b6675';
+            post(-0.9, 3.1);
+            post(0.9, 3.1);
+            post(2.3, 3.2);
+            if (isNight || isSunset) blitGlow(targetCtx, bx, by - 2.7 * k, 2.4 * k, 'blue', isNight ? 0.42 : 0.22);
+            targetCtx.fillStyle = isNight ? '#1d4ed8' : '#2553c4';
+            targetCtx.fillRect(bx - 1.2 * k, by - 3.2 * k, 2.4 * k, 0.95 * k);
+            const flip = (Math.floor(tSec / 18) % 2) === 0;
+            targetCtx.fillStyle = '#f8fafc';
+            targetCtx.fillRect(bx - 1.0 * k, by - 3.0 * k, (flip ? 1.4 : 1.15) * k, 0.2 * k);
+            targetCtx.fillStyle = '#fde047';
+            targetCtx.fillRect(bx - 1.0 * k, by - 2.65 * k, (flip ? 1.0 : 1.3) * k, 0.2 * k);
+            drawSwissClockDial(targetCtx, bx + 2.3 * k, by - 3.5 * k, 0.48 * k, tSec, { mode, style: 'sbb', s, detailAlpha, clock });
             targetCtx.restore();
           },
         });
@@ -623,7 +612,7 @@ export function createTrainsPlugin() {
                   u.nextFront,
                   tSec,
                   isDwelling,
-                  dwellProgress,
+                  trackRank === 0 ? -1 : dwellProgress,
                 );
               },
             };
@@ -655,29 +644,28 @@ export function createTrainsPlugin() {
         };
       }
 
-      // 3. Landmark: Dual-Track Bahnhof Kilchberg SBB Typ L/N Railway Signals (Linksverkehr)
-      // nbAnchor (NE platform end, clear of footbridge) protects Gleis 2 NW northbound (rank 0);
-      // sbAnchor (SW platform end) protects Gleis 1 SE southbound (rank 1).
-      const nbAnchor = bh.signal || [0.5712, 0.4906];
-      const sbAnchor = [platSw[0] - 0.0045, platSw[1] + 0.0012];
-      const trackSignals = [
-        { rank: 0, u: nbAnchor[0], v: nbAnchor[1] },
-        { rank: 1, u: sbAnchor[0], v: sbAnchor[1] },
-      ];
-      drawables.push({
-        layer: 'landmark',
-        sortY: nbAnchor[1] * worldH,
-        draw(targetCtx) {
-          targetCtx.save();
-          for (let si = 0; si < trackSignals.length; si++) {
-            const sig = trackSignals[si];
-            const sx = ctx.toX(sig.u);
-            const sy = ctx.toY(sig.v);
-            if (!ctx.inView(sx, sy, 24)) continue;
-
+      // 3. Exit signals, one per direction: a mast beside the track with a dark board and one light. They turn to stop
+      //    while a train stands at the platform, or has just left
+      const nb = bh.signal || [0.56506, 0.49869];
+      const sb = bh.signal2 || [0.54533, 0.51156];
+      for (const sig of [{ rank: 0, u: nb[0], v: nb[1] }, { rank: 1, u: sb[0], v: sb[1] }]) {
+        const k = 4 * s;
+        drawables.push({
+          layer: 'rail',
+          sortY: sig.v * worldH,
+          trackRank: sig.rank,
+          depthMasked: hasDepth,
+          wx: sig.u * worldW,
+          wy: sig.v * worldH,
+          bounds: { ex: 8 * wScale, eyUp: 26 * wScale, eyDn: 3 * wScale },
+          d16: hasDepth ? depthMgr.evalWalkerD16(sig.u * worldW, sig.v * worldH, 424.1, worldW, worldH, false) : 0,
+          extraVertPx: 7.5,
+          draw(targetCtx) {
+            const x = ctx.toX(sig.u);
+            const y = ctx.toY(sig.v);
+            if (!ctx.inView(x, y, 6 * k + 20)) return;
             let aspect = 'green';
-            for (let ei = 0; ei < entries.length; ei++) {
-              const e = entries[ei];
+            for (const e of entries) {
               if (e.trackRank !== sig.rank) continue;
               const st = evalServiceState(e, tSec, clock);
               const mf = st.midFrac;
@@ -689,35 +677,21 @@ export function createTrainsPlugin() {
                 aspect = 'amber';
               }
             }
-
-            const sigCol = aspect === 'red' ? '#ff3b3b' : (aspect === 'amber' ? '#fbbf24' : '#22e584');
-            const glowKey = aspect === 'red' ? 'red' : (aspect === 'amber' ? 'amber' : 'green');
-            const lensOffY = aspect === 'green' ? -1.4 * s : (aspect === 'amber' ? 0 : 1.4 * s);
-            const dot = Math.max(1.8, 1.8 * s);
-
-            targetCtx.globalAlpha = 0.88;
-            targetCtx.fillStyle = isNight ? '#475569' : '#1e293b';
-            targetCtx.fillRect(Math.round(sx - 0.5 * s), Math.round(sy + 1.5 * s), Math.max(1, Math.round(1.0 * s)), Math.max(3, Math.round(5.0 * s)));
-
-            const hoodW = Math.max(2.6, 2.4 * s);
-            const hoodH = Math.max(4.6, 4.8 * s);
-            targetCtx.fillStyle = '#0f172a';
-            targetCtx.fillRect(Math.round(sx - hoodW * 0.5), Math.round(sy - hoodH * 0.5), Math.round(hoodW), Math.round(hoodH));
-            targetCtx.strokeStyle = isNight ? '#64748b' : '#cbd5e1';
-            targetCtx.lineWidth = Math.max(0.6, 0.5 * s);
-            targetCtx.strokeRect(Math.round(sx - hoodW * 0.5), Math.round(sy - hoodH * 0.5), Math.round(hoodW), Math.round(hoodH));
-
-            const ly = sy + lensOffY;
-            if (isNight || isSunset) {
-              blitGlow(targetCtx, sx, ly, dot * 2.8, glowKey, isNight ? 0.52 : 0.30);
-            }
-            targetCtx.globalAlpha = isNight ? 0.98 : 0.90;
-            targetCtx.fillStyle = sigCol;
-            targetCtx.fillRect(Math.round(sx - dot * 0.5), Math.round(ly - dot * 0.5), Math.max(2, Math.round(dot)), Math.max(2, Math.round(dot)));
-          }
-          targetCtx.restore();
-        },
-      });
+            const box = (l, b, w, h, css) => { targetCtx.fillStyle = css; targetCtx.fillRect(x + l * k, y - (b + h) * k, w * k, h * k); };
+            targetCtx.save();
+            box(-0.08, 0, 0.16, 4.2, isNight ? '#3b4656' : '#7a8492');
+            box(-0.36, 2.9, 0.72, 1.5, isNight ? '#5b6675' : '#d7dde4');
+            box(-0.29, 2.97, 0.58, 1.36, '#11161f');
+            const lamp = { green: [4.05, '#2fe08a'], amber: [3.65, '#fbbf24'], red: [3.25, '#ff4a40'] }[aspect];
+            if (isNight || isSunset) blitGlow(targetCtx, x, y - lamp[0] * k, 1.5 * k, aspect, isNight ? 0.52 : 0.30);
+            targetCtx.fillStyle = lamp[1];
+            targetCtx.beginPath();
+            targetCtx.arc(x, y - lamp[0] * k, Math.max(0.9, 0.17 * k), 0, 6.2832);
+            targetCtx.fill();
+            targetCtx.restore();
+          },
+        });
+      }
 
       cachedInspectables = inspectables;
       return drawables;

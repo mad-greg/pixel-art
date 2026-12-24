@@ -178,7 +178,7 @@ export function drawCarriage(g, cam, rear, front, kind, variant, wScale, mode, n
   blit(g, s, f);
 
   const side = f.c >= 0 ? 1 : -1;
-  if (dwelling && s.doors.length) {
+  if (dwelling && progress >= 0 && s.doors.length) {                   // below zero: the platform is on the far side
     const open = progress >= 0.12 && progress <= 0.78; const closing = progress > 0.62;
     for (const d of s.doors) {
       if (open) {
@@ -188,7 +188,7 @@ export function drawCarriage(g, cam, rear, front, kind, variant, wScale, mode, n
       if (!closing || Math.floor(tSec * 8) % 2 === 0) { const p = f.at(d, side * 1.46, s.doorTop + 0.16); if (dusk) spot(g, p, 0.34 * f.k, '255,204,60', 0.34); spot(g, p, 0.10 * f.k, '255,206,64'); }
     }
   }
-  if (variant === 0 && f.s > 0.04 && dusk) for (const p of [f.at(HALF, -0.94, 1.29), f.at(HALF, 0.94, 1.29), f.at(HALF - 1.4, 0, s.roof - 0.5)]) { spot(g, p, 0.46 * f.k, '255,246,212', 0.26); spot(g, p, 0.16 * f.k, '255,253,240'); }
+  if (variant === 0 && f.s > 0.04) for (const p of [f.at(HALF, -0.94, 1.29), f.at(HALF, 0.94, 1.29), f.at(HALF - 1.4, 0, s.roof - 0.5)]) { if (dusk) spot(g, p, 0.46 * f.k, '255,246,212', 0.26); spot(g, p, 0.16 * f.k, '255,253,240'); }
   if (variant === 2 && f.s < -0.04) for (const y of [-0.94, 0.94]) { const p = f.at(-HALF, y, 1.29); if (dusk) spot(g, p, 0.44 * f.k, '255,44,38', 0.3); spot(g, p, 0.13 * f.k, '255,60,52'); }
   if (s.collector && !dwelling) {                                      // now and then a spark at the wire
     const slot = Math.floor(tSec * 14); const h = Math.sin(slot * 127.1 + index * 31.7) * 43758.5453;

@@ -18,6 +18,7 @@
  * Emits spatial audio signals for `sound` worker: crickets, frogs, owls.
  */
 
+import { drawBird } from '../../render/birds.js?v=20.0';
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { createRng } from '../../sim/rng.js?v=20.0';
 import { drawWaterRipples } from '../draw.js?v=20.0';
@@ -839,9 +840,6 @@ export function createWildlifeLandPlugin() {
           sortY: 0.44 * worldH,
           draw(targetCtx) {
             const { batU, batV, batRu, batRv, batSpd, batPh } = LAND_POOLS;
-            const p = Math.max(0.8, s * 0.88);
-            targetCtx.fillStyle = isNight ? '#33293a' : '#241c2b';
-
             for (let i = 0; i < BAT_COUNT; i++) {
               const ang = tSec * batSpd[i] + batPh[i];
               // Erratic zigzag insect-hawking flight path
@@ -851,11 +849,9 @@ export function createWildlifeLandPlugin() {
               const sy = ctx.toY(v);
               if (!ctx.inView(sx, sy, 16)) continue;
 
-              const flap = Math.sin(tSec * 21.0 + i * 2.9);
-              const wy = (flap > 0 ? -1.1 : 0.9) * p;
-              targetCtx.fillRect(Math.round(sx - 1.9 * p), Math.round(sy + wy), Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(0.8 * p)));
-              targetCtx.fillRect(Math.round(sx - 0.5 * p), Math.round(sy - 0.2 * p), Math.max(1, Math.round(1.1 * p)), Math.max(1, Math.round(0.95 * p)));
-              targetCtx.fillRect(Math.round(sx + 0.6 * p), Math.round(sy + wy), Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(0.8 * p)));
+              const dx = Math.cos(ang) * batRu[i] * worldW;
+              const dy = -Math.sin(ang * 1.4) * 1.4 * batRv[i] * worldH;
+              drawBird(targetCtx, 'bat', sx, sy, dx, dy, s, tSec, i * 2.9, isNight ? 'night' : 'sunset');
             }
           },
         });

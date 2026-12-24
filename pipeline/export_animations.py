@@ -2203,13 +2203,17 @@ def export_animations(mpp_full: float = 0.11) -> Path:
             "beacon": proj_uv(2684064.2, 1242086.7, 409.6),
         },
         "bahnhof_kilchberg": {
-            "plat_sw": proj_uv(2683866.6, 1242011.4, 424.6),
-            "plat_ne": proj_uv(2683855.9, 1242057.8, 424.7),
-            "footbridge": [
-                proj_uv(2683841.8, 1242055.5, 424.0),
-                proj_uv(2683860.3, 1242064.1, 424.0),
+            # middle of the platform beside the mountain track, then of the one beside the lake track
+            "plat_sw": proj_uv(2683867.6, 1242011.6, 424.25),
+            "plat_ne": proj_uv(2683856.7, 1242058.0, 424.1),
+            "plat2_sw": proj_uv(2683878.5, 1242014.1, 424.1),
+            "plat2_ne": proj_uv(2683867.5, 1242060.5, 424.05),
+            "footbridge": [                                          # the pavement of the road bridge
+                proj_uv(2683852.0, 1242066.3, 431.1),
+                proj_uv(2683872.0, 1242068.0, 430.5),
             ],
-            "signal": proj_uv(2683851.2, 1242071.4, 425.6),
+            "signal": proj_uv(2683862.6, 1242057.7, 424.0),          # foot of the exit signals, one per direction
+            "signal2": proj_uv(2683884.7, 1241990.9, 424.32),
         },
         "seebad_kilchberg": {
             "pool": proj_uv(2684287.7, 1241476.0, 405.7),

@@ -26,9 +26,10 @@
  * Emits spatial audio signals for `sound` worker: birds, waterfowl (with species), swifts, cattle.
  */
 
-import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=20.0';
+import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { createRng } from '../../sim/rng.js?v=20.0';
 import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=20.0';
+import { drawBird } from '../../render/birds.js?v=20.0';
 import { drawWaterRipples } from '../draw.js?v=20.0';
 
 // Calibrated realistic mute swan cruising speed (0.65–0.85 m/s) — 3–4 trailing cygnets in May–Jul
@@ -1265,8 +1266,7 @@ export function createWildlifePlugin() {
 
       // 9. AIR: Gliding Lake Gulls (Lachmöwe) + Dynamic Boat-Following Gulls
       if (!isNight && condition !== 'snow') {
-        const gullCol = isSunset ? '#ffe6cf' : '#f4f6fa';
-        const tipCol = isSunset ? '#b49284' : '#8a94a6';
+        const light = isSunset ? 'sunset' : 'day';
 
         if (animData && animData.ambient && animData.ambient.gulls) {
           const gulls = animData.ambient.gulls;
@@ -1303,14 +1303,12 @@ export function createWildlifePlugin() {
             drawables.push({
               layer: 'air',
               sortY: gy,
-              draw(targetCtx, drawCam) {
-                const flap = Math.sin(tSec * 7.5 + gIdx * 1.9);
-                const wyOff = (flap > 0.25 ? -1.4 : (flap < -0.25 ? 1.2 : 0)) * wScale;
-                drawPixelRectWorld(targetCtx, drawCam, gx - 3.0 * wScale, gy + wyOff, 1.5, 1.2, tipCol, wScale);
-                drawPixelRectWorld(targetCtx, drawCam, gx - 1.6 * wScale, gy + wyOff * 0.4, 1.8, 1.2, gullCol, wScale);
-                drawPixelRectWorld(targetCtx, drawCam, gx, gy, 1.6, 1.4, gullCol, wScale);
-                drawPixelRectWorld(targetCtx, drawCam, gx + 1.6 * wScale, gy + wyOff * 0.4, 1.8, 1.2, gullCol, wScale);
-                drawPixelRectWorld(targetCtx, drawCam, gx + 3.0 * wScale, gy + wyOff, 1.5, 1.2, tipCol, wScale);
+              draw(targetCtx) {
+                const sx = ctx.toX(gx / worldW);
+                const sy = ctx.toY(gy / worldH);
+                if (!ctx.inView(sx, sy, 22)) return;
+                const beat = Math.sin(tSec * 0.7 + gIdx * 2.1) > -0.2;       // some strokes, then a glide
+                drawBird(targetCtx, 'gull', sx, sy, -Math.sin(ang) * rxPx * Math.sign(spd || 1), Math.cos(ang) * ryPx * Math.sign(spd || 1), s, tSec, gIdx * 1.9, light, { glide: !beat });
               },
             });
           }
@@ -1359,17 +1357,12 @@ export function createWildlifePlugin() {
               drawables.push({
                 layer: 'air',
                 sortY: gy,
-                draw(targetCtx, drawCam) {
+                draw(targetCtx) {
                   const sx = ctx.toX(gu);
                   const sy = ctx.toY(gv);
                   if (!ctx.inView(sx, sy, 22)) return;
-                  const flap = Math.sin(tSec * 9.0 + id * 2.3);
-                  const wyOff = (flap > 0.2 ? -1.3 : (flap < -0.2 ? 1.1 : 0)) * wScale;
-                  drawPixelRectWorld(targetCtx, drawCam, gx - 2.8 * wScale, gy + wyOff, 1.4, 1.1, tipCol, wScale);
-                  drawPixelRectWorld(targetCtx, drawCam, gx - 1.5 * wScale, gy + wyOff * 0.4, 1.6, 1.1, gullCol, wScale);
-                  drawPixelRectWorld(targetCtx, drawCam, gx, gy, 1.5, 1.3, gullCol, wScale);
-                  drawPixelRectWorld(targetCtx, drawCam, gx + 1.5 * wScale, gy + wyOff * 0.4, 1.6, 1.1, gullCol, wScale);
-                  drawPixelRectWorld(targetCtx, drawCam, gx + 2.8 * wScale, gy + wyOff, 1.4, 1.1, tipCol, wScale);
+                  const swing = Math.cos(orbitAng) * 0.8;                      // weaving across the wake
+                  drawBird(targetCtx, 'gull', sx, sy, (dirX - dirY * swing) * worldW, (dirY + dirX * swing) * worldH, s, tSec, id * 2.3, light, { glide: Math.sin(tSec * 0.8 + id) < -0.4 });
                 },
               });
             }
@@ -1413,28 +1406,7 @@ export function createWildlifePlugin() {
               if (!ctx.inView(sx, sy, 18)) return;
               const dx = Math.cos(tA) * sl.ru * worldW;
               const dy = Math.cos(tA * 2.0) * 2.0 * sl.rv * 0.6 * worldH;
-              const fAng = Math.atan2(dy, dx);
-              const flap = Math.sin(tSec * 18.0 + si * 2.7) * 1.1;
-              const p = Math.max(0.75, s * 0.82);
-
-              targetCtx.save();
-              targetCtx.translate(sx, sy);
-              targetCtx.rotate(fAng);
-              targetCtx.fillStyle = '#1e3a5f';
-              targetCtx.beginPath();
-              targetCtx.moveTo(2.4 * p, 0);
-              targetCtx.lineTo(-0.4 * p, -(3.4 + flap) * p);
-              targetCtx.lineTo(-1.2 * p, -0.7 * p);
-              targetCtx.lineTo(-3.2 * p, -1.0 * p);
-              targetCtx.lineTo(-2.0 * p, 0);
-              targetCtx.lineTo(-3.2 * p, 1.0 * p);
-              targetCtx.lineTo(-1.2 * p, 0.7 * p);
-              targetCtx.lineTo(-0.4 * p, (3.4 + flap) * p);
-              targetCtx.closePath();
-              targetCtx.fill();
-              targetCtx.fillStyle = '#f8fafc';
-              targetCtx.fillRect(Math.round(-0.6 * p), Math.round(-0.5 * p), Math.max(1, Math.round(1.6 * p)), Math.max(1, Math.round(1.0 * p)));
-              targetCtx.restore();
+              drawBird(targetCtx, 'swallow', sx, sy, dx, dy, s, tSec, si * 2.7, isSunset ? 'sunset' : 'day', { glide: Math.sin(tSec * 1.9 + si) < 0 });
             },
           });
         }
@@ -1469,7 +1441,6 @@ export function createWildlifePlugin() {
             layer: 'air',
             sortY: leadV * worldH,
             draw(targetCtx) {
-              const p = Math.max(0.75, s * 0.85);
               for (let k = 0; k < sp.count; k++) {
                 const tk = tSec * sp.spd + sp.ph - k * 0.24;
                 const ku = sp.cu + Math.cos(tk) * sp.ru + Math.sin(tk * 2.3 + k) * 0.0022;
@@ -1479,26 +1450,7 @@ export function createWildlifePlugin() {
                 if (!ctx.inView(sx, sy, 18)) continue;
                 const dx = -Math.sin(tk) * sp.ru * worldW;
                 const dy = Math.cos(tk * 1.5) * 1.5 * sp.rv * worldH;
-                const ang = Math.atan2(dy, dx);
-                const flick = Math.sin(tSec * 22.0 + k * 2.1 + pi) * 0.7;
-
-                targetCtx.save();
-                targetCtx.translate(sx, sy);
-                targetCtx.rotate(ang);
-                // Sooty-brown crescent scythe wings
-                targetCtx.fillStyle = isSunset ? '#2e2228' : '#272422';
-                targetCtx.beginPath();
-                targetCtx.moveTo(2.3 * p, 0);
-                targetCtx.lineTo(0.2 * p, -(4.0 + flick) * p);
-                targetCtx.lineTo(-1.3 * p, -(3.2 + flick * 0.6) * p);
-                targetCtx.lineTo(-0.8 * p, -0.5 * p);
-                targetCtx.lineTo(-2.5 * p, 0);
-                targetCtx.lineTo(-0.8 * p, 0.5 * p);
-                targetCtx.lineTo(-1.3 * p, (3.2 + flick * 0.6) * p);
-                targetCtx.lineTo(0.2 * p, (4.0 + flick) * p);
-                targetCtx.closePath();
-                targetCtx.fill();
-                targetCtx.restore();
+                drawBird(targetCtx, 'swift', sx, sy, dx, dy, s, tSec, k * 2.1 + pi, isSunset ? 'sunset' : 'day', { glide: Math.sin(tSec * 2.3 + k * 1.7) < 0.1 });
               }
             },
           });
@@ -1541,50 +1493,7 @@ export function createWildlifePlugin() {
               if (!ctx.inView(sx, sy, 36)) return;
               const dx = -Math.sin(ang) * rk.ru * worldW;
               const dy = Math.cos(ang) * rk.rv * worldH;
-              const flightAng = Math.atan2(dy, dx);
-              const wingBeat = Math.sin(tSec * 2.2 + ki * 2.5) > 0.82 ? Math.sin(tSec * 12.0 + ki) * 1.2 : 0;
-              const p = Math.max(0.85, s);
-
-              targetCtx.save();
-              targetCtx.translate(sx + 8 * p, sy + 14 * p);
-              targetCtx.rotate(flightAng);
-              targetCtx.fillStyle = 'rgba(18, 26, 22, 0.14)';
-              targetCtx.beginPath();
-              targetCtx.moveTo(4.0 * p, 0);
-              targetCtx.lineTo(-0.5 * p, -6.5 * p);
-              targetCtx.lineTo(-2.5 * p, -1.5 * p);
-              targetCtx.lineTo(-5.5 * p, 0);
-              targetCtx.lineTo(-2.5 * p, 1.5 * p);
-              targetCtx.lineTo(-0.5 * p, 6.5 * p);
-              targetCtx.closePath();
-              targetCtx.fill();
-              targetCtx.restore();
-
-              targetCtx.save();
-              targetCtx.translate(sx, sy);
-              targetCtx.rotate(flightAng);
-              targetCtx.fillStyle = isSunset ? '#b44824' : '#9a3b1e';
-              targetCtx.beginPath();
-              targetCtx.moveTo(4.4 * p, 0);
-              targetCtx.lineTo(0.2 * p, -(6.8 + wingBeat) * p);
-              targetCtx.lineTo(-1.8 * p, -(5.4 + wingBeat * 0.7) * p);
-              targetCtx.lineTo(-2.2 * p, -1.3 * p);
-              targetCtx.lineTo(-6.2 * p, -2.0 * p);
-              targetCtx.lineTo(-4.4 * p, 0);
-              targetCtx.lineTo(-6.2 * p, 2.0 * p);
-              targetCtx.lineTo(-2.2 * p, 1.3 * p);
-              targetCtx.lineTo(-1.8 * p, (5.4 + wingBeat * 0.7) * p);
-              targetCtx.lineTo(0.2 * p, (6.8 + wingBeat) * p);
-              targetCtx.closePath();
-              targetCtx.fill();
-
-              targetCtx.fillStyle = '#f5ebd8';
-              targetCtx.fillRect(Math.round(-0.8 * p), Math.round(-4.6 * p), Math.max(1, Math.round(1.6 * p)), Math.max(1, Math.round(1.6 * p)));
-              targetCtx.fillRect(Math.round(-0.8 * p), Math.round(3.0 * p), Math.max(1, Math.round(1.6 * p)), Math.max(1, Math.round(1.6 * p)));
-              targetCtx.fillStyle = '#1e1b18';
-              targetCtx.fillRect(Math.round(-1.2 * p), Math.round(-6.8 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(1.4 * p)));
-              targetCtx.fillRect(Math.round(-1.2 * p), Math.round(5.4 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(1.4 * p)));
-              targetCtx.restore();
+              drawBird(targetCtx, 'kite', sx, sy, dx, dy, s, tSec, ki, isSunset ? 'sunset' : 'day', { least: 4 });
             },
           });
         }
@@ -1624,49 +1533,7 @@ export function createWildlifePlugin() {
               if (!ctx.inView(sx, sy, 34)) return;
               const dx = -Math.sin(ang) * bz.ru * worldW;
               const dy = Math.cos(ang) * bz.rv * worldH;
-              const flightAng = Math.atan2(dy, dx);
-              const p = Math.max(0.8, s * 0.92);
-
-              // Subtle ground shadow
-              targetCtx.save();
-              targetCtx.translate(sx + 7 * p, sy + 12 * p);
-              targetCtx.rotate(flightAng);
-              targetCtx.fillStyle = 'rgba(18, 26, 22, 0.12)';
-              targetCtx.beginPath();
-              targetCtx.moveTo(3.4 * p, 0);
-              targetCtx.lineTo(-0.4 * p, -5.6 * p);
-              targetCtx.lineTo(-2.4 * p, -4.2 * p);
-              targetCtx.lineTo(-4.4 * p, -1.6 * p);
-              targetCtx.lineTo(-4.4 * p, 1.6 * p);
-              targetCtx.lineTo(-2.4 * p, 4.2 * p);
-              targetCtx.lineTo(-0.4 * p, 5.6 * p);
-              targetCtx.closePath();
-              targetCtx.fill();
-              targetCtx.restore();
-
-              targetCtx.save();
-              targetCtx.translate(sx, sy);
-              targetCtx.rotate(flightAng);
-              // Warm mottled brown broad wings + rounded fanned tail
-              targetCtx.fillStyle = isSunset ? '#7c4a2d' : '#5c4033';
-              targetCtx.beginPath();
-              targetCtx.moveTo(3.5 * p, 0);
-              targetCtx.lineTo(0.4 * p, -5.8 * p);
-              targetCtx.lineTo(-2.1 * p, -5.2 * p);
-              targetCtx.lineTo(-2.4 * p, -1.4 * p);
-              targetCtx.lineTo(-4.8 * p, -1.8 * p);
-              targetCtx.lineTo(-5.2 * p, 0);
-              targetCtx.lineTo(-4.8 * p, 1.8 * p);
-              targetCtx.lineTo(-2.4 * p, 1.4 * p);
-              targetCtx.lineTo(-2.1 * p, 5.2 * p);
-              targetCtx.lineTo(0.4 * p, 5.8 * p);
-              targetCtx.closePath();
-              targetCtx.fill();
-              // Pale cream underwing mottling
-              targetCtx.fillStyle = '#d6c3a5';
-              targetCtx.fillRect(Math.round(-1.2 * p), Math.round(-3.6 * p), Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(1.4 * p)));
-              targetCtx.fillRect(Math.round(-1.2 * p), Math.round(2.2 * p), Math.max(1, Math.round(1.4 * p)), Math.max(1, Math.round(1.4 * p)));
-              targetCtx.restore();
+              drawBird(targetCtx, 'buzzard', sx, sy, dx, dy, s, tSec, bi, isSunset ? 'sunset' : 'day', { least: 3.6 });
             },
           });
         }
@@ -1705,17 +1572,9 @@ export function createWildlifePlugin() {
               const sx = ctx.toX(cu);
               const sy = ctx.toY(cv);
               if (!ctx.inView(sx, sy, 24)) return;
-              const flap = Math.sin(tSec * 6.2 + ci * 2.1);
-              const wyOff = (flap > 0.22 ? -1.3 : (flap < -0.22 ? 1.1 : 0)) * Math.max(0.85, s * 0.9);
-              const p = Math.max(0.85, s * 0.9);
-              // Soft snow-contrast wing shadow
-              targetCtx.fillStyle = 'rgba(20, 28, 42, 0.14)';
-              targetCtx.fillRect(Math.round(sx + 5 * p), Math.round(sy + 10 * p), Math.max(2, Math.round(3.6 * p)), Math.max(1, Math.round(1.4 * p)));
-              // Matte charcoal-black crow silhouette
-              targetCtx.fillStyle = '#18181b';
-              targetCtx.fillRect(Math.round(sx - 2.6 * p), Math.round(sy + wyOff), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.0 * p)));
-              targetCtx.fillRect(Math.round(sx - 0.7 * p), Math.round(sy - 0.3 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(1.2 * p)));
-              targetCtx.fillRect(Math.round(sx + 0.8 * p), Math.round(sy + wyOff), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.0 * p)));
+              const dx = -Math.sin(ang) * cr.ru * worldW;
+              const dy = Math.cos(ang) * cr.rv * worldH;
+              drawBird(targetCtx, 'crow', sx, sy, dx, dy, s, tSec, ci * 2.1, isSunset ? 'sunset' : 'day', { shadow: 5, glide: Math.sin(tSec * 0.8 + ci) < -0.1 });
             },
           });
         }
@@ -1821,7 +1680,6 @@ export function createWildlifePlugin() {
           layer: 'air',
           sortY: flockWy,
           draw(targetCtx) {
-            const p = Math.max(0.8, s * 0.85);
             for (let pi = 0; pi < flockCount; pi++) {
               const ang = bell.cycle * (1.25 + (pi % 3) * 0.16) + (pi / flockCount) * Math.PI * 2;
               const rMul = 0.75 + (pi % 3) * 0.18;
@@ -1831,12 +1689,7 @@ export function createWildlifePlugin() {
               const sy = ctx.toY(pv);
               if (!ctx.inView(sx, sy, 16)) continue;
 
-              const flap = Math.sin(tSec * 16.0 + pi * 1.9);
-              const wingY = flap > 0 ? -1.1 * p : 0.8 * p;
-              targetCtx.fillStyle = (pi % 2 === 0) ? '#e2e8f0' : '#94a3b8';
-              targetCtx.fillRect(Math.round(sx - 1.8 * p), Math.round(sy + wingY), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(0.9 * p)));
-              targetCtx.fillRect(Math.round(sx - 0.5 * p), Math.round(sy), Math.max(1, Math.round(1.2 * p)), Math.max(1, Math.round(1.0 * p)));
-              targetCtx.fillRect(Math.round(sx + 0.5 * p), Math.round(sy + wingY), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(0.9 * p)));
+              drawBird(targetCtx, 'pigeon', sx, sy, -Math.sin(ang) * radiusU * worldW, Math.cos(ang) * radiusV * worldH, s, tSec, pi * 1.9, mode, { colour: pi % 3 === 0 && !isNight ? '#dfe4ec' : null });
             }
           },
         });
@@ -1917,9 +1770,7 @@ export function createWildlifePlugin() {
           layer: 'air',
           sortY: 0.48 * worldH,
           draw(targetCtx) {
-            const p = Math.max(0.85, s * 0.9);
             const wingCol = isDawnWindow ? '#433850' : '#3a2d3d';
-            const edgeCol = isDawnWindow ? '#e2a88c' : '#d48a6a';
             const { flockJitterBack, flockJitterSide } = SEASONAL_POOLS;
 
             targetCtx.save();
@@ -1946,17 +1797,7 @@ export function createWildlifePlugin() {
                 const sy = ctx.toY(bv);
                 if (!ctx.inView(sx, sy, 20)) continue;
 
-                const flap = Math.sin(tSec * 9.5 + bi * 1.65 + fi * 2.1);
-                const wyOff = (flap > 0.2 ? -1.15 : (flap < -0.2 ? 0.95 : 0)) * p;
-                const wWing = Math.max(1, Math.round(1.5 * p));
-                const hWing = Math.max(1, Math.round(0.85 * p));
-
-                targetCtx.fillStyle = wingCol;
-                targetCtx.fillRect(Math.round(sx - 2.1 * p), Math.round(sy + wyOff), wWing, hWing);
-                targetCtx.fillRect(Math.round(sx - 0.6 * p), Math.round(sy - 0.2 * p), Math.max(1, Math.round(1.2 * p)), Math.max(1, Math.round(0.9 * p)));
-                targetCtx.fillRect(Math.round(sx + 0.7 * p), Math.round(sy + wyOff), wWing, hWing);
-                targetCtx.fillStyle = edgeCol;
-                targetCtx.fillRect(Math.round(sx - 0.3 * p), Math.round(sy - 0.6 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(0.5 * p)));
+                drawBird(targetCtx, 'goose', sx, sy, af.du * worldW, af.dv * worldH, s, tSec, bi * 1.65 + fi * 2.1, 'day', { colour: wingCol });
               }
             }
             targetCtx.restore();

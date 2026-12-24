@@ -455,75 +455,35 @@ function buildSnowballArenas() {
   return arenas;
 }
 
+/** Where people stand to watch the fireworks: squares, quays and lawns with a view of the lake [place, u, v, metres]. */
+const WATCHER_SPOTS = [
+  ['Dorfplatz', 0.46297, 0.39848, 480.9], ['Dorfplatz', 0.46215, 0.39936, 481.0], ['Dorfplatz', 0.46195, 0.39816, 481.2],
+  ['Dorfplatz', 0.46872, 0.39484, 479.4], ['Dorfplatz', 0.46858, 0.39394, 479.6], ['Dorfplatz', 0.45975, 0.40716, 482.0],
+  ['Dorfplatz', 0.46034, 0.40862, 481.8], ['Dorfplatz', 0.46118, 0.40991, 481.4],
+  ['Bendlikon', 0.57942, 0.57324, 407.2], ['Bendlikon', 0.5802, 0.5738, 407.2], ['Bendlikon', 0.57963, 0.57436, 407.1], ['Bendlikon', 0.57884, 0.57185, 407.2],
+  ['Lakefront', 0.59797, 0.55525, 407.1], ['Lakefront', 0.59868, 0.55525, 407.3], ['Lakefront', 0.61686, 0.5389, 407.2],
+  ['Lakefront', 0.61673, 0.53812, 407.2], ['Lakefront', 0.64081, 0.51874, 408.2], ['Lakefront', 0.6417, 0.51847, 407.7],
+  ['Navillepark', 0.45035, 0.65209, 407.7], ['Navillepark', 0.45047, 0.65095, 407.7], ['Navillepark', 0.45124, 0.6515, 407.7],
+  ['Seebad', 0.39732, 0.70079, 407.7], ['Seebad', 0.39648, 0.69982, 407.8], ['Seebad', 0.39553, 0.70001, 407.8],
+];
+
 function buildWatcherSlots() {
   const rng = mulberry32(hashString('kilchberg_firework_watchers_v15'));
-  const slots = [];
-
-  // 1. Dorfplatz / Schwelle (8 watchers around 0.46609, 0.40255)
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2 + (rng() - 0.5) * 0.28;
-    const ru = 0.0014 + rng() * 0.0026;
-    const rv = 0.0010 + rng() * 0.0022;
-    slots.push({
-      id: `watcher_dorf_${i}`,
-      zone: 'Dorfplatz',
-      u: 0.46609 + Math.cos(ang) * ru,
-      v: 0.40255 + Math.sin(ang) * rv,
-      elevM: 476,
-      summerCoat: WATCHER_SUMMER_COATS[Math.floor(rng() * WATCHER_SUMMER_COATS.length)],
-      winterCoat: WATCHER_WINTER_COATS[Math.floor(rng() * WATCHER_WINTER_COATS.length)],
-      scarf: WATCHER_SCARVES[Math.floor(rng() * WATCHER_SCARVES.length)],
-      hat: rng() < 0.65 ? WATCHER_SCARVES[Math.floor(rng() * WATCHER_SCARVES.length)] : '#1e293b',
-      pants: WATCHER_PANTS[Math.floor(rng() * WATCHER_PANTS.length)],
-      hair: WATCHER_HAIRS[Math.floor(rng() * WATCHER_HAIRS.length)],
-      cheerSeed: rng() * 100,
-    });
-  }
-
-  // 2. Bendlikon Pier & Lakefront Promenade (10 watchers along (0.5796, 0.5731) -> (0.655, 0.502))
-  for (let i = 0; i < 10; i++) {
-    const t = i / 9;
-    const jitterU = (rng() - 0.5) * 0.0024;
-    const jitterV = (rng() - 0.5) * 0.0020;
-    slots.push({
-      id: `watcher_pier_${i}`,
-      zone: 'Bendlikon Lakefront',
-      u: 0.5796 + (0.655 - 0.5796) * t + jitterU,
-      v: 0.5731 + (0.502 - 0.5731) * t + jitterV,
-      elevM: 407,
-      summerCoat: WATCHER_SUMMER_COATS[Math.floor(rng() * WATCHER_SUMMER_COATS.length)],
-      winterCoat: WATCHER_WINTER_COATS[Math.floor(rng() * WATCHER_WINTER_COATS.length)],
-      scarf: WATCHER_SCARVES[Math.floor(rng() * WATCHER_SCARVES.length)],
-      hat: rng() < 0.7 ? WATCHER_SCARVES[Math.floor(rng() * WATCHER_SCARVES.length)] : '#334155',
-      pants: WATCHER_PANTS[Math.floor(rng() * WATCHER_PANTS.length)],
-      hair: WATCHER_HAIRS[Math.floor(rng() * WATCHER_HAIRS.length)],
-      cheerSeed: rng() * 100,
-    });
-  }
-
-  // 3. Navillepark & Seebad Shore (6 watchers around (0.4489, 0.6530) and (0.382, 0.700))
-  const shoreAnchors = [
-    [0.4489, 0.6530], [0.4512, 0.6505], [0.4465, 0.6552],
-    [0.3820, 0.7000], [0.3852, 0.6975], [0.3792, 0.7024],
-  ];
-  for (let i = 0; i < shoreAnchors.length; i++) {
-    slots.push({
-      id: `watcher_shore_${i}`,
-      zone: i < 3 ? 'Navillepark' : 'Seebad Shore',
-      u: shoreAnchors[i][0] + (rng() - 0.5) * 0.0014,
-      v: shoreAnchors[i][1] + (rng() - 0.5) * 0.0014,
-      elevM: 408,
-      summerCoat: WATCHER_SUMMER_COATS[Math.floor(rng() * WATCHER_SUMMER_COATS.length)],
-      winterCoat: WATCHER_WINTER_COATS[Math.floor(rng() * WATCHER_WINTER_COATS.length)],
-      scarf: WATCHER_SCARVES[Math.floor(rng() * WATCHER_SCARVES.length)],
-      hat: rng() < 0.65 ? WATCHER_SCARVES[Math.floor(rng() * WATCHER_SCARVES.length)] : '#1f2937',
-      pants: WATCHER_PANTS[Math.floor(rng() * WATCHER_PANTS.length)],
-      hair: WATCHER_HAIRS[Math.floor(rng() * WATCHER_HAIRS.length)],
-      cheerSeed: rng() * 100,
-    });
-  }
-
-  return slots;
+  const pick = (list) => list[Math.floor(rng() * list.length)];
+  return WATCHER_SPOTS.map(([zone, u, v, elevM], i) => ({
+    id: `watcher_${i}`,
+    zone,
+    u,
+    v,
+    elevM,
+    summerCoat: pick(WATCHER_SUMMER_COATS),
+    winterCoat: pick(WATCHER_WINTER_COATS),
+    scarf: pick(WATCHER_SCARVES),
+    hat: rng() < 0.65 ? pick(WATCHER_SCARVES) : '#1e293b',
+    pants: pick(WATCHER_PANTS),
+    hair: pick(WATCHER_HAIRS),
+    cheerSeed: rng() * 100,
+  }));
 }
 
 function buildFireworkBarges(candidates, periods, palettes, prefix, depthMgr) {

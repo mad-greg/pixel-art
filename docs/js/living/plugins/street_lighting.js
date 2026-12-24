@@ -1,11 +1,9 @@
 /**
- * Streetlamps, Headlights & Dynamic Sun Shadows plugin (Kilchberg ZH Pixel-Art Diorama).
+ * Lamps in fog, wet roads & sun shadows plugin (Kilchberg ZH Pixel-Art Diorama).
  *
  * Companion to Night Window Lights Manager:
  *   - Street lamps stand and shine in the picture itself; here they get a halo in fog and a shine on wet roads.
- *   - Crisp pixel-art forward headlight cones & red taillights for active road vehicles
- *     (cars, buses, articulated buses, postal vans/scooters, citizen cars, cyclists) and
- *     SBB trains (triple-lamp warm-white headlight + red tail markers) at dusk/night.
+ *   - Vehicles and trains carry their own lamps (render/wheels.js, render/rail.js); here they are only counted.
  *   - Dynamic sun-angle directional shadows shifting across the day and stretching longer
  *     in winter & low sun, projected with Kilchberg's exact isometric camera geometry
  *     (azimuth 102 deg, pitch 30 deg), attenuated by cloud cover and hidden in rain/snow/night.
@@ -13,13 +11,11 @@
  * Hard guardrails:
  *   - 100% deterministic (zero unseeded RNG, pure function of clock/weather/geometry)
  *   - Pre-baked flat typed arrays & reusable drawables (near-zero per-frame GC)
- *   - Uses pre-cached blitGlow() sprites (no per-frame radial gradients)
  *   - Frustum-culled and LOD-gated (< 0.4 ms/frame target)
  */
 
 import { hashCoords } from '../../sim/rng.js?v=20.0';
 import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=20.0';
-import { blitGlow } from '../draw.js?v=20.0';
 import { townLights } from '../town_lights.js?v=20.0';
 
 const KILCHBERG_LAT_DEG = 47.324;
@@ -1283,7 +1279,6 @@ export function createStreetLightingPlugin(opts = {}) {
       const dpr = (cam && cam.dpr > 0) ? cam.dpr : 1;
       const cell = Math.max(1, Math.round(dpr));
       const isFog = currentState.condition === 'fog';
-      const nightInt = currentState.nightIntensity;
 
       targetCtx.save();
 
@@ -1305,171 +1300,7 @@ export function createStreetLightingPlugin(opts = {}) {
         targetCtx.imageSmoothingEnabled = prevSm;
       }
 
-      // 2. Road vehicle headlights & red taillights
-      if (visVehCount > 0 && nightInt > 0.1) {
-        for (let i = 0; i < visVehCount; i++) {
-          const fx = visVehFx[i];
-          const fy = visVehFy[i];
-          const ftx = visVehFtx[i];
-          const fty = visVehFty[i];
-          const rx = visVehRx[i];
-          const ry = visVehRy[i];
-          const rtx = visVehRtx[i];
-          const rty = visVehRty[i];
-          const dim = visVehDim[i];
-          const kind = visVehKind[i];
-          const braking = visVehBrake[i] === 1;
-
-          const baseA = nightInt * dim;
-          const isBus = kind === 1;
-          const isLight = kind === 2; // scooter/cyclist
-
-          const frontOff = (isBus ? 3.8 : (isLight ? 1.4 : 2.3)) * s;
-          const beamLen = (isBus ? 12.5 : (isLight ? 5.8 : 9.2)) * s;
-          const spread = (isBus ? 3.4 : (isLight ? 1.5 : 2.4)) * s;
-          const rearOff = (isBus ? 3.8 : (isLight ? 1.3 : 2.2)) * s;
-
-          const pnx = -fty;
-          const pny = ftx;
-          const f0x = fx + ftx * frontOff;
-          const f0y = fy + fty * frontOff;
-          const f1x = f0x + ftx * beamLen;
-          const f1y = f0y + fty * beamLen;
-
-          // Soft road headlight pool via pre-cached glow sprite
-          const glowR = (isBus ? 5.6 : (isLight ? 2.6 : 4.2)) * s;
-          blitGlow(
-            targetCtx,
-            f0x + ftx * (beamLen * 0.45),
-            f0y + fty * (beamLen * 0.45),
-            glowR,
-            'warm',
-            clamp(baseA * (isLight ? 0.16 : 0.24), 0.03, 0.28),
-            glowR * 0.62,
-            Math.atan2(fty, ftx),
-          );
-
-          // Crisp forward headlight cone polygon
-          targetCtx.globalAlpha = clamp(baseA * (isLight ? 0.24 : 0.34), 0.04, 0.40);
-          targetCtx.fillStyle = isBus ? '#fff3cc' : '#fff8dc';
-          targetCtx.beginPath();
-          const noseW = (isBus ? 1.0 : (isLight ? 0.4 : 0.7)) * s;
-          targetCtx.moveTo(f0x - pnx * noseW, f0y - pny * noseW);
-          targetCtx.lineTo(f0x + pnx * noseW, f0y + pny * noseW);
-          targetCtx.lineTo(f1x + pnx * spread, f1y + pny * spread);
-          targetCtx.lineTo(f1x - pnx * spread, f1y - pny * spread);
-          targetCtx.closePath();
-          targetCtx.fill();
-
-          // Tiny crisp headlight emitter pixel(s)
-          const hlSz = Math.max(1, Math.round((isBus ? 1.2 : 1.0) * s));
-          targetCtx.globalAlpha = clamp(baseA * 0.92, 0.2, 0.95);
-          targetCtx.fillStyle = '#fffdf0';
-          targetCtx.fillRect(Math.round(f0x - hlSz * 0.5), Math.round(f0y - hlSz * 0.5), hlSz, hlSz);
-
-          // Tiny red taillights behind rear bumper
-          const t0x = rx - rtx * rearOff;
-          const t0y = ry - rty * rearOff;
-          const rnx = -rty;
-          const rny = rtx;
-          const tlAlpha = clamp(nightInt * (braking ? 0.96 : 0.78), 0.2, 0.98);
-          targetCtx.globalAlpha = tlAlpha;
-          targetCtx.fillStyle = braking ? '#ff2424' : '#ef3838';
-          const tlSz = Math.max(1, Math.round((braking ? 1.35 : 1.0) * s));
-          if (isLight) {
-            targetCtx.fillRect(Math.round(t0x - tlSz * 0.5), Math.round(t0y - tlSz * 0.5), tlSz, tlSz);
-          } else {
-            const sep = (isBus ? 0.95 : 0.65) * s;
-            targetCtx.fillRect(Math.round(t0x - rnx * sep - tlSz * 0.5), Math.round(t0y - rny * sep - tlSz * 0.5), tlSz, tlSz);
-            targetCtx.fillRect(Math.round(t0x + rnx * sep - tlSz * 0.5), Math.round(t0y + rny * sep - tlSz * 0.5), tlSz, tlSz);
-          }
-          if (braking && s >= 0.4) {
-            blitGlow(targetCtx, t0x, t0y, Math.max(2.0, 2.8 * s), 'red', clamp(nightInt * 0.24, 0.04, 0.28));
-          }
-        }
-      }
-
-      // 3. SBB train triple-lamp warm-white headlight cones & red tail markers
-      if (visTrCount > 0 && nightInt > 0.1) {
-        for (let i = 0; i < visTrCount; i++) {
-          if (visTrHasHead[i] === 1) {
-            const hx = visTrHx[i];
-            const hy = visTrHy[i];
-            const htx = visTrHtx[i];
-            const hty = visTrHty[i];
-            const pnx = -hty;
-            const pny = htx;
-            const bFrac = visTrBeamFrac[i];
-            const beamLen = 22.0 * s * bFrac;
-            const spread = (1.4 + 3.2 * bFrac) * s;
-
-            if (bFrac > 0.1) {
-              // Soft track illumination pool ahead of locomotive
-              blitGlow(
-                targetCtx,
-                hx + htx * (beamLen * 0.42),
-                hy + hty * (beamLen * 0.42),
-                Math.max(3.0, 9.5 * s * bFrac),
-                '255,244,214',
-                clamp(nightInt * 0.30 * bFrac, 0.04, 0.34),
-                Math.max(2.0, 4.8 * s * bFrac),
-                Math.atan2(hty, htx),
-              );
-
-              // Directional train beam cone
-              targetCtx.globalAlpha = clamp(nightInt * 0.38, 0.06, 0.42);
-              targetCtx.fillStyle = '#fff7dc';
-              targetCtx.beginPath();
-              targetCtx.moveTo(hx - pnx * 1.4 * s, hy - pny * 1.4 * s);
-              targetCtx.lineTo(hx + pnx * 1.4 * s, hy + pny * 1.4 * s);
-              targetCtx.lineTo(hx + htx * beamLen + pnx * spread, hy + hty * beamLen + pny * spread);
-              targetCtx.lineTo(hx + htx * beamLen - pnx * spread, hy + hty * beamLen - pny * spread);
-              targetCtx.closePath();
-              targetCtx.fill();
-            }
-
-            // Soft ordered-dithered Bayer fog halo around SBB locomotive headlights in Hochnebel
-            if (isFog) {
-              const rCells = clamp(Math.round(10.0 * s), 4, 22);
-              const halo = getFogHaloSprite(3, rCells, cell);
-              if (halo) {
-                const prevSm = targetCtx.imageSmoothingEnabled;
-                targetCtx.imageSmoothingEnabled = false;
-                targetCtx.globalAlpha = clamp(nightInt * 0.28, 0.06, 0.32);
-                targetCtx.drawImage(
-                  halo,
-                  Math.round(hx / cell) * cell - rCells * cell,
-                  Math.round((hy - 0.6 * s) / cell) * cell - rCells * cell,
-                );
-                targetCtx.imageSmoothingEnabled = prevSm;
-              }
-            }
-
-            // Authentic SBB triple-lamp A-triangle warm-white headlights
-            const bulbSz = Math.max(1, Math.round(1.3 * s));
-            const sep = 1.15 * s;
-            targetCtx.globalAlpha = clamp(nightInt * 0.96, 0.25, 0.98);
-            targetCtx.fillStyle = '#fffef2';
-            targetCtx.fillRect(Math.round(hx - pnx * sep - bulbSz * 0.5), Math.round(hy - pny * sep - bulbSz * 0.5), bulbSz, bulbSz);
-            targetCtx.fillRect(Math.round(hx + pnx * sep - bulbSz * 0.5), Math.round(hy + pny * sep - bulbSz * 0.5), bulbSz, bulbSz);
-            targetCtx.fillRect(Math.round(hx - bulbSz * 0.5), Math.round(hy - 1.6 * s - bulbSz * 0.5), bulbSz, bulbSz);
-          }
-
-          if (visTrHasTail[i] === 1) {
-            const tx = visTrTx[i];
-            const ty = visTrTy[i];
-            const pnx = -visTrTty[i];
-            const pny = visTrTtx[i];
-            const sep = 1.05 * s;
-            const tlSz = Math.max(1, Math.round(1.2 * s));
-            blitGlow(targetCtx, tx, ty, Math.max(2.0, 3.2 * s), 'red', clamp(nightInt * 0.24, 0.04, 0.28));
-            targetCtx.globalAlpha = clamp(nightInt * 0.92, 0.25, 0.96);
-            targetCtx.fillStyle = '#ff2e2e';
-            targetCtx.fillRect(Math.round(tx - pnx * sep - tlSz * 0.5), Math.round(ty - pny * sep - tlSz * 0.5), tlSz, tlSz);
-            targetCtx.fillRect(Math.round(tx + pnx * sep - tlSz * 0.5), Math.round(ty + pny * sep - tlSz * 0.5), tlSz, tlSz);
-          }
-        }
-      }
+      // Vehicles and trains carry their own lamps (render/wheels.js, render/rail.js), hidden by houses like themselves
 
       targetCtx.restore();
     },

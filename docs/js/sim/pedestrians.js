@@ -648,13 +648,15 @@ export function createPedestrianSim(animData) {
 
   // Landmark anchors
   const bhVig = vig.bahnhof_kilchberg || {
-    plat_sw: [0.55049, 0.50304],
-    plat_ne: [0.56449, 0.49558],
-    footbridge: [[0.56281, 0.49120], [0.56679, 0.49719]],
+    plat_sw: [0.55075, 0.5039],
+    plat_ne: [0.56477, 0.4965],
+    footbridge: [[0.56709, 0.48896], [0.56898, 0.49651]],
   };
-  const platSw = bhVig.plat_sw || [0.55049, 0.50304];
-  const platNe = bhVig.plat_ne || [0.56449, 0.49558];
-  const bhFb = bhVig.footbridge || [[0.56281, 0.49120], [0.56679, 0.49719]];
+  const platSw = bhVig.plat_sw;
+  const platNe = bhVig.plat_ne;
+  const plat2Sw = bhVig.plat2_sw || [0.55228, 0.50776];
+  const plat2Ne = bhVig.plat2_ne || [0.56629, 0.50025];
+  const bhFb = bhVig.footbridge;
 
   const bpPax = (vig.bendlikon_pier && vig.bendlikon_pier.pax) || [0.58359, 0.57841];
   const pierHeadPoi = poiById.get('poi_bendlikon_pier') || { u: 0.57942, v: 0.57238, d16: 29749 };
@@ -1191,16 +1193,18 @@ export function createPedestrianSim(animData) {
   }
 
   function samplePlatformPos(isSE, platFrac, doorShift = 0) {
-    const dU = platNe[0] - platSw[0];
-    const dV = platNe[1] - platSw[1];
-    // NW platform (k=-0.3) sits NW of Gleis 2; SE platform (k=+2.0) sits SE of Gleis 1.
-    // Never place commuters in the trackbed between Gleis 2 and Gleis 1!
-    const baseU = isSE ? (platSw[0] + 0.0021 - doorShift * 0.00025) : (platSw[0] - 0.0003 + doorShift * 0.00025);
-    const baseV = isSE ? (platSw[1] + 0.0031 - doorShift * 0.00035) : (platSw[1] - 0.0003 + doorShift * 0.00035);
+    const a = isSE ? plat2Sw : platSw;
+    const b = isSE ? plat2Ne : platNe;
+    const dU = b[0] - a[0];
+    const dV = b[1] - a[1];
+    // both platforms lie outside the tracks, 11 m apart; at the door people stand 1.2 m nearer to the train
+    const near = (isSE ? -1.2 : 1.2) * doorShift / 11.0;
+    const baseU = a[0] + near * (plat2Sw[0] - platSw[0]);
+    const baseV = a[1] + near * (plat2Sw[1] - platSw[1]);
     return {
       u: baseU + platFrac * dU,
       v: baseV + platFrac * dV,
-      zGnd: 424.6,
+      zGnd: 424.1,
       tx: dU * masterW,
       ty: dV * masterH,
     };
@@ -1211,7 +1215,7 @@ export function createPedestrianSim(animData) {
     return {
       u: bhFb[0][0] + (bhFb[1][0] - bhFb[0][0]) * f,
       v: bhFb[0][1] + (bhFb[1][1] - bhFb[0][1]) * f,
-      zGnd: 428.0,
+      zGnd: 430.7,
       tx: (bhFb[1][0] - bhFb[0][0]) * masterW,
       ty: (bhFb[1][1] - bhFb[0][1]) * masterH,
     };
