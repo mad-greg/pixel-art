@@ -42,7 +42,6 @@ const DEFAULT_PITCH = {
   center: [0.31344, 0.22808],
   half_l: [0.01366, -0.00941],
   half_w: [0.00507, 0.00951],
-  elevM: 488.0,
   fallbackD16: 39218,
 };
 
@@ -63,7 +62,6 @@ const BEACH_VOLLEY = {
   half_l: [0.00205, -0.00165],
   half_w: [0.00088, 0.00105],
   d16: 25620,
-  elevM: 407.5,
 };
 
 // Fallback lakeside promenade polyline if animData.network.footpaths is absent
@@ -106,10 +104,10 @@ const RUNNER_KITS = [
 ];
 
 const VOLLEY_KITS = [
-  { team: 'A', coat: '#0284c7', pants: '#0f172a', band: '#f8fafc' },
-  { team: 'A', coat: '#0ea5e9', pants: '#1e293b', band: '#f8fafc' },
-  { team: 'B', coat: '#f97316', pants: '#1e293b', band: '#fef08a' },
-  { team: 'B', coat: '#fb923c', pants: '#0f172a', band: '#fef08a' },
+  { team: 'A', coat: '#0284c7', pants: '#dcab84', band: '#f8fafc' },
+  { team: 'A', coat: '#0ea5e9', pants: '#dcab84', band: '#f8fafc' },
+  { team: 'B', coat: '#f97316', pants: '#dcab84', band: '#fef08a' },
+  { team: 'B', coat: '#fb923c', pants: '#dcab84', band: '#fef08a' },
 ];
 
 const TENNIS_KITS = [
@@ -1253,16 +1251,17 @@ function drawBall3D(targetCtx, x, y, zMeters, s, radiusBase, colorHex, accentHex
   targetCtx.ellipse(x, y, r * 1.25 * shScale, r * 0.62 * shScale, 0, 0, Math.PI * 2);
   targetCtx.fill();
 
-  // Elevated ball
   const by = y - lift - r * 0.5;
   targetCtx.fillStyle = colorHex;
   targetCtx.beginPath();
   targetCtx.arc(x, by, r, 0, Math.PI * 2);
   targetCtx.fill();
-
-  if (accentHex && r >= 1.8) {
-    targetCtx.fillStyle = accentHex;
-    targetCtx.fillRect(Math.round(x - r * 0.35), Math.round(by - r * 0.35), Math.max(1, Math.round(r * 0.7)), Math.max(1, Math.round(r * 0.7)));
+  if (accentHex && r >= 1.8) {                                          // one curved seam
+    targetCtx.strokeStyle = accentHex;
+    targetCtx.lineWidth = r * 0.42;
+    targetCtx.beginPath();
+    targetCtx.arc(x + r * 0.9, by - r * 0.3, r * 1.05, 2.3, 4.0);
+    targetCtx.stroke();
   }
 }
 
@@ -1576,9 +1575,9 @@ export function createSportsTeamsPlugin() {
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
       const isFitZoom = s < 0.35;
 
-      const evalD16 = (u, v, elevM, fallbackD16) => {
+      const evalD16 = (u, v, fallbackD16) => {
         if (depthMgr && typeof depthMgr.evalWalkerD16 === 'function') {
-          const d = depthMgr.evalWalkerD16(u * worldW, v * worldH, elevM, worldW, worldH, false);
+          const d = depthMgr.evalWalkerD16(u * worldW, v * worldH, null, worldW, worldH, false);
           if (Number.isFinite(d) && d > 0) return d;
         }
         return fallbackD16;
@@ -1709,7 +1708,7 @@ export function createSportsTeamsPlugin() {
               const lu = lerp(-0.98, -0.22 + row * 0.09, stagger);
               const lv = lerp(1.30 + col * 0.07, 1.04 + col * 0.03, stagger);
               const pt = pitchUV(lu, lv);
-              const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.elevM, DEFAULT_PITCH.fallbackD16);
+              const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.fallbackD16);
               pushCitizenSprite(pt.u, pt.v, d16, 1.0, p.kit.jersey, p.kit.shorts, p.hair, evalSec * 6.5 + i * 1.1, {
                 facing: fcMode === 'arriving' ? 1 : -1,
                 dimNight: isNight && !sched.fcKilchberg.isFloodlit,
@@ -1741,7 +1740,7 @@ export function createSportsTeamsPlugin() {
                 const member = benchRoster[i];
                 const lu = lerp(luStart + 0.03, luEnd - 0.03, i / Math.max(1, benchRoster.length - 1));
                 const pt = pitchUV(lu, 1.04);
-                const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.elevM, DEFAULT_PITCH.fallbackD16);
+                const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.fallbackD16);
                 pushCitizenSprite(pt.u, pt.v, d16, 0.98, member.kit.jersey, member.kit.shorts, member.hair, evalSec * 3.0 + i * 1.4, {
                   isChatting: i === 0,
                   isJogger: i > 0,
@@ -1783,7 +1782,7 @@ export function createSportsTeamsPlugin() {
                 const pl = m.homePlayers[i];
                 const cit = rosters.fcKilchbergHome[i];
                 const pt = pitchUV(pl.lu, pl.lv);
-                const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.elevM, DEFAULT_PITCH.fallbackD16);
+                const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.fallbackD16);
                 pushCitizenSprite(pt.u, pt.v, d16, 1.02, cit.kit.jersey, cit.kit.shorts, cit.hair, pl.phase, {
                   diving: pl.diving,
                   diveDir: pl.diveDir,
@@ -1799,7 +1798,7 @@ export function createSportsTeamsPlugin() {
                 const pl = m.awayPlayers[i];
                 const cit = rosters.fcKilchbergAway[i];
                 const pt = pitchUV(pl.lu, pl.lv);
-                const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.elevM, DEFAULT_PITCH.fallbackD16);
+                const d16 = evalD16(pt.u, pt.v, DEFAULT_PITCH.fallbackD16);
                 pushCitizenSprite(pt.u, pt.v, d16, 1.02, cit.kit.jersey, cit.kit.shorts, cit.hair, pl.phase, {
                   diving: pl.diving,
                   diveDir: pl.diveDir,
@@ -1821,7 +1820,7 @@ export function createSportsTeamsPlugin() {
                 bounds: { ex: 10 * wScale, eyUp: 24 * wScale, eyDn: 6 * wScale },
                 d16: 0,
                 draw(targetCtx) {
-                  drawBall3D(targetCtx, toX(bPt.u), toY(bPt.v), m.ball.z, s, 2.0, '#f8fafc', '#0f172a');
+                  drawBall3D(targetCtx, toX(bPt.u), toY(bPt.v), m.ball.z, s, 1.05, '#f8fafc', '#0f172a');
                 },
               });
 
@@ -1981,7 +1980,7 @@ export function createSportsTeamsPlugin() {
             wx: bvC[0] * worldW,
             wy: bvC[1] * worldH,
             bounds: { ex: bvExW, eyUp: bvEyW + 7 * wScale, eyDn: bvEyW },
-            d16: evalD16(bvC[0], bvC[1], BEACH_VOLLEY.elevM, BEACH_VOLLEY.d16),
+            d16: evalD16(bvC[0], bvC[1], BEACH_VOLLEY.d16),
             draw(targetCtx) {
               targetCtx.save();
               // Warm sand court fill
@@ -2037,7 +2036,7 @@ export function createSportsTeamsPlugin() {
             const pl = bv.players[i];
             const cit = rosters.beachVolleyball[i];
             const pt = bvUV(pl.lu, pl.lv);
-            const d16 = evalD16(pt.u, pt.v, BEACH_VOLLEY.elevM, BEACH_VOLLEY.d16);
+            const d16 = evalD16(pt.u, pt.v, BEACH_VOLLEY.d16);
             const kit = cit.kit || VOLLEY_KITS[i];
             pushCitizenSprite(pt.u, pt.v, d16, 0.96, kit.coat, kit.pants, cit.hair, evalSec * 7.2 + i * 1.5, {
               jumpZ: pl.jumpZ,
@@ -2058,7 +2057,7 @@ export function createSportsTeamsPlugin() {
             bounds: { ex: 10 * wScale, eyUp: 24 * wScale, eyDn: 6 * wScale },
             d16: 0,
             draw(targetCtx) {
-              drawBall3D(targetCtx, toX(bPt.u), toY(bPt.v), bv.ball.z, s, 1.9, '#fde047', '#0284c7');
+              drawBall3D(targetCtx, toX(bPt.u), toY(bPt.v), bv.ball.z, s, 1.0, '#fde047', '#0284c7');
             },
           });
         }
@@ -2120,7 +2119,7 @@ export function createSportsTeamsPlugin() {
               const pl = td.players[i];
               const cit = tcPlayers[i];
               const pt = tcUV(pl.lu, pl.lv);
-              const d16 = evalD16(pt.u, pt.v, 476.0, TC_TERRACE_D16);
+              const d16 = evalD16(pt.u, pt.v, TC_TERRACE_D16);
               const kit = cit.kit || TENNIS_KITS[i];
               pushCitizenSprite(pt.u, pt.v, d16, 0.96, kit.coat, kit.pants, cit.hair, evalSec * 6.0 + i * 1.3, {
                 sweatbandCol: kit.band,
@@ -2137,7 +2136,7 @@ export function createSportsTeamsPlugin() {
               bounds: { ex: 8 * wScale, eyUp: 18 * wScale, eyDn: 6 * wScale },
               d16: 0,
               draw(targetCtx) {
-                drawBall3D(targetCtx, toX(bPt.u), toY(bPt.v), td.ball.z, s, 1.5, '#bef264', null);
+                drawBall3D(targetCtx, toX(bPt.u), toY(bPt.v), td.ball.z, s, 0.7, '#d9f264', null);
               },
             });
           } else {
@@ -2148,7 +2147,7 @@ export function createSportsTeamsPlugin() {
               const oy = (Math.floor(i / 2) - 0.5) * 0.0012;
               const u = TC_TERRACE_UV[0] + ox + Math.sin(evalSec * 0.9 + i) * 0.00018;
               const v = TC_TERRACE_UV[1] + oy + Math.cos(evalSec * 0.8 + i) * 0.00015;
-              const d16 = evalD16(u, v, 476.0, TC_TERRACE_D16);
+              const d16 = evalD16(u, v, TC_TERRACE_D16);
               const kit = cit.kit || TENNIS_KITS[i];
               pushCitizenSprite(u, v, d16, 0.96, kit.coat, kit.pants, cit.hair, evalSec * 4.2 + i * 1.4, {
                 sweatbandCol: kit.band,

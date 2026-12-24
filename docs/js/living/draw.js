@@ -616,3 +616,19 @@ export function drawSmokePuffs(ctx, x, y, s, tSec, wind, opts = {}) {
   }
   ctx.globalAlpha = was;
 }
+
+/** A round spot; `flat` squeezes it, for shadows and dust on the ground. */
+export function drawSpot(g, x, y, r, colour, flat = 1) {
+  g.fillStyle = colour;
+  g.beginPath();
+  g.ellipse(x, y, r, r * flat, 0, 0, 6.2832);
+  g.fill();
+}
+
+/** A ball `lift` canvas points above the ground: its shadow, itself, and the light on it. */
+export function drawBall(g, x, y, lift, r, colour) {
+  r = Math.max(r, 1.05);
+  drawSpot(g, x, y, r * 0.95, 'rgba(14, 22, 26, 0.34)', 0.5);
+  drawSpot(g, x, y - lift - r * 0.8, r, colour);
+  if (r > 1.6) drawSpot(g, x - r * 0.3, y - lift - r * 1.15, r * 0.4, 'rgba(255, 255, 255, 0.55)');
+}

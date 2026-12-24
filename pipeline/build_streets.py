@@ -90,6 +90,11 @@ def _terrain() -> str:
             soft = np.maximum(soft, real / 200.0)
         np.save(OUT / f"soft_{name}.npy", np.round(soft * 200).astype(np.uint8))
     roof = (np.load(der / "bldg_roof_mask.npy") > 0).astype(np.float32)
+    grass = np.isin(sem, (0, 5, 6))                                   # meadow, woodland floor, park: borders as curves
+    share = np.maximum(ndimage.gaussian_filter(grass.astype(np.float32), 3.0), 1e-3)
+    for name, code in (("wood", 5), ("park", 6)):
+        soft = ndimage.gaussian_filter((sem == code).astype(np.float32), 3.0) / share
+        np.save(OUT / f"soft_{name}.npy", np.round(np.clip(soft, 0, 1) * 200).astype(np.uint8))
     np.save(OUT / "soft_house.npy", np.round(ndimage.gaussian_filter(roof, 1.0) * 200).astype(np.uint8))
     np.save(OUT / "dem_streets_05m.npy", out)
     gy, gx = np.gradient(ndimage.gaussian_filter(out, 1.4), 0.5)

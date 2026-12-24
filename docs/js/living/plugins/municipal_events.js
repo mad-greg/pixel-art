@@ -19,9 +19,10 @@
 import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=20.0';
 import { uvToMeters } from '../../sim/spatial.js?v=20.0';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.0';
+import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=20.0';
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=20.0';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=20.0';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=20.0';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
@@ -50,6 +51,8 @@ const BAY_BARGE_CANDIDATES = [
   [0.662, 0.678],
   [0.736, 0.688],
 ];
+
+const kidColours = (kd) => ({ coat: rgbOf(kd.coat), trousers: rgbOf(kd.pants), scarf: rgbOf(kd.scarf), hat: rgbOf(kd.beanie) });
 
 function normalizeOverride(val) {
   if (val == null || val === '' || val === 'none' || val === 'auto') return null;
@@ -892,8 +895,7 @@ export function createMunicipalEventsPlugin() {
                     const fSz = Math.max(2, Math.round(2.2 * s));
                     targetCtx.save();
                     targetCtx.globalAlpha = 0.92 * fAlpha;
-                    targetCtx.fillStyle = '#ffffff';
-                    targetCtx.fillRect(fx - 1, fy - 1, fSz + 1, fSz + 1);
+                    drawSpot(targetCtx, fx, fy, fSz * 0.6, '#ffffff');
                     blitGlow(targetCtx, fx, fy, Math.max(5, 8 * s), 'gold', 0.45 * fAlpha);
                     targetCtx.restore();
                   }
@@ -968,27 +970,6 @@ export function createMunicipalEventsPlugin() {
                 targetCtx.lineTo(x1, y1);
                 targetCtx.stroke();
               }
-
-              // Compact pitch scoreboard at (0.0, -1.28)
-              if (s >= 0.45) {
-                const sb = fieldUV(0.0, -1.28);
-                const sx = Math.round(ctx.toX(sb.u));
-                const sy = Math.round(ctx.toY(sb.v));
-                const bw = Math.max(10, Math.round(11 * s));
-                const bh = Math.max(5, Math.round(5.5 * s));
-                targetCtx.fillStyle = '#0f172a';
-                targetCtx.fillRect(sx - Math.round(bw * 0.5), sy - bh - Math.round(2 * s), bw, bh);
-                targetCtx.strokeStyle = '#94a3b8';
-                targetCtx.lineWidth = 1;
-                targetCtx.strokeRect(sx - Math.round(bw * 0.5), sy - bh - Math.round(2 * s), bw, bh);
-                // Crisp LED score dots (FCK 2 - 1)
-                targetCtx.fillStyle = '#38bdf8';
-                targetCtx.fillRect(sx - Math.round(bw * 0.30), sy - Math.round(bh * 0.65) - Math.round(2 * s), Math.max(2, Math.round(1.6 * s)), Math.max(2, Math.round(1.6 * s)));
-                targetCtx.fillStyle = '#f8fafc';
-                targetCtx.fillRect(sx - 1, sy - Math.round(bh * 0.55) - Math.round(2 * s), 2, 1);
-                targetCtx.fillStyle = '#fbbf24';
-                targetCtx.fillRect(sx + Math.round(bw * 0.18), sy - Math.round(bh * 0.65) - Math.round(2 * s), Math.max(2, Math.round(1.6 * s)), Math.max(2, Math.round(1.6 * s)));
-              }
             },
           });
 
@@ -1013,7 +994,7 @@ export function createMunicipalEventsPlugin() {
             }
 
             const d16F = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
-              ? depthMgr.evalWalkerD16(wx, wy, 488.0, worldW, worldH, false)
+              ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false)
               : 0;
             const cheering = Math.sin(tSec * 1.4 + fan.cheerSeed) > 0.55;
             drawables.push({
@@ -1273,50 +1254,13 @@ export function createMunicipalEventsPlugin() {
                   const dLen = Math.hypot(dx, dy) || 1;
                   const ux = dx / dLen;
                   const uy = dy / dLen;
-                  // Shadow under Davoser Schlitten
-                  targetCtx.fillStyle = 'rgba(15, 23, 42, 0.24)';
-                  targetCtx.beginPath();
-                  targetCtx.ellipse(px, py + 0.6 * pxS, 3.8 * pxS, 1.5 * pxS, 0, 0, Math.PI * 2);
-                  targetCtx.fill();
-                  // Steel runners & wooden Davoser slatted deck
-                  targetCtx.strokeStyle = '#475569';
-                  targetCtx.lineWidth = Math.max(0.9, 0.85 * pxS);
-                  targetCtx.beginPath();
-                  targetCtx.moveTo(px - ux * 3.4 * pxS, py - uy * 3.4 * pxS + 0.8 * pxS);
-                  targetCtx.lineTo(px + ux * 3.6 * pxS, py + uy * 3.6 * pxS + 0.6 * pxS);
-                  targetCtx.lineTo(px + ux * 4.3 * pxS, py + uy * 4.3 * pxS - 0.9 * pxS);
-                  targetCtx.stroke();
-                  targetCtx.fillStyle = shadeHex('#b45309', 1.05, mode);
-                  targetCtx.fillRect(Math.round(px - 3.0 * pxS), Math.round(py - 1.4 * pxS), Math.max(3, Math.round(6.2 * pxS)), Math.max(2, Math.round(1.7 * pxS)));
-                  // Seated child: outstretched legs, bright jacket torso, streaming scarf & pom-pom beanie
-                  targetCtx.fillStyle = kd.pants;
-                  targetCtx.fillRect(Math.round(px + 0.5 * pxS), Math.round(py - 2.3 * pxS), Math.max(2, Math.round(2.8 * pxS)), Math.max(1, Math.round(1.3 * pxS)));
-                  targetCtx.fillStyle = shadeHex(kd.coat, 1.0, mode);
-                  targetCtx.fillRect(Math.round(px - 1.8 * pxS), Math.round(py - 4.8 * pxS), Math.max(2, Math.round(2.8 * pxS)), Math.max(2, Math.round(2.8 * pxS)));
-                  // Streaming scarf behind
-                  const flutter = Math.sin(tSec * 14 + ki * 2.1) * 0.7 * pxS;
-                  targetCtx.fillStyle = kd.scarf;
-                  targetCtx.fillRect(Math.round(px - 3.8 * pxS), Math.round(py - 4.5 * pxS + flutter), Math.max(2, Math.round(2.2 * pxS)), Math.max(1, Math.round(1.1 * pxS)));
-                  // Head + beanie + pom-pom
-                  targetCtx.fillStyle = '#fed7aa';
-                  targetCtx.fillRect(Math.round(px - 1.3 * pxS), Math.round(py - 6.4 * pxS), Math.max(2, Math.round(2.0 * pxS)), Math.max(2, Math.round(1.7 * pxS)));
-                  targetCtx.fillStyle = kd.beanie;
-                  targetCtx.fillRect(Math.round(px - 1.5 * pxS), Math.round(py - 7.3 * pxS), Math.max(2, Math.round(2.3 * pxS)), Math.max(1, Math.round(1.2 * pxS)));
-                  targetCtx.fillStyle = '#ffffff';
-                  targetCtx.fillRect(Math.round(px - 0.8 * pxS), Math.round(py - 8.0 * pxS), Math.max(1, Math.round(1.1 * pxS)), Math.max(1, Math.round(1.0 * pxS)));
+                  drawParts(targetCtx, sledge(kidColours(kd), Math.sin(tSec * 14 + ki * 2.1) * 0.12), px, py, ux, uy, 4 * pxS, mode, [0.6, 0.5]);
                   // Crisp snow-powder spray kicking up behind runners
                   if (spray) {
-                    targetCtx.fillStyle = '#ffffff';
-                    const spSz = Math.max(1, Math.round(1.3 * pxS));
-                    for (let sp = 0; sp < 3; sp++) {
-                      const ph = ((tSec * 7 + sp * 0.33 + ki) % 1);
-                      targetCtx.globalAlpha = (1 - ph) * 0.85;
-                      targetCtx.fillRect(
-                        Math.round(px - (3.8 + ph * 3.5) * pxS),
-                        Math.round(py - (0.8 + ph * 2.4 + (sp - 1) * 0.7) * pxS),
-                        spSz,
-                        spSz,
-                      );
+                    for (let sp = 0; sp < 4; sp++) {
+                      const ph = ((tSec * 7 + sp * 0.27 + ki) % 1);
+                      const back = (2.4 + ph * 3.5) * pxS;
+                      drawSpot(targetCtx, px - ux * back, py - uy * back - (0.3 + ph * 2.4 + (sp - 1.5) * 0.5) * pxS, (0.5 + 0.6 * ph) * pxS, `rgba(255, 255, 255, ${((1 - ph) * 0.8).toFixed(2)})`);
                     }
                     targetCtx.globalAlpha = 1;
                   }
@@ -1334,8 +1278,7 @@ export function createMunicipalEventsPlugin() {
                     canvasH: camH,
                   });
                   // Parked sled beside cheering kid
-                  targetCtx.fillStyle = shadeHex('#b45309', 1.05, mode);
-                  targetCtx.fillRect(Math.round(px + 2.4 * pxS), Math.round(py - 1.1 * pxS), Math.max(3, Math.round(4.6 * pxS)), Math.max(1, Math.round(1.4 * pxS)));
+                  drawParts(targetCtx, sledge(null), px + 4.4 * pxS, py + 0.4 * pxS, 1, 0.25, 4 * pxS, mode, [0.55, 0.4]);
                 } else {
                   // Climbing uphill (-NW) pulling wooden Davoser Schlitten behind (+SE)
                   const slX = px + 3.6 * pxS;
@@ -1346,10 +1289,7 @@ export function createMunicipalEventsPlugin() {
                   targetCtx.moveTo(px + 0.6 * pxS, py - 2.4 * pxS);
                   targetCtx.lineTo(slX - 1.4 * pxS, slY - 0.8 * pxS);
                   targetCtx.stroke();
-                  targetCtx.fillStyle = shadeHex('#b45309', 1.05, mode);
-                  targetCtx.fillRect(Math.round(slX - 2.4 * pxS), Math.round(slY - 1.3 * pxS), Math.max(3, Math.round(4.8 * pxS)), Math.max(1, Math.round(1.4 * pxS)));
-                  targetCtx.fillStyle = '#475569';
-                  targetCtx.fillRect(Math.round(slX - 2.4 * pxS), Math.round(slY - 0.1 * pxS), Math.max(3, Math.round(4.8 * pxS)), Math.max(1, Math.round(0.6 * pxS)));
+                  drawParts(targetCtx, sledge(null), slX, slY, -1, -0.6, 4 * pxS, mode, [0.55, 0.4]);
                   drawMiniPersonV2(targetCtx, px, py, s * 0.82, {
                     coatCol: shadeHex(kd.coat, 1.0, mode),
                     pantsCol: kd.pants,

@@ -17,7 +17,8 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=20.0';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=20.0';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=20.0';
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.0';
 import { samplePathAt } from '../../sim/schedule.js?v=20.0';
@@ -45,42 +46,42 @@ const UMBRELLA_PALETTE = [
 // Feature B: 18 verified Kilchberg snowman coordinates (8 schoolyards + 10 residential yards/parks — strictly off streets & buildings)
 const SNOWMAN_SPOTS = [
   // Schoolyards (8)
-  { u: 0.4968, v: 0.4716, label: 'Schulhaus Dorfstrasse', group: 'schoolyard', elevM: 468 },
-  { u: 0.4994, v: 0.4734, label: 'Schulhaus Dorfstrasse', group: 'schoolyard', elevM: 468 },
-  { u: 0.3674, v: 0.3858, label: 'Schulhaus Brunnenmoos', group: 'schoolyard', elevM: 486 },
-  { u: 0.3702, v: 0.3872, label: 'Schulhaus Brunnenmoos', group: 'schoolyard', elevM: 486 },
-  { u: 0.5480, v: 0.3672, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard', elevM: 472 },
-  { u: 0.5504, v: 0.3660, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard', elevM: 472 },
-  { u: 0.1432, v: 0.4070, label: 'Campus Kilchberg', group: 'schoolyard', elevM: 505 },
-  { u: 0.1451, v: 0.4055, label: 'Campus Kilchberg', group: 'schoolyard', elevM: 505 },
+  { u: 0.4968, v: 0.4716, label: 'Schulhaus Dorfstrasse', group: 'schoolyard' },
+  { u: 0.4990, v: 0.4723, label: 'Schulhaus Dorfstrasse', group: 'schoolyard' },
+  { u: 0.3674, v: 0.3859, label: 'Schulhaus Brunnenmoos', group: 'schoolyard' },
+  { u: 0.3702, v: 0.3872, label: 'Schulhaus Brunnenmoos', group: 'schoolyard' },
+  { u: 0.5480, v: 0.3672, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard' },
+  { u: 0.5504, v: 0.3660, label: 'Schulhaus Alte Landstrasse', group: 'schoolyard' },
+  { u: 0.1432, v: 0.4070, label: 'Campus Kilchberg', group: 'schoolyard' },
+  { u: 0.1451, v: 0.4056, label: 'Campus Kilchberg', group: 'schoolyard' },
   // Residential yards & parks (10)
-  { u: 0.4580, v: 0.3950, label: 'Quartier Schwelle', group: 'yard', elevM: 476 },
-  { u: 0.7314, v: 0.3508, label: 'Quartier Mönchhof', group: 'yard', elevM: 414 },
-  { u: 0.5276, v: 0.2580, label: 'Quartier Stocken', group: 'yard', elevM: 492 },
-  { u: 0.2816, v: 0.5988, label: 'Quartier Böndler', group: 'yard', elevM: 474 },
-  { u: 0.3688, v: 0.6498, label: 'Quartier Schooren', group: 'yard', elevM: 446 },
-  { u: 0.2742, v: 0.2736, label: 'Quartier Lebern', group: 'yard', elevM: 502 },
-  { u: 0.5285, v: 0.5540, label: 'Quartier Bendlikon', group: 'yard', elevM: 416 },
-  { u: 0.4496, v: 0.6538, label: 'Navillepark', group: 'park', elevM: 412 },
-  { u: 0.6630, v: 0.4958, label: 'Morfanlage', group: 'park', elevM: 412 },
-  { u: 0.3212, v: 0.7945, label: 'Sulzergut Park', group: 'park', elevM: 412 },
+  { u: 0.4576, v: 0.3955, label: 'Quartier Schwelle', group: 'yard' },
+  { u: 0.7317, v: 0.3503, label: 'Quartier Mönchhof', group: 'yard' },
+  { u: 0.5281, v: 0.2556, label: 'Quartier Stocken', group: 'yard' },
+  { u: 0.2816, v: 0.6031, label: 'Quartier Böndler', group: 'yard' },
+  { u: 0.3670, v: 0.6470, label: 'Quartier Schooren', group: 'yard' },
+  { u: 0.2726, v: 0.2727, label: 'Quartier Lebern', group: 'yard' },
+  { u: 0.5289, v: 0.5523, label: 'Quartier Bendlikon', group: 'yard' },
+  { u: 0.4505, v: 0.6512, label: 'Navillepark', group: 'park' },
+  { u: 0.6630, v: 0.4959, label: 'Morfanlage', group: 'park' },
+  { u: 0.3215, v: 0.7947, label: 'Sulzergut Park', group: 'park' },
 ];
 
 const SNOWMAN_SCARVES = ['#dc2626', '#2563eb', '#16a34a', '#eab308'];
 
 // 3 Kilchberg schoolyards for recess snowball fights (centered strictly inside paved schoolyard courtyards)
 const SNOWBALL_SCHOOLYARDS = [
-  { id: 'dorfstrasse', name: 'Schulhaus Dorfstrasse', u: 0.4980, v: 0.4726, elevM: 468 },
-  { id: 'brunnenmoos', name: 'Schulhaus Brunnenmoos', u: 0.3688, v: 0.3865, elevM: 486 },
-  { id: 'alte_landstrasse', name: 'Schulhaus Alte Landstrasse', u: 0.5492, v: 0.3668, elevM: 472 },
+  { id: 'dorfstrasse', name: 'Schulhaus Dorfstrasse', u: 0.4980, v: 0.4726 },
+  { id: 'brunnenmoos', name: 'Schulhaus Brunnenmoos', u: 0.3688, v: 0.3865 },
+  { id: 'alte_landstrasse', name: 'Schulhaus Alte Landstrasse', u: 0.5492, v: 0.3668 },
 ];
 
 // Dry-weather Znünipause (09:50–10:15) & afternoon pre-class (13:15–13:35) tag/play courtyards (100% !isOcc paved)
 const RECESS_PLAY_COURTYARDS = [
-  { id: 'alte_landstr_upper', name: 'Schulhaus Alte Landstrasse · Pausenhof', u: 0.5492, v: 0.3668, elevM: 472, nKids: 5 },
-  { id: 'alte_landstr_front', name: 'Schulhaus Alte Landstrasse · Vorplatz', u: 0.5284, v: 0.3830, elevM: 469, nKids: 6 },
-  { id: 'dorfstrasse_yard', name: 'Schulhaus Dorfstrasse · Pausenhof', u: 0.4980, v: 0.4726, elevM: 468, nKids: 4 },
-  { id: 'brunnenmoos_yard', name: 'Schulhaus Brunnenmoos · Pausenhof', u: 0.3688, v: 0.3865, elevM: 486, nKids: 4 },
+  { id: 'alte_landstr_upper', name: 'Schulhaus Alte Landstrasse · Pausenhof', u: 0.5492, v: 0.3668, nKids: 5 },
+  { id: 'alte_landstr_front', name: 'Schulhaus Alte Landstrasse · Vorplatz', u: 0.5284, v: 0.3830, nKids: 6 },
+  { id: 'dorfstrasse_yard', name: 'Schulhaus Dorfstrasse · Pausenhof', u: 0.4980, v: 0.4726, nKids: 4 },
+  { id: 'brunnenmoos_yard', name: 'Schulhaus Brunnenmoos · Pausenhof', u: 0.3688, v: 0.3865, nKids: 4 },
 ];
 
 const KID_WINTER_COATS = ['#dc2626', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
@@ -403,7 +404,6 @@ function buildSnowmenSlots() {
       v: sp.v,
       label: sp.label,
       group: sp.group,
-      elevM: sp.elevM,
       scarfCol: SNOWMAN_SCARVES[h % SNOWMAN_SCARVES.length],
       hasHat: (h & 3) === 0,
       noseDir: (h & 4) ? 1 : -1,
@@ -444,7 +444,6 @@ function buildSnowballArenas() {
       name: sy.name,
       u: sy.u,
       v: sy.v,
-      elevM: sy.elevM,
       kids,
       balls: [
         { fromIdx: 0, toIdx: 2, periodSec: 1.8, phaseSec: ai * 0.55 },
@@ -457,25 +456,24 @@ function buildSnowballArenas() {
 
 /** Where people stand to watch the fireworks: squares, quays and lawns with a view of the lake [place, u, v, metres]. */
 const WATCHER_SPOTS = [
-  ['Dorfplatz', 0.46297, 0.39848, 480.9], ['Dorfplatz', 0.46215, 0.39936, 481.0], ['Dorfplatz', 0.46195, 0.39816, 481.2],
-  ['Dorfplatz', 0.46872, 0.39484, 479.4], ['Dorfplatz', 0.46858, 0.39394, 479.6], ['Dorfplatz', 0.45975, 0.40716, 482.0],
-  ['Dorfplatz', 0.46034, 0.40862, 481.8], ['Dorfplatz', 0.46118, 0.40991, 481.4],
-  ['Bendlikon', 0.57942, 0.57324, 407.2], ['Bendlikon', 0.5802, 0.5738, 407.2], ['Bendlikon', 0.57963, 0.57436, 407.1], ['Bendlikon', 0.57884, 0.57185, 407.2],
-  ['Lakefront', 0.59797, 0.55525, 407.1], ['Lakefront', 0.59868, 0.55525, 407.3], ['Lakefront', 0.61686, 0.5389, 407.2],
-  ['Lakefront', 0.61673, 0.53812, 407.2], ['Lakefront', 0.64081, 0.51874, 408.2], ['Lakefront', 0.6417, 0.51847, 407.7],
-  ['Navillepark', 0.45035, 0.65209, 407.7], ['Navillepark', 0.45047, 0.65095, 407.7], ['Navillepark', 0.45124, 0.6515, 407.7],
-  ['Seebad', 0.39732, 0.70079, 407.7], ['Seebad', 0.39648, 0.69982, 407.8], ['Seebad', 0.39553, 0.70001, 407.8],
+  ['Dorfplatz', 0.46297, 0.39848], ['Dorfplatz', 0.46215, 0.39936], ['Dorfplatz', 0.46195, 0.39816],
+  ['Dorfplatz', 0.46872, 0.39484], ['Dorfplatz', 0.46858, 0.39394], ['Dorfplatz', 0.45975, 0.40716],
+  ['Dorfplatz', 0.46034, 0.40862], ['Dorfplatz', 0.46118, 0.40991],
+  ['Bendlikon', 0.57942, 0.57324], ['Bendlikon', 0.5802, 0.5738], ['Bendlikon', 0.57963, 0.57436], ['Bendlikon', 0.57884, 0.57185],
+  ['Lakefront', 0.59797, 0.55525], ['Lakefront', 0.59868, 0.55525], ['Lakefront', 0.61686, 0.5389],
+  ['Lakefront', 0.61673, 0.53812], ['Lakefront', 0.64081, 0.51874], ['Lakefront', 0.6417, 0.51847],
+  ['Navillepark', 0.45035, 0.65209], ['Navillepark', 0.45047, 0.65095], ['Navillepark', 0.45124, 0.6515],
+  ['Seebad', 0.39732, 0.70079], ['Seebad', 0.39648, 0.69982], ['Seebad', 0.39553, 0.70001],
 ];
 
 function buildWatcherSlots() {
   const rng = mulberry32(hashString('kilchberg_firework_watchers_v15'));
   const pick = (list) => list[Math.floor(rng() * list.length)];
-  return WATCHER_SPOTS.map(([zone, u, v, elevM], i) => ({
+  return WATCHER_SPOTS.map(([zone, u, v], i) => ({
     id: `watcher_${i}`,
     zone,
     u,
     v,
-    elevM,
     summerCoat: pick(WATCHER_SUMMER_COATS),
     winterCoat: pick(WATCHER_WINTER_COATS),
     scarf: pick(WATCHER_SCARVES),
@@ -578,60 +576,8 @@ function evalThomasMannPose(tSec, worldW, worldH) {
 // =============================================================================
 
 function drawSnowman(targetCtx, sx, sy, s, slot, mode) {
-  const u = Math.max(1, Math.round(1.0 * s));
-  const rx = Math.round(sx);
-  const ry = Math.round(sy);
-  const snowCol = shadeHex('#ffffff', 1.0, mode);
-  const baseCol = shadeHex('#f8fafc', 0.96, mode);
-  const shadowCol = shadeHex('#cbd5e1', 0.92, mode);
-
-  // Ground shadow
-  targetCtx.fillStyle = mode === 'night' ? 'rgba(6,10,20,0.45)' : 'rgba(30,41,59,0.22)';
-  targetCtx.fillRect(rx - Math.round(1.6 * u), ry, Math.max(3, Math.round(3.2 * u)), Math.max(1, Math.round(0.9 * u)));
-
-  // Bottom snowball (3u x 2u)
-  const botW = Math.max(3, Math.round(3.0 * u));
-  const botH = Math.max(2, Math.round(2.0 * u));
-  targetCtx.fillStyle = shadowCol;
-  targetCtx.fillRect(rx - Math.round(botW * 0.5), ry - Math.max(1, Math.round(0.7 * u)), botW, Math.max(1, Math.round(0.8 * u)));
-  targetCtx.fillStyle = baseCol;
-  targetCtx.fillRect(rx - Math.round(botW * 0.5), ry - botH, botW, Math.max(1, botH - Math.round(0.5 * u)));
-
-  // Middle snowball (2u x 1.5u)
-  const midW = Math.max(2, Math.round(2.2 * u));
-  const midH = Math.max(1, Math.round(1.6 * u));
-  const midY = ry - botH - midH + Math.max(0, Math.round(0.2 * u));
-  targetCtx.fillStyle = snowCol;
-  targetCtx.fillRect(rx - Math.round(midW * 0.5), midY, midW, midH);
-
-  // Colored 1px scarf between torso & head
-  targetCtx.fillStyle = shadeHex(slot.scarfCol, 1.0, mode);
-  const scarfH = Math.max(1, Math.round(0.7 * u));
-  targetCtx.fillRect(rx - Math.round(midW * 0.5), midY - Math.max(0, Math.round(0.15 * u)), midW, scarfH);
-
-  // Head snowball (1.5u x 1.5u)
-  const headW = Math.max(2, Math.round(1.6 * u));
-  const headH = Math.max(1, Math.round(1.5 * u));
-  const headY = midY - headH;
-  targetCtx.fillStyle = snowCol;
-  targetCtx.fillRect(rx - Math.round(headW * 0.5), headY, headW, headH);
-
-  // Orange carrot nose
-  targetCtx.fillStyle = '#f97316';
-  const noseW = Math.max(1, Math.round(0.9 * u));
-  const noseX = slot.noseDir >= 0 ? rx + Math.round(headW * 0.4) : rx - Math.round(headW * 0.4) - noseW;
-  targetCtx.fillRect(noseX, headY + Math.round(headH * 0.35), noseW, Math.max(1, Math.round(0.6 * u)));
-
-  // Tiny coal eyes & optional top hat at closer zoom
-  if (s >= 0.8) {
-    targetCtx.fillStyle = '#0f172a';
-    targetCtx.fillRect(rx - Math.round(0.35 * u), headY + Math.round(0.3 * u), 1, 1);
-    targetCtx.fillRect(rx + Math.round(0.25 * u), headY + Math.round(0.3 * u), 1, 1);
-    if (slot.hasHat) {
-      targetCtx.fillRect(rx - Math.round(0.95 * u), headY - Math.max(1, Math.round(0.5 * u)), Math.max(2, Math.round(1.9 * u)), Math.max(1, Math.round(0.5 * u)));
-      targetCtx.fillRect(rx - Math.round(0.6 * u), headY - Math.max(2, Math.round(1.3 * u)), Math.max(1, Math.round(1.2 * u)), Math.max(1, Math.round(0.9 * u)));
-    }
-  }
+  const parts = snowman({ scarf: rgbOf(slot.scarfCol), hat: slot.hasHat ? [40, 40, 48] : null });
+  drawParts(targetCtx, parts, sx, sy, slot.noseDir, 0.35, Math.max(4 * s, 3), mode, [0.36, 0.5]);
 }
 
 function drawFireworkReflection(targetCtx, shells, ctx, cam, worldW, worldH, s, tSec, depthMgr) {
@@ -1011,7 +957,7 @@ export function createEasterEggsBigPlugin() {
           const wx = sl.u * worldW;
           const wy = sl.v * worldH;
           const d16 = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
-            ? depthMgr.evalWalkerD16(wx, wy, sl.elevM, worldW, worldH, false)
+            ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false)
             : 0;
 
           drawables.push({
@@ -1080,7 +1026,7 @@ export function createEasterEggsBigPlugin() {
             const kwx = ku * worldW;
             const kwy = kv * worldH;
             let d16K = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
-              ? depthMgr.evalWalkerD16(kwx, kwy, yard.elevM, worldW, worldH, false)
+              ? depthMgr.evalWalkerD16(kwx, kwy, null, worldW, worldH, false)
               : 0;
             if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
               d16K = depthMgr.guardGroundWalkerD16(ku, kv, d16K, false);
@@ -1104,7 +1050,7 @@ export function createEasterEggsBigPlugin() {
                 const py = ctx.toY(kv);
                 const sc = s * 0.80;
                 drawMiniPersonV2(targetCtx, px, py, sc, {
-                  coatCol: shadeHex(coat, 1.0, mode),
+                  coatCol: shadeHex(vest || coat, 1.0, mode),
                   pantsCol: pants,
                   facing,
                   isNight,
@@ -1114,17 +1060,6 @@ export function createEasterEggsBigPlugin() {
                   canvasW: camW,
                   canvasH: camH,
                 });
-                if (vest) {
-                  const p = Math.max(0.75, sc);
-                  const vw = Math.max(2, Math.round(2.2 * p));
-                  const vh = Math.max(2, Math.round(2.0 * p));
-                  const vx = Math.round(px - vw * 0.5);
-                  const vy = Math.round(py - 4.2 * p);
-                  targetCtx.fillStyle = vest;
-                  targetCtx.fillRect(vx, vy, vw, vh);
-                  targetCtx.fillStyle = '#f8fafc';
-                  targetCtx.fillRect(vx, vy + 1, vw, 1);
-                }
               },
             });
           }
@@ -1174,7 +1109,7 @@ export function createEasterEggsBigPlugin() {
               });
             } else {
               const d16K = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
-                ? depthMgr.evalWalkerD16(wx, wy, arena.elevM, worldW, worldH, false)
+                ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false)
                 : 0;
               drawables.push({
                 layer: 'ground_y',
@@ -1222,20 +1157,14 @@ export function createEasterEggsBigPlugin() {
                   const fp = p / 0.88;
                   const bx = x0 + (x1 - x0) * fp;
                   const by = y0 + (y1 - y0) * fp - Math.sin(fp * Math.PI) * 10 * s;
-                  const sz = Math.max(2, Math.round(1.6 * s));
-                  targetCtx.fillStyle = '#ffffff';
-                  targetCtx.fillRect(Math.round(bx - sz * 0.5), Math.round(by - sz * 0.5), sz, sz);
+                  drawSpot(targetCtx, bx, by, Math.max(1, 0.55 * s), '#ffffff');
                 } else {
                   // 4-pixel snowflake impact burst
                   const bp = (p - 0.88) / 0.12;
                   const spread = (1.5 + bp * 4.0) * s;
                   const fade = Math.max(0, 1 - bp);
-                  targetCtx.fillStyle = `rgba(241, 245, 249, ${fade.toFixed(2)})`;
-                  const sz = Math.max(1, Math.round(1.1 * s));
-                  targetCtx.fillRect(Math.round(x1 - spread), Math.round(y1 - spread * 0.6), sz, sz);
-                  targetCtx.fillRect(Math.round(x1 + spread), Math.round(y1 - spread * 0.6), sz, sz);
-                  targetCtx.fillRect(Math.round(x1 - spread * 0.7), Math.round(y1 + spread * 0.5), sz, sz);
-                  targetCtx.fillRect(Math.round(x1 + spread * 0.7), Math.round(y1 + spread * 0.5), sz, sz);
+                  const css = `rgba(241, 245, 249, ${fade.toFixed(2)})`;
+                  for (let q = 0; q < 6; q++) drawSpot(targetCtx, x1 + Math.cos(q * 1.05) * spread, y1 + Math.sin(q * 1.05) * spread * 0.7 + bp * bp * 2 * s, Math.max(0.6, 0.4 * s), css);
                 }
               }
             },
@@ -1273,14 +1202,6 @@ export function createEasterEggsBigPlugin() {
                 0.22 * intensity * pulse,
                 Math.max(10, 18 * s),
               );
-
-              // Delicate horizontal alpine water glint bars
-              targetCtx.fillStyle = i % 2 === 0
-                ? `rgba(255, 182, 198, ${(0.34 * intensity * pulse).toFixed(3)})`
-                : `rgba(255, 220, 160, ${(0.32 * intensity * pulse).toFixed(3)})`;
-              const bw = Math.max(5, Math.round((12 + (i % 3) * 4) * s));
-              const ox = Math.sin(tSec * 2.2 + i * 1.9) * 3.0 * s;
-              targetCtx.fillRect(Math.round(lx + ox - bw * 0.5), Math.round(ly), bw, Math.max(1, Math.round(1.0 * s)));
             }
           },
         });
@@ -1304,10 +1225,6 @@ export function createEasterEggsBigPlugin() {
                 const spX = ctx.toX(lm.spireU);
                 const spY = ctx.toY(lm.spireV);
                 blitGlow(targetCtx, spX, spY, Math.max(10, 18 * s), '255,214,150', 0.36 * intensity);
-                targetCtx.fillStyle = `rgba(255, 210, 175, ${(0.55 * intensity).toFixed(3)})`;
-                const rimW = Math.max(1, Math.round(1.4 * s));
-                const rimH = Math.max(3, Math.round(6.5 * s));
-                targetCtx.fillRect(Math.round(spX - rimW * 0.5), Math.round(spY - rimH * 0.5), rimW, rimH);
               }
             }
           },
@@ -1453,7 +1370,7 @@ export function createEasterEggsBigPlugin() {
             }
 
             const d16Tm = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
-              ? depthMgr.evalWalkerD16(tm.wx, tm.wy, 482, worldW, worldH, false)
+              ? depthMgr.evalWalkerD16(tm.wx, tm.wy, null, worldW, worldH, false)
               : 0;
 
             drawables.push({
@@ -1506,16 +1423,13 @@ export function createEasterEggsBigPlugin() {
               sortY: tm.wy,
               draw(targetCtx) {
                 const mistAlpha = 0.22 * (0.45 + 0.55 * tm.alpha);
-                targetCtx.fillStyle = `rgba(203, 213, 225, ${mistAlpha.toFixed(3)})`;
                 for (let wi = 0; wi < 6; wi++) {
                   const driftX = Math.sin(tSec * 0.45 + wi * 1.4) * 14 * s;
                   const driftY = Math.cos(tSec * 0.32 + wi * 1.9) * 4 * s;
                   const anchor = wi < 3 ? [tm.u, tm.v] : [0.29732, 0.32408];
                   const mx = ctx.toX(anchor[0]) + driftX + (wi - 2.5) * 8 * s;
                   const my = ctx.toY(anchor[1]) + driftY - (2 + (wi % 3) * 2.2) * s;
-                  const mw = Math.max(8, Math.round((14 + (wi % 3) * 5) * s));
-                  const mh = Math.max(2, Math.round(2.4 * s));
-                  targetCtx.fillRect(Math.round(mx - mw * 0.5), Math.round(my - mh * 0.5), mw, mh);
+                  drawSpot(targetCtx, mx, my, (8 + (wi % 3) * 3) * s, `rgba(203, 213, 225, ${mistAlpha.toFixed(3)})`, 0.2);
                 }
               },
             });
@@ -1606,7 +1520,7 @@ export function createEasterEggsBigPlugin() {
             }
 
             const d16W = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
-              ? depthMgr.evalWalkerD16(wx, wy, w.elevM, worldW, worldH, false)
+              ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false)
               : 0;
             const cheering = Math.sin(tSec * 1.6 + w.cheerSeed) > 0.45;
 

@@ -9,13 +9,18 @@
  *   - per-class extraVertPx: trains 7.5, buses 6.5, ships 6.0, cars 3.0, cyclists/walkers 2.0
  */
 
-/** RGBA of a data picture -> its arrays (depth: 16 bit in red and green, blue says whether anything stands there). */
+/** RGBA of a data picture -> its arrays (depth: 16 bit in red and green, blue says whether anything stands there; ground: 16 bit, 0.1 m). */
 export function unpackPicture(rgba, w, h, kind) {
   const n = w * h;
   if (kind === 'surface') {
     const codes = new Uint8Array(n);
     for (let i = 0; i < n; i++) codes[i] = rgba[i << 2];
     return { codes, w, h };
+  }
+  if (kind === 'ground') {
+    const z = new Float32Array(n);
+    for (let i = 0; i < n; i++) z[i] = 400 + ((rgba[i << 2] << 8) | rgba[(i << 2) + 1]) * 0.1;
+    return { z, w, h };
   }
   const u16 = new Uint16Array(n);
   const occ = new Uint8Array(n);
@@ -30,6 +35,7 @@ export function createDepthManager() {
   let animData = null;
   let depthBare = null;   // which depth map is loaded: trees in leaf (false) or bare (true)
   let surface = null;     // Uint8Array of surface codes, same size as waterMask
+  let ground = null;      // { z, w, h } heights of the ground
   let depthU16 = null;    // Uint16Array (16-bit scene depth)
   let occMask = null;     // Uint8Array (1 = 3D occluder, 0 = ground/open)
   let depthW = 0;
@@ -177,6 +183,20 @@ export function createDepthManager() {
     });
   }
 
+  /** Height of the ground at every point of the picture, one value for 32 x 32 of its pixels. */
+  function loadGround(assetVer = '20.0') {
+    return readPicture(`assets/kilchberg_ground.png?v=${assetVer}`, 'ground').then((g) => { if (g) ground = g; });
+  }
+
+  function groundAt(u, v) {
+    if (!ground) return 440;
+    const { z, w, h } = ground;
+    const x = Math.min(w - 1.001, Math.max(0, u * ((animData && animData.canvas_width) || 27971) / 32 - 0.5));
+    const y = Math.min(h - 1.001, Math.max(0, v * ((animData && animData.canvas_height) || 12294) / 32 - 0.5));
+    const i = Math.floor(x); const j = Math.floor(y); const a = x - i; const b = y - j; const o = j * w + i;
+    return (z[o] * (1 - a) + z[o + 1] * a) * (1 - b) + (z[o + w] * (1 - a) + z[o + w + 1] * a) * b;
+  }
+
   function surfaceAt(u, v) {
     if (!surface) return 0;
     const x = Math.floor(u * waterW);
@@ -192,8 +212,10 @@ export function createDepthManager() {
     return cachedDepthConstants;
   }
 
-  function evalWalkerD16(wx, wy, zGnd, worldW, worldH, onElevatedDeck = false) {
+  /** Depth of somebody whose feet are at (wx, wy). `z`: height they stand at; null for the ground there. */
+  function evalWalkerD16(wx, wy, z, worldW, worldH, onElevatedDeck = false) {
     const dc = cachedDepthConstants;
+    const zGnd = z === null ? groundAt(wx / Math.max(1, worldW), wy / Math.max(1, worldH)) : z;
     const masterH = (animData && animData.canvas_height) ? animData.canvas_height : 12373;
     const wyMaster = wy * (masterH / Math.max(1, worldH));
     let d16 = Math.round(dc.c0 - dc.depthSlopeGround * wyMaster - dc.slopeZ * (zGnd - 348.0) - 10);
@@ -527,6 +549,8 @@ export function createDepthManager() {
     setAnimData,
     loadDepthMap,
     loadSurface,
+    loadGround,
+    groundAt,
     getSurface,
     surfaceAt,
     hasDepthMap,

@@ -27,7 +27,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 
-from .config import DOCS_DIR, RAW_CACHE_DIR, IsometricCamera
+from .config import DOCS_DIR, E_MIN, N_MAX, RAW_CACHE_DIR, IsometricCamera
 
 MPP = 0.11
 SS = 2
@@ -142,6 +142,23 @@ def lit_windows(mat: np.ndarray, obj: np.ndarray, out: Path) -> None:
     np.save(out, np.array(rows, np.float32).reshape(-1, 5))
 
 
+def ground_heights(scene, geo, W: int, H: int, step: int = 32) -> None:
+    """Height of the ground one sees at every point of the picture, in steps of 0.1 m above 400 m (red: high byte, green: low byte)."""
+    r, c = np.nonzero(scene.diorama_mask)
+    z = scene.dem[r, c].astype(np.float32)
+    x, y, depth = geo[0].project(E_MIN + (c + 0.5) * 0.5, N_MAX - (r + 0.5) * 0.5, z)[:3]
+    gw, gh = math.ceil(W / step), math.ceil(H / step)
+    cell = np.clip((y + geo[6]) // step, 0, gh - 1).astype(np.int64) * gw + np.clip((x + geo[5]) // step, 0, gw - 1).astype(np.int64)
+    front = np.full(gw * gh, np.inf)
+    np.minimum.at(front, cell, depth)
+    seen = depth < front[cell] + 3.0 * step * MPP                     # not what lies behind a ridge
+    n = np.bincount(cell[seen], minlength=gw * gh)
+    mean = np.bincount(cell[seen], z[seen], minlength=gw * gh) / np.maximum(n, 1)
+    near = ndi.distance_transform_edt((n == 0).reshape(gh, gw), return_distances=False, return_indices=True)
+    v = np.clip(np.round((mean.reshape(gh, gw)[tuple(near)] - 400.0) * 10.0), 0, 65535).astype(np.uint16)
+    Image.fromarray(np.dstack([v >> 8, v & 255, np.zeros_like(v)]).astype(np.uint8)).save(ASSETS / "kilchberg_ground.png", optimize=True)
+
+
 def town_lights(scene, cam, W: int, H: int) -> None:
     """docs/data/kilchberg_lights.json: lamp heads and lit windows as they stand in the night picture."""
     kind = np.asarray(scene.lamp_kind)
@@ -227,7 +244,9 @@ def finish(draft: bool = False) -> None:
     W, H = compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)[3:5]
     cols, rows = math.ceil(W / TILE), math.ceil(H / TILE)
     W2, H2 = W // 2, H // 2
-    town_lights(scene, compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)[0], W, H)
+    geo = compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)
+    town_lights(scene, geo[0], W, H)
+    ground_heights(scene, geo, W, H)
     for folder in sorted((WORK / "half").iterdir()):
         name = folder.name
         depth = name.startswith("depth_")

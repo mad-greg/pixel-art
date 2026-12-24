@@ -26,9 +26,10 @@
  * Emits spatial audio signals for `sound` worker: birds, waterfowl (with species), swifts, cattle.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { createRng } from '../../sim/rng.js?v=20.0';
 import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=20.0';
+import { cormorant, cow, drawDabbler, drawFish, drawFowl, drawParts, heron } from '../../render/animals.js?v=20.0';
+import { drawSplash } from '../../render/bathers.js?v=20.0';
 import { drawBird } from '../../render/birds.js?v=20.0';
 import { drawWaterRipples } from '../draw.js?v=20.0';
 
@@ -96,9 +97,9 @@ const CORMORANT_BUOYS = [
 
 // Wading Grey Herons (Graureiher) stalking Lake Zurich reed edges
 const HERON_SPOTS = [
-  { id: 'heron:morfanlage', u: 0.6905, v: 0.5210, ph: 0.0, loc: 'Morfanlage / Sulzergut' },
-  { id: 'heron:sulzergut', u: 0.3340, v: 0.7950, ph: 2.1, loc: 'Sulzergut Reed Shallows' },
-  { id: 'heron:horn', u: 0.8540, v: 0.3480, ph: 4.3, loc: 'Mönchhof / Horn Shore' },
+  { id: 'heron:morfanlage', u: 0.6906, v: 0.4895, ph: 0.0, loc: 'Morfanlage / Sulzergut' },
+  { id: 'heron:sulzergut', u: 0.3344, v: 0.7957, ph: 2.1, loc: 'Sulzergut Reed Shallows' },
+  { id: 'heron:horn', u: 0.8564, v: 0.3449, ph: 4.3, loc: 'Mönchhof / Horn Shore' },
 ];
 
 // Fish Jumps (Egli / Felchen) in Lake Zurich open water
@@ -109,20 +110,20 @@ const FISH_JUMP_ZONES = [
   { id: 'fish:sulzergut', u: 0.3560, v: 0.8090, period: 17.5, off: 3.1 },
 ];
 
-const COW_OFFSETS = [
-  [0.0094, -0.0233],
-  [0.0119, -0.0273],
-  [0.0154, -0.0238],
-  [0.0189, -0.0263],
-  [0.0219, -0.0218],
+const COWS = [                                                         // on the pasture of the Stockengut
+  [0.5236, 0.1764],
+  [0.5261, 0.1723],
+  [0.5296, 0.1759],
+  [0.5331, 0.1733],
+  [0.5361, 0.1778],
 ];
 
-const COW_COATS = [
-  ['#8c6d53', '#5c4636'], // classic Swiss Braunvieh warm cocoa-brown
-  ['#9b8e7e', '#695f54'], // silvery-taupe Braunvieh / Grauvieh
-  ['#785e49', '#4c3b2d'], // rich chestnut Braunvieh
-  ['#a89c8e', '#756c61'], // pale alpine Braunvieh
-  ['#6a5648', '#42362d'], // dark chocolate-brown Braunvieh
+const COW_COATS = [                                                    // Braunvieh, from silver to dark brown
+  [150, 118, 90],
+  [170, 156, 138],
+  [132, 102, 78],
+  [186, 174, 156],
+  [116, 92, 74],
 ];
 
 const RED_KITES = [
@@ -361,39 +362,6 @@ function avoidVesselsUV(u, v, vessels, isWater) {
   return isWater(cand.u, cand.v) ? cand : { u, v };
 }
 
-function drawWaterfowlWake(ctx, sx, sy, vx, vy, px, isNight, scaleMul = 1.0, snap = false) {
-  const vm = Math.hypot(vx, vy);
-  const inv = vm > 1e-4 ? (1 / vm) : 1;
-  const tx = vm > 1e-4 ? vx * inv : 1;
-  const ty = vm > 1e-4 ? vy * inv : 0;
-  const nx = -ty;
-  const ny = tx;
-  const spdAlpha = Math.max(0.45, Math.min(1.0, vm / 110));
-  const baseAlpha = (isNight ? 0.28 : 0.50) * spdAlpha;
-  const rgb = isNight ? '130, 174, 218' : '232, 248, 255';
-  const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-
-  ctx.fillStyle = `rgba(${rgb}, ${(baseAlpha * 0.85).toFixed(3)})`;
-  const tailSz = Math.max(1, Math.round(1.1 * px * scaleMul));
-  ctx.fillRect(
-    pxAt(sx, -tx * 1.9 * px * scaleMul),
-    pxAt(sy, -ty * 1.9 * px * scaleMul),
-    tailSz,
-    Math.max(1, Math.round(0.75 * px * scaleMul)),
-  );
-
-  for (let k = 1; k <= 3; k++) {
-    const fade = 1.0 - (k - 1) * 0.28;
-    ctx.fillStyle = `rgba(${rgb}, ${(baseAlpha * fade).toFixed(3)})`;
-    const back = (2.0 + k * 1.65) * px * scaleMul;
-    const spread = (0.65 + k * 1.05) * px * scaleMul;
-    const szW = Math.max(1, Math.round((1.45 - k * 0.22) * px * scaleMul));
-    const szH = Math.max(1, Math.round(0.8 * px * scaleMul));
-    ctx.fillRect(pxAt(sx, -tx * back + nx * spread), pxAt(sy, -ty * back + ny * spread), szW, szH);
-    ctx.fillRect(pxAt(sx, -tx * back - nx * spread), pxAt(sy, -ty * back - ny * spread), szW, szH);
-  }
-}
-
 export function createWildlifePlugin() {
   let counts = {
     swans: 0,
@@ -556,65 +524,23 @@ export function createWildlifePlugin() {
             const sx = ctx.toX(su);
             const sy = ctx.toY(sv);
             if (!ctx.inView(sx, sy, 28)) return;
-            const dir = vx >= 0 ? 1 : -1;
-            const px = Math.max(1.0, 1.15 * s);
-
-            const snap = !!(clock && clock.clockMode === 'deterministic');
-            drawWaterfowlWake(targetCtx, sx, sy, vx, vy, px, isNight, 1.0, snap);
+            const k = 4 * s;
             if (isDipping) {
-              drawWaterRipples(targetCtx, sx + dir * 1.8 * px, sy + 0.4 * px, px * 0.55, dipCycle / 0.14, {
+              drawWaterRipples(targetCtx, sx + Math.sign(vx) * 0.8 * k, sy + 0.1 * k, 0.7 * s, dipCycle / 0.14, {
                 count: 2, speed: 1.0, minR: 1.0, maxR: 3.8, isNight, isSunset, alpha: 0.52,
               });
             }
-
-            // Soft water reflection underneath swan
-            const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-            targetCtx.fillStyle = isNight ? 'rgba(130, 168, 212, 0.18)' : (isSunset ? 'rgba(255, 224, 192, 0.22)' : 'rgba(235, 248, 255, 0.24)');
-            targetCtx.fillRect(pxAt(sx, -1.5 * px), pxAt(sy, 0.9 * px), Math.max(2, Math.round(3.0 * px)), Math.max(1, Math.round(0.95 * px)));
-
-            // Swan body, graceful curved S-neck & orange bill with black knob
-            const swanCol = isNight ? '#b8c8dc' : (isSunset ? '#fff0de' : '#ffffff');
-            targetCtx.fillStyle = swanCol;
-            targetCtx.fillRect(pxAt(sx, -1.6 * px), pxAt(sy, -0.6 * px), Math.max(2, Math.round(3.2 * px)), Math.max(1.5, Math.round(1.55 * px)));
-            // Raised wing-feather arch on back
-            targetCtx.fillStyle = isNight ? '#d0dceb' : '#f8fafc';
-            targetCtx.fillRect(pxAt(sx, -1.1 * px), pxAt(sy, -1.15 * px), Math.max(2, Math.round(2.1 * px)), Math.max(1, Math.round(0.75 * px)));
-            if (isDipping) {
-              targetCtx.fillStyle = swanCol;
-              targetCtx.fillRect(pxAt(sx, dir * 1.3 * px), pxAt(sy, -0.5 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(1.3 * px)));
-            } else {
-              // Stepped S-curve neck (lower base -> curved mid-neck -> arched crown)
-              targetCtx.fillStyle = swanCol;
-              targetCtx.fillRect(pxAt(sx, dir * 1.15 * px), pxAt(sy, -1.35 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(1.0 * px)));
-              targetCtx.fillRect(pxAt(sx, dir * 0.85 * px), pxAt(sy, -2.15 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.95 * px)));
-              targetCtx.fillRect(pxAt(sx, dir * 1.35 * px), pxAt(sy, -2.55 * px), Math.max(1, Math.round(1.05 * px)), Math.max(1, Math.round(0.85 * px)));
-              // Black lore knob + vivid orange bill
-              targetCtx.fillStyle = '#1e293b';
-              targetCtx.fillRect(pxAt(sx, dir * 2.05 * px), pxAt(sy, -2.35 * px), Math.max(1, Math.round(0.55 * px)), Math.max(1, Math.round(0.55 * px)));
-              targetCtx.fillStyle = '#f97316';
-              targetCtx.fillRect(pxAt(sx, dir * 2.35 * px), pxAt(sy, -2.2 * px), Math.max(1, Math.round(0.85 * px)), Math.max(1, Math.round(0.65 * px)));
+            for (let c = activeCygnets; c >= 1; c--) {
+              const cAng = ang - c * 0.175;
+              const cu = sw.cu + Math.cos(cAng) * sw.ru;
+              const cv = sw.cv + Math.sin(cAng) * sw.rv;
+              if (!isWater(cu, cv)) continue;
+              const cx = ctx.toX(cu);
+              const cy = ctx.toY(cv);
+              if (!ctx.inView(cx, cy, 18)) continue;
+              drawFowl(targetCtx, 'cygnet', cx, cy, -Math.sin(cAng) * sw.ru * worldW, Math.cos(cAng) * sw.rv * worldH, k * (season === 'summer' ? 1.15 : 0.95), mode);
             }
-
-            if (activeCygnets > 0) {
-              const cygScale = season === 'summer' ? 1.05 : 0.92;
-              for (let c = 1; c <= activeCygnets; c++) {
-                const cAng = ang - c * 0.175;
-                const cu = sw.cu + Math.cos(cAng) * sw.ru;
-                const cv = sw.cv + Math.sin(cAng) * sw.rv;
-                if (!isWater(cu, cv)) continue;
-                const cx = ctx.toX(cu);
-                const cy = ctx.toY(cv);
-                if (!ctx.inView(cx, cy, 18)) continue;
-                // Tiny cygnet wake glint
-                targetCtx.fillStyle = 'rgba(232, 248, 255, 0.36)';
-                targetCtx.fillRect(pxAt(cx, -dir * 1.0 * px), pxAt(cy, 0.35 * px), Math.max(1, Math.round(0.9 * px)), 1);
-                // Fuzzy grey cygnet body & head
-                targetCtx.fillStyle = isSunset ? '#dfd4c4' : '#d6d3cd';
-                targetCtx.fillRect(pxAt(cx, -0.85 * px * cygScale), pxAt(cy, -0.45 * px * cygScale), Math.max(1, Math.round(1.7 * px * cygScale)), Math.max(1, Math.round(1.05 * px * cygScale)));
-                targetCtx.fillStyle = '#9ca3af';
-                targetCtx.fillRect(pxAt(cx, dir * 0.5 * px * cygScale), pxAt(cy, -1.05 * px * cygScale), Math.max(1, Math.round(0.7 * px)), Math.max(1, Math.round(0.75 * px)));
-              }
-            }
+            drawFowl(targetCtx, 'swan', sx, sy, vx, vy, k, mode, { dip: isDipping });
           },
         });
       }
@@ -677,55 +603,25 @@ export function createWildlifePlugin() {
                 const dx = ctx.toX(du);
                 const dy = ctx.toY(dv);
                 if (!ctx.inView(dx, dy, 22)) return;
-                const dir = vx >= 0 ? 1 : -1;
-                const px = Math.max(0.9, 1.0 * s);
-                const snap = !!(clock && clock.clockMode === 'deterministic');
-                const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-
+                const k = 4 * s;
+                const kind = mate === 0 ? 'drake' : 'hen';
                 if (isTipUp) {
-                  drawWaterRipples(targetCtx, dx, dy, px * 0.5, diveCycle / 0.15, {
+                  drawWaterRipples(targetCtx, dx, dy, 0.6 * s, diveCycle / 0.15, {
                     count: 2, speed: 1.0, minR: 0.9, maxR: 3.4, isNight: false, isSunset, alpha: 0.56,
                   });
-                  targetCtx.fillStyle = mate === 0 ? '#e7e5e4' : '#8c6a4a';
-                  targetCtx.fillRect(pxAt(dx, -0.8 * px), pxAt(dy, -1.3 * px), Math.max(1, Math.round(1.6 * px)), Math.max(1, Math.round(1.4 * px)));
+                  drawDabbler(targetCtx, kind, dx, dy, k, mode);
                   return;
                 }
-
-                drawWaterfowlWake(targetCtx, dx, dy, vx, vy, px, false, 0.78, snap);
-                if (mate === 0) {
-                  targetCtx.fillStyle = shadeHex('#78716c', 1.0, mode);
-                  targetCtx.fillRect(pxAt(dx, -1.2 * px), pxAt(dy, -0.5 * px), Math.max(2, Math.round(2.5 * px)), Math.max(1.2, Math.round(1.3 * px)));
-                  targetCtx.fillStyle = '#f8fafc';
-                  targetCtx.fillRect(pxAt(dx, dir * 0.8 * px), pxAt(dy, -1.0 * px), Math.max(1, Math.round(0.9 * px)), Math.max(1, Math.round(0.6 * px)));
-                  targetCtx.fillStyle = '#15803d';
-                  targetCtx.fillRect(pxAt(dx, dir * 0.9 * px), pxAt(dy, -1.8 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(1.0 * px)));
-                } else {
-                  targetCtx.fillStyle = shadeHex('#8c6a4a', 1.0, mode);
-                  targetCtx.fillRect(pxAt(dx, -1.1 * px), pxAt(dy, -0.5 * px), Math.max(2, Math.round(2.3 * px)), Math.max(1.2, Math.round(1.2 * px)));
-                  targetCtx.fillStyle = shadeHex('#6f5238', 1.0, mode);
-                  targetCtx.fillRect(pxAt(dx, dir * 0.8 * px), pxAt(dy, -1.5 * px), Math.max(1, Math.round(0.9 * px)), Math.max(1, Math.round(0.9 * px)));
-                }
-
-                // Trailing spring ducklings in single-file behind hen
-                if (hasBrood) {
-                  for (let k = 1; k <= dp.ducklings; k++) {
-                    const kAng = ang - k * 0.145;
-                    const ku = dp.cu + Math.cos(kAng) * dp.ru;
-                    const kv = dp.cv + Math.sin(kAng) * dp.rv;
-                    if (!isWater(ku, kv)) continue;
-                    const kx = ctx.toX(ku);
-                    const ky = ctx.toY(kv);
-                    if (!ctx.inView(kx, ky, 14)) continue;
-                    const bob = Math.sin(tSec * 5.0 + k * 1.4) * 0.35 * px;
-                    // Tiny pale wake pixel
-                    targetCtx.fillStyle = 'rgba(232, 248, 255, 0.42)';
-                    targetCtx.fillRect(pxAt(kx, -dir * 1.0 * px), pxAt(ky, 0.3 * px), Math.max(1, Math.round(0.9 * px)), 1);
-                    // Golden downy body + dark olive crown
-                    targetCtx.fillStyle = isSunset ? '#f5c249' : '#facc15';
-                    targetCtx.fillRect(pxAt(kx, -0.6 * px), pxAt(ky, -0.5 * px + bob), Math.max(1, Math.round(1.25 * px)), Math.max(1, Math.round(0.9 * px)));
-                    targetCtx.fillStyle = '#713f12';
-                    targetCtx.fillRect(pxAt(kx, dir * 0.2 * px), pxAt(ky, -0.9 * px + bob), Math.max(1, Math.round(0.65 * px)), Math.max(1, Math.round(0.55 * px)));
-                  }
+                drawFowl(targetCtx, kind, dx, dy, vx, vy, k, mode, { nod: 0.012 * Math.sin(tSec * 4 + di) });
+                if (!hasBrood) return;
+                for (let n = 1; n <= dp.ducklings; n++) {                  // the ducklings, one behind the other
+                  const kAng = ang - n * 0.145;
+                  const ku = dp.cu + Math.cos(kAng) * dp.ru;
+                  const kv = dp.cv + Math.sin(kAng) * dp.rv;
+                  if (!isWater(ku, kv)) continue;
+                  const kx = ctx.toX(ku);
+                  const ky = ctx.toY(kv);
+                  if (ctx.inView(kx, ky, 14)) drawFowl(targetCtx, 'duckling', kx, ky, -Math.sin(kAng) * dp.ru * worldW, Math.cos(kAng) * dp.rv * worldH, k, mode);
                 }
               },
             });
@@ -791,55 +687,22 @@ export function createWildlifePlugin() {
               const gx = ctx.toX(gu);
               const gy = ctx.toY(gv);
               if (!ctx.inView(gx, gy, 24)) return;
-              const dir = vx >= 0 ? 1 : -1;
-              const px = Math.max(0.95, 1.08 * s);
-              const snap = !!(clock && clock.clockMode === 'deterministic');
-              const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-
-              if (isSubmerged) {
-                // Faint underwater shadow bubble trail
+              const k = 4 * s;
+              if (isSubmerged) {                                         // only the ring where it went down
                 const subP = (diveFrac - 0.68) / 0.26;
-                targetCtx.fillStyle = 'rgba(200, 238, 255, 0.26)';
-                targetCtx.fillRect(pxAt(gx, -dir * 1.5 * px), pxAt(gy, 0), Math.max(1, Math.round(1.1 * px)), 1);
                 if (subP < 0.2) {
-                  drawWaterRipples(targetCtx, gx - dir * 2.5 * px, gy, px * 0.55, subP / 0.2, {
+                  drawWaterRipples(targetCtx, gx, gy, 0.6 * s, subP / 0.2, {
                     count: 2, speed: 1.0, minR: 1.2, maxR: 4.5, isNight: false, isSunset, alpha: 0.45,
                   });
                 }
                 return;
               }
-
               if (isDiving || isSurfacing) {
                 const splashP = isDiving ? (diveFrac - 0.62) / 0.06 : (diveFrac - 0.94) / 0.06;
-                drawWaterRipples(targetCtx, gx, gy, px * 0.6, splashP, {
-                  count: 3, speed: 1.0, minR: 0.9, maxR: 4.6, isNight: false, isSunset, alpha: 0.68,
-                });
-                // White splash droplets
-                targetCtx.fillStyle = '#e0f2fe';
-                targetCtx.fillRect(pxAt(gx, -1.2 * px), pxAt(gy, -1.8 * px * (1 - splashP)), Math.max(1, Math.round(0.9 * px)), Math.max(1, Math.round(0.9 * px)));
-                targetCtx.fillRect(pxAt(gx, 0.8 * px), pxAt(gy, -1.4 * px * (1 - splashP)), Math.max(1, Math.round(0.8 * px)), Math.max(1, Math.round(0.8 * px)));
+                drawSplash(targetCtx, gx, gy, k * 0.42, splashP, { mode });
                 if (isDiving) return;
               }
-
-              drawWaterfowlWake(targetCtx, gx, gy, vx, vy, px, false, 0.85, snap);
-              // Low sleek grey-brown back & silvery flanks
-              targetCtx.fillStyle = shadeHex('#57534e', 1.0, mode);
-              targetCtx.fillRect(pxAt(gx, -1.5 * px), pxAt(gy, -0.55 * px), Math.max(2, Math.round(3.0 * px)), Math.max(1, Math.round(1.1 * px)));
-              targetCtx.fillStyle = '#f1f5f9';
-              targetCtx.fillRect(pxAt(gx, -0.8 * px), pxAt(gy, 0.1 * px), Math.max(1, Math.round(2.0 * px)), Math.max(1, Math.round(0.55 * px)));
-              // Long slender white neck
-              targetCtx.fillStyle = '#f8fafc';
-              targetCtx.fillRect(pxAt(gx, dir * 1.0 * px), pxAt(gy, -2.3 * px), Math.max(1, Math.round(0.75 * px)), Math.max(2, Math.round(2.0 * px)));
-              // Breeding rufous cheek ruff + dark ear tufts
-              if (isBreedingPlumage) {
-                targetCtx.fillStyle = '#b45309';
-                targetCtx.fillRect(pxAt(gx, dir * 0.8 * px), pxAt(gy, -2.4 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(0.8 * px)));
-              }
-              targetCtx.fillStyle = '#1c1917';
-              targetCtx.fillRect(pxAt(gx, dir * 0.9 * px), pxAt(gy, -2.9 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.65 * px)));
-              // Dagger bill
-              targetCtx.fillStyle = '#fca5a5';
-              targetCtx.fillRect(pxAt(gx, dir * 1.8 * px), pxAt(gy, -2.3 * px), Math.max(1, Math.round(1.1 * px)), Math.max(1, Math.round(0.45 * px)));
+              drawFowl(targetCtx, 'grebe', gx, gy, vx, vy, k, mode, { ruff: isBreedingPlumage });
             },
           });
         }
@@ -897,23 +760,7 @@ export function createWildlifePlugin() {
                 const tx = ctx.toX(tu);
                 const ty = ctx.toY(tv);
                 if (!ctx.inView(tx, ty, 18)) return;
-                const dir = vx >= 0 ? 1 : -1;
-                const px = Math.max(0.9, 1.0 * s);
-
-                drawWaterfowlWake(targetCtx, tx, ty, vx, vy, px, false, 0.66);
-                // Glossy black back & head (drake) or rich dark-chocolate (hen)
-                targetCtx.fillStyle = isDrake ? '#111827' : '#3f2e24';
-                targetCtx.fillRect(Math.round(tx - 1.2 * px), Math.round(ty - 0.6 * px), Math.max(2, Math.round(2.4 * px)), Math.max(1, Math.round(1.25 * px)));
-                // Unmistakable bright white flank patch on drake (pale buff on hen)
-                targetCtx.fillStyle = isDrake ? '#f8fafc' : '#cbd5e1';
-                targetCtx.fillRect(Math.round(tx - 0.65 * px), Math.round(ty - 0.1 * px), Math.max(1, Math.round(1.5 * px)), Math.max(1, Math.round(0.7 * px)));
-                // Rounded head + trailing tuft + golden eye glint
-                targetCtx.fillStyle = isDrake ? '#0f172a' : '#3f2e24';
-                targetCtx.fillRect(Math.round(tx + dir * 0.75 * px), Math.round(ty - 1.45 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.95 * px)));
-                if (isDrake && s >= 0.75) {
-                  targetCtx.fillStyle = '#facc15';
-                  targetCtx.fillRect(Math.round(tx + dir * 1.15 * px), Math.round(ty - 1.2 * px), 1, 1);
-                }
+                drawFowl(targetCtx, isDrake ? 'tuftedDrake' : 'tuftedHen', tx, ty, vx, vy, 4 * s, mode);
               },
             });
           }
@@ -968,22 +815,7 @@ export function createWildlifePlugin() {
               const cx = ctx.toX(cu);
               const cy = ctx.toY(cv);
               if (!ctx.inView(cx, cy, 18)) return;
-              const dir = vx >= 0 ? 1 : -1;
-              const px = Math.max(0.9, 1.0 * s);
-              const headBob = Math.sin(tSec * 6.5 + ci * 1.7) * 0.45 * px;
-              const snap = !!(clock && clock.clockMode === 'deterministic');
-              const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-
-              drawWaterfowlWake(targetCtx, cx, cy, vx, vy, px, false, 0.72, snap);
-              // Plump charcoal-black body
-              targetCtx.fillStyle = '#1e293b';
-              targetCtx.fillRect(pxAt(cx, -1.15 * px), pxAt(cy, -0.65 * px), Math.max(2, Math.round(2.3 * px)), Math.max(1, Math.round(1.3 * px)));
-              // Head bobbing forward
-              targetCtx.fillStyle = '#0f172a';
-              targetCtx.fillRect(pxAt(cx, dir * 0.75 * px + headBob * dir), pxAt(cy, -1.35 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.95 * px)));
-              // Unmistakable bright white frontal shield & bill
-              targetCtx.fillStyle = '#ffffff';
-              targetCtx.fillRect(pxAt(cx, dir * 1.45 * px + headBob * dir), pxAt(cy, -1.25 * px), Math.max(1, Math.round(0.8 * px)), Math.max(1, Math.round(0.75 * px)));
+              drawFowl(targetCtx, 'coot', cx, cy, vx, vy, 4 * s, mode, { nod: 0.035 * Math.sin(tSec * 6.5 + ci * 1.7) });
             },
           });
         }
@@ -1025,48 +857,18 @@ export function createWildlifePlugin() {
             const bx = ctx.toX(cb.u);
             const by = ctx.toY(cb.v);
             if (!ctx.inView(bx, by, 22)) return;
-            const px = Math.max(0.9, 1.05 * s);
-            const bob = cb.kind === 'buoy' ? Math.sin(tSec * 1.8 + cb.ph) * 0.45 * px : 0;
-
-            // Gentle ripple around buoy/piling
-            drawWaterRipples(targetCtx, bx, by + 0.5 * px, px * 0.45, tSec * 0.45 + cb.ph, {
+            const k = Math.max(4 * s, 3.4);
+            const bob = cb.kind === 'buoy' ? Math.sin(tSec * 1.8 + cb.ph) * 0.06 : 0;
+            drawWaterRipples(targetCtx, bx, by, 0.5 * s, tSec * 0.45 + cb.ph, {
               count: 1, speed: 0.4, minR: 1.0, maxR: 3.0, isNight, isSunset, alpha: 0.34,
             });
-
-            if (cb.kind === 'buoy') {
-              // Swiss Lake Zurich yellow navigation buoy
-              targetCtx.fillStyle = shadeHex('#eab308', 1.0, mode);
-              targetCtx.fillRect(Math.round(bx - 1.1 * px), Math.round(by - 1.4 * px + bob), Math.max(2, Math.round(2.2 * px)), Math.max(2, Math.round(2.1 * px)));
-              targetCtx.fillStyle = '#1e293b';
-              targetCtx.fillRect(Math.round(bx - 1.1 * px), Math.round(by + 0.2 * px + bob), Math.max(2, Math.round(2.2 * px)), Math.max(1, Math.round(0.6 * px)));
-            } else {
-              // Weathered wooden lake piling
-              targetCtx.fillStyle = shadeHex('#6b4f3a', 1.0, mode);
-              targetCtx.fillRect(Math.round(bx - 0.75 * px), Math.round(by - 2.6 * px), Math.max(1, Math.round(1.5 * px)), Math.max(2, Math.round(3.3 * px)));
-              targetCtx.fillStyle = shadeHex('#8c6d54', 1.0, mode);
-              targetCtx.fillRect(Math.round(bx - 0.75 * px), Math.round(by - 2.8 * px), Math.max(1, Math.round(1.5 * px)), Math.max(1, Math.round(0.6 * px)));
-            }
-
-            if (perched) {
-              const topY = by + (cb.kind === 'buoy' ? -1.5 * px + bob : -2.8 * px);
-              // Upright dark bronze-black cormorant body
-              targetCtx.fillStyle = '#18181b';
-              targetCtx.fillRect(Math.round(bx - 0.85 * px), Math.round(topY - 2.5 * px), Math.max(1, Math.round(1.7 * px)), Math.max(2, Math.round(2.6 * px)));
-              // Hooked neck & pale chin
-              targetCtx.fillRect(Math.round(bx - 0.4 * px), Math.round(topY - 3.7 * px), Math.max(1, Math.round(0.85 * px)), Math.max(1, Math.round(1.3 * px)));
-              targetCtx.fillStyle = '#e7e5e4';
-              targetCtx.fillRect(Math.round(bx + 0.15 * px), Math.round(topY - 3.5 * px), Math.max(1, Math.round(0.55 * px)), Math.max(1, Math.round(0.5 * px)));
-              targetCtx.fillStyle = '#d97706';
-              targetCtx.fillRect(Math.round(bx + 0.55 * px), Math.round(topY - 3.5 * px), Math.max(1, Math.round(0.95 * px)), Math.max(1, Math.round(0.45 * px)));
-
-              // Iconic wide-open wing-drying posture
-              if (wingSpread) {
-                const flutter = Math.sin(tSec * 2.4 + cb.ph) * 0.25 * px;
-                targetCtx.fillStyle = '#27272a';
-                targetCtx.fillRect(Math.round(bx - 3.4 * px), Math.round(topY - 2.3 * px + flutter), Math.max(2, Math.round(2.6 * px)), Math.max(1, Math.round(1.5 * px)));
-                targetCtx.fillRect(Math.round(bx + 0.8 * px), Math.round(topY - 2.3 * px - flutter), Math.max(2, Math.round(2.6 * px)), Math.max(1, Math.round(1.5 * px)));
-              }
-            }
+            const post = cb.kind === 'buoy'
+              ? [[[232, 184, 34], [[0, 0, 0.1 + bob, 0.36], [0, 0, 0.42 + bob, 0.27]]], [[44, 48, 58], [[0, 0, 0.72 + bob, 0.07]], 0.1]]
+              : [[[118, 92, 70], [[0, 0, 0.0, 0.17], [0, 0, 0.95, 0.16]]], [[164, 138, 110], [[0, 0, 1.03, 0.13]], 0.1]];
+            drawParts(targetCtx, post, bx, by, 1, 0, k, mode);
+            if (!perched) return;
+            const top = cb.kind === 'buoy' ? 0.78 + bob : 1.1;
+            drawParts(targetCtx, cormorant(wingSpread, Math.sin(tSec * 2.4 + cb.ph) * 0.03), bx, by - top * 0.866 * k, Math.sin(cb.ph * 5), 0.75, k, mode);
           },
         });
       }
@@ -1075,8 +877,8 @@ export function createWildlifePlugin() {
       if (!isNight) {
         for (let hi = 0; hi < HERON_SPOTS.length; hi++) {
           const hs = HERON_SPOTS[hi];
-          const stalkU = hs.u + Math.sin(tSec * 0.09 + hs.ph) * 0.0012;
-          const stalkV = hs.v + Math.cos(tSec * 0.07 + hs.ph) * 0.0008;
+          const stalkU = hs.u + Math.sin(tSec * 0.09 + hs.ph) * 0.0002;
+          const stalkV = hs.v + Math.cos(tSec * 0.07 + hs.ph) * 0.0003;
           if (!isWater(stalkU, stalkV)) continue;
           counts.herons++;
           const wx = stalkU * worldW;
@@ -1107,30 +909,14 @@ export function createWildlifePlugin() {
               const hx = ctx.toX(stalkU);
               const hy = ctx.toY(stalkV);
               if (!ctx.inView(hx, hy, 22)) return;
-              const px = Math.max(0.9, 1.05 * s);
-              const snap = !!(clock && clock.clockMode === 'deterministic');
-              const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-
-              drawWaterRipples(targetCtx, hx, hy + 0.5 * px, px * 0.5, tSec + hs.ph, {
+              drawWaterRipples(targetCtx, hx, hy, 0.5 * s, tSec + hs.ph, {
                 count: 1, speed: 0.35, minR: 1.0, maxR: 3.0, isNight: false, isSunset, alpha: 0.40,
               });
-              // Soft heron water reflection
-              targetCtx.fillStyle = isSunset ? 'rgba(204, 186, 178, 0.20)' : 'rgba(148, 163, 184, 0.22)';
-              targetCtx.fillRect(pxAt(hx, -0.9 * px), pxAt(hy, 0.6 * px), Math.max(2, Math.round(2.0 * px)), Math.max(1, Math.round(1.4 * px)));
-
-              targetCtx.fillStyle = '#475569';
-              targetCtx.fillRect(pxAt(hx, -0.4 * px), pxAt(hy, -2.0 * px), Math.max(1, Math.round(0.5 * px)), Math.max(2, Math.round(2.3 * px)));
-              targetCtx.fillRect(pxAt(hx, 0.4 * px), pxAt(hy, -2.0 * px), Math.max(1, Math.round(0.5 * px)), Math.max(2, Math.round(2.3 * px)));
-              targetCtx.fillStyle = shadeHex('#94a3b8', 1.0, mode);
-              targetCtx.fillRect(pxAt(hx, -1.4 * px), pxAt(hy, -3.6 * px), Math.max(2, Math.round(2.8 * px)), Math.max(1.5, Math.round(1.8 * px)));
-              const neckFwd = striking ? 1.5 * px : 0.6 * px;
-              const neckTop = striking ? -3.4 * px : -5.4 * px;
-              targetCtx.fillStyle = shadeHex('#e2e8f0', 1.0, mode);
-              targetCtx.fillRect(pxAt(hx, neckFwd), pxAt(hy, neckTop), Math.max(1, Math.round(0.9 * px)), Math.max(2, Math.round(2.4 * px)));
-              targetCtx.fillStyle = '#1e293b';
-              targetCtx.fillRect(pxAt(hx, neckFwd - 0.4 * px), pxAt(hy, neckTop - 0.4 * px), Math.max(1, Math.round(1.0 * px)), Math.max(1, Math.round(0.6 * px)));
-              targetCtx.fillStyle = '#eab308';
-              targetCtx.fillRect(pxAt(hx, neckFwd + 0.8 * px), pxAt(hy, neckTop + 0.2 * px), Math.max(1, Math.round(1.4 * px)), Math.max(1, Math.round(0.5 * px)));
+              targetCtx.fillStyle = 'rgba(16, 34, 48, 0.24)';
+              targetCtx.beginPath();
+              targetCtx.ellipse(hx, hy + 0.15 * s, 1.5 * s, 0.6 * s, 0, 0, 6.2832);
+              targetCtx.fill();
+              drawParts(targetCtx, heron(striking), hx, hy, Math.cos(hs.ph * 3) >= 0 ? 1 : -1, 0.3, Math.max(4 * s, 3.4), mode);
             },
           });
         }
@@ -1156,26 +942,15 @@ export function createWildlifePlugin() {
               const fx = ctx.toX(fu);
               const fy = ctx.toY(fv);
               if (!ctx.inView(fx, fy, 20)) return;
-              const px = Math.max(0.9, 1.0 * s);
-
               if (cyc < 0.85) {
                 const p = cyc / 0.85;
-                const arcX = fx + (p - 0.5) * 4.4 * px;
-                const arcY = fy - Math.sin(p * Math.PI) * 3.8 * px;
-                // Entry splash ripple
-                drawWaterRipples(targetCtx, fx - 2.0 * px, fy, px * 0.5, p, {
+                drawWaterRipples(targetCtx, fx - 2.0 * s, fy, 0.5 * s, p, {
                   count: 2, speed: 1.0, minR: 0.7, maxR: 3.2, isNight: false, isSunset, alpha: 0.52,
                 });
-                // Silver glinting perch/whitefish body
-                targetCtx.fillStyle = isSunset ? '#fde68a' : '#e2e8f0';
-                targetCtx.fillRect(Math.round(arcX - 1.1 * px), Math.round(arcY - 0.4 * px), Math.max(2, Math.round(2.2 * px)), Math.max(1, Math.round(0.9 * px)));
-                targetCtx.fillStyle = '#94a3b8';
-                targetCtx.fillRect(Math.round(arcX - 1.7 * px), Math.round(arcY - 0.5 * px), Math.max(1, Math.round(0.8 * px)), Math.max(1, Math.round(1.0 * px)));
+                drawFish(targetCtx, fx + (p - 0.5) * 4.4 * s, fy - Math.sin(p * Math.PI) * 3.8 * s, 4 * s, Math.atan2(-Math.cos(p * Math.PI) * 11.9, 4.4), mode);
               } else {
                 const sp = (cyc - 0.85) / 1.75;
-                drawWaterRipples(targetCtx, fx + 2.2 * px, fy, px * 0.6, sp, {
-                  count: 3, speed: 1.0, minR: 0.9, maxR: 5.2, isNight: false, isSunset, alpha: 0.62 * (1 - sp * 0.5),
-                });
+                drawSplash(targetCtx, fx + 2.2 * s, fy, 4 * s * 0.45, Math.min(0.99, sp * 1.4), { mode });
               }
             },
           });
@@ -1192,11 +967,8 @@ export function createWildlifePlugin() {
         && (autoMonth === null || (autoMonth >= 5 && autoMonth <= 10));
       const hasOccFn = !!(depthMgr && typeof depthMgr.isOccUV === 'function');
       if (!isNight && inPastureSeason) {
-        const sfVig = vig.stockengut_farm || {};
-        const sfBarn = sfVig.barn || [0.51413, 0.20132];
-        for (let ci = 0; ci < COW_OFFSETS.length; ci++) {
-          const cu = sfBarn[0] + COW_OFFSETS[ci][0];
-          const cv = sfBarn[1] + COW_OFFSETS[ci][1];
+        for (let ci = 0; ci < COWS.length; ci++) {
+          const [cu, cv] = COWS[ci];
           if (hasOccFn && depthMgr.isOccUV(cu, cv)) continue;
           const wx = cu * worldW;
           const wy = cv * worldH;
@@ -1220,7 +992,7 @@ export function createWildlifePlugin() {
 
           if (s >= 0.40) {
             const d16 = (depthMgr && depthMgr.evalWalkerD16)
-              ? depthMgr.evalWalkerD16(wx, wy, 488.0, worldW, worldH, false)
+              ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false)
               : 0;
             drawables.push({
               layer: 'ground_y',
@@ -1235,29 +1007,11 @@ export function createWildlifePlugin() {
                 const cx = ctx.toX(cu);
                 const cy = ctx.toY(cv);
                 if (!ctx.inView(cx, cy, 18)) return;
-                const bob = Math.sin(tSec * 0.7 + ci * 1.9) * 0.55 * s;
-                const tailFlick = Math.sin(tSec * 3.1 + ci * 2.4) > 0.72 ? Math.sin(tSec * 14.0 + ci) * 0.9 * s : 0;
-                const bw = Math.max(3, Math.round(3.8 * s));
-                const bh = Math.max(2, Math.round(2.0 * s));
-
-                // 2-tier grounded contact shadow (soft outer penumbra + crisp inner hoof core)
-                targetCtx.fillStyle = 'rgba(18, 24, 32, 0.16)';
-                targetCtx.fillRect(Math.round(cx - bw * 0.56), Math.round(cy + bh * 0.36), Math.max(3, Math.round(bw * 1.18)), Math.max(1, Math.round(1.05 * s)));
-                targetCtx.fillStyle = 'rgba(12, 18, 24, 0.30)';
-                targetCtx.fillRect(Math.round(cx - bw * 0.42), Math.round(cy + bh * 0.46), Math.max(2, Math.round(bw * 0.88)), Math.max(1, Math.round(0.65 * s)));
-
-                targetCtx.fillStyle = shadeHex(COW_COATS[ci][1], 1.0, mode);
-                targetCtx.fillRect(Math.round(cx - bw * 0.4), Math.round(cy + bh * 0.25), Math.max(1, Math.round(bw * 0.8)), Math.max(1, Math.round(bh * 0.55)));
-                targetCtx.fillRect(Math.round(cx - bw * 0.62), Math.round(cy - bh * 0.15 + tailFlick), Math.max(1, Math.round(0.7 * s)), Math.max(1, Math.round(1.2 * s)));
-                targetCtx.fillStyle = shadeHex(COW_COATS[ci][0], 1.0, mode);
-                targetCtx.fillRect(Math.round(cx - bw * 0.5), Math.round(cy - bh * 0.5), bw, bh);
-                // Braunvieh head + pale mealy muzzle + short curved horns
-                targetCtx.fillStyle = '#3c342e';
-                targetCtx.fillRect(Math.round(cx + bw * 0.45), Math.round(cy - bh * 0.22 + bob), Math.max(1.5, Math.round(1.25 * s)), Math.max(1.5, Math.round(1.25 * s)));
-                targetCtx.fillStyle = '#dfd4c4';
-                targetCtx.fillRect(Math.round(cx + bw * 0.62), Math.round(cy + bh * 0.12 + bob), Math.max(1, Math.round(0.75 * s)), Math.max(1, Math.round(0.55 * s)));
-                targetCtx.fillStyle = '#e8e2d4';
-                targetCtx.fillRect(Math.round(cx + bw * 0.5), Math.round(cy - bh * 0.62 + bob), Math.max(1.5, Math.round(1.15 * s)), Math.max(1, Math.round(0.6 * s)));
+                const calm = Math.sin(tSec * 0.16 + ci * 2.3);                 // heads down most of the time
+                const graze = Math.min(1, Math.max(0, (calm + 0.55) * 4)) * (0.94 + 0.06 * Math.sin(tSec * 2.4 + ci));
+                const tail = Math.sin(tSec * 3.1 + ci * 2.4) > 0.72 ? Math.sin(tSec * 14.0 + ci) * 0.22 : 0;
+                const way = ci * 2.4 + 0.12 * Math.sin(tSec * 0.05 + ci);
+                drawParts(targetCtx, cow({ coat: COW_COATS[ci], graze, tail }), cx, cy, Math.cos(way), Math.sin(way) * 0.5, Math.max(4 * s, 1.8), mode, [0.95, 0.75]);
               },
             });
           }
@@ -1901,7 +1655,6 @@ export function createWildlifePlugin() {
             const p = Math.max(0.85, s * 0.9);
             const haloSz = Math.max(2, Math.round(3.0 * p));
             const coreSz = Math.max(1, Math.round(1.2 * p));
-            const haloOff = Math.round(haloSz * 0.5);
 
             targetCtx.save();
             for (let i = 0; i < activeFireflies; i++) {
@@ -1920,10 +1673,12 @@ export function createWildlifePlugin() {
 
               const col = SUMMER_FIREFLY_COLORS[ffColorIdx[i]];
               targetCtx.fillStyle = col;
-              targetCtx.globalAlpha = glow * 0.28;
-              targetCtx.fillRect(Math.round(sx) - haloOff, Math.round(sy) - haloOff, haloSz, haloSz);
-              targetCtx.globalAlpha = Math.min(0.95, glow * 0.94);
-              targetCtx.fillRect(Math.round(sx), Math.round(sy), coreSz, coreSz);
+              for (const [r, a] of [[haloSz * 0.75, 0.13], [haloSz * 0.42, 0.24], [coreSz * 0.5, 0.94]]) {
+                targetCtx.globalAlpha = glow * a;
+                targetCtx.beginPath();
+                targetCtx.arc(sx, sy, r, 0, 6.2832);
+                targetCtx.fill();
+              }
             }
             targetCtx.restore();
           },

@@ -3208,7 +3208,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
   const stage1OverviewP = loadModeOverview(currentMode);
   const stage1ManifestP = loadTileManifest(currentMode);
   const stage1MetaP = fetch(`data/kilchberg_interactive.json?v=${ASSET_VER}`).then((r) => r.json()).catch(() => null);
-  const stage2DepthP = Promise.all([depthMgr.loadDepthMap(ASSET_VER, look.leaf < 0.5), depthMgr.loadSurface(ASSET_VER), surroundingsRenderer.load(ASSET_VER, { still: fixedAnimTime !== null })]);
+  const stage2DepthP = Promise.all([depthMgr.loadDepthMap(ASSET_VER, look.leaf < 0.5), depthMgr.loadSurface(ASSET_VER), depthMgr.loadGround(ASSET_VER), surroundingsRenderer.load(ASSET_VER, { still: fixedAnimTime !== null })]);
   const stage2AnimP = fetch(`data/kilchberg_animations.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage2PlacesP = fetch(`data/kilchberg_places.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage3CitizensP = fetch(`data/kilchberg_citizens.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);

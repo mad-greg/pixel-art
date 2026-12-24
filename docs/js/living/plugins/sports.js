@@ -16,7 +16,7 @@
 
 import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { createSportsSim } from '../../sim/sports_sim.js?v=20.0';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=20.0';
+import { blitGlow, drawBall, drawMiniPersonV2, drawSpot } from '../draw.js?v=20.0';
 
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const SPEC_COATS = ['#334155', '#0d9488', '#d97706', '#64748b', '#7c3aed', '#2563eb'];
@@ -233,8 +233,8 @@ export function createSportsPlugin() {
             const posB = tcCourtUV(c, plB.x / courtSim.halfLenM, plB.y / courtSim.halfWidthM);
 
             const shortCol = ci === 0 ? '#1e3a5f' : (ci === 1 ? '#991b1b' : '#166534');
-            const d16B = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(posB.u * worldW, posB.v * worldH, 476.0, worldW, worldH, false) : 0;
-            const d16A = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(posA.u * worldW, posA.v * worldH, 476.0, worldW, worldH, false) : 0;
+            const d16B = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(posB.u * worldW, posB.v * worldH, null, worldW, worldH, false) : 0;
+            const d16A = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(posA.u * worldW, posA.v * worldH, null, worldW, worldH, false) : 0;
 
             pushPerson(posB.u, posB.v, d16B, 0.90, whiteKit, shortCol, HAIRS[ci % HAIRS.length], plB.stridePhase, { isWaving: plB.swingTimer > 0 });
             pushPerson(posA.u, posA.v, d16A, 0.90, whiteKit, '#1e3a5f', HAIRS[(ci + 2) % HAIRS.length], plA.stridePhase, { isWaving: plA.swingTimer > 0 });
@@ -243,13 +243,13 @@ export function createSportsPlugin() {
             if (ci === 0 && s >= 0.45) {
               const midU = (c.sw[0] + c.ne[0]) * 0.5 + c.lat[0] * 1.38;
               const midV = (c.sw[1] + c.ne[1]) * 0.5 + c.lat[1] * 1.38;
-              const d16U = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(midU * worldW, midV * worldH, 476.5, worldW, worldH, false) : 0;
+              const d16U = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(midU * worldW, midV * worldH, null, worldW, worldH, false) : 0;
               pushPerson(midU, midV, d16U, 0.84, shadeHex('#1e293b', 1.0, mode), '#334155', HAIRS[3], 0, { hatCol: '#f8fafc' });
 
               for (let sp = 0; sp < 2; sp++) {
                 const su = midU + (sp === 0 ? -0.0011 : 0.0011);
                 const sv = midV + (sp === 0 ? 0.0008 : -0.0008);
-                const d16S = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(su * worldW, sv * worldH, 476.0, worldW, worldH, false) : 0;
+                const d16S = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(su * worldW, sv * worldH, null, worldW, worldH, false) : 0;
                 pushPerson(su, sv, d16S, 0.82, shadeHex(SPEC_COATS[sp], 1.0, mode), '#243040', HAIRS[(sp + 1) % HAIRS.length], 0, { isChatting: true });
               }
             }
@@ -283,8 +283,7 @@ export function createSportsPlugin() {
                   const dy = ctx.toY(dp.v);
                   const fade = Math.max(0, 1 - dustSnap.prog);
                   const rad = (1.2 + dustSnap.prog * 2.8) * s;
-                  targetCtx.fillStyle = `rgba(218, 134, 88, ${(0.52 * fade).toFixed(2)})`;
-                  targetCtx.fillRect(Math.round(dx - rad), Math.round(dy - rad * 0.45), Math.max(2, Math.round(rad * 2)), Math.max(1, Math.round(rad * 0.9)));
+                  drawSpot(targetCtx, dx, dy, rad, `rgba(218, 134, 88, ${(0.52 * fade).toFixed(2)})`, 0.45);
                 }
 
                 if (!ballSnap.visible) return;
@@ -296,18 +295,14 @@ export function createSportsPlugin() {
                   const tp = tcCourtUV(c, pt.lu, pt.lv);
                   const tArc = pt.z * Z_METERS_TO_PX * s;
                   const trSz = Math.max(1, Math.round(bSz * (0.72 - tr * 0.14)));
-                  targetCtx.fillStyle = `rgba(217, 255, 59, ${(0.38 - tr * 0.10).toFixed(2)})`;
-                  targetCtx.fillRect(Math.round(ctx.toX(tp.u) - trSz * 0.5), Math.round(ctx.toY(tp.v) - tArc - trSz * 0.5), trSz, trSz);
+                  drawSpot(targetCtx, ctx.toX(tp.u), ctx.toY(tp.v) - tArc, trSz * 0.4, `rgba(217, 255, 59, ${(0.38 - tr * 0.10).toFixed(2)})`);
                 }
 
                 const bp = tcCourtUV(c, ballSnap.lu, ballSnap.lv);
                 const arcH = ballSnap.z * Z_METERS_TO_PX * s;
                 const bx = ctx.toX(bp.u);
                 const by = ctx.toY(bp.v);
-                targetCtx.fillStyle = 'rgba(28, 18, 12, 0.35)';
-                targetCtx.fillRect(Math.round(bx - bSz * 0.4), Math.round(by), Math.max(1.5, Math.round(bSz * 0.8)), Math.max(1, Math.round(bSz * 0.6)));
-                targetCtx.fillStyle = '#d9ff3b';
-                targetCtx.fillRect(Math.round(bx - bSz * 0.5), Math.round(by - arcH - bSz * 0.5), Math.max(2, Math.round(bSz)), Math.max(2, Math.round(bSz)));
+                drawBall(targetCtx, bx, by, arcH, bSz * 0.45, '#d9ff3b');
               },
             });
           }
@@ -380,7 +375,7 @@ export function createSportsPlugin() {
             for (let idx = 0; idx < pitchSim.players.length; idx++) {
               const pl = pitchSim.players[idx];
               const p = fieldUV(pl.lu, pl.lv);
-              const d16 = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(p.u * worldW, p.v * worldH, 488.0, worldW, worldH, false) : 0;
+              const d16 = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(p.u * worldW, p.v * worldH, null, worldW, worldH, false) : 0;
               const kit = pl.role === 'gk' ? (pl.team === 0 ? gkA : gkB) : (pl.team === 0 ? blueKit : redKit);
               const shorts = pl.role === 'gk' ? '#1e293b' : '#f8fafc';
               pushPerson(p.u, p.v, d16, 0.88, kit, shorts, HAIRS[idx % HAIRS.length], pl.stridePhase);
@@ -390,13 +385,13 @@ export function createSportsPlugin() {
             if (s >= 0.42) {
               const lmLU = Math.max(-0.75, Math.min(0.75, pitchSim.ball.lu * 0.72));
               const lmPos = fieldUV(lmLU, -1.08);
-              const d16Lm = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(lmPos.u * worldW, lmPos.v * worldH, 488.0, worldW, worldH, false) : 0;
+              const d16Lm = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(lmPos.u * worldW, lmPos.v * worldH, null, worldW, worldH, false) : 0;
               pushPerson(lmPos.u, lmPos.v, d16Lm, 0.84, '#111827', '#0f172a', HAIRS[0], Math.abs(pitchSim.ball.x) * 0.5, { isWaving: pitchSim.mode === 'GOAL_CELEBRATION' });
 
               const fanLUs = [-0.36, -0.08, 0.28];
               for (let fi = 0; fi < fanLUs.length; fi++) {
                 const fp = fieldUV(fanLUs[fi], 1.12);
-                const d16F = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(fp.u * worldW, fp.v * worldH, 488.0, worldW, worldH, false) : 0;
+                const d16F = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(fp.u * worldW, fp.v * worldH, null, worldW, worldH, false) : 0;
                 pushPerson(fp.u, fp.v, d16F, 0.84, shadeHex(SPEC_COATS[(fi + 2) % SPEC_COATS.length], 1.0, mode), '#243040', HAIRS[(fi + 2) % HAIRS.length], 0, { isChatting: true });
               }
             }
@@ -418,17 +413,13 @@ export function createSportsPlugin() {
                   const tp = fieldUV(pt.lu, pt.lv);
                   const tBounce = pt.z * Z_METERS_TO_PX * s;
                   const trSz = Math.max(1, Math.round(fbSz * (0.72 - tr * 0.18)));
-                  targetCtx.fillStyle = `rgba(248, 250, 252, ${(0.34 - tr * 0.12).toFixed(2)})`;
-                  targetCtx.fillRect(Math.round(ctx.toX(tp.u) - trSz * 0.5), Math.round(ctx.toY(tp.v) - tBounce - trSz * 0.5), trSz, trSz);
+                  drawSpot(targetCtx, ctx.toX(tp.u), ctx.toY(tp.v) - tBounce, trSz * 0.4, `rgba(248, 250, 252, ${(0.34 - tr * 0.12).toFixed(2)})`);
                 }
                 const bp = fieldUV(fbSnap.lu, fbSnap.lv);
                 const fbx = ctx.toX(bp.u);
                 const fby = ctx.toY(bp.v);
                 const bounceH = fbSnap.z * Z_METERS_TO_PX * s;
-                targetCtx.fillStyle = 'rgba(20, 32, 18, 0.36)';
-                targetCtx.fillRect(Math.round(fbx - fbSz * 0.4), Math.round(fby), Math.max(1.5, Math.round(fbSz * 0.9)), Math.max(1, Math.round(fbSz * 0.55)));
-                targetCtx.fillStyle = '#f8fafc';
-                targetCtx.fillRect(Math.round(fbx - fbSz * 0.5), Math.round(fby - bounceH - fbSz * 0.5), Math.max(2, Math.round(fbSz)), Math.max(2, Math.round(fbSz)));
+                drawBall(targetCtx, fbx, fby, bounceH, fbSz * 0.45, '#f8fafc');
               },
             });
           }
@@ -502,8 +493,7 @@ export function createSportsPlugin() {
                   const dy = ctx.toY(dp.v);
                   const fade = Math.max(0, 1 - dustSnap.prog);
                   const rad = (1.1 + dustSnap.prog * 2.5) * s;
-                  targetCtx.fillStyle = `rgba(218, 134, 88, ${(0.50 * fade).toFixed(2)})`;
-                  targetCtx.fillRect(Math.round(dx - rad), Math.round(dy - rad * 0.45), Math.max(2, Math.round(rad * 2)), Math.max(1, Math.round(rad * 0.9)));
+                  drawSpot(targetCtx, dx, dy, rad, `rgba(218, 134, 88, ${(0.50 * fade).toFixed(2)})`, 0.45);
                 }
                 if (!ballSnap.visible) return;
                 for (let tr = 1; tr >= 0; tr--) {
@@ -512,17 +502,13 @@ export function createSportsPlugin() {
                   const tp = toFieldUV(pt.lu, pt.lv);
                   const tArc = pt.z * Z_METERS_TO_PX * s;
                   const trSz = Math.max(1, Math.round(bSz * (0.74 - tr * 0.16)));
-                  targetCtx.fillStyle = `rgba(217, 255, 59, ${(0.36 - tr * 0.11).toFixed(2)})`;
-                  targetCtx.fillRect(Math.round(ctx.toX(tp.u) - trSz * 0.5), Math.round(ctx.toY(tp.v) - tArc - trSz * 0.5), trSz, trSz);
+                  drawSpot(targetCtx, ctx.toX(tp.u), ctx.toY(tp.v) - tArc, trSz * 0.4, `rgba(217, 255, 59, ${(0.36 - tr * 0.11).toFixed(2)})`);
                 }
                 const bPos = toFieldUV(ballSnap.lu, ballSnap.lv);
                 const bx = ctx.toX(bPos.u);
                 const by = ctx.toY(bPos.v);
                 const arcH = ballSnap.z * Z_METERS_TO_PX * s;
-                targetCtx.fillStyle = 'rgba(28, 18, 12, 0.34)';
-                targetCtx.fillRect(Math.round(bx - bSz * 0.4), Math.round(by), Math.max(1.5, Math.round(bSz * 0.8)), Math.max(1, Math.round(bSz * 0.55)));
-                targetCtx.fillStyle = '#d9ff3b';
-                targetCtx.fillRect(Math.round(bx - bSz * 0.5), Math.round(by - arcH - bSz * 0.5), Math.max(2, Math.round(bSz)), Math.max(2, Math.round(bSz)));
+                drawBall(targetCtx, bx, by, arcH, bSz * 0.45, '#d9ff3b');
               },
             });
           } else if (fld.kind === 'football') {
@@ -550,10 +536,7 @@ export function createSportsPlugin() {
                 const fby = ctx.toY(bp.v);
                 const bounceH = fbSnap.z * Z_METERS_TO_PX * s;
                 const fbSz = Math.max(1.6, 1.9 * s);
-                targetCtx.fillStyle = 'rgba(20, 32, 18, 0.34)';
-                targetCtx.fillRect(Math.round(fbx - fbSz * 0.4), Math.round(fby), Math.max(1.5, Math.round(fbSz * 0.9)), Math.max(1, Math.round(fbSz * 0.5)));
-                targetCtx.fillStyle = '#f8fafc';
-                targetCtx.fillRect(Math.round(fbx - fbSz * 0.5), Math.round(fby - bounceH - fbSz * 0.5), Math.max(2, Math.round(fbSz)), Math.max(2, Math.round(fbSz)));
+                drawBall(targetCtx, fbx, fby, bounceH, fbSz * 0.45, '#f8fafc');
               },
             });
           } else {
@@ -579,10 +562,7 @@ export function createSportsPlugin() {
                 const by = ctx.toY(bp.v);
                 const bounceH = bSnap.z * Z_METERS_TO_PX * s;
                 const bSz = Math.max(1.5, 1.8 * s);
-                targetCtx.fillStyle = 'rgba(20, 32, 18, 0.32)';
-                targetCtx.fillRect(Math.round(bx - bSz * 0.4), Math.round(by), Math.max(1.5, Math.round(bSz * 0.8)), Math.max(1, Math.round(bSz * 0.5)));
-                targetCtx.fillStyle = '#fb923c';
-                targetCtx.fillRect(Math.round(bx - bSz * 0.5), Math.round(by - bounceH - bSz * 0.5), Math.max(2, Math.round(bSz)), Math.max(2, Math.round(bSz)));
+                drawBall(targetCtx, bx, by, bounceH, bSz * 0.45, '#fb923c');
               },
             });
           }

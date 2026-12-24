@@ -1,6 +1,6 @@
 /**
- * Reads the depth map and the surface map off the main thread and hands the arrays over without copying.
- *   in: { url, kind: 'depth' | 'surface' }   out: { ok, result } (see unpackPicture in depth.js)
+ * Reads the maps of depth, surface and ground height off the main thread and hands the arrays over without copying.
+ *   in: { url, kind: 'depth' | 'surface' | 'ground' }   out: { ok, result } (see unpackPicture in depth.js)
  */
 import { unpackPicture } from './depth.js?v=20.0';
 
@@ -14,7 +14,7 @@ self.onmessage = async (ev) => {
     g.drawImage(bmp, 0, 0);
     bmp.close();
     const result = unpackPicture(g.getImageData(0, 0, w, h).data, w, h, ev.data.kind);
-    self.postMessage({ ok: true, result }, ev.data.kind === 'depth' ? [result.u16.buffer, result.occ.buffer] : [result.codes.buffer]);
+    self.postMessage({ ok: true, result }, Object.values(result).filter((a) => a.buffer).map((a) => a.buffer));
   } catch (err) {
     self.postMessage({ ok: false, error: String(err) });
   }

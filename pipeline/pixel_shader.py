@@ -466,6 +466,9 @@ def _mmap_store_npy(out_dir: Path, name: str, arr: np.ndarray) -> np.ndarray:
     return mm
 
 
+# The rope across the pool of the Seebad: the inner corner it starts from, and its direction
+SEEBAD_ROPE = (2684287.25, 1241472.0, 0.8747, 0.4846)
+
 # Measured on the orthophoto: start, end, metres before and after them, half width, lanes, colour
 RUNNING_TRACKS = (
     ((2683470.6, 1241561.8), (2683518.8, 1241483.5), 27.0, 1.6, 2.4, 4, (172.0, 74.0, 62.0)),       # 100 m
@@ -670,7 +673,7 @@ class SceneData:
             self.terr_nx = np.load(streets_dir / "terrain_nx.npy", mmap_mode="r")
             self.terr_ny = np.load(streets_dir / "terrain_ny.npy", mmap_mode="r")
             self.terr_nz = np.load(streets_dir / "terrain_nz.npy", mmap_mode="r")
-            for nm in ("pool", "stream", "pitch", "house", "wall"):
+            for nm in ("pool", "stream", "pitch", "house", "wall", "wood", "park"):
                 setattr(self, f"soft_{nm}", np.load(streets_dir / f"soft_{nm}.npy", mmap_mode="r"))
             # yards, car parks and stairs of the official survey (pipeline/land_survey.py)
             self.yard_pave_sdf_05m = np.load(streets_dir / "yard_sdf.npy", mmap_mode="r")
@@ -3163,28 +3166,19 @@ def _shade_drawn_ground_90s(
     is_pool = gsem == G_POOL
     if is_pool.any():
         p_i = np.nonzero(is_pool)[0]
-        shimmer = ((ix25[p_i] + iy25[p_i]) & 3) == 0
         in_seebad = (ge[p_i] >= 2684235.0) & (ge[p_i] <= 2684310.0) & (gn[p_i] >= 1241435.0) & (gn[p_i] <= 1241525.0)
-        if in_seebad.any():
+        swell = 0.5 + 0.5 * np.sin(1.1 * ge[p_i] + 0.7 * gn[p_i] + 1.6 * np.sin(0.8 * gn[p_i] - 0.4 * ge[p_i]))     # soft light on the floor
+        deep, light, big, rope = {
+            "night": ([18.0, 36.0, 54.0], [24.0, 48.0, 68.0], [34.0, 98.0, 120.0], [120.0, 168.0, 184.0]),
+            "sunset": ([52.0, 138.0, 170.0], [78.0, 160.0, 186.0], [92.0, 166.0, 186.0], [236.0, 222.0, 214.0]),
+        }.get(preset_key, ([88.0, 184.0, 204.0], [110.0, 200.0, 216.0], [132.0, 212.0, 222.0], [246.0, 250.0, 250.0]))
+        pcol = (np.array(deep) + swell[:, None] * (np.array(light) - np.array(deep))).astype(np.float32)
+        if in_seebad.any():                                           # the public pool: pale, with one rope from its inner corner
             g_seebad_pool[p_i[in_seebad]] = True
-        if preset_key == "night":
-            # F7 + v10: Darken all 55 private pools to calm nocturnal slate-navy; exact tagged Seebad pool glow ONLY!
-            pcol = np.where(shimmer[:, None], [24.0, 48.0, 68.0], [18.0, 36.0, 54.0]).astype(np.float32)
-            if in_seebad.any():
-                sb_c = np.where(shimmer[in_seebad, None], [48.0, 126.0, 146.0], [32.0, 92.0, 114.0]).astype(np.float32)
-                pcol[in_seebad] = sb_c
-                lane = in_seebad & ((((ge[p_i] * 0.85 - gn[p_i] * 0.52) % 2.4) < 0.24))
-                pcol[lane] = [22.0, 62.0, 86.0]
-        elif preset_key == "sunset":
-            pcol = np.where(shimmer[:, None], [86.0, 168.0, 192.0], [48.0, 134.0, 166.0]).astype(np.float32)
-            if in_seebad.any():
-                lane = in_seebad & ((((ge[p_i] * 0.85 - gn[p_i] * 0.52) % 2.4) < 0.24))
-                pcol[lane] = [34.0, 102.0, 138.0]
-        else:
-            pcol = np.where(shimmer[:, None], [118.0, 206.0, 220.0], [84.0, 180.0, 200.0]).astype(np.float32)
-            if in_seebad.any():
-                lane = in_seebad & ((((ge[p_i] * 0.85 - gn[p_i] * 0.52) % 2.4) < 0.24))
-                pcol[lane] = [42.0, 134.0, 178.0]
+            pcol[in_seebad] = np.array(big) + swell[in_seebad, None] * 8.0
+            de, dn = ge[p_i] - SEEBAD_ROPE[0], gn[p_i] - SEEBAD_ROPE[1]
+            on_rope = in_seebad & (np.abs(dn * SEEBAD_ROPE[2] - de * SEEBAD_ROPE[3]) < 0.10) & (de * SEEBAD_ROPE[2] + dn * SEEBAD_ROPE[3] > 0.0)
+            pcol[on_rope] = rope
         if winter:                                                    # under a cover until spring
             pcol[:] = {"night": (24.0, 34.0, 46.0), "sunset": (92.0, 100.0, 116.0)}.get(preset_key, (96.0, 118.0, 126.0))
         gcol[p_i] = pcol
@@ -3374,6 +3368,9 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
     pool_soft = s(scene.soft_pool) / 200.0
     wall_soft = _sample_fine(scene.soft_wall, ge, gn) / 200.0
     gsem[(gsem == G_POOL) | (gsem == G_STREAM) | (gsem == G_PITCH)] = G_TERRAIN      # outlines come from smooth fields
+    grass = (gsem == G_TERRAIN) | (gsem == G_FOREST) | (gsem == G_PARK_CEMETERY)     # where one kind meets another: a wavy curve
+    wave = 100.0 + 34.0 * np.sin(0.62 * ge + 1.3 * np.sin(0.31 * gn)) * np.sin(0.55 * gn + 1.1 * np.sin(0.27 * ge))
+    gsem[grass] = np.where(s(scene.soft_wood) > wave, G_FOREST, np.where(s(scene.soft_park) > 100.0, G_PARK_CEMETERY, G_TERRAIN))[grass]
     gsem[s(scene.soft_pitch) >= 100.0] = G_PITCH
     stream_soft = s(scene.soft_stream)
     gsem[stream_soft >= 70.0] = G_STREAM

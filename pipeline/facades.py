@@ -785,8 +785,8 @@ class Roofs:
                 self.tone[b] = np.clip(float(np.clip(y * 0.80 - 14, 54, 150)) + d * 1.5, 24, 218)
             else:
                 self.kind[b] = METAL if y > 192 else GRAVEL
-                k = min(1.0, max(0.0, (warm - 15) / 10.0)) * min(1.0, max(0.0, (165 - y) / 15.0))            # beds of stonecrop: russet, not olive
-                self.tone[b] = np.clip(float(np.clip(y * 0.94, 84, 212)) + d * (1.0 + 0.045 * min(warm, 10.0) * (warm > 15) + 0.1 * (warm < 0)) + k * np.array([9.0, -7.0, -5.0]), 26, 226)
+                k = min(1.0, max(0.0, (warm - 15) / 10.0)) * min(1.0, max(0.0, (165 - y) / 15.0))            # beds of stonecrop: olive brown, a little russet
+                self.tone[b] = np.clip(float(np.clip(y * 0.94, 84, 212)) + d * (1.0 + 0.045 * min(warm, 10.0) * (warm > 15) + 0.1 * (warm < 0)) + k * np.array([0.0, 3.0, -6.0]), 26, 226)
 
             y = _luma(self.tone[b])                                  # no roof is orange or pink like a toy
             c = self.tone[b] - y

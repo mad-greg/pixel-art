@@ -24,18 +24,25 @@ import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=20.0';
 import {
   blitGlow,
   drawMiniPersonV2,
-  drawSplashPlume,
   drawWaterRipples,
 } from '../draw.js?v=20.0';
+import { drawDiver, drawParasol, drawSplash, drawSwimmer } from '../../render/bathers.js?v=20.0';
 
 const COATS = ['#d9382e', '#2563eb', '#0d9488', '#d97706', '#7c3aed', '#e11d48'];
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const SWIM_CAPS = ['#f43f5e', '#facc15', '#ffffff'];
 
 const UMBRELLAS = [
-  { u: 0.4036, v: 0.7018, c1: '#d9382e', c2: '#f4f6f8', dk: '#8f1d18' },
-  { u: 0.4052, v: 0.7010, c1: '#2563eb', c2: '#f4f6f8', dk: '#1a3f94' },
-  { u: 0.4063, v: 0.7024, c1: '#eab308', c2: '#fef3c7', dk: '#a16207' },
+  { u: 0.4036, v: 0.7018, colours: [[222, 52, 44], [246, 246, 242]] },
+  { u: 0.4052, v: 0.7010, colours: [[44, 112, 224], [246, 246, 242]] },
+  { u: 0.4063, v: 0.7024, colours: [[240, 196, 36], [250, 248, 232]] },
+];
+
+// Three lanes in the pool, along its long side: from, to (u, v). The third lies beyond the rope.
+const LANES = [
+  [0.40830, 0.70650, 0.41160, 0.71075],
+  [0.40708, 0.70790, 0.41052, 0.71232],
+  [0.40660, 0.71185, 0.40905, 0.71500],
 ];
 
 export function createSeebadPlugin() {
@@ -127,18 +134,12 @@ export function createSeebadPlugin() {
             layer: 'landmark',
             sortY: seebadPool[1] * worldH,
             draw(targetCtx) {
-              const px = Math.max(1.2, 1.3 * s);
               for (let sw = 0; sw < poolSwimmerCount; sw++) {
-                // Realistic 0.85–1.05 m/s pool lap swimming
-                const prog = 0.5 + 0.5 * Math.sin(safeTSec * (0.16 + sw * 0.024) + sw * 2.1);
-                const su = seebadPool[0] - 0.0019 + prog * 0.0028 + sw * 0.0005;
-                const sv = seebadPool[1] - 0.0023 + (1 - prog) * 0.0018 + sw * 0.0013;
-                const sx = ctx.toX(su);
-                const sy = ctx.toY(sv);
-                targetCtx.fillStyle = 'rgba(240, 252, 255, 0.78)';
-                targetCtx.fillRect(Math.round(sx - px * 1.6), Math.round(sy), Math.max(2, Math.round(px * 3.2)), Math.max(1, Math.round(px * 0.85)));
-                targetCtx.fillStyle = SWIM_CAPS[sw];
-                targetCtx.fillRect(Math.round(sx - px * 0.5), Math.round(sy - px * 0.7), Math.max(2, Math.round(px * 1.2)), Math.max(2, Math.round(px * 1.1)));
+                const [u0, v0, u1, v1] = LANES[sw];
+                const lap = (safeTSec * (0.048 + sw * 0.006) + sw * 0.37) % 1;       // there and back at about a metre a second
+                const f = lap < 0.5 ? lap * 2 : 2 - lap * 2;
+                const way = lap < 0.5 ? 1 : -1;
+                drawSwimmer(targetCtx, ctx.toX(u0 + (u1 - u0) * f), ctx.toY(v0 + (v1 - v0) * f), way * (u1 - u0) * worldW, way * (v1 - v0) * worldH, 4 * s, safeTSec + sw * 1.7, { cap: SWIM_CAPS[sw], mode });
               }
             },
           });
@@ -151,40 +152,7 @@ export function createSeebadPlugin() {
             layer: 'landmark',
             sortY: 0.702 * worldH,
             draw(targetCtx) {
-              const p = Math.max(0.95, s);
-              for (let i = 0; i < umbrellaCount; i++) {
-                const um = UMBRELLAS[i];
-                const ux = Math.round(ctx.toX(um.u));
-                const uy = Math.round(ctx.toY(um.v));
-                // Canopy is lifted on a visible pole so the umbrella stands on the lawn
-                // (previously the canopy sat on its own foot point and read as floating discs).
-                const cy = uy - 5.4 * p;
-                // Soft elliptical ground shadow on the lawn, offset away from the sun
-                targetCtx.fillStyle = 'rgba(16, 30, 20, 0.30)';
-                targetCtx.beginPath();
-                targetCtx.ellipse(ux + 1.6 * p, uy + 0.3 * p, 3.4 * p, 1.5 * p, 0, 0, Math.PI * 2);
-                targetCtx.fill();
-                // Slender timber pole from the lawn up into the canopy
-                const poleW = Math.max(1, Math.round(0.8 * p));
-                targetCtx.fillStyle = '#5c4028';
-                targetCtx.fillRect(ux - (poleW >> 1), Math.round(cy), poleW, Math.max(3, uy - Math.round(cy) + 1));
-                // Rounded lakeside sunshade canopy (clean, no heavy black box border)
-                targetCtx.fillStyle = shadeHex(um.dk, 1.0, mode);
-                targetCtx.beginPath();
-                targetCtx.ellipse(ux, cy, 3.4 * p, 1.6 * p, 0, 0, Math.PI * 2);
-                targetCtx.fill();
-                targetCtx.fillStyle = shadeHex(um.c1, 1.04, mode);
-                targetCtx.beginPath();
-                targetCtx.ellipse(ux, cy - 0.4 * p, 3.2 * p, 1.4 * p, 0, 0, Math.PI * 2);
-                targetCtx.fill();
-                // Crisp contrasting center stripe & sunlit finial dot
-                targetCtx.fillStyle = shadeHex(um.c2, 1.04, mode);
-                targetCtx.beginPath();
-                targetCtx.ellipse(ux, cy - 0.5 * p, 1.3 * p, 1.3 * p, 0, 0, Math.PI * 2);
-                targetCtx.fill();
-                targetCtx.fillStyle = '#fffef8';
-                targetCtx.fillRect(ux - (poleW >> 1), Math.round(cy - 1.6 * p), poleW, Math.max(1, Math.round(0.9 * p)));
-              }
+              for (const um of UMBRELLAS.slice(0, umbrellaCount)) drawParasol(targetCtx, ctx.toX(um.u), ctx.toY(um.v), 4 * s, um.colours, { mode });
             },
           });
         }
@@ -226,7 +194,7 @@ export function createSeebadPlugin() {
               draw(targetCtx) {
                 drawMiniPersonV2(targetCtx, ctx.toX(ju), ctx.toY(jv), s * 0.92, {
                   coatCol: coat,
-                  pantsCol: '#2b4c7e',
+                  pantsCol: '#dcab84',
                   hairCol: hair,
                   isNight: false,
                   phase: stride,
@@ -324,7 +292,7 @@ export function createSeebadPlugin() {
               const by = ctx.toY(diverV) - bouncePx * s;
               drawMiniPersonV2(targetCtx, bx, by, s * 0.90, {
                 coatCol: shadeHex('#e11d48', 1.0, mode),
-                pantsCol: '#0f172a',
+                pantsCol: '#dcab84',
                 hairCol: '#2d241c',
                 isNight: false,
                 phase: isBounce ? 0 : safeTSec * 7.5,
@@ -343,25 +311,13 @@ export function createSeebadPlugin() {
             draw(targetCtx) {
               const dx = ctx.toX(diverU);
               const dy = ctx.toY(diverV) - arcLiftPx;
-              const px = Math.max(1.0, s);
-              // Subtle shadow on water surface below diver
               if (splashInWater) {
                 targetCtx.fillStyle = 'rgba(12, 24, 38, 0.26)';
                 targetCtx.beginPath();
-                targetCtx.ellipse(dx, ctx.toY(diverV), 1.8 * px, 0.9 * px, 0, 0, Math.PI * 2);
+                targetCtx.ellipse(ctx.toX(splashU), ctx.toY(splashV), 1.8 * s, 0.9 * s, 0, 0, Math.PI * 2);
                 targetCtx.fill();
               }
-              // Compact arched diver silhouette
-              targetCtx.save();
-              targetCtx.translate(dx, dy);
-              targetCtx.rotate(-0.4 + p * 1.9);
-              targetCtx.fillStyle = '#ecc29c';
-              targetCtx.fillRect(Math.round(-0.7 * px), Math.round(-2.6 * px), Math.max(1, Math.round(1.4 * px)), Math.max(1, Math.round(1.2 * px)));
-              targetCtx.fillStyle = shadeHex('#e11d48', 1.0, mode);
-              targetCtx.fillRect(Math.round(-0.8 * px), Math.round(-1.4 * px), Math.max(2, Math.round(1.7 * px)), Math.max(2, Math.round(2.3 * px)));
-              targetCtx.fillStyle = '#ecc29c';
-              targetCtx.fillRect(Math.round(-0.6 * px), Math.round(0.8 * px), Math.max(1, Math.round(1.2 * px)), Math.max(2, Math.round(1.8 * px)));
-              targetCtx.restore();
+              drawDiver(targetCtx, dx, dy - 3 * s * (1 - p), 4 * s, 0.15 + p * 2.75, Math.sin(p * Math.PI) ** 2, { mode });
             },
           });
         } else if (diveCycle < 0.78 && splashInWater) {
@@ -374,12 +330,7 @@ export function createSeebadPlugin() {
               const sx = ctx.toX(splashU);
               const sy = ctx.toY(splashV);
               if (!ctx.inView(sx, sy, 32)) return;
-              drawSplashPlume(targetCtx, sx, sy, s, splashProg, {
-                isNight: false,
-                isSunset,
-                scaleMul: 1.15,
-                drops: 6,
-              });
+              drawSplash(targetCtx, sx, sy, 4 * s, splashProg, { mode });
               drawWaterRipples(targetCtx, sx, sy, s * 1.05, splashProg, {
                 count: 3,
                 speed: 1.0,
@@ -400,11 +351,7 @@ export function createSeebadPlugin() {
               const sx = ctx.toX(diverU);
               const sy = ctx.toY(diverV);
               if (!ctx.inView(sx, sy, 24)) return;
-              const px = Math.max(1.1, 1.2 * s);
-              targetCtx.fillStyle = 'rgba(232, 248, 255, 0.68)';
-              targetCtx.fillRect(Math.round(sx - px * 1.5), Math.round(sy), Math.max(2, Math.round(px * 3.0)), Math.max(1, Math.round(px * 0.8)));
-              targetCtx.fillStyle = '#e11d48';
-              targetCtx.fillRect(Math.round(sx - px * 0.5), Math.round(sy - px * 0.6), Math.max(2, Math.round(px * 1.1)), Math.max(2, Math.round(px * 1.0)));
+              drawSwimmer(targetCtx, sx, sy, (ladderU - splashU) * worldW, (ladderV - splashV) * worldH, 4 * s, safeTSec, { cap: '#7a4a2a', suit: '#e11d48', mode });
             },
           });
         }
@@ -447,8 +394,7 @@ export function createSeebadPlugin() {
                 const lx = ctx.toX(lsu);
                 const ly = ctx.toY(lsv);
                 if (!ctx.inView(lx, ly, 24)) return;
-                const px = Math.max(1.2, 1.3 * s);
-                drawWaterRipples(targetCtx, lx, ly, px * 0.55, safeTSec, {
+                drawWaterRipples(targetCtx, lx, ly, 0.7 * s, safeTSec, {
                   count: 2,
                   speed: 0.48,
                   phaseOff: ls * 0.45,
@@ -458,10 +404,7 @@ export function createSeebadPlugin() {
                   isSunset,
                   alpha: 0.42,
                 });
-                targetCtx.fillStyle = 'rgba(232, 248, 255, 0.72)';
-                targetCtx.fillRect(Math.round(lx - px * 1.8), Math.round(ly), Math.max(2, Math.round(px * 3.6)), Math.max(1, Math.round(px * 0.85)));
-                targetCtx.fillStyle = ls === 0 ? '#fb7185' : '#38bdf8';
-                targetCtx.fillRect(Math.round(lx - px * 0.5), Math.round(ly - px * 0.6), Math.max(2, Math.round(px * 1.2)), Math.max(2, Math.round(px * 1.1)));
+                drawSwimmer(targetCtx, lx, ly, -Math.sin(ang) * 0.0022 * worldW, Math.cos(ang) * 0.0024 * worldH, 4 * s, safeTSec + ls, { cap: ls === 0 ? '#fb7185' : '#38bdf8', mode });
               },
             });
           }

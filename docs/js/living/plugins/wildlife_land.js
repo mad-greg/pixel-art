@@ -18,51 +18,51 @@
  * Emits spatial audio signals for `sound` worker: crickets, frogs, owls.
  */
 
+import { cat, deer, drawButterfly, drawParts, fox, hedgehog, songbird, squirrel } from '../../render/animals.js?v=20.0';
 import { drawBird } from '../../render/birds.js?v=20.0';
-import { shadeHex } from '../../render/vehicles.js?v=20.0';
 import { createRng } from '../../sim/rng.js?v=20.0';
 import { drawWaterRipples } from '../draw.js?v=20.0';
 import { drawFrogs, planted } from '../../render/reeds.js?v=20.0';
 
 // Verified open-ground forest-edge Roe Deer (Reh) habitats
 const DEER_HERDS = [
-  { id: 'deer:stockengut', u: 0.5371, v: 0.1767, zGnd: 486.0, count: 3, ph: 0.2, loc: 'Stockengut Forest Edge' },
-  { id: 'deer:sanatorium', u: 0.6708, v: 0.2883, zGnd: 468.0, count: 2, ph: 2.4, loc: 'Sanatorium Woods Edge' },
-  { id: 'deer:spinnergut', u: 0.1600, v: 0.3500, zGnd: 460.0, count: 2, ph: 4.1, loc: 'Nidelbad / Spinnergut Edge' },
+  { id: 'deer:stockengut', u: 0.5371, v: 0.1767, count: 3, ph: 0.2, loc: 'Stockengut Forest Edge' },
+  { id: 'deer:sanatorium', u: 0.6733, v: 0.2515, count: 2, ph: 2.4, loc: 'Sanatorium Woods Edge' },
+  { id: 'deer:spinnergut', u: 0.1642, v: 0.3452, count: 2, ph: 4.1, loc: 'Nidelbad / Spinnergut Edge' },
 ];
 
 // Verified open-ground nocturnal Red Fox (Rotfuchs) patrol zones
 const FOX_ROUTES = [
-  { id: 'fox:kirchhuegel', cu: 0.3130, cv: 0.3313, ru: 0.0032, rv: 0.0022, zGnd: 462.0, spd: 0.14, ph: 0.3, loc: 'Kirchhügel Lane' },
-  { id: 'fox:sanatorium', cu: 0.6580, cv: 0.2960, ru: 0.0035, rv: 0.0024, zGnd: 466.0, spd: 0.13, ph: 1.9, loc: 'Sanatorium Park Edge' },
-  { id: 'fox:broelberg', cu: 0.3077, cv: 0.4882, ru: 0.0028, rv: 0.0020, zGnd: 444.0, spd: 0.15, ph: 3.7, loc: 'Brölberggut Meadow' },
-  { id: 'fox:stockengut', cu: 0.5300, cv: 0.2175, ru: 0.0036, rv: 0.0024, zGnd: 482.0, spd: 0.12, ph: 5.1, loc: 'Stockengut Ridge' },
+  { id: 'fox:kirchhuegel', cu: 0.3186, cv: 0.3395, ru: 0.0032, rv: 0.0022, spd: 0.14, ph: 0.3, loc: 'Kirchhügel Lane' },
+  { id: 'fox:sanatorium', cu: 0.6580, cv: 0.2961, ru: 0.0035, rv: 0.0024, spd: 0.13, ph: 1.9, loc: 'Sanatorium Park Edge' },
+  { id: 'fox:broelberg', cu: 0.3077, cv: 0.4882, ru: 0.0028, rv: 0.0020, spd: 0.15, ph: 3.7, loc: 'Brölberggut Meadow' },
+  { id: 'fox:stockengut', cu: 0.5292, cv: 0.2170, ru: 0.0036, rv: 0.0024, spd: 0.12, ph: 5.1, loc: 'Stockengut Ridge' },
 ];
 
 // Verified open-ground nocturnal European Hedgehog (Igel) garden spots
 const HEDGEHOG_SPOTS = [
-  { id: 'hedgehog:sulzergut', cu: 0.3135, cv: 0.8000, ru: 0.0014, rv: 0.0011, zGnd: 408.0, spd: 0.055, ph: 0.5, loc: 'Sulzergut Park' },
-  { id: 'hedgehog:cfmeyer', cu: 0.3500, cv: 0.4530, ru: 0.0013, rv: 0.0010, zGnd: 448.0, spd: 0.050, ph: 2.1, loc: 'C.F. Meyer-Haus Garden' },
-  { id: 'hedgehog:naville', cu: 0.4530, cv: 0.6402, ru: 0.0014, rv: 0.0011, zGnd: 418.0, spd: 0.058, ph: 3.8, loc: 'Navillepark Lawn' },
-  { id: 'hedgehog:dorf', cu: 0.4938, cv: 0.4848, ru: 0.0013, rv: 0.0010, zGnd: 438.0, spd: 0.052, ph: 5.0, loc: 'Dorfstrasse Garden' },
+  { id: 'hedgehog:sulzergut', cu: 0.3135, cv: 0.8001, ru: 0.0014, rv: 0.0011, spd: 0.055, ph: 0.5, loc: 'Sulzergut Park' },
+  { id: 'hedgehog:cfmeyer', cu: 0.3506, cv: 0.4591, ru: 0.0013, rv: 0.0010, spd: 0.050, ph: 2.1, loc: 'C.F. Meyer-Haus Garden' },
+  { id: 'hedgehog:naville', cu: 0.4530, cv: 0.6401, ru: 0.0014, rv: 0.0011, spd: 0.058, ph: 3.8, loc: 'Navillepark Lawn' },
+  { id: 'hedgehog:dorf', cu: 0.4992, cv: 0.5007, ru: 0.0013, rv: 0.0010, spd: 0.052, ph: 5.0, loc: 'Dorfstrasse Garden' },
 ];
 
 // Verified open-ground daytime Red Squirrel (Eichhörnchen) park habitats
 const SQUIRREL_SPOTS = [
-  { id: 'squirrel:sulzergut', cu: 0.3155, cv: 0.8030, ru: 0.0022, rv: 0.0016, zGnd: 408.0, ph: 0.4, loc: 'Sulzergut Park' },
-  { id: 'squirrel:naville', cu: 0.4468, cv: 0.6422, ru: 0.0020, rv: 0.0015, zGnd: 418.0, ph: 1.7, loc: 'Navillepark' },
-  { id: 'squirrel:morfanlage', cu: 0.6595, cv: 0.4945, ru: 0.0021, rv: 0.0015, zGnd: 410.0, ph: 3.1, loc: 'Morfanlage' },
-  { id: 'squirrel:sanatorium', cu: 0.6643, cv: 0.2970, ru: 0.0024, rv: 0.0017, zGnd: 466.0, ph: 4.5, loc: 'Sanatorium Park' },
-  { id: 'squirrel:kirche', cu: 0.2823, cv: 0.3410, ru: 0.0020, rv: 0.0015, zGnd: 460.0, ph: 5.6, loc: 'Kirchhügel' },
+  { id: 'squirrel:sulzergut', cu: 0.3147, cv: 0.8033, ru: 0.0022, rv: 0.0016, ph: 0.4, loc: 'Sulzergut Park' },
+  { id: 'squirrel:naville', cu: 0.4437, cv: 0.6445, ru: 0.0020, rv: 0.0015, ph: 1.7, loc: 'Navillepark' },
+  { id: 'squirrel:morfanlage', cu: 0.6599, cv: 0.4973, ru: 0.0021, rv: 0.0015, ph: 3.1, loc: 'Morfanlage' },
+  { id: 'squirrel:sanatorium', cu: 0.6627, cv: 0.2974, ru: 0.0024, rv: 0.0017, ph: 4.5, loc: 'Sanatorium Park' },
+  { id: 'squirrel:kirche', cu: 0.2794, cv: 0.3369, ru: 0.0020, rv: 0.0015, ph: 5.6, loc: 'Kirchhügel' },
 ];
 
 // Verified sunny stone/wall edges for Village Cats (Hauskatzen)
 const VILLAGE_CATS = [
-  { id: 'cat:cfmeyer', u: 0.3500, v: 0.4480, zGnd: 448.0, coat: '#d97706', accent: '#fef3c7', ph: 0.2, name: 'Ginger Tabby · C.F. Meyer-Haus Wall' },
-  { id: 'cat:broelberg', u: 0.3120, v: 0.4820, zGnd: 444.0, coat: '#1e293b', accent: '#f8fafc', ph: 1.5, name: 'Tuxedo Cat · Brölberggut Terrace' },
-  { id: 'cat:altelandstr', u: 0.5630, v: 0.3850, zGnd: 452.0, coat: '#92400e', accent: '#fbbf24', ph: 2.8, name: 'Tortoiseshell · Alte Landstrasse Wall' },
-  { id: 'cat:schooren', u: 0.3660, v: 0.6470, zGnd: 422.0, coat: '#64748b', accent: '#e2e8f0', ph: 4.0, name: 'Silver Tabby · Schooren Garden Wall' },
-  { id: 'cat:kirchhuegel', u: 0.3030, v: 0.3440, zGnd: 460.0, coat: '#ea580c', accent: '#ffedd5', ph: 5.2, name: 'Marmalade Cat · Kirchhügel Wall' },
+  { id: 'cat:cfmeyer', u: 0.35015, v: 0.44786, coat: '#d97706', accent: '#fef3c7', ph: 0.2, name: 'Ginger Tabby · C.F. Meyer-Haus Wall' },
+  { id: 'cat:broelberg', u: 0.31139, v: 0.47714, coat: '#1e293b', accent: '#f8fafc', ph: 1.5, name: 'Tuxedo Cat · Brölberggut Terrace' },
+  { id: 'cat:altelandstr', u: 0.56301, v: 0.38409, coat: '#92400e', accent: '#fbbf24', ph: 2.8, name: 'Tortoiseshell · Alte Landstrasse Wall' },
+  { id: 'cat:schooren', u: 0.3660, v: 0.6470, coat: '#64748b', accent: '#e2e8f0', ph: 4.0, name: 'Silver Tabby · Schooren Garden Wall' },
+  { id: 'cat:kirchhuegel', u: 0.3016, v: 0.33707, coat: '#ea580c', accent: '#ffedd5', ph: 5.2, name: 'Marmalade Cat · Kirchhügel Wall' },
 ];
 
 // Green Pond Frogs (Wasserfrosch) among the reeds
@@ -73,11 +73,11 @@ const FROG_PONDS = [
 
 // Verified open-ground winter park songbirds (Rotkehlchen robins & Amseln blackbirds)
 const WINTER_SONGBIRDS = [
-  { id: 'songbird:sulzergut', cu: 0.3155, cv: 0.8020, ru: 0.0014, rv: 0.0011, zGnd: 408.0, kind: 'robin', ph: 0.3, loc: 'Sulzergut Park Bushes' },
-  { id: 'songbird:naville', cu: 0.4480, cv: 0.6415, ru: 0.0014, rv: 0.0011, zGnd: 418.0, kind: 'blackbird', ph: 1.5, loc: 'Navillepark Lawn' },
-  { id: 'songbird:morfanlage', cu: 0.6595, cv: 0.4945, ru: 0.0015, rv: 0.0011, zGnd: 410.0, kind: 'robin', ph: 2.9, loc: 'Morfanlage Shrubs' },
-  { id: 'songbird:cfmeyer', cu: 0.3500, cv: 0.4530, ru: 0.0013, rv: 0.0010, zGnd: 448.0, kind: 'blackbird', ph: 4.1, loc: 'C.F. Meyer-Haus Garden' },
-  { id: 'songbird:kirche', cu: 0.2830, cv: 0.3410, ru: 0.0013, rv: 0.0010, zGnd: 460.0, kind: 'robin', ph: 5.3, loc: 'Kirchhügel Grove' },
+  { id: 'songbird:sulzergut', cu: 0.3151, cv: 0.8033, ru: 0.0014, rv: 0.0011, kind: 'robin', ph: 0.3, loc: 'Sulzergut Park Bushes' },
+  { id: 'songbird:naville', cu: 0.4504, cv: 0.6454, ru: 0.0014, rv: 0.0011, kind: 'blackbird', ph: 1.5, loc: 'Navillepark Lawn' },
+  { id: 'songbird:morfanlage', cu: 0.6599, cv: 0.4968, ru: 0.0015, rv: 0.0011, kind: 'robin', ph: 2.9, loc: 'Morfanlage Shrubs' },
+  { id: 'songbird:cfmeyer', cu: 0.3507, cv: 0.4592, ru: 0.0013, rv: 0.0010, kind: 'blackbird', ph: 4.1, loc: 'C.F. Meyer-Haus Garden' },
+  { id: 'songbird:kirche', cu: 0.2797, cv: 0.3377, ru: 0.0013, rv: 0.0010, kind: 'robin', ph: 5.3, loc: 'Kirchhügel Grove' },
 ];
 
 // Summer & spring butterfly/bee meadow zones (Zitronenfalter yellow, Admiral orange-white-black, Bläuling)
@@ -88,7 +88,10 @@ const MEADOW_ZONES = [
   [0.3500, 0.4530], // C.F. Meyer-Haus garden
   [0.4468, 0.6422], // Navillepark
 ];
-const BUTTERFLY_COLORS = ['#fde047', '#f97316', '#fde047', '#f97316', '#60a5fa']; // 0/2: Zitronenfalter, 1/3: Admiral, 4: Bläuling
+const BUTTERFLIES = [                                                 // fore wing, hind wing: brimstone, (red admiral), common blue
+  [[250, 224, 84], [240, 206, 70]], null, [[250, 246, 226], [244, 236, 206]], null, [[106, 156, 238], [140, 180, 244]],
+];
+const ADMIRAL = [[226, 92, 34], [52, 38, 34]];
 const BUTTERFLY_COUNT = 25;
 const BEE_COUNT = 20;
 
@@ -122,7 +125,7 @@ const LAND_POOLS = (() => {
     bfRv[i] = rng.range(0.0014, 0.0034);
     bfSpd[i] = rng.range(0.45, 0.95);
     bfPh[i] = rng.range(0, Math.PI * 2);
-    bfCol[i] = i % BUTTERFLY_COLORS.length;
+    bfCol[i] = i % BUTTERFLIES.length;
   }
 
   const beeU = new Float32Array(BEE_COUNT);
@@ -241,17 +244,15 @@ export function createWildlifeLandPlugin() {
       for (const k of Object.keys(counts)) counts[k] = 0;
 
       // Helper for ground_y depth-masked d16
-      const evalD16 = (wx, wy, zGnd) => (
+      const evalD16 = (wx, wy) => (
         (depthMgr && depthMgr.evalWalkerD16)
-          ? depthMgr.evalWalkerD16(wx, wy, zGnd, worldW, worldH, false)
+          ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false)
           : 0
       );
 
       // 1. GROUND_Y: Roe Deer (Reh) at forest edges near the ridge (dawn/dusk/night + calm forest edge)
       const deerActive = !heavyWeather;
       if (deerActive) {
-        const coatBase = (season === 'winter' || season === 'autumn') ? '#7c6f64' : '#a86234';
-        const coatDark = (season === 'winter' || season === 'autumn') ? '#574e46' : '#784220';
         const hasFawn = (season === 'spring' || season === 'summer');
         const showFullHerd = isNight || isSunset || condition === 'fog' || condition === 'cloudy';
 
@@ -290,7 +291,7 @@ export function createWildlifeLandPlugin() {
             }
 
             if (s >= 0.35) {
-              const d16 = evalD16(wx, wy, herd.zGnd);
+              const d16 = evalD16(wx, wy);
               const dir = Math.cos(slowT) >= 0 ? 1 : -1;
               const alert = Math.sin(tSec * 0.45 + hi * 2.3 + di * 1.7) > 0.55;
               drawables.push({
@@ -306,38 +307,8 @@ export function createWildlifeLandPlugin() {
                   const sx = ctx.toX(du);
                   const sy = ctx.toY(dv);
                   if (!ctx.inView(sx, sy, 18)) return;
-                  const snap = !!(clock && clock.clockMode === 'deterministic');
-                  const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-                  const p = Math.max(0.85, s * (isFawn ? 0.72 : 1.0));
-                  // 2-tier grounded contact shadow
-                  targetCtx.fillStyle = 'rgba(14, 20, 24, 0.15)';
-                  targetCtx.fillRect(pxAt(sx, -1.9 * p), pxAt(sy, 0.8 * p), Math.max(3, Math.round(3.8 * p)), Math.max(1, Math.round(0.9 * p)));
-                  targetCtx.fillStyle = 'rgba(10, 16, 20, 0.28)';
-                  targetCtx.fillRect(pxAt(sx, -1.5 * p), pxAt(sy, 0.9 * p), Math.max(2, Math.round(3.0 * p)), Math.max(1, Math.round(0.65 * p)));
-                  // Slender legs
-                  targetCtx.fillStyle = shadeHex(coatDark, 1.0, mode);
-                  targetCtx.fillRect(pxAt(sx, -1.1 * p), pxAt(sy, -0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.3 * p)));
-                  targetCtx.fillRect(pxAt(sx, 0.6 * p), pxAt(sy, -0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.3 * p)));
-                  // Body
-                  targetCtx.fillStyle = shadeHex(coatBase, 1.0, mode);
-                  targetCtx.fillRect(pxAt(sx, -1.5 * p), pxAt(sy, -1.4 * p), Math.max(2, Math.round(3.0 * p)), Math.max(1, Math.round(1.4 * p)));
-                  // White rump patch (Spiegel)
-                  targetCtx.fillStyle = isNight ? '#cbd5e1' : '#f8fafc';
-                  targetCtx.fillRect(pxAt(sx, -dir * 1.5 * p), pxAt(sy, -1.2 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(0.9 * p)));
-                  // Neck & head (alert up vs grazing down)
-                  targetCtx.fillStyle = shadeHex(coatBase, 1.0, mode);
-                  if (alert) {
-                    targetCtx.fillRect(pxAt(sx, dir * 1.1 * p), pxAt(sy, -2.9 * p), Math.max(1, Math.round(0.75 * p)), Math.max(2, Math.round(1.7 * p)));
-                    targetCtx.fillRect(pxAt(sx, dir * 1.3 * p), pxAt(sy, -3.1 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.75 * p)));
-                  } else {
-                    targetCtx.fillRect(pxAt(sx, dir * 1.2 * p), pxAt(sy, -1.2 * p), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(1.1 * p)));
-                  }
-                  // Fawn white spots
-                  if (isFawn && !isNight) {
-                    targetCtx.fillStyle = '#fef3c7';
-                    targetCtx.fillRect(pxAt(sx, -0.5 * p), pxAt(sy, -1.1 * p), 1, 1);
-                    targetCtx.fillRect(pxAt(sx, 0.3 * p), pxAt(sy, -0.9 * p), 1, 1);
-                  }
+                  const k = Math.max(4 * s, 3.4) * (isFawn ? 0.7 : 1);
+                  drawParts(targetCtx, deer({ winter: season === 'winter' || season === 'autumn', graze: !alert, fawn: isFawn && !isNight }), sx, sy, dir, Math.sin(herd.ph + di * 1.9) * 0.4, k, mode, [0.55, 0.42]);
                 },
               });
             }
@@ -383,7 +354,7 @@ export function createWildlifeLandPlugin() {
           });
 
           if (s >= 0.35) {
-            const d16 = evalD16(wx, wy, fx.zGnd);
+            const d16 = evalD16(wx, wy);
             drawables.push({
               layer: 'ground_y',
               sortY: wy,
@@ -397,28 +368,7 @@ export function createWildlifeLandPlugin() {
                 const sx = ctx.toX(fu);
                 const sy = ctx.toY(fv);
                 if (!ctx.inView(sx, sy, 16)) return;
-                const p = Math.max(0.85, s * 0.95);
-                const trot = paused ? 0 : Math.sin(tSec * 9.0 + fi) * 0.35 * p;
-
-                // Shadow
-                targetCtx.fillStyle = 'rgba(8, 12, 18, 0.32)';
-                targetCtx.fillRect(Math.round(sx - 1.4 * p), Math.round(sy + 0.7 * p), Math.max(2, Math.round(2.8 * p)), Math.max(1, Math.round(0.6 * p)));
-                // Dark paws
-                targetCtx.fillStyle = '#1c1917';
-                targetCtx.fillRect(Math.round(sx - 0.9 * p), Math.round(sy + 0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(0.8 * p)));
-                targetCtx.fillRect(Math.round(sx + 0.6 * p), Math.round(sy + 0.1 * p), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(0.8 * p)));
-                // Bushy russet tail + bright white tip
-                targetCtx.fillStyle = shadeHex('#c2410c', 1.0, mode);
-                targetCtx.fillRect(Math.round(sx - dir * 2.4 * p), Math.round(sy - 0.8 * p + trot), Math.max(1, Math.round(1.6 * p)), Math.max(1, Math.round(0.85 * p)));
-                targetCtx.fillStyle = '#f1f5f9';
-                targetCtx.fillRect(Math.round(sx - dir * 2.8 * p), Math.round(sy - 0.8 * p + trot), Math.max(1, Math.round(0.65 * p)), Math.max(1, Math.round(0.75 * p)));
-                // Russet-orange body & pointed head
-                targetCtx.fillStyle = shadeHex('#ea580c', 1.0, mode);
-                targetCtx.fillRect(Math.round(sx - 1.2 * p), Math.round(sy - 1.0 * p + trot), Math.max(2, Math.round(2.4 * p)), Math.max(1, Math.round(1.15 * p)));
-                targetCtx.fillRect(Math.round(sx + dir * 1.0 * p), Math.round(sy - 1.5 * p + trot), Math.max(1, Math.round(1.0 * p)), Math.max(1, Math.round(0.95 * p)));
-                // Dark ear tips
-                targetCtx.fillStyle = '#1c1917';
-                targetCtx.fillRect(Math.round(sx + dir * 1.1 * p), Math.round(sy - 1.9 * p + trot), Math.max(1, Math.round(0.6 * p)), Math.max(1, Math.round(0.45 * p)));
+                drawParts(targetCtx, fox({ phase: paused ? 0 : tSec * 9.0 + fi, step: paused ? 0 : 0.1 }), sx, sy, dir, 0.15, Math.max(4 * s, 3.4), mode, [0.5, 0.3]);
               },
             });
           }
@@ -457,7 +407,7 @@ export function createWildlifeLandPlugin() {
           });
 
           if (s >= 0.45) {
-            const d16 = evalD16(wx, wy, hg.zGnd);
+            const d16 = evalD16(wx, wy);
             drawables.push({
               layer: 'ground_y',
               sortY: wy,
@@ -471,18 +421,7 @@ export function createWildlifeLandPlugin() {
                 const sx = ctx.toX(hu);
                 const sy = ctx.toY(hv);
                 if (!ctx.inView(sx, sy, 14)) return;
-                const p = Math.max(0.85, s * 0.9);
-                const waddle = Math.sin(tSec * 6.0 + hi * 2.0) * 0.25 * p;
-
-                // Rounded spiky brown-grey dome
-                targetCtx.fillStyle = '#57534e';
-                targetCtx.fillRect(Math.round(sx - 1.0 * p), Math.round(sy - 0.9 * p + waddle), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.2 * p)));
-                // Lighter spine highlight pixel
-                targetCtx.fillStyle = '#a8a29e';
-                targetCtx.fillRect(Math.round(sx - 0.6 * p), Math.round(sy - 1.0 * p + waddle), Math.max(1, Math.round(1.1 * p)), Math.max(1, Math.round(0.45 * p)));
-                // Pale snout poking forward
-                targetCtx.fillStyle = '#d6d3d1';
-                targetCtx.fillRect(Math.round(sx + dir * 0.9 * p), Math.round(sy - 0.45 * p + waddle), Math.max(1, Math.round(0.75 * p)), Math.max(1, Math.round(0.6 * p)));
+                drawParts(targetCtx, hedgehog(), sx + Math.sin(tSec * 6.0 + hi * 2.0) * 0.08 * s, sy, dir, 0.2, Math.max(4 * s, 3.4), mode, [0.2, 0.2]);
               },
             });
           }
@@ -532,7 +471,7 @@ export function createWildlifeLandPlugin() {
           });
 
           if (s >= 0.40) {
-            const d16 = evalD16(wx, wy, sq.zGnd);
+            const d16 = evalD16(wx, wy);
             drawables.push({
               layer: 'ground_y',
               sortY: wy,
@@ -546,23 +485,8 @@ export function createWildlifeLandPlugin() {
                 const sx = ctx.toX(su);
                 const sy = ctx.toY(sv);
                 if (!ctx.inView(sx, sy, 14)) return;
-                const snap = !!(clock && clock.clockMode === 'deterministic');
-                const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-                const p = Math.max(0.85, s * 0.9);
-                const hop = nibbling ? 0 : Math.abs(Math.sin(tSec * 14.0 + si)) * 0.85 * p;
-
-                // Chestnut-rufous body
-                targetCtx.fillStyle = shadeHex('#b45309', 1.0, mode);
-                if (nibbling) {
-                  targetCtx.fillRect(pxAt(sx, -0.55 * p), pxAt(sy, -1.3 * p), Math.max(1, Math.round(1.1 * p)), Math.max(1, Math.round(1.4 * p)));
-                } else {
-                  targetCtx.fillRect(pxAt(sx, -0.9 * p), pxAt(sy, -0.8 * p - hop), Math.max(2, Math.round(1.8 * p)), Math.max(1, Math.round(0.95 * p)));
-                }
-                // Curved upright bushy tail
-                targetCtx.fillStyle = shadeHex('#92400e', 1.0, mode);
-                targetCtx.fillRect(pxAt(sx, -dir * 1.2 * p), pxAt(sy, -1.9 * p - hop), Math.max(1, Math.round(0.85 * p)), Math.max(2, Math.round(1.6 * p)));
-                targetCtx.fillStyle = '#d97706';
-                targetCtx.fillRect(pxAt(sx, -dir * 1.0 * p), pxAt(sy, -2.2 * p - hop), Math.max(1, Math.round(0.8 * p)), Math.max(1, Math.round(0.65 * p)));
+                const hop = nibbling ? 0 : Math.abs(Math.sin(tSec * 14.0 + si)) * 0.85 * s;
+                drawParts(targetCtx, squirrel({ up: nibbling, tail: 0.02 * Math.sin(tSec * 3 + si) }), sx, sy - hop, dir, 0.2, Math.max(4 * s, 3.4), mode, [0.18, 0.16]);
               },
             });
           }
@@ -608,7 +532,7 @@ export function createWildlifeLandPlugin() {
           });
 
           if (s >= 0.45) {
-            const d16 = evalD16(wx, wy, sb.zGnd);
+            const d16 = evalD16(wx, wy);
             drawables.push({
               layer: 'ground_y',
               sortY: wy,
@@ -622,25 +546,8 @@ export function createWildlifeLandPlugin() {
                 const sx = ctx.toX(bu);
                 const sy = ctx.toY(bv);
                 if (!ctx.inView(sx, sy, 12)) return;
-                const p = Math.max(0.85, s * 0.9);
-                const hopY = hopping ? Math.abs(Math.sin(tSec * 12.0 + wi)) * 0.85 * p : 0;
-
-                // Subtle contact shadow
-                targetCtx.fillStyle = 'rgba(18, 24, 34, 0.22)';
-                targetCtx.fillRect(Math.round(sx - 0.7 * p), Math.round(sy + 0.3 * p), Math.max(1, Math.round(1.5 * p)), Math.max(1, Math.round(0.45 * p)));
-                if (sb.kind === 'robin') {
-                  // Plump fluffed olive-brown back + bright russet-orange Robin breast
-                  targetCtx.fillStyle = '#78624a';
-                  targetCtx.fillRect(Math.round(sx - 0.8 * p), Math.round(sy - 1.0 * p - hopY), Math.max(2, Math.round(1.6 * p)), Math.max(1, Math.round(1.15 * p)));
-                  targetCtx.fillStyle = '#ea580c';
-                  targetCtx.fillRect(Math.round(sx + dir * 0.2 * p), Math.round(sy - 0.9 * p - hopY), Math.max(1, Math.round(0.85 * p)), Math.max(1, Math.round(0.85 * p)));
-                } else {
-                  // Fluffed matte-black Blackbird + bright yellow-orange beak
-                  targetCtx.fillStyle = '#18181b';
-                  targetCtx.fillRect(Math.round(sx - 0.95 * p), Math.round(sy - 1.05 * p - hopY), Math.max(2, Math.round(1.9 * p)), Math.max(1, Math.round(1.15 * p)));
-                  targetCtx.fillStyle = '#f59e0b';
-                  targetCtx.fillRect(Math.round(sx + dir * 0.95 * p), Math.round(sy - 0.85 * p - hopY), Math.max(1, Math.round(0.65 * p)), Math.max(1, Math.round(0.45 * p)));
-                }
+                const hopY = hopping ? Math.abs(Math.sin(tSec * 12.0 + wi)) * 0.85 * s : 0;
+                drawParts(targetCtx, songbird(sb.kind), sx, sy - hopY, dir, 0.25, Math.max(4 * s, 3.4), mode, [0.2, 0.15]);
               },
             });
           }
@@ -650,24 +557,24 @@ export function createWildlifeLandPlugin() {
       // 5. GROUND_Y: Village Cats (Hauskatzen) on garden walls & terraces (dry, day & sunset)
       if (!isNight && isDry) {
         for (let ci = 0; ci < VILLAGE_CATS.length; ci++) {
-          const cat = VILLAGE_CATS[ci];
+          const pet = VILLAGE_CATS[ci];
           // Slow occasional stroll along a short wall segment
-          const stroll = Math.sin(tSec * 0.09 + cat.ph) * 0.0006;
-          const cu = cat.u + stroll;
-          const cv = cat.v;
+          const stroll = Math.sin(tSec * 0.09 + pet.ph) * 0.0006;
+          const cu = pet.u + stroll;
+          const cv = pet.v;
           if (!isGroundSafe(cu, cv)) continue;
           const wx = cu * worldW;
           const wy = cv * worldH;
-          const dir = Math.cos(tSec * 0.09 + cat.ph) >= 0 ? 1 : -1;
+          const dir = Math.cos(tSec * 0.09 + pet.ph) >= 0 ? 1 : -1;
           counts.cats++;
 
           inspectables.push({
             kind: 'wildlife',
-            id: cat.id,
+            id: pet.id,
             wx,
             wy,
             radiusCss: 8,
-            title: cat.name,
+            title: pet.name,
             sub: isSunset ? 'Watching twilight settle over the garden' : 'Basking on a warm Kilchberg garden wall',
             specs: [
               ['Species', 'Felis catus (Hauskatze)'],
@@ -676,7 +583,7 @@ export function createWildlifeLandPlugin() {
           });
 
           if (s >= 0.42) {
-            const d16 = evalD16(wx, wy, cat.zGnd);
+            const d16 = evalD16(wx, wy);
             drawables.push({
               layer: 'ground_y',
               sortY: wy,
@@ -690,26 +597,8 @@ export function createWildlifeLandPlugin() {
                 const sx = ctx.toX(cu);
                 const sy = ctx.toY(cv);
                 if (!ctx.inView(sx, sy, 14)) return;
-                const snap = !!(clock && clock.clockMode === 'deterministic');
-                const pxAt = (anchor, off) => (snap ? Math.round(anchor + off) : (anchor + Math.round(off)));
-                const p = Math.max(0.85, s * 0.92);
-                const tailSwish = Math.sin(tSec * 2.3 + cat.ph) * 0.7 * p;
-
-                // Shadow
-                targetCtx.fillStyle = 'rgba(18, 22, 28, 0.22)';
-                targetCtx.fillRect(pxAt(sx, -1.0 * p), pxAt(sy, 0.35 * p), Math.max(2, Math.round(2.1 * p)), Math.max(1, Math.round(0.55 * p)));
-                // Body
-                targetCtx.fillStyle = shadeHex(cat.coat, 1.0, mode);
-                targetCtx.fillRect(pxAt(sx, -1.0 * p), pxAt(sy, -0.85 * p), Math.max(2, Math.round(2.0 * p)), Math.max(1, Math.round(1.1 * p)));
-                // Chest/paw accent
-                targetCtx.fillStyle = shadeHex(cat.accent, 1.0, mode);
-                targetCtx.fillRect(pxAt(sx, dir * 0.35 * p), pxAt(sy, -0.3 * p), Math.max(1, Math.round(0.65 * p)), Math.max(1, Math.round(0.55 * p)));
-                // Head & tiny ears
-                targetCtx.fillStyle = shadeHex(cat.coat, 1.0, mode);
-                targetCtx.fillRect(pxAt(sx, dir * 0.75 * p), pxAt(sy, -1.55 * p), Math.max(1, Math.round(0.95 * p)), Math.max(1, Math.round(0.9 * p)));
-                targetCtx.fillRect(pxAt(sx, dir * 0.85 * p), pxAt(sy, -1.9 * p), Math.max(1, Math.round(0.4 * p)), Math.max(1, Math.round(0.4 * p)));
-                // Gentle swishing tail
-                targetCtx.fillRect(pxAt(sx, -dir * 1.45 * p), pxAt(sy, -1.35 * p + tailSwish * 0.35), Math.max(1, Math.round(0.55 * p)), Math.max(1, Math.round(1.25 * p)));
+                const rgb = (h) => [1, 3, 5].map((n) => parseInt(h.slice(n, n + 2), 16));
+                drawParts(targetCtx, cat({ coat: rgb(pet.coat), belly: rgb(pet.accent), tail: 0.1 * Math.sin(tSec * 2.3 + pet.ph) }), sx, sy, dir, 0.35, Math.max(4 * s, 3.4), mode, [0.26, 0.2]);
               },
             });
           }
@@ -783,32 +672,9 @@ export function createWildlifeLandPlugin() {
               const sy = ctx.toY(v);
               if (!ctx.inView(sx, sy, 12)) continue;
 
-              const wingOpen = Math.sin(tSec * 15.0 + i * 2.3) > -0.15;
+              const open = 0.55 + 0.45 * Math.sin(tSec * 13.0 + i * 2.3);
               const colIdx = bfCol[i];
-              const isAdmiral = colIdx === 1 || colIdx === 3;
-              if (wingOpen) {
-                const w = Math.max(1, Math.round(1.15 * p));
-                const h = Math.max(1, Math.round(1.0 * p));
-                if (isAdmiral) {
-                  // Admiral butterfly: dark wingtips with vivid orange-red band & tiny white fleck
-                  targetCtx.fillStyle = '#1c1917';
-                  targetCtx.fillRect(Math.round(sx - 1.3 * p), Math.round(sy - 0.6 * p), Math.max(2, Math.round(2.7 * p)), Math.max(1, Math.round(1.1 * p)));
-                  targetCtx.fillStyle = '#f97316';
-                  targetCtx.fillRect(Math.round(sx - 1.0 * p), Math.round(sy - 0.45 * p), w, Math.max(1, Math.round(0.75 * p)));
-                  targetCtx.fillRect(Math.round(sx + 0.2 * p), Math.round(sy - 0.45 * p), w, Math.max(1, Math.round(0.75 * p)));
-                  if (s >= 0.75) {
-                    targetCtx.fillStyle = '#ffffff';
-                    targetCtx.fillRect(Math.round(sx - 1.2 * p), Math.round(sy - 0.55 * p), 1, 1);
-                  }
-                } else {
-                  targetCtx.fillStyle = BUTTERFLY_COLORS[colIdx];
-                  targetCtx.fillRect(Math.round(sx - 1.1 * p), Math.round(sy - 0.5 * p), w, h);
-                  targetCtx.fillRect(Math.round(sx + 0.2 * p), Math.round(sy - 0.5 * p), w, h);
-                }
-              } else {
-                targetCtx.fillStyle = BUTTERFLY_COLORS[colIdx];
-                targetCtx.fillRect(Math.round(sx - 0.35 * p), Math.round(sy - 0.6 * p), Math.max(1, Math.round(0.7 * p)), Math.max(1, Math.round(1.1 * p)));
-              }
+              drawButterfly(targetCtx, sx, sy - 2 * s, 4 * s, ang * 1.3 + i, open, colIdx === 1 || colIdx === 3 ? ADMIRAL : BUTTERFLIES[colIdx], mode);
             }
 
             // Hovering golden honeybees (only visible when zoomed in enough to read)
@@ -821,10 +687,18 @@ export function createWildlifeLandPlugin() {
                 const sy = ctx.toY(v);
                 if (!ctx.inView(sx, sy, 10)) continue;
 
-                targetCtx.fillStyle = '#facc15';
-                targetCtx.fillRect(Math.round(sx), Math.round(sy), Math.max(1, Math.round(0.9 * p)), Math.max(1, Math.round(0.75 * p)));
-                targetCtx.fillStyle = '#1c1917';
-                targetCtx.fillRect(Math.round(sx + 0.5 * p), Math.round(sy), Math.max(1, Math.round(0.45 * p)), Math.max(1, Math.round(0.75 * p)));
+                targetCtx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+                targetCtx.beginPath();
+                targetCtx.ellipse(sx, sy - 0.4 * p, 0.5 * p, 0.28 * p, 0, 0, 6.2832);
+                targetCtx.fill();
+                targetCtx.fillStyle = '#e8ac24';
+                targetCtx.beginPath();
+                targetCtx.ellipse(sx, sy, 0.5 * p, 0.32 * p, 0, 0, 6.2832);
+                targetCtx.fill();
+                targetCtx.fillStyle = '#2a2018';
+                targetCtx.beginPath();
+                targetCtx.arc(sx + 0.4 * p, sy, 0.2 * p, 0, 6.2832);
+                targetCtx.fill();
               }
             }
           },

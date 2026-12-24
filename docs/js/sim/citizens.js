@@ -1480,7 +1480,7 @@ export function createCitizenSim(opts = {}) {
       const wy = v * worldH;
       let d16 = st.d16 || 0;
       if (!(d16 > 0) && depthMgr && typeof depthMgr.evalWalkerD16 === 'function') {
-        d16 = depthMgr.evalWalkerD16(wx, wy, 455.0, worldW, worldH, false);
+        d16 = depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false);
       }
       if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
         d16 = depthMgr.guardGroundWalkerD16(u, v, d16, false);
