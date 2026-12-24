@@ -230,13 +230,13 @@ function fogTexture() {
   });
 }
 
-/** Where fog lies: thick on the lake and along the shore, thinner up the hill. */
+/** Where fog lies: thick on the lake and along the shore, thinner up the hill. Covers the model and as much again around it. */
 function fogGround(surfaceAt, ready) {
-  return once(`ground${ready ? 1 : 0}`, 220, 97, (px, w, h) => {
+  return once(`ground${ready ? 1 : 0}`, 330, 144, (px, w, h) => {
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        const u = (x + 0.5) / w;
-        const v = (y + 0.5) / h;
+        const u = Math.min(0.999, Math.max(0.001, (x + 0.5) / w * 3 - 1));      // the rim continues outwards
+        const v = Math.min(0.999, Math.max(0.001, (y + 0.5) / h * 3 - 1));
         const low = smooth(0.24, 0.78, u * 0.54 + v * 0.66);
         const lake = ready && surfaceAt(u, v) === LAKE ? 1 : 0;
         px[(y * w + x) * 4 + 3] = 255 * Math.min(1, 0.36 + 0.5 * low + 0.14 * lake);
@@ -262,6 +262,7 @@ function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready) {
   c.clearRect(0, 0, w, h);
   c.imageSmoothingEnabled = true;
   const sc = view.scale * k;
+  const pattern = c.createPattern(tex, 'repeat');
   for (const [level, weight] of cellLevels(view.cssZoom / 5)) {
     if (weight <= 0.01) continue;
     const tw = 2 ** level;                    // world pixels covered by one repeat of the texture
@@ -270,19 +271,19 @@ function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready) {
     const sx = wrap(view.ox * k + (drift + (level & 3) * tw * 0.31) * sc, tw * sc);
     const sy = wrap(view.oy * k + ((level & 3) * th * 0.37 - drift * 0.2) * sc, th * sc);
     c.globalAlpha = 0.62 * weight;
-    for (let y = sy - th * sc; y < h; y += th * sc) {
-      for (let x = sx - tw * sc; x < w; x += tw * sc) c.drawImage(tex, x, y, tw * sc + 0.5, th * sc + 0.5);
-    }
+    c.setTransform(tw * sc / tex.width, 0, 0, th * sc / tex.height, sx, sy);        // a pattern repeats without seams
+    c.fillStyle = pattern;
+    c.fillRect(-sx * tex.width / (tw * sc), -sy * tex.height / (th * sc), w * tex.width / (tw * sc), h * tex.height / (th * sc));
   }
+  c.setTransform(1, 0, 0, 1, 0, 0);
   c.globalAlpha = 1;
   c.globalCompositeOperation = 'source-in';
   c.fillStyle = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
   c.fillRect(0, 0, w, h);
   c.globalCompositeOperation = 'destination-in';
-  // the ground map ends with the model; its rim continues outwards
   const gw = view.worldW * sc;
   const gh = view.worldH * sc;
-  c.drawImage(ground, view.ox * k - gw, view.oy * k - gh * 1.0, gw * 3, gh * 3);
+  c.drawImage(ground, view.ox * k - gw, view.oy * k - gh, gw * 3, gh * 3);
   g.save();
   g.imageSmoothingEnabled = true;
   g.imageSmoothingQuality = 'medium';
