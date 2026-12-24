@@ -43,6 +43,7 @@ class IsometricCamera:
     center_e: float = CENTER_E
     center_n: float = CENTER_N
     base_z: float = PLINTH_BASE_Z
+    ss: int = 1                       # Supersampling factor: `mpp` is the render scale, the published canvas is ss x coarser
 
     @property
     def basis(self):

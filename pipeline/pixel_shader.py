@@ -574,6 +574,19 @@ class SceneData:
                 setattr(self, _nm, _mm_der(_nm))
         self.steps_ang = self.steps_ang_05m
 
+        # Smooth street network (pipeline/build_streets.py): exact centre lines, kerbs and street-levelled terrain
+        self.streets = None
+        streets_dir = cache_dir / "scene_streets"
+        if (streets_dir / ".complete_v1").exists():
+            from .smooth_ground import StreetData
+
+            self.streets = StreetData(streets_dir)
+            self.dem = np.load(streets_dir / "dem_streets_05m.npy", mmap_mode="r")
+            self.dem_smooth_05m = self.dem
+            self.terr_nx = np.load(streets_dir / "terrain_nx.npy", mmap_mode="r")
+            self.terr_ny = np.load(streets_dir / "terrain_ny.npy", mmap_mode="r")
+            self.terr_nz = np.load(streets_dir / "terrain_nz.npy", mmap_mode="r")
+
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
             self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
@@ -598,6 +611,12 @@ class SceneData:
             self.foam_ring1_05m, self.foam_ring2_05m, self.road_junction_05m,
             self.rail_surf_dist_05m,
         ]
+
+        self.bridge_mesh = None
+        if self.streets is not None:
+            from .bridges import build_bridges
+
+            self.bridge_mesh = build_bridges(self)
 
         # F14a + v10 + v13 M1B Iter2: Per-tree lake distance & strict dry-land guardrail
         dist_lake_mm = _mm_der("dist_lake_05m")
@@ -1874,6 +1893,7 @@ def compute_full_canvas_geometry(
             center_e=0.5 * (e0 + e1),
             center_n=0.5 * (n0 + n1),
             base_z=plinth_z,
+            ss=camera.ss,
         )
     else:
         r0, r1, c0, c1 = 0, GRID_H, 0, GRID_W
@@ -1888,7 +1908,11 @@ def compute_full_canvas_geometry(
     px1, py1, _ = camera.project(ae[::8], an[::8], sub_dem_global[ar[::8], ac[::8]] + 48.0)
     px2, py2, _ = camera.project(ae[::8], an[::8], np.full(len(ae[::8]), plinth_z - 6.0))
 
-    if camera.mpp <= 0.18:
+    if camera.ss > 1:
+        # Published canvas geometry comes from the output scale so tiles line up 1:1 with every overlay layer.
+        ss = int(camera.ss)
+        px1, py1, px2, py2 = px1 / ss, py1 / ss, px2 / ss, py2 / ss
+    if camera.mpp * camera.ss <= 0.18:
         pad_x = 192 if add_frame else 56
         pad_top = 264 if add_frame else 56
         pad_bot = 312 if add_frame else 64
@@ -1903,6 +1927,11 @@ def compute_full_canvas_geometry(
     H_full = int(math.ceil(max_y - min_y)) + pad_top + pad_bot
     shift_x_full = -min_x + pad_x
     shift_y_full = -min_y + pad_top
+    if camera.ss > 1:
+        W_full *= ss
+        H_full *= ss
+        shift_x_full = shift_x_full * ss + 0.5 * (ss - 1)
+        shift_y_full = shift_y_full * ss + 0.5 * (ss - 1)
     return camera, active_mask, plinth_z, W_full, H_full, shift_x_full, shift_y_full, r0, r1, c0, c1
 
 
@@ -1933,6 +1962,8 @@ def _shade_drawn_ground_90s(
     pier_sdf: np.ndarray | None = None,
     pier_h_val: np.ndarray | None = None,
     lake_sdf: np.ndarray | None = None,
+    surf_out: np.ndarray | None = None,
+    turf_u: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """V6.0/v10 Museum-Grade 90s Pixel-Art Ground Shader:
     - Organic wildflower Swiss alpine meadows & lush manicured residential garden lawns (ZERO fake mowing stripes,
@@ -1942,6 +1973,7 @@ def _shade_drawn_ground_90s(
     - Exact vector multi-sport school courts, terraced vineyards, stone-banked Swiss streams, road-aligned parking,
       crisp limestone-coped swimming pools, clean asphalt streets & SBB railway tracks."""
     n_pts = len(ge)
+    exact = surf_out is not None      # streets, paths and rails are painted afterwards from their vector centre lines
     gcol = np.empty((n_pts, 3), dtype=np.float32)
     gmat = np.full(n_pts, M_GROUND, dtype=np.uint8)
     g_seebad_pool = np.zeros(n_pts, dtype=np.bool_)
@@ -2042,6 +2074,14 @@ def _shade_drawn_ground_90s(
     if is_for.any():
         lawn_col[is_for] = np.where((m_noise[is_for] > 0.0)[:, None], [52.0, 96.0, 46.0], [40.0, 78.0, 40.0]).astype(np.float32)
 
+    if exact:
+        from .smooth_ground import paint_turf
+
+        t_kind = np.where(is_for, 3, np.where(gsem == G_PARK_CEMETERY, 2, 1)).astype(np.uint8)
+        t_kind[is_pave & (~is_for)] = 0
+        paint_turf(ge, gn, turf_u, y_iso, t_kind, ptone, scene.bldg_near9m_05m[r05, c05] > 0, rd_dist, lawn_col)
+        surf_out[:] = np.where(is_for, 3, np.where(is_pave, 6, 1))
+
     # Manicured park, orchard & cemetery emerald turf with smooth SDF warm limestone gravel walkways + Ref. Kirche headstones
     is_park = gsem == G_PARK_CEMETERY
     in_cem = np.zeros(n_pts, dtype=np.bool_)
@@ -2054,8 +2094,11 @@ def _shade_drawn_ground_90s(
         else:
             park_gravel = is_park & (scene.park_gravel_sdf_05m[r05, c05] >= 0.50)
             pg_edge = np.zeros(n_pts, dtype=np.bool_)
-        lawn_col[is_park] = np.where((m_dith[is_park] > 0.15)[:, None], [74.0, 142.0, 58.0], [60.0, 124.0, 50.0]).astype(np.float32)
+        if not exact:
+            lawn_col[is_park] = np.where((m_dith[is_park] > 0.15)[:, None], [74.0, 142.0, 58.0], [60.0, 124.0, 50.0]).astype(np.float32)
         lawn_col[park_gravel] = [188.0, 178.0, 158.0]
+        if exact:
+            surf_out[park_gravel] = 7
         if pg_edge.any():
             lawn_col[pg_edge] = [154.0, 146.0, 132.0]
 
@@ -2305,6 +2348,8 @@ def _shade_drawn_ground_90s(
             stone_hi = np.sin(v_along[on_terrace] * 1.4) >= 0.0
             vcol[on_terrace] = np.where(stone_hi[:, None], [168.0, 160.0, 144.0], [146.0, 138.0, 124.0]).astype(np.float32)
         gcol[vi] = vcol
+        if exact:
+            surf_out[vi] = np.where(on_vine, 4, np.where(on_terrace, 6, 1))
         gz[vi[on_vine & (~on_terrace)]] += 0.95
         gz[vi[on_post & (~on_terrace)]] += 0.30
         gz[vi[on_terrace]] += 0.55
@@ -2314,6 +2359,8 @@ def _shade_drawn_ground_90s(
     is_pitch_sem = gsem == G_PITCH
     if is_pitch_sem.any():
         gcol[is_pitch_sem] = [66.0, 138.0, 58.0]
+        if exact:
+            surf_out[is_pitch_sem] = 10
 
     ge_min_b = float(ge.min()) - 8.0
     ge_max_b = float(ge.max()) + 8.0
@@ -2400,6 +2447,8 @@ def _shade_drawn_ground_90s(
 
             fcol[on_line] = [238.0, 240.0, 236.0]
             gcol[ai] = fcol
+            if exact:
+                surf_out[ai] = 10
 
         elif kind in ("tennis", "tennis_pad"):
             # ITF Regulation Clay Tennis Court: 23.77m x 10.97m playing area inside rich terracotta clay apron!
@@ -2450,6 +2499,8 @@ def _shade_drawn_ground_90s(
             net_sh = (aua <= 0.42) & (ava <= hw_d + 0.9)
             ccol[net_sh] *= 0.76
             gcol[ai] = ccol
+            if exact:
+                surf_out[ai] = 11
 
         elif kind == "multisport":
             # Crisp Swiss red-tartan schoolyard basketball/handball court inside clean slate surround
@@ -2476,6 +2527,8 @@ def _shade_drawn_ground_90s(
             )
             mcol[on_line] = [238.0, 240.0, 236.0]
             gcol[ai] = mcol
+            if exact:
+                surf_out[ai] = 11
 
     # 4. Streams (G_STREAM — Dorfbach): natural mossy stone-banked Swiss alpine brook (no neon cyan!)
     is_str = gsem == G_STREAM
@@ -2505,6 +2558,10 @@ def _shade_drawn_ground_90s(
     is_pl = (pl_sdf <= 0.0) & (~glake)
     is_rl = (rl_surf_d <= 2.95) & (~glake) & (~is_pl)
     is_fp = (fp_sdf <= 0.0) & (~glake) & (~is_rl) & (~is_pl) & (gsem != G_POOL)
+    if exact:
+        is_rl = np.zeros(n_pts, dtype=np.bool_)
+        is_fp = np.zeros(n_pts, dtype=np.bool_)
+        fp_sdf = np.full(n_pts, 9.0, dtype=np.float32)
     is_pk = (pk_sdf <= 0.0) & (~glake) & (~is_rl) & (~is_pl) & (gsem != G_POOL)
 
     # 5. Footpaths & Garden Walkways (footpath_sdf_05m <= 0): warm-neutral Swiss Mergel/limestone + crisp 0..0.18m stone border!
@@ -2576,6 +2633,8 @@ def _shade_drawn_ground_90s(
         st_col = np.where(on_tread[:, None], [190.0, 184.0, 174.0], [124.0, 120.0, 112.0]).astype(np.float32)
         st_col[on_curb] = [158.0, 154.0, 146.0]
         gcol[sti] = st_col
+        if exact:
+            surf_out[sti] = 6
         gz[sti[on_tread & (~on_curb)]] += 0.06
         gz[sti[on_curb]] += 0.14
 
@@ -2602,6 +2661,8 @@ def _shade_drawn_ground_90s(
         pk_curb = pk_sdf[ki] > -0.24
         kcol[pk_curb] = [146.0, 144.0, 138.0]
         gcol[ki] = kcol
+        if exact:
+            surf_out[ki] = 5
 
     # v19.2: Unified Filleted Asphalt Carriageway & Exterior Swiss Granite Trottoir Sidewalks (exact vector SDF!)
     # Curbs and sidewalks are placed strictly by exterior Euclidean distance carr_sdf >= 0 outside the unified
@@ -2627,6 +2688,8 @@ def _shade_drawn_ground_90s(
     xwalk_clear = xw_sdf >= 0.25
 
     can_street = can_road & (~is_mw_smooth)
+    if exact:
+        can_street = is_mw_smooth = np.zeros(n_pts, dtype=np.bool_)
     in_carr = can_street & (carr_sdf < 0.0)
     ext_reach = np.where(sw_w_val >= 0.38, sw_w_val, 0.18)
     in_ext_sw = can_street & (carr_sdf >= 0.0) & (carr_sdf < ext_reach) & (~on_br_ramp)
@@ -2795,7 +2858,7 @@ def _shade_drawn_ground_90s(
         gcol[wi] = wcol
 
     # 10. SBB Seebahn Railway (v19.2: 100% continuous rail_surf_dist_05m <= 2.95m — ZERO 0.5m ballast staircase!)
-    rl_verge = (~is_rl) & (~glake) & (~is_pl) & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY)) & (rl_surf_d > 2.95) & (rl_surf_d <= 3.35)
+    rl_verge = (not exact) & (~is_rl) & (~glake) & (~is_pl) & ((gsem == G_TERRAIN) | (gsem == G_PARK_CEMETERY)) & (rl_surf_d > 2.95) & (rl_surf_d <= 3.35)
     if rl_verge.any():
         rv_t = np.clip((rl_surf_d[rl_verge] - 2.95) / 0.40, 0.0, 1.0)
         gcol[rl_verge] *= (0.88 + 0.12 * rv_t)[:, None]
@@ -2838,6 +2901,8 @@ def _shade_drawn_ground_90s(
         pcol[pl_coping] = [132.0, 130.0, 126.0]
         gcol[pli] = pcol
         gz[pli] += 0.56
+        if exact:
+            surf_out[pli] = 6
 
     # 12. Crisp Swimming Pools (G_POOL) with white Jura-stone coping rim & Seebad swimming lanes!
     if is_pool_rim.any():
@@ -3016,7 +3081,43 @@ def _shade_drawn_ground_90s(
             gmat[bi_h] = M_HARBOR_OBJ
             gnx[bi_h], gny[bi_h], gnz[bi_h] = 0.0, 0.0, 1.0
 
+    if exact:
+        surf_out[(gsem == G_POOL) | is_pool_rim] = 12
+        surf_out[gsem == G_STREAM] = 9
+        surf_out[glake] = np.where(gharbor[glake], 13, 9)
     return gcol, gmat, gz, g_seebad_pool
+
+
+def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: np.ndarray, gu: np.ndarray) -> dict:
+    """Everything on the ground that is not a street, path or track, evaluated at exact world positions."""
+    c = np.clip(((ge - E_MIN) * 2.0).astype(np.int32), 0, GRID_W - 1)
+    r = np.clip(((N_MAX - gn) * 2.0).astype(np.int32), 0, GRID_H - 1)
+
+    def s(a, **kw):
+        return _sample_bilinear_05m(a, ge, gn, **kw)
+
+    gsem = scene.sem[r, c]
+    z0 = s(scene.dem)
+    nx, ny, nz = s(scene.terr_nx), s(scene.terr_ny), s(scene.terr_nz)
+    lake_sdf = s(scene.lake_sdf_05m)
+    glake = (lake_sdf >= 0.50) & (gsem != G_POOL)
+    pier = s(scene.pier_sdf_05m)
+    gharbor = glake & (pier >= 0.48)
+    surf = np.zeros(len(ge), np.uint8)
+    col, mat, z, pool = _shade_drawn_ground_90s(
+        scene, ge, gn, z0.copy(), gsem, glake, s(scene.bathy_z), gharbor, np.zeros((len(ge), 3), np.uint8),
+        s(scene.road_dist, max_jump=4.0), s(scene.road_along, max_jump=3.0), s(scene.road_hw, max_jump=3.5),
+        s(scene.rail_dist, max_jump=4.0), s(scene.rail_along, max_jump=3.0), np.zeros(len(ge), np.bool_),
+        nx, ny, nz, z0,
+        preset_key=preset_key, mpp=0.11, dist_lake=None, gz_smooth=None, pier_sdf=pier,
+        pier_h_val=scene.pier_deck_h_05m[r, c], lake_sdf=lake_sdf, surf_out=surf, turf_u=gu,
+    )
+    return {
+        "rgb": col, "mat": mat, "z": z.astype(np.float32), "z0": z0, "surf": surf, "lake": glake,
+        "plat": s(scene.platform_sdf_05m), "block": glake | (gsem == G_POOL) | (gsem == G_PITCH),
+        "obj": np.where(pool, 259999, np.where(mat == M_HARBOR_OBJ, 250000, 0)).astype(np.int32),
+        "n": (nx, ny, nz), "fade": (~(scene.kpoly_mask[r, c] > 0)) & (~glake),
+    }
 
 
 def _fill_3d_poly(
@@ -3254,6 +3355,7 @@ def _render_elevated_bridges_and_rail_portals(
     crop_box_lv95: tuple[float, float, float, float] | None,
     active_mask: np.ndarray | None = None,
     is_night: bool = False,
+    surf_buf: np.ndarray | None = None,
 ) -> None:
     """STAGE 2.5: Render true 3D elevated viaducts (Dorfstrasse horseshoe viaduct, Bahnhofstrasse bridge,
     A3 overpasses, spiral stairs, rail bridges), concrete support piers, SBB catenary portals & overhead
@@ -3269,7 +3371,12 @@ def _render_elevated_bridges_and_rail_portals(
     amask = active_mask if active_mask is not None else scene.diorama_mask
 
     # 1. Concrete Viaduct Support Piers (under Dorfstrasse viaduct & A3 bridges)
-    for pier in scene.viaduct_piers:
+    vector_bridges = surf_buf is not None
+    if vector_bridges:
+        from .bridges import render_bridges
+
+        render_bridges(scene, camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf)
+    for pier in () if vector_bridges else scene.viaduct_piers:
         pe, pn = pier["e"], pier["n"]
         if crop_box_lv95 is not None:
             if not (crop_box_lv95[0] + 1.0 <= pe <= crop_box_lv95[2] - 1.0 and crop_box_lv95[1] + 1.0 <= pn <= crop_box_lv95[3] - 1.0):
@@ -3294,7 +3401,7 @@ def _render_elevated_bridges_and_rail_portals(
     #    v19.0e: Outward-extrapolated bridge_*_ext_05m + smooth bridge_sdf_05m >= 0.48 eliminates 0.5m accordion parapets!
     bmask = sub_mask & (sub_bcls > 0)
     bmask_cand = sub_mask & ((sub_bcls > 0) | (sub_bsdf >= 0.16))
-    if bmask.any():
+    if bmask.any() and not vector_bridges:
         # Nearest non-zero bridge_cls / bridge_id for sub-pixel fringe cells where bridge_sdf >= 0.48
         if (bmask_cand & (~bmask)).any():
             _, (_nr_b, _nc_b) = ndimage.distance_transform_edt(sub_bcls == 0, return_indices=True)
@@ -6899,7 +7006,17 @@ def render_diorama(
     # STAGE 2: 100% Drawn 90s Pixel-Art Ground, Fields, Streets, Crosswalks & SBB Rail!
     # -------------------------------------------------------------------------
     ground_sub_res = 0.125 if camera.mpp <= 0.16 else (0.25 if camera.mpp <= 0.36 else 0.50)
-    if sub_mask.any():
+    surf_buf = np.zeros((H, W), dtype=np.uint8)
+    exact_ground = scene.streets is not None and camera.mpp * camera.ss <= 0.16
+    if exact_ground and sub_mask.any():
+        from .smooth_ground import render_ground
+
+        render_ground(
+            scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active_mask,
+            lambda e, n, u: _shade_ground_exact(scene, preset_key, e, n, u), LAKE_SURFACE_Z,
+            zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf,
+        )
+    elif sub_mask.any():
         gr05, gc05 = np.nonzero(sub_mask)
         ge05 = E_MIN + (gc05 + c0 + 0.5) * GRID_RES
         gn05 = N_MAX - (gr05 + r0 + 0.5) * GRID_RES
@@ -7293,6 +7410,7 @@ def render_diorama(
         crop_box_lv95,
         active_mask=active_mask,
         is_night=preset.is_night,
+        surf_buf=surf_buf if exact_ground else None,
     )
 
     # -------------------------------------------------------------------------
