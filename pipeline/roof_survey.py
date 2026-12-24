@@ -475,7 +475,7 @@ def _join_one(b):
     plane = _planes(who, _job["V"][k], _job["Nrm"][k])
     m, things = _calm(m, zz, inside & ~solar, face, n, tone, green, (x0, y1))
     _materials(m, views, full, keep if fresh else range(len(views)), plane, face, inside & ~solar, green, tone)
-    things = things + windows + _panel_grids(solar, inside, face, n, (x0, y1))
+    things = things + windows + _panel_grids(solar, inside, np.where(up > 0.988, 8, az), n, (x0, y1))      # every slope, however gentle, has its own grid
     if plan:
         things = drawn
     things = things + _pipes(_job["pipes"].get(b, ()), inside, (x0, y1))

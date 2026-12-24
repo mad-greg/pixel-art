@@ -1,6 +1,6 @@
 /**
  * Village life in the air and on the slopes: people working in the vines, flags, smoke from chimneys on cold days, steam of
- * the chocolate factory, fireflies and moths on warm nights, and the two harbour beacons.
+ * the chocolate factory, fireflies and moths on warm nights, and the lights on the landing stage and the jetty.
  *
  * Everything follows from the time alone. Counts go to livingCounts (vineyardWorkers, fireflies), never to
  * simStats.pedestrians.
@@ -28,11 +28,16 @@ const FIREFLY_GROVES = [
   [0.71, 0.43], [0.77, 0.37], [0.47, 0.41], [0.35, 0.32],
 ];
 
-// Terraced vineyard workers on sunny Alte Landstrasse / Schooren slopes (day & sunset)
+// People at work in the lanes of the two vineyards (day and sunset)
 const VINEYARD_WORKERS = [
-  { id: 'vineyard:alte_landstrasse_1', u0: 0.4680, v0: 0.4380, u1: 0.4735, v1: 0.4342, spd: 0.045, ph: 0.12, coat: '#4d7c0f', hat: '#d6b87c' },
-  { id: 'vineyard:alte_landstrasse_2', u0: 0.4750, v0: 0.4415, u1: 0.4805, v1: 0.4378, spd: 0.038, ph: 0.56, coat: '#b45309', hat: '#e2c98d' },
-  { id: 'vineyard:schooren_slope', u0: 0.3910, v0: 0.5620, u1: 0.3960, v1: 0.5585, spd: 0.042, ph: 0.81, coat: '#2563eb', hat: '#d6b87c' },
+  { id: 'vineyard:alte_landstrasse_1', u0: 0.45162, v0: 0.54320, u1: 0.44651, v1: 0.54653, z: 430.0, spd: 0.009, ph: 0.12, coat: '#4d7c0f', hat: '#d6b87c' },
+  { id: 'vineyard:alte_landstrasse_2', u0: 0.44102, v0: 0.55007, u1: 0.43592, v1: 0.55340, z: 429.9, spd: 0.008, ph: 0.56, coat: '#b45309', hat: '#e2c98d' },
+  { id: 'vineyard:stocken', u0: 0.54566, v0: 0.29118, u1: 0.54056, v1: 0.29474, z: 499.1, spd: 0.010, ph: 0.81, coat: '#2563eb', hat: '#d6b87c' },
+];
+
+const BEACONS = [
+  { u: 0.58875, v: 0.58028, water: 3.0, col: '#ffb84d', glow: '255,184,77', freq: 1.4 },
+  { u: 0.42419, v: 0.72645, water: 1.1, col: '#6ee7b7', glow: '110,231,183', freq: 1.9 },
 ];
 
 export function createAtmospherePlugin() {
@@ -55,7 +60,6 @@ export function createAtmospherePlugin() {
     getDrawables(cam, ctx) {
       const { animData, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s, wind } = ctx;
       const amb = (animData && animData.ambient) || {};
-      const vig = amb.vignettes || {};
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
 
       const weather = ctx.weather || null;
@@ -67,6 +71,7 @@ export function createAtmospherePlugin() {
       const showVineyard = !isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'snow'));
       const cold = wSeason === 'winter' || wCond === 'snow' || (wTemp !== null && wTemp <= 8);
       const showChimneys = cold || ((isSunset || isNight) && wSeason !== 'summer');
+      const snowy = weatherActive && weather.snowCover > 0.3;
       const showFireflies = isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
 
       const drawables = [];
@@ -92,19 +97,17 @@ export function createAtmospherePlugin() {
             wx,
             wy,
             radiusCss: 10,
-            title: 'Kilchberg Vineyard Tender · Terraced Slopes',
-            sub: 'Tending sunlit Zürichsee vine rows along Alte Landstrasse',
+            title: 'At work in the vines',
+            sub: 'Tending the rows above the lake',
             specs: [
-              ['Activity', 'Vineyard Care & Pruning'],
-              ['Slope', 'Alte Landstrasse Terraces'],
-              ['Varietal', 'Riesling-Silvaner & Räuschling'],
-              ['Exposure', 'SE Lake Zurich Hillside'],
+              ['Activity', 'Tying up shoots, thinning leaves'],
+              ['Slope', 'Facing the lake and the morning sun'],
             ],
           });
 
           if (!ctx.boxInView(u - 0.004, v - 0.004, u + 0.004, v + 0.004)) continue;
           const d16 = depthMgr && depthMgr.evalWalkerD16
-            ? depthMgr.evalWalkerD16(wx, wy, 448.0, worldW, worldH, false)
+            ? depthMgr.evalWalkerD16(wx, wy, vw.z, worldW, worldH, false)
             : 0;
           const coat = shadeHex(vw.coat, 1.0, mode);
           const hat = shadeHex(vw.hat, 1.0, mode);
@@ -181,6 +184,7 @@ export function createAtmospherePlugin() {
                 isNight,
                 isSunset,
                 alpha: isNight ? 0.30 : 0.55,
+                ...(snowy && !isNight ? { colRgb: '186,194,208' } : null),      // white smoke would vanish before the snow
               });
             }
           }
@@ -216,7 +220,7 @@ export function createAtmospherePlugin() {
         },
       });
 
-      // ── 4. OVERLAY: Moths, Harbor Beacons ──
+      // ── 4. OVERLAY: moths, lights on the water's edge ──
       drawables.push({
         layer: 'overlay',
         sortY: 0,
@@ -244,33 +248,29 @@ export function createAtmospherePlugin() {
             }
           }
 
-          // 4b. Harbor Navigation Beacons (Bendlikon & Seebad — active at dusk, night & dense Hochnebel fog)
+          // 4b. Lights on the landing stage and at the end of the Seebad jetty: dusk, night and thick fog. Each sits on the
+          //     head of a post; `water` is how far below it the surface lies (metres on the picture).
           const isFogBeacon = weatherActive && wCond === 'fog';
           if (isNight || isSunset || isFogBeacon) {
-            const bpBeacon = (vig.bendlikon_pier && vig.bendlikon_pier.beacon) || [0.58700, 0.57838];
-            const sbBeacon = (vig.seebad_kilchberg && vig.seebad_kilchberg.beacon) || [0.42221, 0.72359];
-            const piers = [
-              { u: bpBeacon[0], v: bpBeacon[1], col: '#ffb84d', glow: '255,184,77', freq: 1.4 },
-              { u: sbBeacon[0], v: sbBeacon[1], col: '#6ee7b7', glow: '110,231,183', freq: 1.9 },
-            ];
-            for (let pi = 0; pi < piers.length; pi++) {
-              const p = piers[pi];
-              const sx = ctx.toX(p.u);
-              const sy = ctx.toY(p.v);
-              if (!ctx.inView(sx, sy, 32)) continue;
-              const blink = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(tSec * p.freq), 2.5);
-              const r = Math.max(3.5, (isFogBeacon && !isNight ? 6.8 : 5.5) * s);
-              blitGlow(targetCtx, sx, sy, r * 2.0, p.glow, (isNight ? 0.52 : (isSunset ? 0.30 : 0.24)) * blink);
+            const k = 4 * s;
+            const dot = Math.max(2, 0.5 * k);
+            for (const b of BEACONS) {
+              const sx = ctx.toX(b.u);
+              const sy = ctx.toY(b.v);
+              if (!ctx.inView(sx, sy, 32 * s + 20)) continue;
+              const blink = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(tSec * b.freq), 2.5);
+              const x = Math.round(sx - dot * 0.5);
+              const y = Math.round(sy - dot * 0.5);
+              targetCtx.globalAlpha = 1;
+              blitGlow(targetCtx, sx, sy, (isNight ? 2.6 : 2.0) * k, b.glow, (isNight ? 0.52 : (isSunset ? 0.30 : 0.24)) * blink);
+              targetCtx.fillStyle = b.col;
               targetCtx.globalAlpha = (isNight ? 0.98 : (isSunset ? 0.68 : 0.60)) * blink;
-              targetCtx.fillStyle = p.col;
-              const dot = Math.max(2, Math.round(2.2 * s));
-              targetCtx.fillRect(Math.round(sx - dot * 0.5), Math.round(sy - dot * 0.5), dot, dot);
-              if (isNight || isFogBeacon) {
-                for (let k = 1; k <= 4; k++) {
-                  const waveX = Math.sin(tSec * 3.1 + k * 1.7) * 1.4 * s;
-                  targetCtx.globalAlpha = (0.38 - k * 0.07) * blink * (isNight ? 1.0 : 0.55);
-                  targetCtx.fillRect(Math.round(sx + waveX - dot * 0.5), Math.round(sy + k * 2.8 * s), dot, Math.max(1, Math.round(1.2 * s)));
-                }
+              targetCtx.fillRect(x, y, dot, dot);
+              if (isSunset) continue;
+              for (let i = 1; i <= 4; i++) {
+                const sway = Math.sin(tSec * 3.1 + i * 1.7) * 0.3 * k;
+                targetCtx.globalAlpha = (0.38 - i * 0.07) * blink * (isNight ? 1.0 : 0.55);
+                targetCtx.fillRect(Math.round(x + sway), Math.round(sy + (b.water + i * 0.7) * k), dot, Math.max(1, 0.25 * k));
               }
             }
             targetCtx.globalAlpha = 1.0;

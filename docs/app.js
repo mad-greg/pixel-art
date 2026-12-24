@@ -423,7 +423,15 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
         scheduleDraw();
         return bmp;
       })
-      .catch(() => overviewImages[mode] || null)
+      .catch(async () => {
+        if (overviewImages[mode] || forLook.plain === '') return overviewImages[mode] || null;
+        const res = await fetch(`assets/diorama_${mode}.webp?v=${ASSET_VER}`);      // a season that will not load: summer is better than nothing
+        if (!res.ok) return null;
+        overviewImages[mode] = await createImageBitmap(await res.blob());
+        scheduleDraw();
+        return overviewImages[mode];
+      })
+      .catch(() => null)
       .finally(() => { delete overviewPromises[key]; });
     overviewPromises[key] = p;
     return p;

@@ -185,10 +185,25 @@ def main() -> None:
                     k = WALK if art == "Andere befestigte Fläche" else SLAB          # no carriage gets there
                 count[k] += 1
                 sub[sl][q] = k
+        whole = sub * (m > 0)                                        # corners and rims belong to the yard they lie on
+        lab = np.zeros_like(whole, np.int32)
+        cnt = 0
+        for k in np.unique(whole[whole > 0]):
+            one, c = ndimage.label(whole == k)
+            lab[one > 0] = one[one > 0] + cnt
+            cnt += c
+        size = np.bincount(lab.ravel(), minlength=cnt + 1)
+        size[0] = 0
+        small_ones = (lab > 0) & (size[lab] < min(100, 0.25 * size.max()))          # 25 m2
+        if small_ones.any() and (lab > 0).any():
+            near_i = ndimage.distance_transform_edt((lab == 0) | small_ones, return_indices=True)[1]
+            sub[small_ones] = sub[near_i[0], near_i[1]][small_ones]
         ring = wide & (sub == 0)                                     # one cell further, for the smooth edge
         if ring.any():
             near_i = ndimage.distance_transform_edt(m == 0, return_indices=True)[1]
             sub[ring] = sub[near_i[0], near_i[1]][ring]
+    away, near_i = ndimage.distance_transform_edt(kind == 0, return_indices=True)
+    kind = np.where(away < 8, kind[near_i[0], near_i[1]], 0).astype(np.uint8)        # yards reach under the streets beside them
     np.save(OUT / "yard_kind.npy", kind)
     np.save(OUT / "parking_lot.npy", lot)
     np.save(OUT / "parking_table.npy", np.array(table))

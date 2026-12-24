@@ -38,14 +38,6 @@ const UMBRELLAS = [
   { u: 0.4063, v: 0.7024, c1: '#eab308', c2: '#fef3c7', dk: '#a16207' },
 ];
 
-function drawWarmLantern(ctx, x, y, rad, isNight, colorKey = 'amber', coreHex = '#fff0be', alphaMul = 1.0) {
-  const r = Math.max(2.5, rad);
-  blitGlow(ctx, x, y, r, colorKey, (isNight ? 0.46 : 0.24) * alphaMul);
-  const dot = Math.max(1.4, r * 0.20);
-  ctx.fillStyle = coreHex;
-  ctx.fillRect(Math.round(x - dot * 0.5), Math.round(y - dot * 0.5), Math.max(1, Math.round(dot)), Math.max(1, Math.round(dot)));
-}
-
 export function createSeebadPlugin() {
   let counts = { seebadDivers: 0, seebadSwimmers: 0 };
   let cachedInspectables = [];
@@ -500,42 +492,6 @@ export function createSeebadPlugin() {
             });
           }
         }
-      }
-
-      // ── 4. Chez Fritz Waterfront Deck String-Lights & Schooren Courtyard Lantern (sunset & night) ──
-      if ((isSunset || isNight) && s >= 0.30) {
-        drawables.push({
-          layer: 'landmark',
-          sortY: 0.70 * worldH,
-          draw(targetCtx) {
-            if (s >= 0.35) {
-              // Chez Fritz lakeside terrace deck string-lights (along waterfront edge below roof)
-              for (let cf = 0; cf < 4; cf++) {
-                drawWarmLantern(
-                  targetCtx,
-                  ctx.toX(0.4252 + cf * 0.0008),
-                  ctx.toY(0.6968 + cf * 0.0004),
-                  4.6 * s,
-                  isNight,
-                  '255,214,134',
-                  '#fff0be',
-                  0.85,
-                );
-              }
-            }
-            // Historic Schooren courtyard doorway lantern (aligned to Seestrasse 197.3 facade, not Seebad grass)
-            drawWarmLantern(
-              targetCtx,
-              ctx.toX(0.4148),
-              ctx.toY(0.7015),
-              9.5 * s,
-              isNight,
-              '255,198,128',
-              '#ffe4b5',
-              0.88,
-            );
-          },
-        });
       }
 
       cachedInspectables = inspectables;

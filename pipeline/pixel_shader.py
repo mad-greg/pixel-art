@@ -1187,7 +1187,11 @@ class SceneData:
         low = steep < 0.21 * flat                                    # flatter than 12 degrees: tiles would leak, so there are none
         low[list(kept)] = False
         low[[self.lm_idx[k] for k in ("hallenbad_pool_1448", "hallenbad_entry_1628") if k in self.lm_idx]] = True
-        self.bldg_is_pitched = np.asarray(self.bldg_is_pitched) & ~low
+        sloped = np.hypot(c[:, 0], c[:, 1]) > 0.21 * np.abs(c[:, 2])
+        gentle = np.bincount(who, np.abs(c[:, 2]) * sloped, len(self.buildings)) > np.maximum(0.6 * flat, 18.0)     # 12 to 21 degrees
+        gentle[list(kept)] = False
+        self.bldg_is_pitched = (np.asarray(self.bldg_is_pitched) | gentle) & ~low
+        self.flat_nz = np.where(self.bldg_is_pitched, 0.9785, 0.965)            # a terrace above this, tiles below
         self.roofs = _facades.Roofs(self.bldg_is_pitched, self.facades.walls)
         P, N, B, M, C, U = self.facades.geometry(self.roofs.tone, self.bldg_is_pitched)
         self.part_mat, self.part_rgb = M, C.astype(np.float32)
@@ -4243,7 +4247,7 @@ def _render_elevated_bridges_and_rail_portals(
                 rib_u_step=2.65, rib_col=[86.0, 92.0, 100.0], rib_w=0.22, edge_frame_w=0.26,
             )
 
-        # 4e. v9.0 Bahnhof Kilchberg Fine Platform Furniture, Ticket Machine, Perronanzeiger, Velounterstand & SBB Signals
+        # 4e. v9.0 Bahnhof Kilchberg Fine Platform Furniture, Ticket Machine, Perronanzeiger & Velounterstand (the signals change: they live in the app)
         wux, wuy = w_dx / w_len, w_dy / w_len
         for b_axis, fracs in (
             ((we0, wn0, w_dx, w_dy, wux, wuy, wnx, wny), (0.30, 0.72)),
@@ -4332,24 +4336,6 @@ def _render_elevated_bridges_and_rail_portals(
                 for bi_k, bf in enumerate((0.16, 0.32, 0.50, 0.68, 0.84)):
                     be_k, bn_k = ve0 + vdx * bf, vn0 + vdy * bf
                     _draw_bhf_seg(be_k - 0.45 * vnx, bn_k - 0.45 * vny, zv_g + 0.55, be_k + 0.45 * vnx, bn_k + 0.45 * vny, zv_g + 0.55, bike_cols[bi_k], oid=312007)
-
-        # 3D SBB Trackside Signal Masts (oid=310190, 310191 — strictly inside 310000..310199 so EXCLUDED from occ_m!)
-        for sig_i, (sge, sgn, s_col) in enumerate((
-            (2683851.2, 1242071.4, [56.0, 226.0, 98.0]),   # South platform green aspect
-            (2683838.5, 1242148.5, [234.0, 48.0, 48.0]),   # North platform red aspect
-        )):
-            if not _pt_ok_bhf(sge, sgn, ins=2.0):
-                continue
-            rr_sg = int(np.clip((N_MAX - sgn) / GRID_RES, 0, GRID_H - 1))
-            cc_sg = int(np.clip((sge - E_MIN) / GRID_RES, 0, GRID_W - 1))
-            z_sg = float(scene.dem[rr_sg, cc_sg]) + 0.45
-            oid_sg = 310190 + sig_i
-            _draw_bhf_seg(sge, sgn, z_sg, sge, sgn, z_sg + 5.4, [118.0, 124.0, 132.0], oid=oid_sg)
-            _draw_bhf_seg(sge, sgn, z_sg + 4.4, sge, sgn, z_sg + 5.4, [28.0, 32.0, 38.0], oid=oid_sg, thick=True)
-            _draw_bhf_seg(
-                sge + 0.16, sgn, z_sg + 4.85, sge + 0.16, sgn, z_sg + 5.15,
-                s_col, mat_c=M_WINDOW_LIT if is_night else M_BRIDGE, oid=oid_sg, thick=True,
-            )
 
 
 # Verified Reformierte Kirche Cemetery perimeter polygon (12 vertices, MVT)
@@ -7221,7 +7207,7 @@ def render_diorama(
 
                 r_clean = scene.bldg_clean_roof_rgb[r_bi].copy()
                 r_kind = scene.bldg_roof_kind[r_bi].copy()
-                flat_facet = r_norms[:, 2] >= 0.965
+                flat_facet = r_norms[:, 2] >= scene.flat_nz[r_bi]
                 pitched = ~flat_facet
 
                 # v19.0e: 1-story flat annexes attached to pitched CityGML buildings (e.g. bldg[1002] in Patch 4 & 15_6.webp)
@@ -9413,6 +9399,7 @@ def render_diorama(
             no_parapet_buf = np.zeros((H, W), dtype=bool)
             no_parapet_buf[fy, fx] = f_no_parapet
             flat_rf_geom = (mat_buf == M_ROOF) & (norm_buf[:, :, 2] >= 0.965) & (obj_buf > 0) & (obj_buf < 100000)
+            flat_rf_geom[flat_rf_geom] = norm_buf[flat_rf_geom, 2] >= scene.flat_nz[obj_buf[flat_rf_geom] - 1]
             if flat_rf_geom.any():
                 def _erode_same_bldg(mask: np.ndarray) -> np.ndarray:
                     same_h = mask[:, :-1] & mask[:, 1:] & (obj_buf[:, :-1] == obj_buf[:, 1:])
@@ -9476,7 +9463,7 @@ def render_diorama(
             if camera.mpp <= 0.18:
                 pit_rf_g = (
                     (mat_buf == M_ROOF)
-                    & (norm_buf[:, :, 2] < 0.965)
+                    & (~flat_rf_geom)
                     & (obj_buf > 0)
                     & (obj_buf < 100000)
                     & (~no_parapet_buf)
