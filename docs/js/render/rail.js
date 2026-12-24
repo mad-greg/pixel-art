@@ -5,7 +5,7 @@
  * lamps and their beams are drawn live.
  */
 
-import { LIGHT, across, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan } from './solid.js?v=20.0';
+import { LIGHT, across, beam, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan } from './solid.js?v=20.0';
 
 const HEADINGS = 256;
 const HALF = 9.05;                                                     // a vehicle is 18.1 m long
@@ -164,8 +164,8 @@ export function drawCarriage(g, cam, rear, front, kind, variant, wScale, mode, n
   const s = carriage(double ? 'double' : (variant === 0 ? 'loco' : 'coach'), cab, index, mode);
   const night = mode === 'night'; const dusk = night || mode === 'sunset';
 
-  if (dusk && variant === 0) for (const e of [1, 0.72, 0.46]) fill(g, [f.at(HALF, -0.9), f.at(HALF, 0.9), f.at(HALF + 15 * e, 0.9 + 3 * e), f.at(HALF + 17 * e, 0), f.at(HALF + 15 * e, -0.9 - 3 * e)], `rgba(255,242,196,${night ? 0.13 : 0.05})`);
-  if (dusk && variant === 2) for (const e of [1, 0.6]) fill(g, [f.at(-HALF, -0.9), f.at(-HALF, 0.9), f.at(-HALF - 3.4 * e, 1.5), f.at(-HALF - 3.4 * e, -1.5)], `rgba(255,44,38,${night ? 0.11 : 0.05})`);
+  if (dusk && variant === 0) beam(g, f, HALF, 14, 1.5, '255,242,196', night ? 0.34 : 0.15);
+  if (dusk && variant === 2) beam(g, f, -HALF, -3.6, 1.5, '255,44,38', night ? 0.30 : 0.15);
 
   if (nextRear && nextFront) {
     const o = place(cam, nextRear, nextFront, wScale).f;

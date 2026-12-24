@@ -5,7 +5,7 @@
  * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
  */
 
-import { LIGHT, RISE, across, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=20.0';
+import { LIGHT, RISE, across, beam, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=20.0';
 
 const HEADINGS = 128;
 const DARK = [44, 47, 56];
@@ -353,19 +353,6 @@ function spot(g, p, r, rgb, a = 1) {
   g.beginPath();
   g.arc(p[0], p[1], Math.max(0.6, r), 0, 6.2832);
   g.fill();
-}
-
-/** Light of a pair of lamps on the road: tongues within each other. */
-function beam(g, f, l0, len, w, rgb, a) {
-  for (const k of [1, 0.74, 0.48]) {
-    const e = l0 + len * k; const b = w * 0.62 + Math.abs(len) * 0.26 * k;
-    const p0 = f.at(l0, -w * 0.62); const p1 = f.at(l0, w * 0.62); const p2 = f.at(e, b); const p3 = f.at(e, -b);
-    const c = f.at(l0 + len * k * 1.22, 0);
-    g.fillStyle = `rgba(${rgb},${(a / 2.4).toFixed(3)})`;
-    g.beginPath();
-    g.moveTo(...p0); g.lineTo(...p1); g.lineTo(...p2); g.quadraticCurveTo(...c, ...p3);
-    g.fill();
-  }
 }
 
 /** Light on the road, drawn before the vehicle. */

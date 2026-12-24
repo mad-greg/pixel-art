@@ -239,3 +239,43 @@ export function blit(g, sprite, f, dy = 0) {
   const whole = !g.imageSmoothingEnabled;
   g.drawImage(sprite.canvas, whole ? Math.round(x) : x, whole ? Math.round(y) : y, w, h);
 }
+
+const cones = new Map();
+
+/** A soft cone of light, painted once per colour: bright at the lamp, fading along its length and to both sides. */
+function cone(rgb) {
+  let c = cones.get(rgb);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 96;
+  const g = c.getContext('2d');
+  const img = g.createImageData(c.width, c.height);
+  const [r, gg, b] = rgb.split(',').map(Number);
+  for (let v = 0; v < c.height; v++) {
+    for (let u = 0; u < c.width; u++) {
+      const x = (u + 0.5) / c.width; const y = Math.abs(((v + 0.5) / c.height) * 2 - 1);
+      const side = Math.max(0, Math.min(1, (1 - y / (0.30 + 0.70 * x)) / 0.34));
+      const end = Math.max(0, 1 - Math.hypot(x, y * 0.36));
+      const i = (v * c.width + u) * 4;
+      img.data[i] = r; img.data[i + 1] = gg; img.data[i + 2] = b;
+      img.data[i + 3] = Math.round(255 * side * side * (3 - 2 * side) * end ** 1.25 * Math.min(1, x * 14));
+    }
+  }
+  g.putImageData(img, 0, 0);
+  cones.set(rgb, c);
+  return c;
+}
+
+/** Light thrown on the ground from `l0` over `len` metres (backwards if negative) by lamps `w` metres to each side. */
+export function beam(g, f, l0, len, w, rgb, a) {
+  const c = cone(rgb);
+  const l = (len * 1.22) / c.width; const b = ((w * 0.62 + Math.abs(len) * 0.32) * 2) / c.height;
+  const [x, y] = f.at(l0, (-b * c.height) / 2);
+  g.save();
+  g.globalAlpha *= Math.min(1, a * 1.5);
+  g.imageSmoothingEnabled = true;
+  g.transform(f.c * f.k * l, f.s * 0.5 * f.k * l, -f.s * f.k * b, f.c * 0.5 * f.k * b, x, y);
+  g.drawImage(c, 0, 0);
+  g.restore();
+}
