@@ -1,5 +1,5 @@
 /**
- * Village Atmosphere, Fountains, Vineyards, Laundry, Living Windows & Night Sky Plugin (Kilchberg v13.0).
+ * Village Atmosphere, Fountains, Vineyards, Laundry & Night Sky Plugin (Kilchberg v13.0).
  *
  * Layers:
  *   - 'ground_y' (depthMasked: true, extraVertPx: 2.0):
@@ -12,16 +12,17 @@
  *       * Fluttering wind-synced Swiss village laundry lines (day & sunset)
  *       * Nighttime park fireflies across 12 Kilchberg groves
  *   - 'overlay':
- *       * Upgraded living apartment windows (warm amber + subtle flickering blue-white TV glow + curtains)
- *       * Nighttime streetlamp glows along 3 main arteries + orbiting streetlamp moths
+
+ *       * Moths around the street lamps on mild nights
  *       * Harbor navigation beacons (Bendlikon Pier & Seebad)
- *       * SW->NE drifting Swiss cloud shadows (day & sunset)
+
  *
  * 100% deterministic seeded rendering, cached glow sprites, pure vector/pixel geometry.
  * Counts reported under livingCounts (vineyardWorkers, fireflies, laundryLines), NEVER simStats.pedestrians.
  */
 
 import { hashCoords } from '../../sim/rng.js?v=19.5';
+import { townLights } from '../town_lights.js?v=19.5';
 import { drawPixelRectWorld, shadeHex } from '../../render/vehicles.js?v=19.5';
 import {
   blitGlow,
@@ -30,6 +31,8 @@ import {
   drawSwissOrMuniFlag,
   drawWaterRipples,
 } from '../draw.js?v=19.5';
+
+const depthTo16 = (d) => Math.round(((d + 2400) / 4800) * 65535);
 
 function hash01(n) {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -63,148 +66,19 @@ const BAYER4 = [
   15,  7, 13,  5,
 ];
 
-function buildPixelCloudShadowVariants(isSunset) {
-  if (typeof document === 'undefined') return null;
-  const W = 256;
-  const H = 128;
-  const rgb = isSunset ? [38, 22, 56] : [22, 38, 68];
-  const sxScale = W / 96;
-  const syScale = H / 48;
-  const lobeSets = [
-    [
-      [48, 25, 30, 14, 1.00],
-      [30, 24, 21, 11, 0.86],
-      [66, 26, 22, 11, 0.84],
-      [40, 19, 19, 10, 0.78],
-      [58, 20, 17,  9, 0.74],
-    ],
-    [
-      [48, 25, 31, 13, 0.96],
-      [27, 26, 19, 10, 0.82],
-      [69, 24, 20, 11, 0.85],
-      [44, 18, 21, 10, 0.80],
-      [61, 21, 18,  9, 0.76],
-      [35, 29, 16,  8, 0.70],
-    ],
-  ];
-
-  const variants = [];
-  for (let v = 0; v < lobeSets.length; v++) {
-    const sc = document.createElement('canvas');
-    sc.width = W;
-    sc.height = H;
-    const sctx = sc.getContext('2d');
-    if (!sctx) continue;
-    const img = sctx.createImageData(W, H);
-    const data = img.data;
-    const lobes = lobeSets[v];
-    const skew = v === 0 ? 0.28 : 0.22;
-
-    for (let y = 0; y < H; y++) {
-      const yRef = (y + 0.5) / syScale;
-      const cyOff = (yRef - 24) * skew;
-      for (let x = 0; x < W; x++) {
-        const xRef = (x + 0.5) / sxScale;
-        const sx = xRef + cyOff;
-        let d = 0;
-        for (let li = 0; li < lobes.length; li++) {
-          const [lx, ly, lrx, lry, lw] = lobes[li];
-          const nx = (sx - lx) / lrx;
-          const ny = (yRef - ly) / lry;
-          const dist2 = nx * nx + ny * ny;
-          if (dist2 < 1.0) {
-            const t = 1.0 - dist2;
-            const val = t * t * (3.0 - 2.0 * t) * lw;
-            if (val > d) d = val;
-          }
-        }
-        if (d > 0.04) {
-          d += 0.025 * Math.sin(xRef * 0.35 + v * 2.1) * Math.cos(yRef * 0.45 - v * 1.3);
-        }
-        if (d > 0.03) {
-          const norm = Math.max(0, Math.min(1, (d - 0.03) / 0.85));
-          const smooth = norm * norm * (3.0 - 2.0 * norm);
-          const bayer = ((BAYER4[((y & 3) << 2) | (x & 3)] + 0.5) / 16) - 0.5;
-          const a = Math.max(0, Math.min(255, Math.round(smooth * 255 + bayer * 3)));
-          if (a > 0) {
-            const idx = (y * W + x) * 4;
-            data[idx] = rgb[0];
-            data[idx + 1] = rgb[1];
-            data[idx + 2] = rgb[2];
-            data[idx + 3] = a;
-          }
-        }
-      }
-    }
-    sctx.putImageData(img, 0, 0);
-    variants.push(sc);
-  }
-  return variants.length > 0 ? variants : null;
-}
-
 export function createAtmospherePlugin() {
-  let cachedLampRoadsSrc = null;
-  let cachedLampRoads = null;
-  let cachedWindowSrc = null;
-  let cachedLivingWindows = null;
-  const cachedCloudShadowSprites = { day: null, sunset: null };
   let counts = { vineyardWorkers: 0, fireflies: 0, laundryLines: 0 };
   let cachedInspectables = [];
 
-  function getLivingWindows(meta) {
-    if (!meta || !Array.isArray(meta.buildings)) return [];
-    if (cachedWindowSrc === meta && cachedLivingWindows) return cachedLivingWindows;
-
-    const palette = ['#ffd88a', '#ffca72', '#ffe6b3', '#ffd27d', '#ffde99', '#c8dcf8'];
-    const list = [];
-    for (let i = 0; i < meta.buildings.length; i++) {
-      const b = meta.buildings[i];
-      if (!b || b.type !== 'Gebaeude Einzelhaus' || (b.h || 0) < 5.0) continue;
-      const h0 = hashCoords(b.id || i, 17, 0x51a7);
-      if ((h0 % 8) !== 0) continue;
-
-      const nWins = ((h0 >>> 3) % 3 === 0) ? 2 : 1;
-      for (let w = 0; w < nWins; w++) {
-        const hw = hashCoords(b.id || i, 41 + w * 13, 0x9e37);
-        const uNorm = (hw & 0xff) / 255;
-        const vNorm = ((hw >>> 8) & 0xff) / 255;
-        const pNorm = ((hw >>> 16) & 0xff) / 255;
-        const cIdx = ((hw >>> 24) & 0xff) % palette.length;
-        const isTv = cIdx === 5 || ((hw >>> 20) & 0x07) === 0;
-        const hasCurtain = ((hw >>> 12) & 0x03) === 0;
-        const du = (uNorm - 0.5) * 0.00066 + (w === 1 ? 0.00020 : -0.00008);
-        const dv = 0.00016 + vNorm * 0.00038;
-        list.push({
-          u: b.u + du,
-          v: b.v + dv,
-          col: isTv ? '#c4dfff' : palette[cIdx],
-          isTv,
-          hasCurtain,
-          period: 48.0 + pNorm * 64.0,
-          phase: (uNorm * 6.28318) + w * 1.9,
-          sunsetBias: vNorm,
-        });
-      }
-    }
-    cachedWindowSrc = meta;
-    cachedLivingWindows = list;
-    return list;
-  }
-
   return {
     id: 'atmosphere',
-    name: 'Village Atmosphere, Fountains, Vineyards, Living Windows & Night Sky',
+    name: 'Village Atmosphere, Fountains, Vineyards & Night Sky',
     category: 'atmosphere',
     layers: ['ground_y', 'air', 'overlay'],
     priority: 50,
     enabledByDefault: true,
 
     init(ctx) {
-      cachedLampRoadsSrc = null;
-      cachedLampRoads = null;
-      cachedWindowSrc = null;
-      cachedLivingWindows = null;
-      if (ctx && ctx.meta) getLivingWindows(ctx.meta);
       counts = { vineyardWorkers: 0, fireflies: 0, laundryLines: 0 };
       cachedInspectables = [];
     },
@@ -464,54 +338,30 @@ export function createAtmospherePlugin() {
         },
       });
 
-      // ── 4. OVERLAY: Streetlamps + Orbiting Moths, Harbor Beacons, Upgraded Living Windows, Cloud Shadows ──
+      // ── 4. OVERLAY: Moths, Harbor Beacons ──
       drawables.push({
         layer: 'overlay',
         sortY: 0,
         draw(targetCtx) {
           targetCtx.save();
 
-          // 4a. Nighttime Streetlamp Orbiting Moths along 3 main arteries (fair dry mild nights only)
-          const showMoths = isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
-          if (showMoths && animData && Array.isArray(animData.roads)) {
-            if (!cachedLampRoads || cachedLampRoadsSrc !== animData) {
-              cachedLampRoadsSrc = animData;
-              cachedLampRoads = animData.roads.filter(
-                (r) => r.id === 'seestrasse_sb' || r.id === 'dorfstrasse_viaduct_up' || r.id === 'alte_landstrasse_eb',
-              );
-            }
-            for (let ri = 0; ri < cachedLampRoads.length; ri++) {
-              const rd = cachedLampRoads[ri];
-              const pts = rd.pts || [];
-              const step = rd.id === 'seestrasse_sb' ? 28 : 26;
-              for (let i = 10; i < pts.length - 10; i += step) {
-                const pt = pts[i];
-                if (!pt || pt[2] === 1) continue;
-                const d16 = pt[3];
-                if (depthMgr && Number.isFinite(d16)) {
-                  const wx = pt[0] * worldW;
-                  const wy = pt[1] * worldH;
-                  if (
-                    depthMgr.isOccludedAt(wx, wy, d16, worldW, worldH)
-                    || depthMgr.isOccludedAt(wx, wy - 3.5 * wScale, d16, worldW, worldH)
-                  ) continue;
-                }
-                const sx = ctx.toX(pt[0]);
-                const sy = ctx.toY(pt[1]);
-                if (!ctx.inView(sx, sy, 28)) continue;
-                // Light pools + bulbs are owned by street_lighting.js (depth-masked ground pools);
-                // the old unmasked overlay glow here painted over canopies, roofs and walls.
-                if (s >= 0.8) {
-                  // New v13.0 tiny orbiting streetlamp moths
-                  const mSz = Math.max(1, Math.round(0.75 * s));
-                  targetCtx.fillStyle = 'rgba(248, 244, 224, 0.72)';
-                  for (let m = 0; m < 2; m++) {
-                    const mAng = tSec * (3.6 + m * 1.7) + i * 0.9 + ri * 2.1;
-                    const mx = sx + Math.cos(mAng) * (2.2 + m * 1.1) * s;
-                    const my = sy - 3.4 * s + Math.sin(mAng * 1.4) * (1.2 + m * 0.6) * s;
-                    targetCtx.fillRect(Math.round(mx), Math.round(my), mSz, mSz);
-                  }
-                }
+          // 4a. Moths around the street lamps on mild, dry nights, when the lamp is near enough to see them
+          const showMoths = isNight && s >= 0.8 && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
+          const lights = showMoths ? townLights() : null;
+          if (lights) {
+            const mSz = Math.max(1, Math.round(0.75 * s));
+            targetCtx.fillStyle = 'rgba(248, 244, 224, 0.72)';
+            for (let i = 0; i < lights.lamps.length; i++) {
+              const lamp = lights.lamps[i];
+              const sx = ctx.toX(lamp[0] / lights.W);
+              const sy = ctx.toY(lamp[1] / lights.H);
+              if (!ctx.inView(sx, sy, 12)) continue;
+              if (depthMgr && depthMgr.isOccludedAt((lamp[0] / lights.W) * worldW, (lamp[1] / lights.H) * worldH, depthTo16(lamp[2]), worldW, worldH)) continue;
+              for (let m = 0; m < 2; m++) {
+                const mAng = tSec * (3.6 + m * 1.7) + i * 0.9;
+                const mx = sx + Math.cos(mAng) * (2.2 + m * 1.1) * s;
+                const my = sy + Math.sin(mAng * 1.4) * (1.2 + m * 0.6) * s;
+                targetCtx.fillRect(Math.round(mx), Math.round(my), mSz, mSz);
               }
             }
           }
@@ -546,87 +396,6 @@ export function createAtmospherePlugin() {
               }
             }
             targetCtx.globalAlpha = 1.0;
-          }
-
-          // 4c. Upgraded Dusk & Night Residential Living Windows (warm amber + subtle flickering TV glow + curtains)
-          if ((isSunset || isNight) && s >= 0.24 && meta) {
-            const wins = getLivingWindows(meta);
-            const wPx = Math.max(1.5, Math.round(1.8 * s));
-            const hPx = Math.max(1.2, Math.round(1.4 * s));
-            const thresh = isNight ? -0.35 : 0.22;
-            for (let i = 0; i < wins.length; i++) {
-              const wn = wins[i];
-              if (isSunset && wn.sunsetBias > 0.52) continue;
-              const sx = ctx.toX(wn.u);
-              const sy = ctx.toY(wn.v);
-              if (!ctx.inView(sx, sy, 16)) continue;
-              const wave = Math.sin((tSec / wn.period) * Math.PI * 2 + wn.phase);
-              if (wave < thresh) continue;
-              const tNorm = Math.min(1, (wave - thresh) / 0.28);
-              const smooth = tNorm * tNorm * (3 - 2 * tNorm);
-              const tvFlicker = wn.isTv ? (0.74 + 0.26 * Math.sin(tSec * 9.5 + i * 3.7) * Math.cos(tSec * 4.1 + i)) : 1.0;
-              const baseAlpha = isNight ? 0.72 : 0.44;
-              const alpha = baseAlpha * smooth * tvFlicker;
-              if (isNight && s >= 1.0) {
-                blitGlow(targetCtx, sx, sy, 3.4 * s, wn.isTv ? '180,218,255' : '255,214,132', alpha * 0.26);
-              }
-              targetCtx.globalAlpha = alpha;
-              targetCtx.fillStyle = wn.col;
-              const rx = Math.round(sx - wPx * 0.5);
-              const ry = Math.round(sy - hPx * 0.5);
-              targetCtx.fillRect(rx, ry, wPx, hPx);
-              // Delicate curtain silhouette along upper-left edge when zoomed in
-              if (wn.hasCurtain && s >= 1.0 && wPx >= 3) {
-                targetCtx.globalAlpha = alpha * 0.55;
-                targetCtx.fillStyle = '#1e293b';
-                targetCtx.fillRect(rx, ry, Math.max(1, Math.round(wPx * 0.34)), hPx);
-              }
-            }
-            targetCtx.globalAlpha = 1.0;
-          }
-
-          // 4d. Soft Fair-Weather Drifting Cumulus Shadows (sunny day & sunset ONLY;
-          // suppressed in rain, cloudy, snow, and fog where overcast light is diffuse with no direct sun)
-          if (!isNight && (!weatherActive || wCond === 'sunny')) {
-            const spriteKey = isSunset ? 'sunset' : 'day';
-            if (!cachedCloudShadowSprites[spriteKey]) {
-              cachedCloudShadowSprites[spriteKey] = buildPixelCloudShadowVariants(isSunset);
-            }
-            const cloudVariants = cachedCloudShadowSprites[spriteKey];
-            let cloudCount = 4;
-            const cloudAlpha = isSunset ? 0.085 : 0.070;
-            const scaleMul = 0.92;
-            if (weather && weather.source === 'live' && Number.isFinite(weather.cloudCoverPct)) {
-              cloudCount = Math.max(2, Math.min(6, Math.round(2 + (weather.cloudCoverPct / 100) * 5)));
-            }
-            const windSpeedMul = 0.85 + 0.15 * wind.strength;
-            targetCtx.save();
-            targetCtx.imageSmoothingEnabled = true;
-            if ('imageSmoothingQuality' in targetCtx) targetCtx.imageSmoothingQuality = 'high';
-            for (let c = 0; c < cloudCount; c++) {
-              const cu = (((tSec * 0.0042 * windSpeedMul + c * 0.23 + hash01(c * 11.3) * 0.08) % 1.35) + 1.35) % 1.35 - 0.18;
-              const cv = 0.16 + (c % 3) * 0.24 + Math.sin(tSec * 0.05 + c) * 0.03 - cu * 0.24;
-              const sx = ctx.toX(cu);
-              const sy = ctx.toY(cv);
-              const rx = (340 + (c % 3) * 140) * s * scaleMul;
-              const ry = rx * 0.46;
-              if (sx + rx < 0 || sx - rx > cam.width || sy + ry < 0 || sy - ry > cam.height) continue;
-              const dw = Math.max(48, Math.round(rx * 2));
-              const dh = Math.max(24, Math.round(ry * 2));
-              const dx = Math.round(sx - dw * 0.5);
-              const dy = Math.round(sy - dh * 0.5);
-              if (cloudVariants) {
-                const sprite = cloudVariants[c % cloudVariants.length];
-                targetCtx.globalAlpha = cloudAlpha * (0.82 + 0.28 * hash01(c * 3.7));
-                targetCtx.drawImage(sprite, dx, dy, dw, dh);
-              } else {
-                targetCtx.fillStyle = isSunset
-                  ? `rgba(38, 22, 56, ${(cloudAlpha * 0.45).toFixed(3)})`
-                  : `rgba(22, 38, 68, ${(cloudAlpha * 0.45).toFixed(3)})`;
-                targetCtx.fillRect(dx + Math.round(dw * 0.15), dy + Math.round(dh * 0.2), Math.round(dw * 0.7), Math.round(dh * 0.6));
-              }
-            }
-            targetCtx.restore();
           }
 
           targetCtx.restore();

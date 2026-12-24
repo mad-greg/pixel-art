@@ -28,6 +28,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
+from . import facades as _facades
 from . import signage as _signage
 from .config import (
     E_MAX,
@@ -1066,8 +1067,38 @@ class SceneData:
             self.bldg_is_riegelhaus,
         ) = _compute_building_facade_styles(self)
         self._precompute_roof_facets_dormers_and_doors()
+        self._attach_facades()
         # Evict all read-only mmap pages touched during SceneData init to keep RSS < 450 MB
         self.evict_mmaps()
+
+    def _attach_facades(self) -> None:
+        """Measured walls and roofs, and the balconies, chimneys and dormers as real geometry at the end of the mesh."""
+        self.n_model_tri = len(self.verts)
+        kept = {int(i) for i in self.lm_idx.values()} | {i for i in range(len(self.buildings)) if self.bldg_style[i] not in (0, 1, 6)}
+        self.facades = _facades.Facades(kept, self.n_model_tri)
+        self.roofs = _facades.Roofs(self.bldg_is_pitched, self.facades.walls)
+        P, N, B, M, C, U = self.facades.geometry(self.roofs.tone)
+        self.part_mat, self.part_rgb = M, C.astype(np.float32)
+        self.part_z0 = P[:, :, 2].min(1).astype(np.float32)
+        self.part_h = (P[:, :, 2].max(1) - P[:, :, 2].min(1)).astype(np.float32)
+        self.casts = np.concatenate([np.ones(self.n_model_tri, bool), (M != _facades.BARS) & (M != _facades.GLASS)])
+        n = len(P)
+        self.verts = np.concatenate([np.asarray(self.verts), P.astype(self.verts.dtype)])
+        self.normals = np.concatenate([np.asarray(self.normals), N.astype(self.normals.dtype)])
+        self.bldg_idx = np.concatenate([np.asarray(self.bldg_idx), B.astype(self.bldg_idx.dtype)])
+        self.surf_type = np.concatenate([np.asarray(self.surf_type), np.full(n, 5, self.surf_type.dtype)])
+        self.tri_dir_bin = np.concatenate([self.tri_dir_bin, np.zeros(n, self.tri_dir_bin.dtype)])
+        self.tri_tw_x = np.concatenate([self.tri_tw_x, np.ones(n, np.float32)])
+        self.tri_tw_y = np.concatenate([self.tri_tw_y, np.zeros(n, np.float32)])
+        self.tri_u_verts = np.concatenate([self.tri_u_verts, U[:, :, 0].astype(np.float32)])
+        self.tri_smooth_norm = np.concatenate([self.tri_smooth_norm, N.astype(np.float32)])
+        self.tri_roof_lum_gain = np.concatenate([self.tri_roof_lum_gain, np.ones(n, np.float32)])
+        self.tri_roof_warm_shift = np.concatenate([self.tri_roof_warm_shift, np.zeros(n, np.float32)])
+        keep = {self.lm_idx.get(k, -1) for k in ("st_elisabeth_nave", "st_elisabeth_twr", "seebad_bathhouse", "seebad_kiosk", "seebad_south")}
+        self.roof_mine = np.array([i not in keep and self.bldg_style[i] not in (5, 7, 8) for i in range(len(self.buildings))])
+        q = self.roof_mine
+        self.bldg_clean_roof_rgb[q] = self.roofs.tone[q]
+        self.bldg_roof_kind[q] = self.roofs.kind[q]
 
     def _precompute_roof_facets_dormers_and_doors(self) -> None:
         """Precompute:
@@ -7526,6 +7557,7 @@ def render_diorama(
     t_tw_y = scene.tri_tw_y
     t_u_verts = scene.tri_u_verts
     orig_tri_idx = np.arange(len(verts), dtype=np.int32)
+    light_mode = 2 if preset.is_night else (1 if preset_key == "sunset" else 0)
 
     bldg_z0 = np.array([b["z_ground"] for b in scene.buildings], dtype=np.float32)
     bldg_floor_z0 = scene.bldg_floor_z0
@@ -7766,6 +7798,23 @@ def render_diorama(
                 fe, fn, fz, fu = fe[abv], fn[abv], fz[abv], fu[abv]
             del fr05, fc05, submerged
 
+            # between the bars of a balcony rail the eye goes through
+            is_part_f = stype_v[ft] == 5
+            if is_part_f.any():
+                pk = np.nonzero(is_part_f)[0]
+                pt = orig_tri_v[ft[pk]] - scene.n_model_tri
+                part_c, part_w, part_keep = np.zeros((len(pk), 3), np.float32), np.zeros(len(pk), np.uint8), np.zeros(len(pk), np.bool_)
+                _facades.paint_parts(scene.part_mat[pt], scene.part_rgb[pt], fu[pk].astype(np.float32), (fz[pk] - scene.part_z0[pt]).astype(np.float32), scene.part_h[pt], pt.astype(np.int64), light_mode, part_c, part_w, part_keep)
+                f_part = np.zeros((len(fx), 4), np.float32)
+                f_part[pk, :3], f_part[pk, 3] = part_c, part_w
+                see = np.ones(len(fx), np.bool_)
+                see[pk] = part_keep
+                fx, fy, fd, ft, f_part = fx[see], fy[see], fd[see], ft[see], f_part[see]
+                fe, fn, fz, fu = fe[see], fn[see], fz[see], fu[see]
+                del part_c, part_w, part_keep, see
+            else:
+                f_part = None
+
             # v19.0e: -0.06m roof-over-wall eave priority offset so roof eaves & flat-roof parapets ALWAYS win over
             # same-building facade/balcony pixels (eliminates saw-tooth wall spikes poking through roof eaves!)
             is_steep_dormer_f = (
@@ -7783,12 +7832,16 @@ def render_diorama(
             fe, fn, fz, fu = fe[order], fn[order], fz[order], fu[order]
             is_steep_dormer_f = is_steep_dormer_f[order]
             is_true_roof_f = is_true_roof_f[order]
+            if f_part is not None:
+                f_part = f_part[order]
 
             win = fd_eff < zbuf[fy, fx]
             fx, fy, fd, ft = fx[win], fy[win], fd_eff[win], ft[win]
             fe, fn, fz, fu = fe[win], fn[win], fz[win], fu[win]
             is_steep_dormer_f = is_steep_dormer_f[win]
             is_true_roof_f = is_true_roof_f[win]
+            if f_part is not None:
+                f_part = f_part[win]
 
             bi = bidx_v[ft]
             st_f = stype_v[ft]
@@ -7798,6 +7851,10 @@ def render_diorama(
             if is_true_roof_f.any():
                 f_norm[is_true_roof_f] = scene.tri_smooth_norm[orig_tri_v[ft[is_true_roof_f]]]
             f_no_parapet = np.zeros(len(fx), dtype=bool)
+            if f_part is not None:
+                pk = st_f == 5
+                f_col[pk] = f_part[pk, :3]
+                f_mat[pk] = np.where(f_part[pk, 3] == 2, M_WINDOW_LIT, np.where(f_part[pk, 3] == 1, M_WINDOW_DAY, M_WALL))
 
             # -----------------------------------------------------------------
             # A. ROOF PIXELS (v19.0e): Coplanar-Smoothed Roof Planes, 100% Clean Architectural Flat Roofs & Annexes,
@@ -7830,6 +7887,7 @@ def render_diorama(
                     & (~is_seebad_pav_r)
                     & (r_sty != 7)
                     & (r_sty != 8)
+                    & (~scene.roof_mine[r_bi])
                 )
                 if flat_annex_on_pit.any():
                     r_clean[flat_annex_on_pit] = [122.0, 126.0, 132.0]
@@ -7878,11 +7936,16 @@ def render_diorama(
                 base_w = np.where(r_bi == id_lindt_hoc, 0.95, np.where(pitched, 0.04, 0.0)).astype(np.float32)
                 sat_w = np.where(is_overhang_leaf, 0.0, np.where(is_deep_aerial_sh, 0.02, base_w))[:, None]
                 r_alb = sat_w * sat_r + (1.0 - sat_w) * r_clean
+                r_mine = scene.roof_mine[r_bi]
+                r_busy = np.zeros(len(r_bi), np.float32)
+                if r_mine.any():
+                    r_alb[r_mine], r_busy[r_mine] = scene.roofs.colour(r_bi[r_mine], re_r[r_mine], rn_r[r_mine])
+                    is_pv = np.where(r_mine, r_busy > 1.5, is_pv)
 
                 # 1. v19.0 Pitched Roofs: Staggered interlocking clay/slate pan-tile shingle courses, per-tile weathering,
                 #    segmented half-round Firstziegel apex ridge caps & Velux roof skylights!
                 #    v11: Exempt St. Elisabeth nave (standing-seam copper) & bell tower (white board-formed concrete legs/crown!)
-                pitched_tiled = pitched & (r_bi != id_st_el_nave) & (r_bi != id_st_el_twr)
+                pitched_tiled = pitched & (r_bi != id_st_el_nave) & (r_bi != id_st_el_twr) & (r_busy < 0.55)
                 if pitched_tiled.any():
                     pi_r = np.nonzero(pitched_tiled)[0]
                     rz_p = rz_r[pi_r]
@@ -7961,8 +8024,8 @@ def render_diorama(
                         r_alb[ft_i] = np.clip(r_alb[ft_i], 28.0, 238.0)
 
                 # 3. Crisp Rooftop Solar PV Grid Overlay strictly on morphologically verified PV arrays (SACRED!)
-                if is_pv.any():
-                    pvi = np.nonzero(is_pv)[0]
+                if (is_pv & ~r_mine).any():
+                    pvi = np.nonzero(is_pv & ~r_mine)[0]
                     pv_grid = (((re_r[pvi] * 0.90) % 1.0) < 0.10) | (((rn_r[pvi] * 0.90) % 1.0) < 0.10)
                     r_alb[pvi] = 0.35 * r_alb[pvi] + 0.65 * np.array([32.0, 54.0, 96.0], dtype=np.float32)
                     r_alb[pvi[pv_grid]] = [166.0, 176.0, 190.0]
@@ -8106,6 +8169,20 @@ def render_diorama(
                         q_c[q_joint] *= 0.82
                         w_base[is_quoin] = q_c
 
+                # every ordinary house from its own record
+                own_w = scene.facades.mine[w_bi]
+                if own_w.any():
+                    ow = np.nonzero(own_w)[0]
+                    oc, ok_ = scene.facades.paint(orig_tri_v[w_ft[ow]], w_bi[ow], w_e[ow], w_n[ow], w_z[ow], light_mode)
+                    ch = w_is_dormer_cheek[ow]
+                    if ch.any():
+                        oc[ch] = scene.facades.rgb[w_bi[ow[ch]]] * 0.94
+                        ok_[ch] = 0
+                    w_base[ow] = oc
+                    f_mat[wi[ow]] = np.where(ok_ == 2, M_WINDOW_LIT, np.where(ok_ == 1, M_WINDOW_DAY, M_WALL))
+                    w_sty = w_sty.copy()
+                    w_sty[ow] = 99
+
                 # Buff-brick Lindt smokestack (43.6m Hochkamin) + v9.0 iron tension rings & climbing ladder
                 is_chimney = w_bi == id_lindt_chim
                 if is_chimney.any():
@@ -8219,6 +8296,7 @@ def render_diorama(
                     le, ln, lz, lh = w_e[hi_l], w_n[hi_l], w_z[hi_l], h_rel[hi_l]
                     lu = u_local[hi_l]
                     in_white_curve = (le >= 2684107.5) & (ln >= 1241401.5) & (ln <= 1241437.2)
+                    in_white_curve |= (lz + top_dist[hi_l] > 432.4) & (lz <= 430.2)     # ... and round the corner to the full-height wall
                     # Glossy white glazed ceramic brick (Koninklijke Tichelaar Makkum, Christ & Gantenbein 2020)
                     w_base[hi_l[in_white_curve]] = [246.0, 248.0, 246.0]
                     sun_glaze = in_white_curve & (le >= 2684122.0) & (ln <= 1241422.0)
@@ -8229,7 +8307,9 @@ def render_diorama(
                     w_flute = in_white_curve & (top_dist[hi_l] >= 1.8) & (top_dist[hi_l] <= 7.8) & (((lz * 3.2) % 1.0) < 0.32)
                     w_base[hi_l[w_flute]] *= 0.94
 
-                    brick_m = ~in_white_curve
+                    upper = ~in_white_curve & (lz > 430.2)            # the storey set back on the roof is white
+                    w_base[hi_l[upper]] = [232.0, 233.0, 230.0]
+                    brick_m = ~in_white_curve & ~upper
                     bcourse = brick_m & (((lz * 2.4) % 1.0) < 0.24)
                     bpier = brick_m & (lh > 4.2) & (((lu % 4.6) < 0.45))
                     w_base[hi_l[bcourse]] *= 0.91
@@ -10196,7 +10276,7 @@ def render_diorama(
         obj_r = b["objektart"]
         if obj_r in ("Hochkamin", "Lagertank", "Treibhaus", "Flugdach", "Offenes Gebaeude", "Mauer gross", "Sakraler Turm"):
             continue
-        if bi_r == id_lindt_hoc:
+        if bi_r == id_lindt_hoc or scene.facades.mine[bi_r]:
             continue
         be_c, bn_c = b["e"], b["n"]
         if crop_box_lv95 is not None:

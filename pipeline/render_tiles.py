@@ -23,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage as ndi
 
 from .config import DOCS_DIR, RAW_CACHE_DIR, IsometricCamera
 
@@ -124,6 +125,42 @@ def claim(name: str) -> bool:
         return False
 
 
+def lit_windows(mat: np.ndarray, obj: np.ndarray, out: Path) -> None:
+    """Boxes of the lit panes of a night tile (x, y, width, height in tile pixels, house), for the lights that go on and off."""
+    lab, _ = ndi.label(ndi.binary_closing(mat == 10, iterations=1) & (obj > 0) & (obj < 100000))
+    rows = []
+    for i, (sy, sx) in enumerate(ndi.find_objects(lab), 1):
+        q = lab[sy, sx] == i
+        h, w = q.shape
+        if w < 3 * SS or h < 3 * SS or w > 28 * SS or h > 28 * SS or q.mean() < 0.55:
+            continue
+        rows.append((sx.start / SS, sy.start / SS, w / SS, h / SS, np.bincount(obj[sy, sx][q]).argmax() - 1))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.save(out, np.array(rows, np.float32).reshape(-1, 5))
+
+
+def town_lights(scene, cam, W: int, H: int) -> None:
+    """docs/data/kilchberg_lights.json: lamp heads and lit windows as they stand in the night picture."""
+    kind = np.asarray(scene.lamp_kind)
+    pole = np.where(kind <= 1, 4.8, np.where(kind == 2, 4.2, 3.6))
+    e, n, z = (np.asarray(a, np.float64) for a in (scene.lamp_e, scene.lamp_n, scene.lamp_z))
+    from .pixel_shader import compute_full_canvas_geometry
+
+    sx, sy = compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)[5:7]
+    x, y, d = cam.project(e, n, z + pole)
+    _, fy, fd = cam.project(e, n, z)                                 # head: x, y, depth; kind; foot: y, depth
+    lamps = [[round(float(a + sx), 1), round(float(b + sy), 1), round(float(c), 1), int(k), round(float(f + sy), 1), round(float(g), 1)]
+             for a, b, c, k, f, g in zip(x, y, d, kind, fy, fd)]
+    wins = []
+    for f in sorted((WORK / "windows").glob("*.npy")):
+        c, r = map(int, f.stem.split("_"))
+        for wx, wy, w, h, b in np.load(f):
+            wins.append([round(float(wx + c * TILE), 1), round(float(wy + r * TILE), 1), round(float(w), 1), round(float(h), 1), int(b)])
+    out = Path(os.environ.get("KILCHBERG_DATA_DIR", DOCS_DIR / "data")) / "kilchberg_lights.json"
+    out.write_text(json.dumps({"width": W, "height": H, "lamps": lamps, "windows": wins}, separators=(",", ":")))
+    print(f"[tiles] {len(lamps)} lamps, {len(wins)} lit windows")
+
+
 def paint(presets: list[str], seasons: list[str], only: list[str] | None) -> None:
     from .pixel_shader import SceneData, compute_full_canvas_geometry, render_diorama
 
@@ -173,6 +210,8 @@ def paint(presets: list[str], seasons: list[str], only: list[str] | None) -> Non
                         piece = WORK / "half" / nm / f"{c}_{r}.npy"
                         piece.parent.mkdir(parents=True, exist_ok=True)
                         np.save(piece, arr)
+                if preset == "night" and leaf:
+                    lit_windows(buf["mat_buf"][cut], buf["obj_buf"][cut], WORK / "windows" / f"{c}_{r}.npy")
                 del buf
                 scene.evict_mmaps()
                 print(f"{preset} {season} {c}_{r} {time.time() - t0:.1f}s", flush=True)
@@ -185,6 +224,7 @@ def finish(draft: bool = False) -> None:
     W, H = compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)[3:5]
     cols, rows = math.ceil(W / TILE), math.ceil(H / TILE)
     W2, H2 = W // 2, H // 2
+    town_lights(scene, compute_full_canvas_geometry(scene, IsometricCamera(mpp=MPP), None, True)[0], W, H)
     for folder in sorted((WORK / "half").iterdir()):
         name = folder.name
         depth = name.startswith("depth_")

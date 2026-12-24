@@ -20,7 +20,7 @@ PROFILES = RAW_CACHE_DIR / "facades" / "profiles.npz"
 # materials of a wall
 PLASTER, BOARDS, PLANKS, BRICK, CONCRETE, SHEET = range(6)
 # materials of added geometry
-SLAB, BARS, GLASS, PANEL, SHAFT, CAP, TILES, UNIT, DORMER_WALL, TIMBER_RAIL = range(20, 30)
+SLAB, BARS, GLASS, PANEL, SHAFT, CAP, TILES, UNIT, DORMER_WALL, TIMBER_RAIL, DORMER_FRONT = range(20, 31)
 
 
 def _hash(*v) -> float:
@@ -146,7 +146,8 @@ class Facades:
             sp = max(sp, 2 * hw + (1.35 if self.shutter[b].any() else 0.8))
             if kd in (POSTWAR, MODERN) and _hash(b, 5) < 0.35:
                 wh, sill = 2.05, 0.18                                  # French windows
-            wh = min(wh, self.h[b] - 0.62 - sill)
+            sill = min(sill, max(0.62, 0.30 * self.h[b])) if sill > 0.3 else sill
+            wh = min(wh, self.h[b] - 0.38 - sill)
             self.win_h[b], self.win_sill[b], self.bay[b] = wh, sill, sp
             for k in ks:
                 start[k] = len(cols)
@@ -236,8 +237,13 @@ class Facades:
         """Triangles of balconies and roof objects: corners, normals, house, material, colour, and u, v of every corner."""
         P, M, C, B, U = [], [], [], [], []
 
-        def quad(p, mat, col, b, uv):
+        def quad(p, mat, col, b, uv, ref=None):
+            """Two triangles (or one) that face away from ref."""
             p = np.asarray(p, float)
+            if len(p) == 3:
+                p, uv = p[[0, 1, 2, 2]], [*uv, uv[2]]
+            if ref is not None and np.dot(np.cross(p[1] - p[0], p[2] - p[0]), p.mean(0) - ref) < 0:
+                p, uv = p[::-1], uv[::-1]
             for i in ((0, 1, 2), (0, 2, 3)):
                 P.append(p[list(i)]); M.append(mat); C.append(col); B.append(b); U.append([uv[j] for j in i])
 
@@ -246,11 +252,14 @@ class Facades:
             o, ax, ay = (np.array([*v, 0.0]) for v in (o, ax, ay))
             lift = lambda q, z: q + np.array([0, 0, z])
             c = [o, o + ax, o + ax + ay, o + ay]
+            mid = o + 0.5 * (ax + ay) + np.array([0, 0, 0.5 * (z0 + z1)])
             for i in range(4):
                 a, d = c[i], c[(i + 1) % 4]
                 w = float(np.linalg.norm(d - a))
-                quad([lift(a, z0), lift(d, z0), lift(d, z1), lift(a, z1)], mat, col, b, [(0, 0), (w, 0), (w, z1 - z0), (0, z1 - z0)])
-            quad([lift(q, z1) for q in c], mat if top is None else top, col if topcol is None else topcol, b, [(0, 0), (1, 0), (1, 1), (0, 1)])
+                quad([lift(a, z0), lift(d, z0), lift(d, z1), lift(a, z1)], mat, col, b, [(0, 0), (w, 0), (w, z1 - z0), (0, z1 - z0)], mid)
+            quad([lift(q, z1) for q in c], mat if top is None else top, col if topcol is None else topcol, b, [(0, 0), (1, 0), (1, 1), (0, 1)], mid)
+            if mat == SLAB:
+                quad([lift(q, z0) for q in c], mat, col, b, [(0, 0), (1, 0), (1, 1), (0, 1)], mid)
 
         W = self.walls
         for k, a, b_, depth, z, rail in self.platforms:
@@ -261,7 +270,7 @@ class Facades:
             ax, ay = t * (b_ - a), n * depth
             slab = np.clip(self.rgb[b] * 0.35 + np.array([226, 224, 217]) * 0.65, 0, 244)
             box(o, ax, ay, z - 0.20, z, SLAB, slab, b)
-            col = {BARS: (74, 78, 84), GLASS: (178, 204, 214), TIMBER_RAIL: (124, 90, 62)}.get(int(rail))
+            col = {BARS: (88, 92, 98), GLASS: (178, 204, 214), TIMBER_RAIL: (124, 90, 62)}.get(int(rail))
             if col is None:
                 col = np.clip(self.rgb[b] * (0.96 if _hash(b, 10) < 0.6 else 0.84), 0, 245)
             z0, z1 = z + 0.0, z + 0.98
@@ -269,11 +278,12 @@ class Facades:
             p0, p1 = o + ay + n * -e, o + ax + ay + n * -e
             lift = lambda q, zz: np.array([q[0], q[1], zz])
             w, d = b_ - a, depth
-            quad([lift(p0, z0), lift(p1, z0), lift(p1, z1), lift(p0, z1)], rail, col, b, [(0, 0), (w, 0), (w, 1), (0, 1)])
+            inner = lift(o + 0.5 * ax + 0.4 * ay, z)
+            quad([lift(p0, z0), lift(p1, z0), lift(p1, z1), lift(p0, z1)], rail, col, b, [(0, 0), (w, 0), (w, 1), (0, 1)], inner)
             for s0, s1 in ((o, p0), (p1, o + ax)):
-                quad([lift(s0, z0), lift(s1, z0), lift(s1, z1), lift(s0, z1)], rail, col, b, [(0, 0), (d, 0), (d, 1), (0, 1)])
+                quad([lift(s0, z0), lift(s1, z0), lift(s1, z1), lift(s0, z1)], rail, col, b, [(0, 0), (d, 0), (d, 1), (0, 1)], inner)
         per: dict[int, int] = {}
-        for b, what, e, n_, z, peak, we, wn in sorted(self.roof_objects.tolist(), key=lambda r: -r[5]):
+        for b, what, e, n_, z, peak, we, wn, gx, gy, wide in sorted(self.roof_objects.tolist(), key=lambda r: -r[5]):
             b = int(b)
             if not self.mine[b]:
                 continue
@@ -288,7 +298,7 @@ class Facades:
             if what == 0:
                 hw = 0.30 + 0.14 * _hash(b, e * 10, 11)
                 hd = 0.28
-                top = z + float(np.clip(peak * 1.25, 0.8, 2.1))
+                top = z + float(np.clip(peak * 1.05 + 0.1, 0.75, 1.75))
                 r = _hash(b, 12)
                 col = (166, 110, 88) if self.kind[b] in (OLD, INTERWAR) and r < 0.45 else ((198, 192, 180) if r < 0.75 else (134, 132, 130))
                 box(c - t * hw - n * hd, t * 2 * hw, n * 2 * hd, z - 0.9, top, SHAFT, col, b)
@@ -297,23 +307,58 @@ class Facades:
                 hw, hd = np.clip(we / 2, 0.45, 5.0), np.clip(wn / 2, 0.45, 5.0)
                 box(c - t * hw - n * hd, t * 2 * hw, n * 2 * hd, z - 0.1, z + float(np.clip(peak, 0.5, 3.4)), UNIT, (176, 178, 180), b)
             else:
-                hw, hd = np.clip(max(we, wn) / 2, 0.8, 2.6), 1.1
-                box(c - t * hw - n * hd, t * 2 * hw, n * 2 * hd, z - 1.0, z + float(np.clip(peak, 0.8, 2.0)), DORMER_WALL, self.rgb[b] * 0.95, b, TILES, np.clip(roof_tone[b] * 0.95, 30, 230))
+                g = float(np.hypot(gx, gy))
+                if not 0.25 < g < 2.2:
+                    continue
+                self._dormer(quad, b, c, -np.array([gx, gy]) / g, g, z, float(np.clip(peak, 0.9, 1.9)), float(np.clip(wide, 1.2, 7.0)), roof_tone[b])
         P = np.array(P, float).reshape(-1, 3, 3)
         nrm = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
         nrm /= np.maximum(1e-9, np.linalg.norm(nrm, axis=1, keepdims=True))
         return P, nrm, np.array(B, np.int64), np.array(M, np.int64), np.array(C, float).reshape(-1, 3), np.array(U, float).reshape(-1, 3, 2)
 
-    def paint(self, tri, e, n, z, mode: int):
+    def _dormer(self, quad, b, c, s, g, z, peak, w, tone) -> None:
+        """Dormer on a slope: c its middle, s the way down, g the slope, w its width."""
+        a = np.array([-s[1], s[0]])
+        half = min(0.9, 0.42 * peak / g + 0.25)
+        zb = z - g * half                                            # roof under the front wall
+        zt = z + peak
+        gable = w < 2.7
+        rise = min(0.45 * w, 0.42 * (zt - zb)) if gable else 0.0
+        ze = zt - rise
+        at = lambda along, back, h: np.array([*(c + s * (half - back) + a * along), h])
+        cells = max(1, int((w - 0.2) / 1.15))
+        wall, tile = np.clip(self.rgb[b] * 0.97, 0, 246), np.clip(tone * 0.97, 20, 235)
+        ref = at(0, 1.0, zb)
+        quad([at(-w / 2, 0, zb), at(w / 2, 0, zb), at(w / 2, 0, ze), at(-w / 2, 0, ze)], DORMER_FRONT, wall, b, [(0, 0), (cells, 0), (cells, 1), (0, 1)], ref)
+        back = lambda h: max(0.2, (h - zb) / g)                       # there the height h meets the roof again
+        for side in (-1, 1):
+            quad([at(side * w / 2, 0, zb), at(side * w / 2, 0, ze), at(side * w / 2, back(ze), ze)], DORMER_WALL, wall, b, [(0, 0), (0, 1), (1, 1)], ref)
+        o, lip = 0.16, 0.14
+        if gable:
+            quad([at(-w / 2, 0, ze), at(w / 2, 0, ze), at(0, 0, zt)], DORMER_WALL, wall, b, [(0, 0), (1, 0), (0, 1)], ref)
+            drop = rise * o / (w / 2)
+            for side in (-1, 1):
+                quad([at(side * (w / 2 + o), -lip, ze - drop + 0.05), at(side * (w / 2 + o), back(ze - drop), ze - drop + 0.05), at(0, back(zt), zt + 0.05), at(0, -lip, zt + 0.05)],
+                     TILES, tile, b, [(0, 0), (1, 0), (1, 1), (0, 1)], ref)
+        else:
+            f = 0.10 * g                                              # shed dormer, its roof falls gently forwards
+            deep = (zt + 0.05 - zb) / max(0.05, g - f)
+            quad([at(-w / 2 - o, -lip, zt + 0.05), at(w / 2 + o, -lip, zt + 0.05), at(w / 2 + o, deep, zt + 0.05 + f * deep), at(-w / 2 - o, deep, zt + 0.05 + f * deep)],
+                 TILES, tile, b, [(0, 0), (1, 0), (1, 1), (0, 1)], ref)
+
+    def paint(self, tri, owner, e, n, z, mode: int):
         """Colour and material of wall points. mode 0 day, 1 evening, 2 night. Returns rgb, code (0 wall, 1 glass, 2 lit glass)."""
         k = self.tri_wall[tri]
-        w = self.walls[k]
+        none = k < 0
+        w = self.walls[np.maximum(k, 0)]
         u = (-w[:, 2] * e + w[:, 1] * n - w[:, 4]).astype(np.float64)
         b = w[:, 0].astype(np.int64)
         rgb, code = np.zeros((len(k), 3), np.float32), np.zeros(len(k), np.uint8)
         _paint(k, b, u, z.astype(np.float64), self.walls[:, 5] - self.walls[:, 4], self.top, self.foot, self.col_start, self.col_n, self.cols, self.door, self.under,
                self.kind.astype(np.int64), self.eave, self.h, self.win_h, self.win_sill, self.rgb.astype(np.float64), self.material, self.trim.astype(np.float64),
                self.plinth.astype(np.float64), self.shutter.astype(np.float64), self.frame.astype(np.float64), mode, rgb, code)
+        if none.any():
+            rgb[none] = self.rgb[owner[none]]
         return rgb, code
 
 
@@ -410,6 +455,8 @@ def _paint(K, B, U, Z, LEN, TOP, FOOT, CS, CN, COLS, DOOR, UNDER, KIND, EAVE, ST
     px = np.zeros(3)
     for i in range(len(K)):
         k, b, u, z = K[i], B[i], U[i], Z[i]
+        if k < 0:
+            continue
         kind, L = KIND[b], LEN[k]
         f01 = u / max(L, 0.05)
         top, foot = _along(TOP[k], f01), _along(FOOT[k], f01)
@@ -605,7 +652,7 @@ def _paint(K, B, U, Z, LEN, TOP, FOOT, CS, CN, COLS, DOOR, UNDER, KIND, EAVE, ST
 
 
 @nb.njit(cache=True)
-def paint_parts(M, C, U, V, mode, out, code, keep):
+def paint_parts(M, C, U, V, H, ID, mode, out, code, keep):
     """Balconies and roof objects. keep = False where the eye looks through (between the bars of a rail)."""
     for i in range(len(M)):
         m, u, v = M[i], U[i], V[i]
@@ -615,7 +662,7 @@ def paint_parts(M, C, U, V, mode, out, code, keep):
         if m == BARS:
             if v > 0.91 or v < 0.09:
                 f = 1.15
-            elif (u / 0.15) % 1.0 > 0.36:
+            elif (u / 0.28) % 1.0 > 0.36:
                 keep[i] = False
         elif m == TIMBER_RAIL:
             if v > 0.88:
@@ -639,10 +686,135 @@ def paint_parts(M, C, U, V, mode, out, code, keep):
                 f = 0.88
         elif m == UNIT:
             f = 0.90 if (v / 0.32) % 1.0 < 0.3 else 1.0
-        elif m == DORMER_WALL:
-            pass
+        elif m == DORMER_FRONT:
+            q, v1 = u % 1.0, v / max(0.3, H[i])
+            au = abs(q - 0.5)
+            if au < 0.36 and v1 > 0.16 and v1 < 0.90:
+                if au > 0.31 or v1 < 0.21 or v1 > 0.85 or au < 0.03:
+                    r, g, b = 236.0, 234.0, 228.0
+                elif mode > 0 and _h(ID[i], int(u), 0, 21) < (0.45 if mode == 2 else 0.2):
+                    r, g, b = 255.0, 212.0, 136.0
+                    code[i] = 2
+                elif mode == 2:
+                    r, g, b = 32.0, 44.0, 66.0
+                    code[i] = 1
+                else:
+                    r, g, b = (92.0, 120.0, 144.0) if v1 + 0.3 * q > 0.72 else (52.0, 72.0, 92.0)
+                    code[i] = 1
         elif m == TILES:
             f = 0.95
         if mode == 2 and m == GLASS:
             f *= 0.9
         out[i, 0], out[i, 1], out[i, 2] = min(250.0, r * f), min(250.0, g * f), min(250.0, b * f)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Roofs
+# ---------------------------------------------------------------------------------------------------------------------
+
+CLAY, SLATE, GRAVEL, GREEN, METAL = range(5)
+
+
+class Roofs:
+    """The measured roof of every house: one clean tone, and what lies on it (roof windows, panels, terraces, beds)."""
+
+    def __init__(self, pitched, walls):
+        z = np.load(RAW_CACHE_DIR / "facades" / "roofs.npz")
+        self.index, self.origin, self.data, tone = z["index"].astype(np.int64), z["origin"], z["data"], z["tone"].astype(np.float32)
+        n = len(tone)
+        self.raw, self.tone, self.kind = tone, np.zeros((n, 3), np.float32), np.zeros(n, np.uint8)
+        self.has = (self.index[:, 1] > 0) & (tone.sum(1) > 60)
+        self.along = np.zeros((n, 2))                                 # direction of the longest wall: panels lie square to it
+        self.along[:, 0] = 1.0
+        order = np.argsort(walls[:, 5] - walls[:, 4])
+        self.along[walls[order, 0].astype(int)] = np.stack([-walls[order, 2], walls[order, 1]], 1)
+        for b in range(n):
+            c = tone[b] if self.has[b] else np.array([158.0, 128.0, 112.0] if pitched[b] else [160.0, 158.0, 152.0])
+            y, warm = _luma(c), float(c[0] - c[2])
+            d = c - y
+            if c[1] - c[0] > 3 and c[1] - c[2] > 12:
+                self.kind[b] = GREEN
+                self.tone[b] = np.clip(y * 0.92 + d * 1.9, 20, 200)
+            elif pitched[b] and warm >= 13:
+                self.kind[b] = CLAY
+                k = min(1.0, (warm - 13) / 26.0)                    # haze took colour from the photographs: tiles are redder than they look from 3 km up
+                hue = d * (1.55 + 0.35 * k) + np.array([10.0, -3.0, -10.0]) * (0.35 + 0.65 * k)
+                self.tone[b] = np.clip(float(np.clip(y * 0.80 - 10, 62, 146)) + hue, 24, 224)
+            elif pitched[b]:
+                self.kind[b] = SLATE
+                d = np.array([d[0], min(d[1], max(d[0], d[2])), d[2]])   # slate and sheet are grey, blue or brown, not green
+                self.tone[b] = np.clip(float(np.clip(y * 0.80 - 14, 54, 150)) + d * 1.5, 24, 218)
+            else:
+                self.kind[b] = METAL if y > 192 else GRAVEL
+                k = min(1.0, max(0.0, (warm - 8) / 14.0))            # beds of stonecrop: russet, not olive
+                self.tone[b] = np.clip(float(np.clip(y * 0.94, 84, 212)) + d * 1.45 + k * np.array([9.0, -7.0, -5.0]), 26, 226)
+
+    def colour(self, b, e, n):
+        """Clean colour of roof points, and how much of it is something lying on the roof (0..1, 2 = solar panel)."""
+        out, busy = np.empty((len(b), 3), np.float32), np.zeros(len(b), np.float32)
+        _roof(b.astype(np.int64), e.astype(np.float64), n.astype(np.float64), self.index, self.origin, self.data, self.raw, self.tone, self.kind, self.along, out, busy)
+        return out, busy
+
+
+@nb.njit(cache=True)
+def _roof(B, E, N, IDX, ORG, DATA, RAW, TONE, KIND, ALONG, out, busy):
+    for i in range(len(B)):
+        b = B[i]
+        at, h, w = IDX[b]
+        for c in range(3):
+            out[i, c] = TONE[b, c]
+        if h == 0:
+            continue
+        fx, fy = (E[i] - ORG[b, 0]) / 0.10 - 0.5, (ORG[b, 1] - N[i]) / 0.10 - 0.5
+        x, y = int(math.floor(fx)), int(math.floor(fy))
+        ax, ay = fx - x, fy - y
+        xn, yn = int(fx + 0.5), int(fy + 0.5)
+        if 0 <= xn < w and 0 <= yn < h and DATA[at + 4 * (yn * w + xn) + 3] == 128:
+            a = (E[i] * ALONG[b, 0] + N[i] * ALONG[b, 1]) / 1.72
+            q = (-E[i] * ALONG[b, 1] + N[i] * ALONG[b, 0]) / 1.05
+            fa, fq = a - math.floor(a), q - math.floor(q)
+            busy[i] = 2.0
+            if fa < 0.075 or fq < 0.12:
+                out[i, 0], out[i, 1], out[i, 2] = 74.0, 90.0, 122.0
+            else:
+                g = 1.0 + 0.22 * (fq - 0.5) + 0.10 * (_h(int(math.floor(a)), int(math.floor(q)), b, 5) - 0.5)
+                out[i, 0], out[i, 1], out[i, 2] = 36.0 * g, 50.0 * g, 86.0 * g
+            continue
+        s0, s1, s2, sw = 0.0, 0.0, 0.0, 0.0
+        for yy in (y, y + 1):
+            for xx in (x, x + 1):
+                if yy < 0 or xx < 0 or yy >= h or xx >= w:
+                    continue
+                p = at + 4 * (yy * w + xx)
+                if DATA[p + 3] == 0:
+                    continue
+                q = (ax if xx > x else 1 - ax) * (ay if yy > y else 1 - ay)
+                s0 += q * DATA[p]
+                s1 += q * DATA[p + 1]
+                s2 += q * DATA[p + 2]
+                sw += q
+        if sw < 0.2:
+            continue
+        s0, s1, s2 = s0 / sw, s1 / sw, s2 / sw
+        leafy = s1 - s0 > 6 and s1 - s2 > 9
+        if KIND[b] <= SLATE:
+            leafy = leafy or s1 - s2 > max(12.0, RAW[b, 1] - RAW[b, 2] + 11.0)   # moss and yellow leaves
+        if leafy and KIND[b] != GREEN and KIND[b] != GRAVEL and KIND[b] != METAL:
+            continue                                                 # a branch over the roof; the tree is there itself
+        d0, d1, d2 = s0 - RAW[b, 0], s1 - RAW[b, 1], s2 - RAW[b, 2]
+        dy = 0.30 * d0 + 0.59 * d1 + 0.11 * d2
+        m = max(abs(dy), 0.8 * abs((d0 - d2)))
+        quiet = 9.0 if KIND[b] == GREEN else (24.0 if KIND[b] in (CLAY, SLATE) else 15.0)
+        k = max(0.0, min(1.0, (m - quiet) / 9.0))                    # crisp edges
+        if k <= 0:
+            continue
+        dy = 15.0 * round(dy / 15.0)                                  # few tones, as drawn
+        if KIND[b] in (CLAY, SLATE) and dy > 0:                       # glare on tiles, not a thing
+            s = min(1.0, 15.0 / dy)
+            dy, d0, d1, d2 = dy * s, d0 * s, d1 * s, d2 * s
+        f = 0.9 if dy > 0 else 0.86
+        gc = 0.8 if dy > 20 else 1.35
+        out[i, 0] = max(18.0, min(240.0, out[i, 0] + k * (dy * f + gc * (d0 - dy))))
+        out[i, 1] = max(18.0, min(240.0, out[i, 1] + k * (dy * f + gc * (d1 - dy))))
+        out[i, 2] = max(18.0, min(240.0, out[i, 2] + k * (dy * f + gc * (d2 - dy))))
+        busy[i] = k

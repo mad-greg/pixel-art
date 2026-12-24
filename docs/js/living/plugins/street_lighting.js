@@ -2,9 +2,7 @@
  * Streetlamps, Headlights & Dynamic Sun Shadows plugin (Kilchberg ZH Pixel-Art Diorama).
  *
  * Companion to Night Window Lights Manager:
- *   - Warm streetlamps activating organically at civil twilight along Seestrasse,
- *     Alte Landstrasse & Dorfstrasse Viaduct (staggered from atmosphere.js lamps,
- *     with wet-road sheen elongation in rain/snow and crisp pixel-art posts when zoomed in).
+ *   - Street lamps stand and shine in the picture itself; here they get a halo in fog and a shine on wet roads.
  *   - Crisp pixel-art forward headlight cones & red taillights for active road vehicles
  *     (cars, buses, articulated buses, postal vans/scooters, citizen cars, cyclists) and
  *     SBB trains (triple-lamp warm-white headlight + red tail markers) at dusk/night.
@@ -22,6 +20,7 @@
 import { hashCoords } from '../../sim/rng.js?v=19.5';
 import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=19.5';
 import { blitGlow } from '../draw.js?v=19.5';
+import { townLights } from '../town_lights.js?v=19.5';
 
 const KILCHBERG_LAT_DEG = 47.324;
 const KILCHBERG_LON_DEG = 8.549;
@@ -45,32 +44,15 @@ const SEASON_FALLBACK_DOY = {
   winter: 355,
 };
 
-// Staggered from atmosphere.js (which uses start=10, step=28/26 on seestrasse_sb,
-// alte_landstrasse_eb, dorfstrasse_viaduct_up) so lamps never double-stack.
-const STREETLAMP_ROAD_SPECS = [
-  { id: 'seestrasse_sb',          start: 24, step: 28, curbSide: -1, curbM: 2.8, isMain: 1 },
-  { id: 'seestrasse_nb',          start: 14, step: 28, curbSide:  1, curbM: 2.8, isMain: 1 },
-  { id: 'alte_landstrasse_eb',    start: 23, step: 26, curbSide: -1, curbM: 2.4, isMain: 1 },
-  { id: 'alte_landstrasse_wb',    start: 13, step: 26, curbSide:  1, curbM: 2.4, isMain: 1 },
-  { id: 'dorfstrasse_viaduct_up', start: 23, step: 26, curbSide:  1, curbM: 2.5, isMain: 0 },
-];
-
 const LAMP_COLORS = [
   { glowKey: 'amber',         bulbHex: '#ffd480', coreHex: '#fff5d6' }, // warm sodium
   { glowKey: 'warm',          bulbHex: '#ffe0a0', coreHex: '#fff8e2' }, // warm amber-white
   { glowKey: '255,230,180',   bulbHex: '#ffebbc', coreHex: '#fffaf0' }, // warm village LED
 ];
 
-// Pool tint per LAMP_COLORS entry (matches draw.js GLOW_COLOR_PRESETS / custom key).
-const POOL_RGB = [
-  [255, 198, 96],
-  [255, 224, 146],
-  [255, 230, 180],
-];
 
 // 4x4 Bayer thresholds in (0,1) for the stepped, ordered-dithered lamp pools.
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-const POOL_LEVEL_A = [0, 0.30, 0.60, 1.0];
 const FOG_HALO_LEVEL_A = [0, 0.22, 0.50, 0.86];
 const FOG_HALO_RGB = [
   [255, 198, 96],
@@ -79,7 +61,6 @@ const FOG_HALO_RGB = [
   [255, 244, 214], // SBB warm-white locomotive headlight halo
 ];
 const POOL_SPRITE_CAP = 96;
-const poolSpriteCache = new Map();
 const fogHaloSpriteCache = new Map();
 
 // Cached ordered-dithered circular fog-halo sprite (3 Bayer-4x4 concentric rings, zero Canvas gradients)
@@ -132,51 +113,6 @@ function getFogHaloSprite(colIdx, rCells, cell) {
 
 // Cached elliptical light-pool sprite: 3 opaque-ish steps + transparent, ordered-dithered
 // at cell x cell device pixels (cell = 1 css px), so pools read as pixel-art, not gradients.
-function getPoolSprite(colIdx, rxc, ryc, cell) {
-  if (typeof document === 'undefined' || !document.createElement) return null;
-  const key = ((colIdx * 8 + cell) * 256 + rxc) * 256 + ryc;
-  let sprite = poolSpriteCache.get(key);
-  if (sprite !== undefined) return sprite;
-  if (poolSpriteCache.size >= POOL_SPRITE_CAP) poolSpriteCache.clear();
-  sprite = null;
-  const cw = rxc * 2 + 1;
-  const chh = ryc * 2 + 1;
-  const c = document.createElement('canvas');
-  c.width = cw * cell;
-  c.height = chh * cell;
-  const g = c.getContext('2d');
-  if (g && typeof g.createImageData === 'function') {
-    const img = g.createImageData(c.width, c.height);
-    const d = img.data;
-    const rgb = POOL_RGB[colIdx] || POOL_RGB[1];
-    for (let cy = 0; cy < chh; cy++) {
-      const ny = (cy - ryc) / (ryc + 0.5);
-      for (let cx = 0; cx < cw; cx++) {
-        const nx = (cx - rxc) / (rxc + 0.5);
-        const r = Math.sqrt(nx * nx + ny * ny);
-        if (r >= 1) continue;
-        const f = Math.pow(1 - r, 1.25) * 3;
-        let lvl = Math.floor(f);
-        if (f - lvl > BAYER4[((cy & 3) << 2) | (cx & 3)]) lvl++;
-        if (lvl <= 0) continue;
-        const a = Math.round(255 * POOL_LEVEL_A[Math.min(3, lvl)]);
-        for (let py = 0; py < cell; py++) {
-          let o = (((cy * cell + py) * c.width) + cx * cell) * 4;
-          for (let px = 0; px < cell; px++, o += 4) {
-            d[o] = rgb[0];
-            d[o + 1] = rgb[1];
-            d[o + 2] = rgb[2];
-            d[o + 3] = a;
-          }
-        }
-      }
-    }
-    g.putImageData(img, 0, 0);
-    sprite = c;
-  }
-  poolSpriteCache.set(key, sprite);
-  return sprite;
-}
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -549,12 +485,11 @@ export function createStreetLightingPlugin(opts = {}) {
   let lampU = new Float32Array(0);
   let lampV = new Float32Array(0);
   let lampD16 = new Float32Array(0);
-  let lampNx = new Float32Array(0);
-  let lampNy = new Float32Array(0);
+  let lampHeadV = new Float32Array(0);
+  let lampsFrom = null;
   let lampWarmOff = new Float32Array(0);
   let lampPhase = new Float32Array(0);
   let lampColorIdx = new Uint8Array(0);
-  let lampIsMain = new Uint8Array(0);
 
   // --- Pre-baked shadow caster flat typed arrays ---
   let cachedMetaRef = null;
@@ -568,12 +503,9 @@ export function createStreetLightingPlugin(opts = {}) {
   let visLampCap = 128;
   let visLampX = new Float32Array(visLampCap);
   let visLampY = new Float32Array(visLampCap);
-  let visLampNx = new Float32Array(visLampCap);
-  let visLampNy = new Float32Array(visLampCap);
+  let visLampHy = new Float32Array(visLampCap);
   let visLampAct = new Float32Array(visLampCap);
   let visLampCol = new Uint8Array(visLampCap);
-  let visLampMain = new Uint8Array(visLampCap);
-  let visLampVar = new Float32Array(visLampCap);
   let visLampWx = new Float32Array(visLampCap);
   let visLampWy = new Float32Array(visLampCap);
   let visLampD16 = new Float32Array(visLampCap);
@@ -651,12 +583,9 @@ export function createStreetLightingPlugin(opts = {}) {
     const growU = (old) => { const n = new Uint8Array(cap); n.set(old); return n; };
     visLampX = growF(visLampX);
     visLampY = growF(visLampY);
-    visLampNx = growF(visLampNx);
-    visLampNy = growF(visLampNy);
+    visLampHy = growF(visLampHy);
     visLampAct = growF(visLampAct);
     visLampCol = growU(visLampCol);
-    visLampMain = growU(visLampMain);
-    visLampVar = growF(visLampVar);
     visLampWx = growF(visLampWx);
     visLampWy = growF(visLampWy);
     visLampD16 = growF(visLampD16);
@@ -838,94 +767,32 @@ export function createStreetLightingPlugin(opts = {}) {
       }
     }
 
-    const roads = Array.isArray(animData.roads) ? animData.roads : [];
-    const roadById = new Map();
-    for (let i = 0; i < roads.length; i++) {
-      if (roads[i] && roads[i].id) roadById.set(roads[i].id, roads[i]);
+    importLamps();
+  }
+
+  /** The street lamps stand and shine in the picture; here only their places are needed. */
+  function importLamps() {
+    const L = townLights();
+    lampsFrom = L;
+    lampCount = L ? L.lamps.length : 0;
+    lampU = new Float32Array(lampCount);
+    lampV = new Float32Array(lampCount);
+    lampD16 = new Float32Array(lampCount);
+    lampHeadV = new Float32Array(lampCount);
+    lampWarmOff = new Float32Array(lampCount);
+    lampPhase = new Float32Array(lampCount);
+    lampColorIdx = new Uint8Array(lampCount);
+    for (let i = 0; i < lampCount; i++) {
+      const [x, headY, , , footY, footDepth] = L.lamps[i];
+      const h = hashCoords(i, 1009, 0x5c3d9a1b);
+      lampU[i] = x / L.W;
+      lampV[i] = footY / L.H;
+      lampHeadV[i] = headY / L.H;
+      lampD16[i] = Math.round(((footDepth + 2400) / 4800) * 65535) - 12;
+      lampWarmOff[i] = ((h & 0xff) / 255 - 0.5) * 0.34;
+      lampPhase[i] = (((h >>> 8) & 0xff) / 255) * Math.PI * 2;
+      lampColorIdx[i] = (h >>> 16) % 10 < 5 ? 0 : 1;
     }
-
-    const cw = Number.isFinite(animData.canvas_width) && animData.canvas_width > 0 ? animData.canvas_width : 27971;
-    const ch = Number.isFinite(animData.canvas_height) && animData.canvas_height > 0 ? animData.canvas_height : 12294;
-    const mpp = Number.isFinite(animData.mpp) && animData.mpp > 0 ? animData.mpp : 0.11;
-    const duPerM = (1.0 / mpp) / cw;
-    const dvPerM = (1.0 / mpp) / ch;
-
-    const tmpU = [];
-    const tmpV = [];
-    const tmpD16 = [];
-    const tmpNx = [];
-    const tmpNy = [];
-    const tmpWarm = [];
-    const tmpPhase = [];
-    const tmpCol = [];
-    const tmpMain = [];
-
-    for (let rIdx = 0; rIdx < STREETLAMP_ROAD_SPECS.length; rIdx++) {
-      const spec = STREETLAMP_ROAD_SPECS[rIdx];
-      const rd = roadById.get(spec.id);
-      if (!rd || !Array.isArray(rd.pts) || rd.pts.length < 24) continue;
-
-      const pts = rd.pts;
-      const maxIdx = pts.length - 10;
-      for (let i = spec.start; i < maxIdx; i += spec.step) {
-        const pt = pts[i];
-        if (!pt || pt.length < 2 || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) continue;
-        // Skip occluded / tunnel points
-        if (pt[2] === 1) continue;
-
-        const ia = Math.max(0, i - 3);
-        const ib = Math.min(pts.length - 1, i + 3);
-        const pa = pts[ia];
-        const pb = pts[ib];
-        let tx = 1;
-        let ty = 0;
-        if (
-          pa && pa.length >= 2 && Number.isFinite(pa[0]) && Number.isFinite(pa[1])
-          && pb && pb.length >= 2 && Number.isFinite(pb[0]) && Number.isFinite(pb[1])
-        ) {
-          const dux = (pb[0] - pa[0]) * cw;
-          const duy = (pb[1] - pa[1]) * ch;
-          const mag = Math.hypot(dux, duy);
-          if (mag > 1e-6) {
-            tx = dux / mag;
-            ty = duy / mag;
-          }
-        }
-        // Perpendicular curb normal
-        const nx = -ty * spec.curbSide;
-        const ny = tx * spec.curbSide;
-
-        const u = clamp(pt[0] + nx * spec.curbM * duPerM, 0, 1);
-        const v = clamp(pt[1] + ny * spec.curbM * dvPerM, 0, 1);
-
-        const h1 = hashCoords(rIdx * 1009 + i, Math.round(u * 10000), 0x5c3d9a1b);
-        const warmOff = (((h1 & 0xff) / 255) - 0.5) * 0.34;
-        const phase = (((h1 >>> 8) & 0xff) / 255) * Math.PI * 2;
-        const cRoll = (h1 >>> 16) % 10;
-        const colIdx = cRoll < 5 ? 0 : (cRoll < 8 ? 1 : 2);
-
-        tmpU.push(u);
-        tmpV.push(v);
-        tmpD16.push(Number.isFinite(pt[3]) ? pt[3] : -1);
-        tmpNx.push(nx);
-        tmpNy.push(ny);
-        tmpWarm.push(warmOff);
-        tmpPhase.push(phase);
-        tmpCol.push(colIdx);
-        tmpMain.push(spec.isMain);
-      }
-    }
-
-    lampCount = tmpU.length;
-    lampU = Float32Array.from(tmpU);
-    lampV = Float32Array.from(tmpV);
-    lampD16 = Float32Array.from(tmpD16);
-    lampNx = Float32Array.from(tmpNx);
-    lampNy = Float32Array.from(tmpNy);
-    lampWarmOff = Float32Array.from(tmpWarm);
-    lampPhase = Float32Array.from(tmpPhase);
-    lampColorIdx = Uint8Array.from(tmpCol);
-    lampIsMain = Uint8Array.from(tmpMain);
     telemetry.totalLamps = lampCount;
   }
 
@@ -1263,53 +1130,23 @@ export function createStreetLightingPlugin(opts = {}) {
     },
   };
 
-  // --- Ground-plane lamp light pools (ground_y, depth-masked against canopies/roofs/walls) ---
-  // Pools are flat road decals: drawn per lamp through depthMgr.drawDepthMasked with
-  // groundPlane:true so trees, roofs and facades in front of (or standing behind) the
-  // lamp foot hide the light. Bulbs/posts stay in the overlay drawable below.
-  function poolGeom(s, wetness, isMain, cell) {
-    const wetStretch = wetness > 0.2 ? (1.0 + wetness * 0.48) : 1.0;
-    const poolBaseR = clamp(7.2 * s, 2.8, 22.0);
-    const rX = poolBaseR * (isMain ? 1.05 : 0.90);
-    const rY = rX * 0.56 * wetStretch;
-    poolGeomOut.rX = rX;
-    poolGeomOut.rY = rY;
-    poolGeomOut.rxc = Math.max(2, Math.min(255, Math.round(rX / cell)));
-    poolGeomOut.ryc = Math.max(1, Math.min(255, Math.round(rY / cell)));
-    return poolGeomOut;
-  }
-  const poolGeomOut = { rX: 0, rY: 0, rxc: 0, ryc: 0 };
-
+  // --- Shine of the lamps on a wet road (ground_y, hidden by whatever stands in front) ---
   function drawLampPool(targetCtx, cam, lctx) {
     const i = this.idx;
     if (i >= visLampCount) return;
     const s = (lctx && Number.isFinite(lctx.s) && lctx.s > 0) ? lctx.s : 1;
     const wetness = currentState.wetness;
-    const wetBoost = wetness > 0.2 ? (wetness * 0.14) : 0;
     const cell = this.cell;
-    const g = poolGeom(s, wetness, visLampMain[i] === 1, cell);
     const act = visLampAct[i];
     const pal = LAMP_COLORS[visLampCol[i]];
-    const poolAlpha = clamp(act * (0.20 + wetBoost) * visLampVar[i], 0.03, 0.34);
     const sx = visLampX[i];
     const sy = visLampY[i];
+    const rY = clamp(7.2 * s, 2.8, 22.0) * 0.56 * (1.0 + wetness * 0.48);
     const prevA = targetCtx.globalAlpha;
-    const sprite = getPoolSprite(visLampCol[i], g.rxc, g.ryc, cell);
-    if (sprite) {
-      const prevSmooth = targetCtx.imageSmoothingEnabled;
-      targetCtx.imageSmoothingEnabled = false;
-      targetCtx.globalAlpha = poolAlpha;
-      const x0 = Math.round(sx / cell) * cell - g.rxc * cell;
-      const y0 = Math.round(sy / cell) * cell - g.ryc * cell;
-      targetCtx.drawImage(sprite, x0, y0);
-      targetCtx.imageSmoothingEnabled = prevSmooth;
-    } else {
-      blitGlow(targetCtx, sx, sy, g.rX, pal.glowKey, poolAlpha, g.rY);
-    }
     // Wet-road 5-rung broken pixel-art water-sheen reflection ladder (depth-masked on groundPlane: true)
     if (wetness > 0.2 && s >= 0.42) {
       const tSec = (lctx && Number.isFinite(lctx.tSec)) ? lctx.tSec : 0;
-      const sheenSpan = Math.max(4 * cell, Math.round(g.rY * 1.65));
+      const sheenSpan = Math.max(4 * cell, Math.round(rY * 1.65));
       const rungH = Math.max(cell, Math.round(Math.max(1, 0.9 * s)));
       for (let r = 0; r < 5; r++) {
         const frac = r / 4;
@@ -1450,89 +1287,22 @@ export function createStreetLightingPlugin(opts = {}) {
 
       targetCtx.save();
 
-      // 1. Warm streetlamps along Seestrasse, Alte Landstrasse & Dorfstrasse
-      if (visLampCount > 0) {
-        const showPost = s >= 0.65;
-        const poleH = 6.2 * s;
-        const poleW = Math.max(1, Math.round(0.95 * s));
-
+      // 1. In fog every lamp wears a halo
+      if (isFog && visLampCount > 0) {
+        const rCells = clamp(Math.round(8.8 * s), 3, 22);
+        const prevSm = targetCtx.imageSmoothingEnabled;
+        targetCtx.imageSmoothingEnabled = false;
         for (let i = 0; i < visLampCount; i++) {
-          const sx = visLampX[i];
-          const sy = visLampY[i];
-          const act = visLampAct[i];
-          const pal = LAMP_COLORS[visLampCol[i]];
-
-          if (showPost) {
-            const nx = visLampNx[i];
-            const ny = visLampNy[i];
-            const topX = sx;
-            const topY = sy - poleH;
-            const armX = topX - nx * 1.9 * s;
-            const armY = topY - ny * 0.9 * s;
-
-            // Soft diffused warm Bayer halo around streetlamp head in Hochnebel fog
-            if (isFog) {
-              const rCells = clamp(Math.round(8.8 * s), 4, 22);
-              const halo = getFogHaloSprite(visLampCol[i], rCells, cell);
-              if (halo) {
-                const prevSm = targetCtx.imageSmoothingEnabled;
-                targetCtx.imageSmoothingEnabled = false;
-                targetCtx.globalAlpha = clamp(act * 0.38, 0.08, 0.42);
-                targetCtx.drawImage(
-                  halo,
-                  Math.round(armX / cell) * cell - rCells * cell,
-                  Math.round(armY / cell) * cell - rCells * cell,
-                );
-                targetCtx.imageSmoothingEnabled = prevSm;
-              }
-            }
-
-            // Crisp pixel-art dark slate post
-            targetCtx.globalAlpha = clamp(0.75 + 0.20 * act, 0, 0.95);
-            targetCtx.fillStyle = '#2a3342';
-            targetCtx.fillRect(Math.round(sx - poleW * 0.5), Math.round(topY), poleW, Math.max(2, Math.round(poleH)));
-
-            // Curved luminaire arm
-            targetCtx.strokeStyle = '#3b4658';
-            targetCtx.lineWidth = Math.max(0.8, 0.75 * s);
-            targetCtx.beginPath();
-            targetCtx.moveTo(topX, topY);
-            targetCtx.lineTo(armX, armY);
-            targetCtx.stroke();
-
-            // Warm glowing luminaire bulb
-            const bSz = Math.max(1.5, Math.round(1.6 * s));
-            targetCtx.globalAlpha = clamp(act * 0.95, 0.15, 0.96);
-            targetCtx.fillStyle = pal.bulbHex;
-            targetCtx.fillRect(Math.round(armX - bSz * 0.5), Math.round(armY - bSz * 0.5), bSz, bSz);
-            if (s >= 1.1) {
-              targetCtx.fillStyle = pal.coreHex;
-              targetCtx.fillRect(Math.round(armX - 0.5), Math.round(armY - 0.5), 1, 1);
-            }
-          } else {
-            const headY = sy - 2.6 * s;
-            if (isFog) {
-              const rCells = clamp(Math.round(6.8 * s), 3, 15);
-              const halo = getFogHaloSprite(visLampCol[i], rCells, cell);
-              if (halo) {
-                const prevSm = targetCtx.imageSmoothingEnabled;
-                targetCtx.imageSmoothingEnabled = false;
-                targetCtx.globalAlpha = clamp(act * 0.32, 0.06, 0.36);
-                targetCtx.drawImage(
-                  halo,
-                  Math.round(sx / cell) * cell - rCells * cell,
-                  Math.round(headY / cell) * cell - rCells * cell,
-                );
-                targetCtx.imageSmoothingEnabled = prevSm;
-              }
-            }
-            // Compact luminaire dot at medium/overview zoom
-            const dSz = Math.max(1, Math.round(1.15 * s));
-            targetCtx.globalAlpha = clamp(act * 0.78, 0.12, 0.85);
-            targetCtx.fillStyle = pal.bulbHex;
-            targetCtx.fillRect(Math.round(sx - dSz * 0.5), Math.round(headY), dSz, dSz);
-          }
+          const halo = getFogHaloSprite(visLampCol[i], rCells, cell);
+          if (!halo) break;
+          targetCtx.globalAlpha = clamp(visLampAct[i] * 0.38, 0.06, 0.42);
+          targetCtx.drawImage(
+            halo,
+            Math.round(visLampX[i] / cell) * cell - rCells * cell,
+            Math.round(visLampHy[i] / cell) * cell - rCells * cell,
+          );
         }
+        targetCtx.imageSmoothingEnabled = prevSm;
       }
 
       // 2. Road vehicle headlights & red taillights
@@ -1827,7 +1597,8 @@ export function createStreetLightingPlugin(opts = {}) {
         }
       }
 
-      // 2. Warm streetlamps (civil twilight / sunset / night)
+      // 2. Street lamps in view (civil twilight / sunset / night)
+      if (lampsFrom !== townLights()) importLamps();
       visLampCount = 0;
       if (currentState.lampIntensity > 0.005 && s >= minLampLod && lampCount > 0) {
         const baseRamp = currentState.lampIntensity * 1.28 - 0.14;
@@ -1867,13 +1638,9 @@ export function createStreetLightingPlugin(opts = {}) {
           const idx = visLampCount++;
           visLampX[idx] = sx;
           visLampY[idx] = sy;
-          visLampNx[idx] = lampNx[i];
-          visLampNy[idx] = lampNy[i];
+          visLampHy[idx] = ctx.toY(lampHeadV[i]);
           visLampAct[idx] = clamp(actBase * shimmer, 0, 1);
           visLampCol[idx] = lampColorIdx[i];
-          visLampMain[idx] = lampIsMain[i];
-          // Deterministic ±20% per-lamp brightness so far zoom isn't a grid of identical dots
-          visLampVar[idx] = 0.8 + 0.4 * ((hashCoords(i, 7919, 0x1a3b) & 1023) / 1023);
           visLampWx[idx] = u * worldW;
           visLampWy[idx] = v * worldH;
           visLampD16[idx] = lampD16.length > i ? lampD16[i] : -1;
@@ -1893,27 +1660,29 @@ export function createStreetLightingPlugin(opts = {}) {
       const hasOverlay = visLampCount > 0 || visVehCount > 0 || visTrCount > 0;
       if (!hasOverlay) return emptyList;
       const emitVehWet = currentState.wetness > 0.2 && currentState.nightIntensity > 0.1 && visVehCount > 0 && s >= 0.45;
-      if (visLampCount === 0 && !emitVehWet) return overlayOnlyList;
+      const lampShine = visLampCount > 0 && currentState.wetness > 0.2 && s >= 0.42;
+      if (!lampShine && !emitVehWet) return overlayOnlyList;
       frameList.length = 0;
       {
         const camScale = (cam && Number.isFinite(cam.scale) && cam.scale > 0) ? cam.scale : 1;
         const dpr = (cam && cam.dpr > 0) ? cam.dpr : 1;
         const cell = Math.max(1, Math.round(dpr));
-        const wetness = currentState.wetness;
-        for (let i = 0; i < visLampCount; i++) {
-          const d = getPoolDrawable(i);
-          const g = poolGeom(s, wetness, visLampMain[i] === 1, cell);
-          const d16 = visLampD16[i];
-          d.cell = cell;
-          d.wx = visLampWx[i];
-          d.wy = visLampWy[i];
-          d.sortY = d.wy;
-          d.d16 = d16;
-          d.depthMasked = d16 > 0;
-          d.bounds.ex = ((g.rxc + 2) * cell) / camScale;
-          d.bounds.eyUp = ((g.ryc + 1) * cell) / camScale;
-          d.bounds.eyDn = ((g.ryc + 1) * cell + g.rY * 1.85 + 2 * s) / camScale;
-          frameList.push(d);
+        if (lampShine) {
+          for (let i = 0; i < visLampCount; i++) {
+            const d = getPoolDrawable(i);
+            const d16 = visLampD16[i];
+            const r = clamp(7.2 * s, 2.8, 22.0);
+            d.cell = cell;
+            d.wx = visLampWx[i];
+            d.wy = visLampWy[i];
+            d.sortY = d.wy;
+            d.d16 = d16;
+            d.depthMasked = d16 > 0;
+            d.bounds.ex = (3 * s + 2 * cell) / camScale;
+            d.bounds.eyUp = (2 * cell) / camScale;
+            d.bounds.eyDn = (r * 1.7 + 2 * s) / camScale;
+            frameList.push(d);
+          }
         }
         if (emitVehWet) {
           for (let i = 0; i < visVehCount; i++) {

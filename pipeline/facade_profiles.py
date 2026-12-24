@@ -219,7 +219,7 @@ def true_colours(R: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return est, lit
 
 
-def house_colours(R: np.ndarray, est: np.ndarray, lit: np.ndarray, W_: np.ndarray, n: int):
+def house_colours(R: np.ndarray, est: np.ndarray, lit: np.ndarray, W_: np.ndarray, n: int, since: np.ndarray):
     """Wall colour of every house and how sure it is (0 = no view)."""
     owner = W_[R[:, 1].astype(int), 0].astype(int)
     rgb, sure = np.zeros((n, 3)), np.zeros(n)
@@ -232,6 +232,8 @@ def house_colours(R: np.ndarray, est: np.ndarray, lit: np.ndarray, W_: np.ndarra
     w = w * np.where((raw[:, 2] > raw[:, 0] + 8) & (y0 < 125), 0.08, 1.0)
     leafy = (raw[:, 1] > raw[:, 0] + 3) & (raw[:, 1] > raw[:, 2] + 8) & (y0 < 190)
     w = w * np.where(leafy, 0.10, 1.0) * np.clip((R[:, 9] - 0.10) / 0.35, 0.15, 1.0)
+    taken = np.array([int(s[1:]) for s in SURVEYS])[R[:, 0].astype(int)]
+    w = w * np.where(taken > since[owner], 1.0, 1e-6)                        # older pictures show the house that stood there before
     order = np.argsort(owner, kind="stable")
     cut = np.searchsorted(owner[order], np.arange(n + 1))
     for b in range(n):
@@ -414,7 +416,12 @@ def roof_objects(V, bi, st, meta, dsm, pitched):
             kind = 0 if area <= 1.75 and peak > 0.6 else (1 if not pitched[b] else 2)
             if kind == 2 and (area < 2.5 or peak < 0.7):
                 continue
-            out.append((b, kind, ce, cn, z, peak, max(0.5, box[0] - 0.2), max(0.5, box[1] - 0.2)))
+            A = np.stack([E[ring] - ce, N[ring] - cn, np.ones(ring.sum())], 1)       # slope of the roof under it
+            gx, gy = np.linalg.lstsq(A, roof[ring], rcond=None)[0][:2]
+            g = float(np.hypot(gx, gy))
+            a, across = E[sl][q] - ce, N[sl][q] - cn
+            wide = float(np.ptp(-a * gy + across * gx) / g + 0.4) if g > 0.1 else box[0]
+            out.append((b, kind, ce, cn, z, peak, max(0.5, box[0] - 0.2), max(0.5, box[1] - 0.2), gx, gy, wide))
     return np.array(out)
 
 
@@ -434,7 +441,8 @@ def build() -> None:
     kind = house_kinds(meta, reg, pitched)
     R = wall_samples(W_)
     est, lit = true_colours(R)
-    rgb, sure = house_colours(R, est, lit, W_, n)
+    since = np.where(reg[:, 0] >= 2015, reg[:, 0], 0)
+    rgb, sure = house_colours(R, est, lit, W_, n, since)
     print(f"[profiles] wall colour measured for {(sure > 0).sum()} houses")
     mask = np.load(RAW_CACHE_DIR / "bldg_roof_mask_05m.npy", mmap_mode="r")
     bal = balconies(W_, top, foot, dem, dsm, mask, eave, h)
