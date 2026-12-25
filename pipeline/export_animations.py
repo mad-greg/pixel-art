@@ -109,7 +109,8 @@ class _Streets:
         from .smooth_ground import StreetData
 
         sd = StreetData()
-        bridges = build_bridges(SimpleNamespace(streets=sd, dem=dem))
+        bridges = build_bridges(SimpleNamespace(
+            streets=sd, dem=dem, diorama_mask=np.load(RAW_CACHE_DIR / "scene_05m" / "diorama_mask.npy", mmap_mode="r")))
         self.crossings = np.array([[sd.strokes[int(k)].e[i], sd.strokes[int(k)].n[i]] for k, s in np.load(RAW_CACHE_DIR / "scene_streets" / "crossings.npy")
                                    for i in [int(np.argmin(np.abs(sd.strokes[int(k)].s - s)))]])
         self.net = {}
