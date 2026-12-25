@@ -31,6 +31,7 @@ fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─�
 | `tree_survey.py`, `trees.py` | Conifer, copper beech or ordinary tree; crowns as bunches of leafy spheres, bare branch skeletons for winter |
 | `sunlight.py`, `snow.py` | One sun-shadow map for everything; snow that lies where it would lie |
 | `pixel_shader.py` | Puts it all together: rasteriser, materials, light, outlines |
+| `town_ground.py`, `town_network.py` | What lies where, every half metre; from it the ways of people and the lanes of vehicles (`docs/data/kilchberg_town.json`) |
 | `surroundings.py` | The neighbouring towns as plain shapes, the outline of the model, the colour of the lake |
 | `render_tiles.py` | `paint` (several processes side by side, resumable), `finish` (overviews, depth, manifests), `publish` (into `docs/`) |
 
@@ -66,6 +67,25 @@ up to 2.2 times larger.
 
 What stands on the ground asks `evalWalkerD16()` in `depth.js` for its depth. The height of the bare ground at each place comes
 from `docs/assets/kilchberg_ground.png`, so people and animals walk on the street and not on the roofs or trees before it.
+
+## The living town
+
+People and vehicles share one simulation in `docs/js/town/`. It works in metres on the streets, pavements and paths that are
+drawn, decides ten times a second and is drawn smoothly in between.
+
+| Module | What it does |
+|---|---|
+| `net.js` | Reads the ways and lanes, turns metres into places on the picture |
+| `roads.js` | Everything on wheels: gaps, right of way, zebra crossings, room for turning lorries, parking, passing cyclists |
+| `walkers.js` | Everybody on foot: the way from door to door, looking before crossing, stepping around each other and around vehicles |
+| `life.js` | Who goes where and when: plans of a thousand residents, visitors, bus and train timetable, post, through traffic |
+| `town.js` | Keeps all of it in step with the clock and the weather, and hands it to the painters |
+
+With `?t=` the town is computed afresh for stretches of 12 seconds after a run-up of 20, so the same `t` shows the same town.
+
+`node tests/audit_town.mjs` runs the town without a browser at twelve moments of the week. It fails when a vehicle touches a
+person or another vehicle, when somebody leaves the ways, jumps, or stands for more than 90 seconds without a reason.
+`node tests/audit_town.mjs 2/4 300 20` runs a quarter of the moments for 300 seconds, 20 minutes later than usual.
 
 ## Picture sets
 
@@ -206,7 +226,7 @@ Every Survey feature from `explorer_survey_v18_1`, `explorer_survey_v18_2`, and 
   - `docs/js/ui/timelapse_director.js` (new)
   - `docs/js/ui/timelapse_postcard.js`
   - `docs/js/living/clock.js`
-  - `docs/js/sim/vessel_sim.js`, `docs/js/sim/traffic.js`, `docs/js/sim/pedestrians.js`
+  - `docs/js/sim/vessel_sim.js` (people and traffic: `docs/js/town/` since then)
   - `docs/js/tiles.js`, `docs/js/camera.js`
   - `docs/index.html`, `docs/styles.css`, `docs/app.js`
   - `tests/tier2_v18_timelapse_loading.mjs` (new), `tests/run_e2e.py`

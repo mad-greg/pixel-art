@@ -67,6 +67,9 @@ python -m pipeline.build_streets terrain            # levels streets into the te
 python -m pipeline.piers                            # jetties
 python -m pipeline.harbour_boats                    # boats at their berths
 
+python -m pipeline.town_ground                      # what lies where
+python -m pipeline.town_network                     # ways of people and vehicles
+
 export KILCHBERG_TILES_DIR=/path/to/masters
 python -m pipeline.render_tiles paint               # start it several times side by side
 python -m pipeline.render_tiles finish              # overviews, depth maps
