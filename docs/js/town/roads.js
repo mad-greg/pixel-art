@@ -226,7 +226,7 @@ export function createRoads(net, rnd) {
   }
   function zebrasAhead(v, reach) {
     zn = 0; zS = v.S;
-    if (v.still > 45) v.over = now + 8;  // rather on the stripes than for ever in the way
+    if (v.still > 80) v.over = now + 8;  // rather on the stripes than for ever in the way
     if (v.over > now) return;
     for (let i = v.k; i < v.path.length && zn < 8; i++) {
       const p = v.path[i], Z = p.obj.zebras;
@@ -244,7 +244,7 @@ export function createRoads(net, rnd) {
     for (let i = v.k; i < v.path.length && v.path[i].a < X + 4; i++) {
       const p = v.path[i], Z = p.obj.zebras;
       if (Z) for (const h of Z) {
-        const z = p.o + h.s, on = z + STRIPES + 0.35 + v.L + (far ? 9 : 0), off = z - h.stop - (far ? 5 : 0);
+        const z = p.o + h.s, on = z + STRIPES + 0.35 + v.L + (far ? 9 : 0), off = z - h.stop - (far ? 5 : 0.5);
         if (z > p.b + 0.5 || z < p.a - 0.5 || X <= off || X >= on) continue;
         return on - X < X - off || off < v.S + 12 ? on : off;
       }
@@ -303,6 +303,9 @@ export function createRoads(net, rnd) {
     if (room.road.narrow && !(lanes[T.src].road === room.road)) {
       for (const c of room.other.cars) if (c !== v) return no(v, 'narrow', c);
       for (const b of room.other.back) for (const h of turns[b].held) if (h !== v) return no(v, 'narrow', h);
+    }
+    if (v.L > 8 && v.still < 25 && room.other && room.road.hw < 3.3 && Math.abs(T.angle) > 0.35) {      // it needs the whole mouth: whoever has leave to come out of there goes first
+      for (const t of room.other.turns) for (const h of turns[t].held) if (h !== v && h.kind !== 'bike' && h.path[h.k].obj === room.other) return no(v, 'mouth', h);
     }
     if (v.L > 8 && v.still < 25 && Math.abs(T.angle) > 0.35 && v.path[v.k + 1] && v.path[v.k + 1].obj === T) {        // nobody stands where the long body will swing
       const S1 = v.path[v.k + 1].b + (v.kind === 'bus_artic' ? 6 : v.L * 0.7);
@@ -446,7 +449,8 @@ export function createRoads(net, rnd) {
         if (d <= -0.7) continue;
         c.near.push({ v, d, h });
         let stop = false, who = null;
-        for (const w of c.on) if (w.dir > 0 ? w.qs < h.sw + 1.5 : w.qs > h.sw - 1.5) { stop = true; who = w; break; }
+        const clear = h.stop > 2 ? 2.5 : 1.5;                   // on a zebra one waits until they are well out of the lane
+        for (const w of c.on) if (w.dir > 0 ? w.qs < h.sw + clear : w.qs > h.sw - clear) { stop = true; who = w; break; }
         if (!stop && c.wants > now - 0.35 && d > v.v * 0.3 + v.v * v.v / (2 * 2.3)) stop = true;
         if (stop) { ease(v, 0, d, SOFT, 'crossing'); v.gives = now; if (who && v.why === 'crossing') v.of = who; }
       }
@@ -464,7 +468,11 @@ export function createRoads(net, rnd) {
         if (i === k && first(v, obj, p.o) && dEnd < room + v.v * 1.0 + v.v * v.v / (2 * 1.7) && clearAll(v, i + 1, dEnd)) {
           // granted
         } else ease(v, 0, S - p.o > obj.hold ? dEnd - 0.4 : d, SOFT, 'junction');
-        if (i === k && obj.other && obj.road.hw < 2.6 && dEnd - 4.6 > v.v * v.v / 7) for (const t of obj.other.back) for (const h of turns[t].held) if (h !== v && h.kind !== 'bike') ease(v, 0, dEnd - 4.6, SOFT, 'room to turn in');      // a narrow street: whoever turns in needs its mouth
+        if (i === k && obj.other && obj.road.hw < 3.3 && dEnd - 4.6 > v.v * v.v / 7) for (const t of obj.other.back) for (const h of turns[t].held) {
+          if (h === v || h.kind === 'bike' || (obj.road.hw >= 2.6 && (h.L < 8 || Math.abs(turns[t].angle) < 0.35))) continue;
+          const keep = h.L > 8 && dEnd - 7.5 > v.v * v.v / 7 ? 7.5 : 4.6;
+          ease(v, 0, dEnd - keep, SOFT, 'room to turn in');
+        }      // a narrow street: whoever turns in needs its mouth
         if (v.v < 0.6 && dEnd < room + 3) { if (!v.wait) v.wait = now; } else if (v.v > 1.5) v.wait = 0;
       }
       if (n && n.type === 'drive' && p.type === 'lane') {

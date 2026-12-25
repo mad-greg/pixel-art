@@ -285,7 +285,7 @@ export function createWalkers(net, roads, rnd) {
       const n = c.near[i], v = n.v, d = n.d - v.v * dt;
       if (v.state === 'gone') continue;
       if (d <= -0.4) return false;
-      if (v.v < 0.3 && (d > 0.2 || (v.of === w && v.still > 2))) continue;      // it stands, or it stands because of us
+      if (v.v < 0.3 && (d > 0.2 || (v.v < 0.05 && d > -0.35 && v.still > 1) || (v.of === w && v.still > 2))) continue;      // it stands, or it stands because of us
       const need = v.v * v.v / 4.0 + 0.45 * v.v + 1.2;
       if (d < need) return false;
       if (right) continue;

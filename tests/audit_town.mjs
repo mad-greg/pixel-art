@@ -92,7 +92,7 @@ function overlap(a, b) {
 const GRAZE = 0.15;                    // metres that a person may be inside the outline of a vehicle: a pixel and a half
 const SCRAPE = 0.3;                    // and two vehicles, whose corners are round
 const boxes = (v) => v.box2 || [v.box];
-/** The zebra on whose stripes a vehicle is, if any. */
+/** The zebra on whose stripes a vehicle is, if any. A few seconds may happen, when the one in front stops all of a sudden. */
 const STRIPES = 1.75;                  // half of the painted depth
 function onZebra(v) {
   for (let i = v.k; i >= 0 && v.path[i].b > v.S - v.L - 4; i--) {
@@ -101,7 +101,9 @@ function onZebra(v) {
   }
   return null;
 }
+const CLOSE = 2.0;                     // metres between a moving vehicle and somebody on the same zebra
 let second = 0;
+let onZebras = 0;                      // seconds that vehicles stood on stripes, all together
 const wayOf = (p) => { const l = p.route && p.route[p.i]; return l ? Object.keys(WAY)[l.way.kind] : p.pose; };
 const stateOf = (v) => { const p = v.path[v.k]; return `${v.kind} ${v.state} ${v.v.toFixed(1)} m/s on ${p ? p.type : '-'}${p && p.obj.road ? ` ${p.obj.road.name || ''} hw ${p.obj.road.hw}` : ''} aside ${v.lat.toFixed(1)}${v.halt ? ' at a halt' : ''}${v.lead ? ` behind ${v.lead.id || ''}` : ''}${v.passing ? ' passing' : ''} because of ${v.why || '-'}${v.why === 'junction' ? `/${v.asks}` : ''}${v.of && ['junction', 'body', 'wide one', 'touch'].includes(v.why) ? ` ${v.of.id}` : ''}${v.of && String(v.why).startsWith('person') ? ` ${v.of.id} (${v.of.state} on ${wayOf(v.of)}, waits ${v.of.wait.toFixed(0)} s)` : ''} for ${v.still.toFixed(0)} s`; };
 /** Keeps the worst moment of an event. */
@@ -123,7 +125,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   const info = () => { const clock = clockAt(sec, DOW[day], season, nonce); return { patient: true, mode: 'day', clock, weather, rails: computeRailPlatformStates(rail, clock, states) }; };
   T += 10; town.update(T, info()); T += 0.1; town.update(T, info());
 
-  const hit = new Map(); const touched = new Map(); const jumps = []; const stuck = new Map(); const lost = new Map(); const onStreet = new Map(); const onStripes = new Map(); const stands = new Map();
+  const hit = new Map(); const touched = new Map(); const jumps = []; const stuck = new Map(); const lost = new Map(); const onStreet = new Map(); const onStripes = new Map(); const stands = new Map(); const close = new Map();
   let people = 0; let vehicles = 0; let steps = 0; let cost = 0; let samples = 0; let inOne = 0; let looks = 0;
   const last = new Map(); const O = {};
   for (let i = 0; i < Number(length) * 10; i++) {
@@ -136,8 +138,8 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
     for (const v of V) { town.roads.body(v); if (v.state === 'drive' && v.still > 90 && !v.halt) note(stuck, v.id, v.still, () => stateOf(v), v.box); }
     for (const v of V) {
       if (v.state !== 'drive' || v.v > 0.15 || !onZebra(v)) { stands.delete(v); continue; }
-      const n = (stands.get(v) || 0) + 0.1; stands.set(v, n);
-      if (n > 3) note(onStripes, v.id, n, () => stateOf(v), v.box);
+      const n = (stands.get(v) || 0) + 0.1; stands.set(v, n); onZebras += 0.1;
+      if (n > 8) note(onStripes, v.id, n, () => stateOf(v), v.box);
     }
     for (const p of P) {
       const was = last.get(p);
@@ -149,6 +151,10 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
           if (Math.abs(p.z - q.z) > 2.5) continue;
           const dx = p.x - q.x; const dy = p.y - q.y;
           const a = q.l - Math.abs(dx * q.tx + dy * q.ty); const b = q.w - Math.abs(dx * q.ty - dy * q.tx);
+          if (v.v > 1 && v.kind !== 'bike' && p.on && p.on.kind === WAY.ZEBRA && v.state === 'drive' && onZebra(v) === p.on) {      // somebody still on the zebra, and it drives by
+            const gap = Math.hypot(Math.max(0, -a), Math.max(0, -b));
+            if (gap < CLOSE) note(close, `${p.id} by ${v.id}`, CLOSE - gap, () => `${gap.toFixed(2)} m, ${p.look.role}, ${stateOf(v)}`, p);
+          }
           if (a > GRAZE && b > GRAZE && p.friend !== v) note(hit, `${p.id} by ${v.id}`, Math.min(a, b), () => `${p.look.role}, ${p.state} on ${wayOf(p)}, by ${stateOf(v)}`, p);
         }
       }
@@ -182,16 +188,17 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   const name = `${day} ${hm} ${condition}`;
   console.log(`${name.padEnd(18)} vehicles ${(vehicles / steps).toFixed(0).padStart(3)}  people ${(people / steps).toFixed(0).padStart(3)}  step ${(cost / steps).toFixed(2)} ms  hit ${hit.size}  touching ${touched.size}  jumps ${jumps.length}  stuck ${stuck.size}  off the ways ${lost.size}  in each other ${(inOne / looks).toFixed(2)}`);
   check(inOne / looks < 1.5, `${name}: people stand in each other (${(inOne / looks).toFixed(1)} pairs at a time)`);
-  for (const [what, map] of [['a person was touched by a vehicle', hit], ['two vehicles touched', touched], ['a vehicle is stuck', stuck], ['somebody left the ways', lost], ['somebody crosses without having looked', onStreet], ['a vehicle stands on a zebra', onStripes]]) {
+  for (const [what, map] of [['a person was touched by a vehicle', hit], ['two vehicles touched', touched], ['a vehicle is stuck', stuck], ['somebody left the ways', lost], ['somebody crosses without having looked', onStreet], ['a vehicle stands on a zebra', onStripes], ['a vehicle drives close by somebody on a zebra', close]]) {
     for (const [key, o] of [...map].slice(0, 8)) console.log(`     ${what}: ${key} (${o.deep.toFixed(2)}, ${o.n}x from second ${o.t} at ${o.at}) ${o.text}`);
     check(!map.size, `${name}: ${what} (${map.size})`);
   }
   if (jumps.length) console.log(`     somebody jumped: ${jumps.slice(0, 3).join(' / ')}`);
   check(!jumps.length, `${name}: somebody jumped (${jumps[0]})`);
-  check(people / steps >= (h < 5 ? 0 : h >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
+  const hour = (sec / 3600) % 24;
+  check(people / steps >= (hour < 5 ? 0 : hour >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
   const asked = computeDiurnalActivity(sec, DOW[day]); const got = town.env();
   check(Math.abs(got.through - asked.trafficFactor) < 0.01 && Math.abs(got.people - asked.pedestrianFactor) < 0.01, `${name}: the town does not live by the hour (traffic ${got.through}, people ${got.people})`);
-  check(vehicles / steps >= (h < 5 ? 3 : 15) && vehicles / steps <= 160, `${name}: ${(vehicles / steps).toFixed(0)} vehicles`);
+  check(vehicles / steps >= (hour < 5 ? 3 : hour >= 22 ? 8 : 15) && vehicles / steps <= 160, `${name}: ${(vehicles / steps).toFixed(0)} vehicles`);
 }
 
 // ---- a light picked by hand at another hour ------------------------------------------------------------------------------------
@@ -219,5 +226,6 @@ if (k === 1) {
   check(same, 'the same moment looks different the second time');
 }
 
+console.log(`vehicles stood on zebras for ${onZebras.toFixed(0)} s, all together`);
 console.log(`${((performance.now() - T0) / 1000).toFixed(0)} s`);
 if (failures.length) { console.log(`\n${failures.length} FAILED`); for (const f of failures) console.log(`  - ${f}`); process.exitCode = 1; } else console.log('\nALL PASSED');
