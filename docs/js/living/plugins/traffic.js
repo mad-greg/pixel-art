@@ -217,7 +217,7 @@ export function createTrafficPlugin() {
 
       for (let i = 0; i < veh.cars.length; i++) {
         const c = veh.cars[i];
-        const isMotorway = c.corridor === 'a3_motorway' || !!(c.id && c.id.includes('motorway'));
+        const isMotorway = c.corridor === 'a3_motorway';
         const spd = (c.signals && typeof c.signals.speedRatio === 'number') ? c.signals.speedRatio : 0.7;
         signals.push({
           channel: isMotorway ? 'traffic' : 'town_traffic',

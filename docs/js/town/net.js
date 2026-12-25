@@ -191,7 +191,7 @@ export function createNet(raw) {
   const ways = raw.ways.map((w, i) => {
     const line = unpack(w[3], unit);
     links[w[0]].push(i); if (w[1] !== w[0]) links[w[1]].push(i);
-    return { id: i, a: w[0], b: w[1], kind: w[2], line, len: line.len, cross: null, verge: w[4] || 0, rank: 0 };
+    return { id: i, a: w[0], b: w[1], kind: w[2], line, len: line.len, cross: null, room: w[4] || 0, rank: 0 };
   });
   const crossings = raw.cross.map(([wi, hits]) => {
     const way = ways[wi];
@@ -283,4 +283,12 @@ export function unproject(u, v, z, out) {
   const d = (b - CP * (z - PIC.Z0) * PIC.Z_EX) / SP;
   out.x = a * RX + d * DX; out.y = a * RY + d * DY;
   return out;
+}
+
+/** Free room beside a way on the side away from the street, at s metres. */
+export function roomAt(W, s) {
+  const r = W.room;
+  if (typeof r === 'number') return r;
+  const f = Math.max(0, Math.min(1, s / W.len)) * (r.length - 1), i = Math.min(r.length - 2, Math.floor(f));
+  return Math.min(r[i], r[i + 1]) + Math.abs(r[i + 1] - r[i]) * (r[i + 1] > r[i] ? f - i : 1 - f + i);
 }

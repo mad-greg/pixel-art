@@ -918,6 +918,7 @@ export function createStreetLightingPlugin(opts = {}) {
       [drawables.cars, 0],
       [drawables.citizenCars, 0],
       [drawables.buses, 1],
+      [drawables.duty, 1],
       [drawables.postalVans, 1],
       [drawables.postalScooters, 2],
       [drawables.cyclists, 2],

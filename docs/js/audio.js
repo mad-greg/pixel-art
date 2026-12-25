@@ -2398,7 +2398,7 @@ export function createAudioEngine(options = {}) {
       }
       for (const c of drawables.cars) {
         if (!c.pos) continue;
-        const isMotorway = !!(c.id && c.id.includes('motorway'));
+        const isMotorway = c.corridor === 'a3_motorway';
         const sp = computeSpatialFactor(
           c.pos.wx / worldW, c.pos.wy / worldH, u0, u1, v0, v1, uC, halfVisU, zoomNorm,
           isMotorway ? 0.062 : 0.085,

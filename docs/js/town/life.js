@@ -380,7 +380,7 @@ export function createLife(net, roads, walkers, rnd) {
       const door = (k) => { const q = roads.spot(v, v.S - [2.0, 5.2, 8.6, 12.6][k % (v.kind === 'bus_artic' ? 4 : 3)], v.W / 2 + 0.5, {}); return q; };
       const line = v.look.line, load = env.people * (day === 0 ? 0.6 : 1);
       const off = st.near ? Math.floor(rnd() * 3.6 * load) : 0;
-      for (let i = 0; i < off; i++) if (walkers.all.length < 260) stepOut(st, door(i));
+      for (let i = 0; i < off; i++) if (walkers.all.length < 260) stepOut(st, door(i), v);
       st.wait.forEach((w, i) => {
         if (w.gone || w.state !== 'stay' || (w.lines && !w.lines.includes(line.spec.line))) return;
         const q = door(i + 1);
@@ -391,13 +391,14 @@ export function createLife(net, roads, walkers, rnd) {
       st.wait = st.wait.filter((w) => !w.gone && w.lines !== null);
     }
   }
-  function stepOut(st, q) {
+  function stepOut(st, q, bus = null) {
     const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {});
     w.node = st.node; w.alpha = w.alpha0 = 0;
     w.from = `Bus stop ${st.name}`;
     const back = st.near ? 1.2 : 0;
     walkers.stay(w, q.x, q.y, st.z, null, 'stand', 0, () => {});
-    walkers.stay(w, q.x + q.ty * back, q.y - q.tx * back, st.z, null, 'stand', now + 2 + rnd() * 3, (p) => homeward(p, st.x, st.y));
+    walkers.stay(w, q.x + q.ty * back, q.y - q.tx * back, st.z, null, 'stand', now + (st.near || !bus ? 2 + rnd() * 3 : 60), (p) => homeward(p, st.x, st.y));
+    if (!st.near && bus) { const S = bus.S; w.till = () => bus.state === 'gone' || bus.S - S > bus.L + 3; }      // no pavement here: the bus leaves first
     return w;
   }
   function homeward(w, x, y) {

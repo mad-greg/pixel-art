@@ -1281,6 +1281,9 @@ def packed(p, tol):
     return [int(v) for v in np.concatenate([q[0], d.ravel()])]
 
 
+VERGE_STEP = 3.0                                                       # metres between two numbers for the room beside a way
+
+
 def verge(ground, dem, p, most=1.4):
     """Free room beside a way along a street, on the side away from it: where one steps when a bus comes."""
     q = resample(p, 1.0) if length(p) > 1.5 else p
@@ -1288,10 +1291,13 @@ def verge(ground, dem, p, most=1.4):
     d /= np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-6)[:, None]
     if np.any(q[:, 2] - pick(dem, q[:, 0], q[:, 1]) > 1.6):             # on a bridge
         return 0.1
-    for off in np.arange(0.2, most + 0.35, 0.2):
-        if np.any(pick(ground, q[:, 0] + d[:, 1] * off, q[:, 1] - d[:, 0] * off) >= tg.SOLID):
-            return round(max(0.0, off - 0.35), 1)
-    return most
+    room = np.full(len(q), most)
+    for off in np.arange(most + 0.2, 0.1, -0.2):
+        room[pick(ground, q[:, 0] + d[:, 1] * off, q[:, 1] - d[:, 0] * off) >= tg.SOLID] = max(0.0, off - 0.35)
+    n = max(1, int(math.ceil(length(p) / VERGE_STEP)))
+    at = np.linspace(0, len(q) - 1, n + 1)
+    out = [round(float(room[max(0, int(a) - 1):int(a) + 3].min()), 1) for a in at]
+    return out[0] if len(set(out)) == 1 else out
 
 
 def export(t, segs, nodes, turn_list, N, doors, spots, ways, buses, out_path):
