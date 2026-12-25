@@ -100,7 +100,7 @@ export function createTrafficPlugin() {
         return x > -margin && x < cam.width + margin && y > -margin && y < cam.height + margin;
       };
       /** One vehicle: into the list when it can be seen. */
-      const put = (item, kind, draw, about = null, sortY = item.pos.wy) => {
+      const put = (item, kind, draw, about = null, sortY = item.pos.wy, still = null) => {
         const r = REACH[kind]; const p = item.pos;
         if (!inPicture(p, (kind === 'bus' ? 120 : 72) * dpr)) return;
         if (looking && about) inspectables.push({ wx: p.wx, wy: p.wy, id: item.id, ...about() });
@@ -115,7 +115,7 @@ export function createTrafficPlugin() {
         const lit = item.signals && item.signals.parked ? 0 : (isNight ? r.glow : (isSunset ? r.glow * 0.85 : 0));
         const tx = Math.abs(p.tx) * r.long; const ty = Math.abs(p.ty) * r.long;
         drawables.push({
-          layer: 'ground_y', sortY, depthMasked: true, wx: p.wx, wy: p.wy, d16: p.d16, extraVertPx: r.high, draw: paint,
+          layer: 'ground_y', sortY, depthMasked: true, wx: p.wx, wy: p.wy, d16: p.d16, extraVertPx: r.high, draw: paint, still: a > 0.99 ? still : null,
           bounds: { ex: (tx + r.side + 3 + lit) * wScale, eyUp: (ty + r.up + lit * 0.55) * wScale, eyDn: (ty + r.down + 1 + lit * 0.55) * wScale },
         });
       };
@@ -178,7 +178,7 @@ export function createTrafficPlugin() {
         if (c.own) continue;                                           // drawn by whoever it belongs to
         put(c, 'car', (g, cm) => drawCar(g, cm, c.pos, c.colorIdx, wScale, mode, tSec, c.signals), c.citizenId ? () => ({
           kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 9, title: `${c.name}'s car`, sub: 'Parked', specs: [['Owner', c.name], ['Status', 'Parked']],
-        }) : null);
+        }) : null, c.pos.wy, `${c.id}:${c.colorIdx}:${mode}:${overcast ? 1 : 0}`);
       }
 
       cachedInspectables = inspectables;

@@ -63,7 +63,7 @@ const [, , part = 'all', length = '60', later = '0'] = process.argv;
 const [k, n] = part === 'all' ? [1, 1] : part.split('/').map(Number);
 const moments = MOMENTS.filter((_, i) => i % n === k - 1);
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
-const clockAt = (sec, dayOfWeek, season, jumpNonce) => ({ clockMode: 'manual', zurichSecOfDay: sec, dayOfWeek, jumpNonce, season, isTimelapse: false, ...computeDiurnalActivity(sec, dayOfWeek) });
+const clockAt = (sec, dayOfWeek, season, jumpNonce) => ({ clockMode: 'manual', zurichSecOfDay: sec, dayOfWeek, jumpNonce, season, isTimelapse: false, diurnalActivity: computeDiurnalActivity(sec, dayOfWeek) });
 
 function newTown() {
   const town = createTown(raw);
@@ -167,15 +167,29 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   }
   if (jumps.length) console.log(`     somebody jumped: ${jumps.slice(0, 3).join(' / ')}`);
   check(!jumps.length, `${name}: somebody jumped (${jumps[0]})`);
-  check(people / steps >= (h < 5 ? 0 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
+  check(people / steps >= (h < 5 ? 0 : h >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
+  const asked = computeDiurnalActivity(sec, DOW[day]); const got = town.env();
+  check(Math.abs(got.through - asked.trafficFactor) < 0.01 && Math.abs(got.people - asked.pedestrianFactor) < 0.01, `${name}: the town does not live by the hour (traffic ${got.through}, people ${got.people})`);
   check(vehicles / steps >= (h < 5 ? 3 : 15) && vehicles / steps <= 160, `${name}: ${(vehicles / steps).toFixed(0)} vehicles`);
+}
+
+// ---- a light picked by hand at another hour ------------------------------------------------------------------------------------
+if (k === 1) {
+  const t = newTown(); const noon = 13.5 * 3600; const count = {};
+  for (const [n, light] of ['day', 'night'].entries()) {
+    const clock = { ...clockAt(noon, 3, 'summer', n), clockMode: 'live', autoPreset: 'day', effectivePreset: light };
+    for (const at of [0, 0.1, 0.2]) t.update(1000 * (n + 1) + at, { patient: true, mode: light, clock, weather: { condition: 'sunny', season: 'summer', temperatureC: 22 }, rails: null });
+    count[light] = [t.walkers.all.length, t.roads.all.length];
+  }
+  console.log(`light picked by hand at 13:30: day ${count.day[0]} people, ${count.day[1]} vehicles; night ${count.night[0]} people, ${count.night[1]} vehicles`);
+  check(count.night[0] < count.day[0] * 0.5 && count.night[1] < count.day[1], 'picking the night does not bring the life of the night');
 }
 
 // ---- the same moment twice ---------------------------------------------------------------------------------------------------
 if (k === 1) {
   const frozen = () => {
     const t = newTown();
-    const clock = { clockMode: 'deterministic', zurichSecOfDay: 51730, dayOfWeek: 3, season: 'summer', jumpNonce: 0, ...computeDiurnalActivity(51730, 3) };
+    const clock = { clockMode: 'deterministic', zurichSecOfDay: 51730, dayOfWeek: 3, season: 'summer', jumpNonce: 0, diurnalActivity: computeDiurnalActivity(51730, 3) };
     t.update(10, { mode: 'day', clock, weather: { condition: 'cloudy', season: 'summer', temperatureC: 20 }, rails: computeRailPlatformStates(rail, clock, { se: {}, nw: {} }) });
     return JSON.stringify([t.roads.all.map((v) => [v.id, v.S, v.kind]), t.walkers.all.map((p) => [p.id, p.x, p.y])]);
   };

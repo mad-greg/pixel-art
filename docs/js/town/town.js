@@ -25,11 +25,13 @@ export function createTown(raw) {
   let weather = null, rails = null, clock = null, mode = 'day', frame = 0;
   let extras = [];                     // people of other scenes that vehicles must see
 
+  let byHand = null;                   // somebody picked a light that does not belong to this hour: { light, from }
+
   const det = () => !clock || (clock.clockMode !== 'live' && clock.clockMode !== 'manual');
 
   function env() {
-    const c = weather && weather.condition, preset = PRESET[mode] || PRESET.day, d = det();
-    const f = d ? { trafficFactor: preset[1], pedestrianFactor: preset[2], leisureFactor: preset[3], nightFactor: preset[4] } : clock;
+    const c = weather && weather.condition, d = det(), preset = PRESET[!d && byHand ? byHand.light : mode] || PRESET.day;
+    const f = d || byHand ? { trafficFactor: preset[1], pedestrianFactor: preset[2], leisureFactor: preset[3], nightFactor: preset[4] } : clock.diurnalActivity || {};
     const season = (weather && weather.season) || (clock && clock.season) || 'summer';
     const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
     return {
@@ -87,7 +89,11 @@ export function createTown(raw) {
       lastKey = key;
       return;
     }
-    const sec = clock.zurichSecOfDay, dow = clock.dayOfWeek, dt = lastT === null ? 0 : tSec - lastT, wall = info.patient ? 1e12 : performance.now();
+    // the live clock with a light picked by hand: the town lives the hour of that light, night life at night
+    if (clock.clockMode === 'live' && clock.autoPreset && clock.effectivePreset && clock.effectivePreset !== clock.autoPreset) {
+      if (!byHand || byHand.light !== clock.effectivePreset) byHand = { light: clock.effectivePreset, from: clock.zurichSecOfDay };
+    } else byHand = null;
+    const sec = byHand ? (PRESET[byHand.light][0] + clock.zurichSecOfDay - byHand.from + 86400) % 86400 : clock.zurichSecOfDay, dow = clock.dayOfWeek, dt = lastT === null ? 0 : tSec - lastT, wall = info.patient ? 1e12 : performance.now();
     if (lastKey === 'live' && dt === 0 && clock === seenClock && !info.patient) return;
     seenClock = clock;
     rushed = !!clock.isTimelapse;

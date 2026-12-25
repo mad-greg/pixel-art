@@ -333,11 +333,13 @@ const BUILD = {
 const SIZE = { car: [2.4, 1.8], van: [2.8, 2.6], lorry: [5.1, 3.5], bus: [6.2, 3.4], busFront: [5.4, 3.4], busRear: [4.0, 3.4], coach: [5.7, 3.9], refuse: [4.0, 3.2], plough: [4.0, 2.4], sweeper: [2.0, 2.0], roadster: [2.1, 1.4], scooter: [1.2, 1.8] };
 
 const kept = new Map();
+let exact = true;                      // the picture handed out last is the one asked for, no stand-in
 /** The picture of a vehicle in one direction. While there is no time to paint it: a neighbouring direction, another light, or null. */
 export function vehicle(kind, variant, index, mode, fair, must = false) {
   const keyOf = (i, light = mode, sun = fair) => `${kind}:${variant}:${(i + HEADINGS) % HEADINGS}:${light}:${sun ? 1 : 0}`;
   const key = keyOf(index);
   let s = kept.get(key);
+  exact = !!s;
   if (s) return s;
   s = inTime(() => {
     const [reach, height] = SIZE[kind];
@@ -358,6 +360,7 @@ export function vehicle(kind, variant, index, mode, fair, must = false) {
   }
   if (kept.size > 1400) kept.delete(kept.keys().next().value);
   kept.set(key, s);
+  exact = true;
   return s;
 }
 
@@ -432,7 +435,7 @@ function drawVehicle(g, cam, pos, wScale, mode, kind, variant, signals, tSec, ex
   lightsBelow(g, f, s, mode, o);
   blit(g, s, f);
   lightsAbove(g, f, s, mode, o, tSec);
-  if (o.wetness > 0.35 && !o.braking && !(signals && signals.isDwelling) && !extra.parked) spray(g, f, s, mode, tSec, o.wetness, extra.seed || 0);
+  if (o.wetness > 0.35 && !o.braking && o.lit && !(signals && (signals.isDwelling || signals.speedKmh < 8)) && !extra.parked) spray(g, f, s, mode, tSec, o.wetness, extra.seed || 0);
   return { f, s, o };
 }
 
@@ -448,7 +451,7 @@ export function carOf(colorIdx) {
   return ['car', [c % 7 === 5 ? 'suv' : ['estate', 'hatch', 'sedan'][c % 3], c % PAINT.length]];
 }
 
-/** Car or delivery van. */
+/** Car or delivery van. Gives back whether this picture may be kept for a car that stands there parked. */
 export function drawCar(g, cam, pos, colorIdx, wScale, mode, tSec = 0, signals = null) {
   const [kind, variant] = carOf(colorIdx);
   const d = drawVehicle(g, cam, pos, wScale, mode, kind, variant, signals, tSec, { seed: colorIdx });
@@ -458,6 +461,7 @@ export function drawCar(g, cam, pos, colorIdx, wScale, mode, tSec = 0, signals =
     spot(g, p, 0.62 * d.f.k, '70,170,255', night(mode) ? 0.42 : 0.24);
     spot(g, p, 0.17 * d.f.k, '150,214,255');
   }
+  return exact && !!d && !d.s.bar;
 }
 
 export function drawLorry(g, cam, pos, colorIdx, wScale, mode, tSec = 0, signals = null) {

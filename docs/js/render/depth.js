@@ -69,7 +69,7 @@ export function createDepthManager() {
     return slot;
   }
 
-  const depthFrameStats = { direct: 0, fullCull: 0, partial: 0 };
+  const depthFrameStats = { direct: 0, fullCull: 0, partial: 0, kept: 0 };
 
   function computeDepthConstants(data) {
     const depthMin = (data && typeof data.depth_min === 'number') ? data.depth_min : -2400.0;
@@ -249,6 +249,8 @@ export function createDepthManager() {
     depthFrameStats.direct = 0;
     depthFrameStats.fullCull = 0;
     depthFrameStats.partial = 0;
+    depthFrameStats.kept = 0;
+    newStillsPicture(stillScale);
   }
 
   function getDepthStats() {
@@ -257,7 +259,19 @@ export function createDepthManager() {
 
   let hiddenCells = null;                                               // kept between calls
 
-  function drawDepthMasked(ctx, cam, wx, wy, boundsOrPadW, vehD16, worldW, worldH, drawFn, extraVertPx = 4.0, groundPlane = false) {
+  // Finished pictures of things that stand still and always look the same (parked cars), so that their mask is made once.
+  const stills = new Map();
+  let picture = 0;
+  let stillScale = 0;
+  let steadyFor = 0;                                                    // pictures since the last change of zoom
+
+  function newStillsPicture(scale) {
+    if (scale !== stillScale) { stillScale = scale; steadyFor = 0; stills.clear(); } else steadyFor++;
+    if ((++picture & 63) === 0) for (const [k, q] of stills) if (picture - q.used > 90) stills.delete(k);
+  }
+
+
+  function drawDepthMasked(ctx, cam, wx, wy, boundsOrPadW, vehD16, worldW, worldH, drawFn, extraVertPx = 4.0, groundPlane = false, still = null) {
     let ex, eyUp, eyDn;
     if (typeof boundsOrPadW === 'object' && boundsOrPadW !== null) {
       ex = boundsOrPadW.ex;
@@ -268,6 +282,7 @@ export function createDepthManager() {
     }
 
     const { scale, offsetX, offsetY, width: canvasW, height: canvasH } = cam;
+    if (still && scale !== stillScale) newStillsPicture(scale);
     const cx = offsetX + wx * scale;
     const cy = offsetY + wy * scale;
     const padPx = Math.max(1, Math.min(4, Math.ceil(2 * scale)));
@@ -280,6 +295,22 @@ export function createDepthManager() {
       depthFrameStats.direct++;
       drawFn(ctx);
       return;
+    }
+
+    const old = still ? stills.get(still) : null;
+    if (old && old.wx === wx && old.wy === wy && old.d16 === vehD16 && old.worldW === worldW) {
+      const same = old.offsetX === offsetX && old.offsetY === offsetY;
+      if (same || (cam.moving && cx - padX - 1 > 0 && cy - padUp - 1 > 0 && cx + padX + 1 < canvasW && cy + padDn + 1 < canvasH)) {
+        old.used = picture;
+        depthFrameStats.kept++;
+        if (old.canvas) {
+          const was = ctx.imageSmoothingEnabled;
+          if (old.grow !== 1) ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(old.canvas, old.x + offsetX - old.offsetX, old.y + offsetY - old.offsetY, old.canvas.width * old.grow, old.canvas.height * old.grow);
+          ctx.imageSmoothingEnabled = was;
+        }
+        return;
+      }
     }
 
     const x0 = Math.max(0, Math.floor(cx - padX));
@@ -448,7 +479,7 @@ export function createDepthManager() {
     sCtx.save();
     if (scratchScale < 1.0) sCtx.scale(scratchScale, scratchScale);
     sCtx.translate(-cx0, -cy0);
-    drawFn(sCtx);
+    const whole = drawFn(sCtx) === true;
     sCtx.restore();
 
     const imgData = sCtx.getImageData(px0, py0, pw, ph);
@@ -484,6 +515,18 @@ export function createDepthManager() {
         d[p] = 0;
         anyMasked = true;
       }
+    }
+    if (still && whole && steadyFor > 2 && cx0 > 0 && cy0 > 0 && cx1 < canvasW && cy1 < canvasH) {
+      const keep = { wx, wy, d16: vehD16, worldW, offsetX, offsetY, x: cx0, y: cy0, used: picture, canvas: null, grow: invScratch };
+      if (anyVisible) {
+        if (anyMasked) sCtx.putImageData(imgData, px0, py0);
+        const c = document.createElement('canvas');
+        c.width = sw;
+        c.height = sh;
+        c.getContext('2d').drawImage(sCanvas, 0, 0, sw, sh, 0, 0, sw, sh);
+        keep.canvas = c;
+      }
+      stills.set(still, keep);
     }
     if (anyVisible) {
       if (anyMasked) {

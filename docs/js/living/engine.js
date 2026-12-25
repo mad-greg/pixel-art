@@ -350,6 +350,7 @@ export class LivingEngine {
             (targetCtx) => d.draw(targetCtx, cam, this._ctx),
             d.extraVertPx != null ? d.extraVertPx : 4.0,
             d.groundPlane === true,
+            d.still || null,
           );
         } else {
           d.draw(ctx, cam, this._ctx);
