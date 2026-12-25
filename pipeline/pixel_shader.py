@@ -547,6 +547,20 @@ class SceneData:
             cache[leaf] = dem + up
         return cache[leaf]
 
+    def _ponds(self) -> None:
+        """Still water above the lake: taken out of the lake maps, drawn at its own height (`soft_pond`: 100 on the water's edge)."""
+        self.soft_pond = np.zeros((GRID_H, GRID_W), np.uint8)
+        lab, n = ndimage.label(np.asarray(self.lake_mask) & (np.asarray(self.dem) > LAKE_SURFACE_Z + 3.0))
+        spots = [w for i, w in enumerate(ndimage.find_objects(lab), 1) if (lab[w] == i).sum() >= 200]
+        if not spots:
+            return
+        self.lake_mask, self.lake_sdf_05m, self.sem = (np.array(a) for a in (self.lake_mask, self.lake_sdf_05m, self.sem))
+        for r, c in spots:
+            w = np.s_[max(0, r.start - 8) : r.stop + 8, max(0, c.start - 8) : c.stop + 8]
+            self.soft_pond[w] = np.round(np.clip(self.lake_sdf_05m[w].astype(np.float32), 0, 1) * 200)
+            self.sem[w] = np.where(self.lake_mask[w], G_TERRAIN, self.sem[w])
+            self.lake_sdf_05m[w], self.lake_mask[w] = 0, False
+
     def evict_mmaps(self) -> None:
         """Advise Linux kernel to drop clean mmap pages for all 0.5m/0.25m/0.10m rasters."""
         for arr in getattr(self, "_mmap_arrays", ()):
@@ -696,6 +710,7 @@ class SceneData:
             self.lake_sdf_05m = np.load(streets_dir / "lake_sdf.npy", mmap_mode="r")
         else:
             self.lake_sdf_05m = _mole_of_horn(self.lake_sdf_05m)
+        self._ponds()
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
             self.diorama_mask, self.kpoly_mask, self.lake_mask, self.bathy_z,
@@ -3452,14 +3467,20 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
         pier_h_val=scene.pier_deck_h_05m[r, c], lake_sdf=lake_sdf, surf_out=surf, turf_u=gu, winter=winter,
         stream_soft=stream_soft, asphalt_out=asphalt, pool_rim=(pool_soft >= 0.15) & (pool_soft < 0.5) & (~glake),
     )
+    pond = s(scene.soft_pond)
+    if (pond > 20.0).any():
+        from .smooth_ground import paint_pond
+
+        paint_pond(np.nonzero(pond > 20.0)[0], ge, gn, pond / 200.0, col, z, surf)
+        nx, ny, nz = np.where(pond >= 100.0, 0.0, nx), np.where(pond >= 100.0, 0.0, ny), np.where(pond >= 100.0, 1.0, nz)
     hedge = s(scene.hedge_edt_05m)
     if (hedge > 0.05).any():
         from .smooth_ground import paint_hedges
 
-        paint_hedges(ge, gn, hedge, np.clip(s(scene.chm), 0.9, 1.7), glake | (gsem == G_POOL), winter, z0, col, z, surf)
+        paint_hedges(ge, gn, hedge, np.clip(s(scene.chm), 0.9, 1.7), glake | (pond >= 60.0) | (gsem == G_POOL), winter, z0, col, z, surf)
     return {
         "rgb": col, "mat": mat, "z": z.astype(np.float32), "z0": z0, "surf": surf, "lake": glake,
-        "wall": wall_soft.astype(np.float32), "plat": s(scene.platform_sdf_05m), "block": glake | (gsem == G_POOL) | (gsem == G_PITCH),
+        "wall": wall_soft.astype(np.float32), "plat": s(scene.platform_sdf_05m), "block": glake | (pond >= 100.0) | (gsem == G_POOL) | (gsem == G_PITCH),
         "obj": np.where(pool, 259999, np.where(mat == M_HARBOR_OBJ, 250000, 0)).astype(np.int32),
         "asphalt": asphalt, "n": (nx, ny, nz), "fade": (~(scene.kpoly_mask[r, c] > 0)) & (~glake),
     }
@@ -4436,6 +4457,7 @@ def _render_3d_sports_details(
     crop_box_lv95: tuple[float, float, float, float] | None,
     active_mask: np.ndarray | None = None,
     preset_key: str = "day",
+    winter: bool = False,
 ) -> None:
     """STAGE 2.6: Strictly clipped 3D pixel-art sports architecture, enclosures, hoisted parked cars,
     3D sidewalk/viaduct/platform/promenade streetlamps, cemetery stone wall & Swiss micro-props!"""
@@ -4463,6 +4485,7 @@ def _render_3d_sports_details(
         return 0 <= r_m < GRID_H and 0 <= c_m < GRID_W and bool(amask[r_m, c_m])
 
     pen = Solids(camera, (shift_x, shift_y), (zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf), M_HARBOR_OBJ, _on_model, is_night)
+    pen.winter = winter
 
     def _draw_3d_seg(e0, n0, z0, e1, n1, z1, col, mat_c=M_HARBOR_OBJ, oid=230000, thick=False, dither_mesh=False):
         e_m, n_m = 0.5 * (e0 + e1), 0.5 * (n0 + n1)
@@ -4787,6 +4810,7 @@ def _render_3d_harbor_and_boats(
     is_night: bool,
     crop_box_lv95: tuple[float, float, float, float] | None,
     active_mask: np.ndarray | None = None,
+    winter: bool = False,
 ) -> None:
     """STAGE 2.7 (F10 + F13): Crisp 3D timber pier pilings/bollards/railings/swim ladders + water contact
     shadows, all 40 clean open-water moored boats (sailboats & Boesch wooden motorboats), and Seebad beach props!"""
@@ -4801,6 +4825,7 @@ def _render_3d_harbor_and_boats(
         return 0 <= r_m < GRID_H and 0 <= c_m < GRID_W and bool(amask[r_m, c_m])
 
     pen = Solids(camera, (shift_x, shift_y), (zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf), M_HARBOR_OBJ, _on_model, is_night)
+    pen.winter = winter
 
     def _draw_harbor_seg(e0, n0, z0, e1, n1, z1, col, mat_c=M_HARBOR_OBJ, oid=255100, thick=False):
         if pen.seen(0.5 * (e0 + e1), 0.5 * (n0 + n1), 0.5 * (z0 + z1), 6.0 + 0.5 * math.hypot(e1 - e0, n1 - n0)):
@@ -6939,6 +6964,7 @@ def render_diorama(
         preset.is_night, crop_box_lv95,
         active_mask=active_mask,
         preset_key=preset_key,
+        winter=not leaf_on,
     )
 
     # -------------------------------------------------------------------------
@@ -6949,6 +6975,7 @@ def render_diorama(
         sub_mask, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
         preset.is_night, crop_box_lv95,
         active_mask=active_mask,
+        winter=not leaf_on,
     )
 
     # -------------------------------------------------------------------------

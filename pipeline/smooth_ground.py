@@ -520,6 +520,29 @@ def paint_stream(idx, e, n, soft, rgb, z):
             z[i] -= 0.30
 
 
+@njit(cache=True)
+def paint_pond(idx, e, n, soft, rgb, z, surf):
+    """Still water: a damp bank, light shallows, a dark green middle and a few long streaks of sky."""
+    for i in idx:
+        t = soft[i]
+        if t < 0.5:
+            d = 1.0 - 0.34 * _sstep(0.10, 0.45, t)
+            rgb[i, 0] *= d; rgb[i, 1] *= d; rgb[i, 2] *= d
+            z[i] -= 0.20 * _sstep(0.10, 0.5, t)
+            continue
+        d = _sstep(0.5, 1.0, t)
+        u = 0.2079 * e[i] + 0.9781 * n[i]; v = 0.2079 * n[i] - 0.9781 * e[i]          # along and across the picture
+        rgb[i, 0] = _mix(104.0, 52.0, d); rgb[i, 1] = _mix(134.0, 92.0, d); rgb[i, 2] = _mix(122.0, 96.0, d)
+        row = math.floor(v / 1.5); col = math.floor((u + 2.3 * (row % 2)) / 6.5)
+        q = _hash(int(col), int(row)); q2 = _hash(int(row) + 17, int(col) - 5)
+        x = u + 2.3 * (row % 2) - (col + 0.5) * 6.5 - 1.6 * (q2 - 0.5); y = v - (row + 0.5) * 1.5 - 0.5 * (q - 0.5)
+        half = 1.0 + 1.5 * q2
+        if q < 0.55 and d > 0.9 and abs(x) < half and abs(y) < 0.13 * (1.0 - (x / half) ** 2):
+            rgb[i, 0] += 34.0; rgb[i, 1] += 36.0; rgb[i, 2] += 38.0
+        z[i] -= 0.20
+        surf[i] = 9
+
+
 @njit(cache=True, parallel=True)
 def paint_hedges(e, n, inside, height, skip, winter, z0, rgb, z, surf):
     """Clipped hedges and shrubs: rounded tops in small leaf clumps, part of the terrain profile."""

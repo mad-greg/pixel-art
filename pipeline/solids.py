@@ -130,6 +130,7 @@ class Solids:
         self.b, self.mat, self.night = bufs, mat, night              # zbuf, rgb, mat, obj, norm, shadow
         self.H, self.W = bufs[0].shape
         self.inside = inside                                         # is this spot part of the diorama?
+        self.winter = False                                          # parasols, towels and loungers are packed away
         er, ed, sp, cp = camera.basis
         self.toward = np.array([-ed[0] * cp, -ed[1] * cp, sp])       # direction to the camera
         self.casters: list[np.ndarray] = []
@@ -286,6 +287,8 @@ class Solids:
         self.loc([(*p, z1) for p in q], rgb if top is None else top, (0, 0, 1), oid, mat)
 
     def lounger(self, e, n, z, ang, oid):
+        if self.winter:
+            return
         self.on(e, n, z, ang)
         self._block(-0.55, 0.95, -0.32, 0.32, 0.22, 0.30, (186, 142, 92), oid)
         self.loc([(-0.55, -0.32, 0.30), (-0.55, 0.32, 0.30), (-1.0, 0.32, 0.68), (-1.0, -0.32, 0.68)], (240, 240, 234), (0.62, 0, 0.78), oid)
@@ -293,6 +296,8 @@ class Solids:
 
     def parasol(self, e, n, z, r, a, b, oid, h=2.05, sides=8, turn=0.0):
         """Parasol of eight panels in two colours."""
+        if self.winter:
+            return
         self.on(e, n, z, turn)
         self.bar((e, n, z), (e, n, z + h + 0.25), 0.07, (226, 224, 216), oid)
         ring = [(math.cos(2 * math.pi * i / sides) * r, math.sin(2 * math.pi * i / sides) * r, h - 0.18) for i in range(sides + 1)]
@@ -301,6 +306,8 @@ class Solids:
             self.loc([ring[i], ring[i + 1], (0, 0, h + 0.28)], a if i % 2 else b, (math.cos(m) * 0.42, math.sin(m) * 0.42, r), oid)
 
     def towel(self, e, n, z, ang, rgb, oid):
+        if self.winter:
+            return
         self.on(e, n, z + 0.06, ang)
         for i in range(5):
             self.loc([(-0.95 + 0.38 * i, -0.42, 0), (-0.57 + 0.38 * i, -0.42, 0), (-0.57 + 0.38 * i, 0.42, 0), (-0.95 + 0.38 * i, 0.42, 0)], rgb if i % 2 == 0 else (242, 240, 232), (0, 0, 1), oid, cast=False)
