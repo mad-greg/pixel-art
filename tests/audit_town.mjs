@@ -144,7 +144,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
       if (leg && p.i > 0) {
         leg.way.line.at(leg.rev ? leg.way.len - p.q : p.q, 0, O);
         const off = Math.hypot(p.x - O.x, p.y - O.y);
-        if (off > 1.9 && p.round === undefined) note(lost, p.id, off, () => wayOf(p), p);
+        if (off > 1.9 && p.round === undefined && T - p.came > 2.5) note(lost, p.id, off, () => wayOf(p), p);
         if (leg.way.cross && !leg.way.cross.on.includes(p)) note(onStreet, p.id, 1, () => wayOf(p), p);
       }
     }

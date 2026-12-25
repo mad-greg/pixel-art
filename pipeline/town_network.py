@@ -526,8 +526,23 @@ def walk_net(t: Town, segs, nodes, turn_list):
     W = Ways()
     z_of = lambda p: smooth_pick(t.dem, p[:, 0], p[:, 1])
     up = [(g, k) for g, k in t.deck if g == "street"]
+    mid, half = [], []
+    for g, k in t.deck:
+        if g == "street" and t.strokes[k].kind[0] not in FAST:
+            L, st = t.line(g, k), t.strokes[k]
+            mid.append(L)
+            half.append(np.broadcast_to(np.asarray(st.hw, float), len(L)))
+    mid, half = np.vstack(mid), np.concatenate(half)
+    streets = cKDTree(mid[:, :2])
     for p, k in kerb_lines(t):
-        W.add(np.column_stack([p, z_of(p)]), k)
+        z = z_of(p)
+        d, i = streets.query(p)
+        over = mid[i, 2] - z
+        # at the head of a bridge the kerb on the ground runs around below the ramp: nobody walks through there
+        ok = ~((d < half[i] - 1.0) & (over < 4.2) & (over > (-1.0 if k == PAVE else 0.5)))
+        for a, b in _runs(ok):
+            if ok[a] and b - a > 1:
+                W.add(np.column_stack([p, z])[a:b], k)
     for g, k in up:                                                    # the pavements of the bridges run on the deck
         st, L, d = t.strokes[k], t.line(g, k), np.isfinite(t.deck[(g, k)])
         if st.kind[0] in FAST:
