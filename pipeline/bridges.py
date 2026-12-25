@@ -121,6 +121,8 @@ def build_bridges(scene) -> dict | None:
                 w = np.clip(ds / 7.0, 0, 1); w = w * w * (3 - 2 * w)
                 z = (gnd + 0.03) * (1 - w) + np.maximum(z, gnd + 0.03) * w
                 z = ndimage.gaussian_filter1d(z, 2.0 / step, mode="nearest")
+                if group == "rail" and m * step < 60.0:                             # tracks run dead straight from one abutment to the other
+                    z = np.linspace(gnd[0], gnd[-1], m) + 0.03
                 z = np.maximum(z, gnd + 0.03)
                 clear = z - gnd
                 rise = np.clip((clear - 0.12) / 0.5, 0, 1)                          # parapet and beam fade in

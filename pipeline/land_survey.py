@@ -149,9 +149,12 @@ def trim_streets(paved: np.ndarray) -> int:
                 m[y0:y1, x0:x1] = np.maximum(m[y0:y1, x0:x1], np.round(np.clip(limit, -8, 10) * 1000).astype(m.dtype))
     carr, walk = maps["street_carr"], maps["street_walk"]
     beside = carr > 0
-    # as a distance everywhere, not only on the pavement: the levelling of the terrain follows this field outwards
-    edge = np.maximum(walk[beside], np.round(np.clip(out[beside], -8, 10) * 1000).astype(walk.dtype))
-    walk[beside] = np.where(edge > carr[beside] - 500, carr[beside], edge)    # none narrower than half a metre
+    edge = np.maximum(walk, np.round(np.clip(out, -8, 10) * 1000).astype(walk.dtype))
+    left = beside & (edge < 0) & (edge < carr - 500)                 # what remains of the pavements, none narrower than half a metre
+    # outside it a true distance: the levelling of the terrain follows this field outwards
+    far = np.minimum(cv2.distanceTransform((~left).astype(np.uint8), cv2.DIST_L2, 5) * (1000 / FINE) - 300, 10000).astype(walk.dtype)
+    far = np.where(edge > carr - 500, carr, np.minimum(carr, np.maximum(edge, far)))
+    walk[beside] = np.where(left, edge, far)[beside]
     for nm, m in maps.items():
         np.save(OUT / f"{nm}.tmp.npy", m)
         os.replace(OUT / f"{nm}.tmp.npy", OUT / f"{nm}.npy")

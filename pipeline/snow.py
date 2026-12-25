@@ -69,8 +69,7 @@ def lay_snow(gx0, gy0, ss, surf, norm, rgb):
                 a = 0.99
                 if q > 0.985 and big < 0.55:
                     a = 0.45
-                if nz < 0.62:
-                    a *= 0.75
+                a *= 0.80 + 0.20 * _sstep(0.46, 0.80, nz)             # thinner on steep banks
             if a <= 0.0:
                 continue
             t = 1.0 + 0.030 * (big - 0.5) + 0.016 * (mid - 0.5)
