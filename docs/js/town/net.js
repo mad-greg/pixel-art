@@ -129,6 +129,15 @@ export function createNet(raw) {
     lanes[t[2]].back.push(i);
     return T;
   });
+  // lanes from which one gets everywhere and that one can reach from everywhere (not the ends of blind alleys)
+  const flood = (from, next) => { const seen = new Uint8Array(lanes.length), q = [from]; seen[from] = 1; while (q.length) for (const l of next(q.pop())) if (!seen[l]) { seen[l] = 1; q.push(l); } return seen; };
+  let big = null, most = 0;
+  for (let k = 0; k < lanes.length && most < lanes.length / 2; k += 37) {
+    const f = flood(k, (l) => lanes[l].turns.map((t) => turns[t].dst)), b = flood(k, (l) => lanes[l].back.map((t) => turns[t].src));
+    let n = 0; for (let i = 0; i < f.length; i++) n += f[i] & b[i];
+    if (n > most) { most = n; big = f.map((v, i) => v & b[i]); }
+  }
+  for (const l of lanes) l.main = !!(big && big[l.id]);
   const beads = (T) => {                                               // points along a turn, less than a metre apart
     if (!T.beads) {
       const n = Math.max(2, Math.ceil(T.len / 0.8) + 1), o = {};
@@ -226,8 +235,21 @@ export function createNet(raw) {
     }
     return best;
   };
+  // nearest point of the walking net that is not on a street
+  const cellsOf = new Map(), off = new Uint8Array(pn);
+  for (const w of ways) if (w.kind !== WAY.ZEBRA && w.kind !== WAY.MOUTH && w.kind !== WAY.CROSS && w.kind !== WAY.TUNNEL) { off[w.a] = 1; off[w.b] = 1; }
+  for (let i = 0; i < pn; i++) if (off[i]) { const k = `${Math.floor(points.x[i] / 20)},${Math.floor(points.y[i] / 20)}`; let c = cellsOf.get(k); if (!c) cellsOf.set(k, c = []); c.push(i); }
+  const nearPoint = (x, y, far = 40, ok = null) => {
+    let best = -1, bd = far;
+    const n = Math.ceil(far / 20), a = Math.floor(x / 20), b = Math.floor(y / 20);
+    for (let i = a - n; i <= a + n; i++) for (let j = b - n; j <= b + n; j++) {
+      const c = cellsOf.get(`${i},${j}`);
+      if (c) for (const q of c) { const d = Math.hypot(points.x[q] - x, points.y[q] - y); if (d < bd && (!ok || ok(q))) { bd = d; best = q; } }
+    }
+    return best;
+  };
   for (const w of ways) if (w.kind === WAY.EDGE) { w.line.at(w.len / 2, 0, o); const r = nearRoad(o.x, o.y, 9); w.rank = r ? r.road.rank : 3; }
-  return { raw, unit, nearRoad, streets: raw.streets, roads, lanes, turns, byNode, gates, points, links, ways, crossings, doors, doorByName, drives, spots, places: raw.places, buses: raw.buses, motorway };
+  return { raw, unit, nearRoad, nearPoint, streets: raw.streets, roads, lanes, turns, byNode, gates, points, links, ways, crossings, doors, doorByName, drives, spots, places: raw.places, buses: raw.buses, motorway };
 }
 
 let picture = null;
@@ -247,9 +269,9 @@ export function project(x, y, z, out) {
   return out;
 }
 
-/** Direction on the ground as a direction in the picture (unit length). */
-export function heading(tx, ty, out) {
-  const a = tx * RX + ty * RY, b = -SP * (tx * DX + ty * DY), l = Math.hypot(a, b) || 1;
+/** Direction on the ground (climbing tz per metre) as a direction in the picture (unit length). */
+export function heading(tx, ty, out, tz = 0) {
+  const a = tx * RX + ty * RY, b = -SP * (tx * DX + ty * DY) - CP * PIC.Z_EX * tz, l = Math.hypot(a, b) || 1;
   out.tx = a / l; out.ty = b / l;
   return out;
 }

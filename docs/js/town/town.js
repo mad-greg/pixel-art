@@ -1,0 +1,315 @@
+/**
+ * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
+ * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
+ */
+import { createNet, project, heading, WAY } from './net.js?v=20.1';
+import { createRoads } from './roads.js?v=20.1';
+import { createWalkers } from './walkers.js?v=20.1';
+import { createLife, hash, placeName, ACT, UMBRELLAS, SCARVES } from './life.js?v=20.1';
+
+const DT = 0.1;
+const WARM = 20;                       // seconds the town runs before it is shown
+
+const seeded = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const PRESET = { day: [14.36 * 3600, 0.85, 0.95, 0.9, 0], sunset: [20.2 * 3600, 0.6, 0.62, 0.45, 0.55], night: [22.7 * 3600, 0.24, 0.2, 0, 1] };
+
+export function createTown(raw) {
+  const net = createNet(raw);
+  let source = seeded(1);
+  const rnd = () => source();
+  const roads = createRoads(net, rnd), walkers = createWalkers(net, roads, rnd), life = createLife(net, roads, walkers, rnd);
+  let time = 1000, acc = 0, steps = 0, lastT = null, w = 1;
+  let clockSec = 0, clockDay = 3, lastKey = '', nonce = null, ready = false, settleAt = 0, rushed = false;
+  let weather = null, rails = null, clock = null, mode = 'day', frame = 0;
+  let extras = [];                     // people of other scenes that vehicles must see
+
+  const det = () => !clock || (clock.clockMode !== 'live' && clock.clockMode !== 'manual');
+
+  function env() {
+    const c = weather && weather.condition, preset = PRESET[mode] || PRESET.day, d = det();
+    const f = d ? { trafficFactor: preset[1], pedestrianFactor: preset[2], leisureFactor: preset[3], nightFactor: preset[4] } : clock;
+    const season = (weather && weather.season) || (clock && clock.season) || 'summer';
+    const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
+    return {
+      through: f.trafficFactor ?? 0.8, people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
+      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails,
+    };
+  }
+
+  function one(e, second, dt = DT) {
+    time += dt; steps++;
+    roads.step(dt, time);
+    if (extras.length) for (const x of extras) roads.people.put(x, x.x, x.y);
+    walkers.step(dt, time);
+    if (steps % (dt > DT ? 5 : 10) === 0) life.tick(time, second, clockDay, e);
+  }
+
+  function reset(tSec) {
+    const e = env();
+    const slip = weather && (weather.condition === 'snow' ? 0.72 : weather.condition === 'rain' ? 0.9 : 1);
+    roads.setGrip(slip || 1);
+    source = seeded(hash(`${det() ? Math.round(tSec * 10) : Math.floor(clockSec / 60)}`, hash(mode)));
+    steps = 0; acc = 0; w = 1;
+    const start = clockSec - WARM;
+    life.reset(time, Math.max(0, start), clockDay, { ...e, rails: null });
+    for (let t = 2 * DT; t <= WARM; t += 2 * DT) one({ ...e, rails: null }, Math.max(0, start + t), 2 * DT);
+    steps = 0;
+    ready = true;
+    frame++;
+  }
+
+  /** The app calls this for every picture. */
+  function update(tSec, info = {}) {
+    if (info.mode) mode = info.mode;
+    if ('clock' in info) clock = info.clock;
+    if ('weather' in info) weather = info.weather;
+    if ('rails' in info) rails = info.rails;
+    const c = weather && weather.condition;
+    if (det()) {
+      const p = PRESET[mode] || PRESET.day, key = `${mode}|${c}|${(weather && weather.season) || ''}|${life.people.length}|${life.lines.length}`;
+      if (ready && key === lastKey && lastT !== null && tSec === lastT) return;
+      clockSec = clock && Number.isFinite(clock.zurichSecOfDay) && clock.zurichSecOfDay > 0 && mode === clock.preset ? clock.zurichSecOfDay : p[0];
+      clockDay = clock && Number.isFinite(clock.dayOfWeek) ? clock.dayOfWeek : 3;
+      if (!ready || key !== lastKey || tSec < lastT || tSec - lastT > 2.5) reset(tSec); else run(tSec - lastT);
+      lastKey = key; lastT = tSec;
+      return;
+    }
+    const sec = clock.zurichSecOfDay, dow = clock.dayOfWeek, dt = lastT === null ? 0 : tSec - lastT;
+    rushed = !!clock.isTimelapse;
+    const moved = Math.abs(((sec - clockSec + 129600) % 86400) - 43200), jumped = !rushed && (moved > 100 || clock.jumpNonce !== nonce && moved > 45);
+    clockSec = sec; clockDay = dow; nonce = clock.jumpNonce; lastT = tSec;
+    if (!ready || lastKey !== 'live') { lastKey = 'live'; reset(tSec); return; }
+    if (jumped || dt < -1) settleAt = tSec + 0.35;                     // somebody turns the clock: wait until it rests
+    if (settleAt && (tSec >= settleAt || tSec < settleAt - 2)) { settleAt = 0; reset(tSec); return; }
+    if (dt > 0) run(Math.min(dt, 0.35));
+  }
+
+  function run(dt) {
+    acc += dt;
+    const e = env();
+    let n = 0;
+    while (acc >= DT && n < 30) { acc -= DT; n++; one(e, clockSec); }
+    if (acc >= DT) acc = 0;
+    w = acc / DT;
+    frame++;
+  }
+
+  // ---- for drawing --------------------------------------------------------------------------------------------------------------
+  const P = {}, Q = {}, H = {};
+  function spotAt(x, y, z, tx, ty, tz, W, h, out) {
+    project(x, y, z, P); heading(tx, ty, H, tz);
+    out.wx = P.u * W; out.wy = P.v * h; out.tx = H.tx; out.ty = H.ty; out.d16 = P.d16; out.occ = false; out.u = P.u; out.v = P.v;
+    return out;
+  }
+  const kmh = (v) => v.v * 3.6;
+  const signals = (v) => ({ speedKmh: kmh(v), speedRatio: Math.min(1, v.v / 13.4), braking: v.a < -0.7 || (v.v < 0.3 && v.state === 'drive'), blinker: v.blinker === 'hazard' ? 'hazard' : v.blinker, reversing: v.state === 'back', isDeliveryStop: !!(v.halt && v.halt.pass), overtaking: v.lat < -0.9, isDwelling: false });
+  let drawn = null, drawnKey = '';
+
+  function getDrawableVehicles(W, h) {
+    const key = `${frame}|${w.toFixed(3)}|${W}`;
+    if (drawn && drawnKey === key) return drawn;
+    drawnKey = key;
+    const out = drawn = { buses: [], cars: [], cyclists: [], postalVans: [], postalScooters: [], citizenCars: [], citizenBikes: [], crosswalkWalkers: [], parked: null };
+    for (const v of roads.all) {
+      if (v.alpha <= 0.03) continue;
+      roads.pose(v, w, Q);
+      const L = v.look, pos = spotAt(Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, W, h, {});
+      const item = { id: v.id, pos, colorIdx: L.colorIdx || 0, alpha: v.alpha, signals: signals(v), tripLabel: L.label || null };
+      if (L.group === 'buses') {
+        const line = L.line, next = v.halts[0];
+        item.type = v.kind; item.routeNum = line.spec.line; item.roadId = line.id; item.isDwelling = !!v.halt; item.speedRatio = item.signals.speedRatio;
+        item.tripLabel = v.halt ? `Bus ${line.spec.line} · hält: ${v.halt.st.name}` : `Bus ${line.spec.line} · ${next ? `nächster Halt ${next.st.name}` : line.spec.name.split('·').pop().trim()}`;
+        if (v.kind === 'bus_artic') {
+          const e = (q, m) => spotAt(q.x + q.tx * m, q.y + q.ty * m, q.z + q.tz * m, q.tx, q.ty, q.tz, W, h, {});
+          const J = roads.JOINT;
+          roads.part(v, w, 0, J, Q); item.pFront = e(Q, J / 2); item.pMidFront = e(Q, -J / 2);
+          roads.part(v, w, J, v.L, Q); item.pMidRear = e(Q, (v.L - J) / 2); item.pRear = e(Q, -(v.L - J) / 2);
+        }
+        out.buses.push(item);
+      } else if (L.group === 'postalVans' || L.group === 'postalScooters') {
+        const t = L.tour, next = v.halts[v.halt ? 1 : 0];
+        item.sector = t.spec.sector; item.currentStop = v.halt ? v.halt.name : ''; item.nextStop = next ? next.name : 'Post Kilchberg'; item.isDwelling = !!v.halt; item.signals.isDwelling = !!v.halt;
+        item.tripLabel = `Die Post · ${t.spec.sector}`;
+        if (v.halt) item.signals.blinker = 'hazard';
+        out[L.group].push(item);
+      } else if (L.group === 'citizenCars' || L.group === 'citizenBikes') {
+        item.citizenId = L.me.c.id; item.name = L.me.c.name;
+        out[L.group].push(item);
+      } else if (L.group === 'cyclists') out.cyclists.push(item);
+      else {
+        item.vehicleClass = v.kind === 'truck' ? 'truck' : v.kind === 'van' ? 'van' : 'car';
+        if (v.kind === 'van') item.colorIdx = item.colorIdx * 13 + 7;
+        item.corridor = L.corridor || (v.path[v.k] && v.path[v.k].obj.road && v.path[v.k].obj.road.rank >= 6 ? 'seestrasse' : 'local');
+        item.roadId = L.corridor || (v.path[v.k] && v.path[v.k].obj.road ? v.path[v.k].obj.road.name : '');
+        item.isRegionalTransit = true;
+        out.cars.push(item);
+      }
+    }
+    out.parked = parkedCars(W, h);
+    return out;
+  }
+
+  const stand = [];
+  /** Cars at their driveways and in the parking places; they change only when somebody comes or goes. */
+  function parkedCars(W, h) {
+    stand.length = 0;
+    for (const d of net.drives) {
+      const c = d.car;
+      if (!c) continue;
+      let q = d.item;
+      if (!q || q.of !== c || q.W !== W) {
+        q = d.item = { of: c, W, id: `parked:${d.id}`, colorIdx: c.colorIdx || 0, name: c.me ? c.me.c.name : d.name, citizenId: c.me ? c.me.c.id : null, bay: d.bay, pos: spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, {}), signals: { isDwelling: true, speedRatio: 0, blinker: 'none', braking: false } };
+        if (d.turned === undefined) d.turned = false;
+      }
+      stand.push(q);
+    }
+    return stand;
+  }
+
+  function personItem(p, W, h, isRain, isSnow, isCold, wScale) {
+    const f = w, x = p.x0 + (p.x - p.x0) * f, y = p.y0 + (p.y - p.y0) * f, z = p.z0 + (p.z - p.z0) * f, L = p.look, me = L.me, c = me && me.c;
+    const tx = p.tx0 + (p.tx - p.tx0) * f, ty = p.ty0 + (p.ty - p.ty0) * f;
+    const pos = spotAt(x, y, z, tx, ty, 0, W, h, {});
+    const kid = c ? c.ageGroup === 'child' : L.role === 'schoolkid', leg = me && me.legs[me.leg], still = p.state === 'stay' && p.v < 0.05;
+    const sitting = still && p.pose === 'sit';
+    const role = c ? (kid ? 'schoolkid' : 'village_walker') : L.role;
+    const item = {
+      type: c ? 'citizen' : 'pedestrian', id: p.id, pos, role, state: sitting ? 'sitting' : still ? (p.wait > 0 ? 'curb_wait' : p.train ? 'platform_wait' : p.lines !== undefined && p.lines !== null || p.aboard !== undefined && p.state === 'stay' ? 'queue_bus' : 'standing') : p.on ? 'crossing' : p.v < 0.05 ? 'curb_wait' : 'walking',
+      tripLabel: c ? c.name : null, originName: p.from || 'Kilchberg', destName: p.to || 'Kilchberg', activity: leg ? leg.act : L.role, activityLabel: p.label || (leg ? ACT[leg.act] : null) || 'Unterwegs',
+      bounds: { ex: (L.hasDog || L.hasStroller || L.partnerCoat ? 7.5 : 4.5) * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
+      coatCol: L.coatCol, pantsCol: L.pantsCol, hairCol: L.hairCol, bagCol: L.bagCol, hatCol: L.hatCol || (isCold && L.h % 3 === 0 && L.role !== 'jogger' ? ['#334155', '#7f1d1d', '#1e3a5f', '#e2e8f0'][(L.h >>> 6) % 4] : null), vestCol: kid && leg && leg.act === 'commute_school' ? (L.h & 1 ? '#facc15' : '#fb923c') : null,
+      hasDog: L.hasDog && !sitting, dogCol: L.dogCol, hasStroller: L.hasStroller, partnerCoat: L.partnerCoat, partnerHair: L.partnerHair, stridePhase: (p.walked - (1 - f) * p.v * DT) * (kid ? 5.6 : L.role === 'jogger' ? 2.9 : 4.6),
+      umbrellaCol: (isRain || (isSnow && L.h % 3 === 0)) && L.role !== 'jogger' && !kid && L.h % 5 !== 0 ? UMBRELLAS[(L.h >>> 5) % 8] : null, scarfCol: isCold && L.h % 2 ? SCARVES[(L.h >>> 8) % 6] : null, alpha: p.alpha0 + (p.alpha - p.alpha0) * f, sitting,
+    };
+    if (c) { item.citizenId = item.inhabitantId = c.id; item.inhabitantName = c.name; item.inhabitantRole = c.role || c.archetype || 'Kilchberg'; item.homeLabel = c.home ? `${c.home.addr || ''} (${c.home.neighborhood || 'Kilchberg'})`.trim() : 'Kilchberg'; }
+    return item;
+  }
+
+  function drawablePeople(W, h, wScale, cam, depthMgr, residents) {
+    if (!cam || cam.scale * wScale < 0.35) return [];
+    const isRain = !!(weather && weather.condition === 'rain'), isSnow = !!(weather && weather.condition === 'snow'), isCold = isSnow || env().cold;
+    const pad = 60, u0 = (-cam.offsetX - pad) / (W * cam.scale), u1 = (cam.width - cam.offsetX + pad) / (W * cam.scale), v0 = (-cam.offsetY - pad) / (h * cam.scale), v1 = (cam.height - cam.offsetY + pad) / (h * cam.scale), out = [];
+    for (const p of walkers.all) {
+      if (p.hidden || !!p.look.me !== residents) continue;
+      project(p.x, p.y, p.z, Q);
+      if (Q.u < u0 || Q.u > u1 || Q.v < v0 || Q.v > v1) continue;
+      const item = personItem(p, W, h, isRain, isSnow, isCold, wScale);
+      if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') item.pos.d16 = depthMgr.guardGroundWalkerD16(item.pos.u, item.pos.v, item.pos.d16, false);
+      out.push(item);
+    }
+    return out;
+  }
+
+  const positions = (residents) => {
+    const out = [];
+    for (const p of walkers.all) if (!p.hidden && (residents === null || !!p.look.me === residents)) { project(p.x, p.y, p.z, Q); out.push({ id: p.id, u: Q.u, v: Q.v, d16: Q.d16, role: p.look.role, state: p.on ? 'crossing' : p.state === 'stay' ? 'standing' : p.v < 0.05 ? 'curb_wait' : 'walking', speedMps: p.v, onElevatedDeck: false }); }
+    return out;
+  };
+
+  // ---- numbers -------------------------------------------------------------------------------------------------------------------------
+  function vehicleStats() {
+    const n = { vehicles: 0, cars: 0, buses: 0, cyclists: 0, trucks: 0, vans: 0, postal: 0, braking: 0, yielding: 0, dwelling: 0, overlapCount: 0, clippingCount: 0, pedVehicleOverlapCount: 0, cyclistVehicleOverlapCount: 0, a3Count: 0, seestrasseCount: 0 };
+    for (const v of roads.all) {
+      const g = v.look.group;
+      if (g === 'cyclists' || g === 'citizenBikes') n.cyclists++; else n.vehicles++;
+      if (g === 'buses') n.buses++; else if (g === 'cars' || g === 'citizenCars') n.cars++; else if (g !== 'cyclists' && g !== 'citizenBikes') n.postal++;
+      if (v.kind === 'truck') n.trucks++; if (v.kind === 'van') n.vans++;
+      if (v.look.corridor) n.a3Count++; else if (v.state === 'drive' && v.path[v.k].obj.road && v.path[v.k].obj.road.rank >= 6) n.seestrasseCount++;
+      if (v.a < -0.5) n.braking++; if (time - (v.gives || -9) < 0.6) n.yielding++; if (v.halt) n.dwelling++;
+      for (const q of v.box2 || (v.box ? [v.box] : [])) {
+        roads.people.near(q.x, q.y, v.L / 2 + 1, near);
+        for (const p of near) if (!p.gone && Math.abs(p.z - q.z) < 2.5 && Math.abs((p.x - q.x) * q.tx + (p.y - q.y) * q.ty) < q.l && Math.abs((p.x - q.x) * q.ty - (p.y - q.y) * q.tx) < q.w) { if (g === 'cyclists' || g === 'citizenBikes') n.cyclistVehicleOverlapCount++; else n.pedVehicleOverlapCount++; }
+      }
+    }
+    for (const v of roads.all) if (v.box) {
+      roads.hull.near(v.box.x, v.box.y, 12, near);
+      for (const q of near) if (q.v !== v && q.v.id > v.id && Math.abs(q.z - v.box.z) < 2.5 && roads.touch(v.box.x, v.box.y, v.box.tx, v.box.ty, v.L / 2, v.W / 2, q, -0.35)) n.overlapCount++;
+    }
+    return n;
+  }
+  const near = [];
+  function peopleStats() {
+    const n = { total: 0, pedestrians: 0, visiblePedestrians: 0, walking: 0, waiting: 0, crossing: 0, sitting: 0, boardingCount: 0, platformWaiting: 0, activeTrips: 0, citizens: 0, dogs: 0, onStairs: 0, underground: 0 };
+    for (const p of walkers.all) {
+      n.total++; if (p.hidden) { n.underground++; continue; }
+      n.pedestrians++; if (p.look.me) n.citizens++; if (p.look.hasDog) n.dogs++;
+      if (p.route || p.end) n.activeTrips++;
+      if (p.on) n.crossing++; if (p.train) n.platformWaiting++; if (p.lines !== undefined && p.state === 'stay') n.boardingCount++;
+      if (p.state === 'stay') { if (p.pose === 'sit') n.sitting++; else n.waiting++; } else n.walking++;
+    }
+    n.visiblePedestrians = n.pedestrians;
+    return n;
+  }
+
+  // ---- residents ------------------------------------------------------------------------------------------------------------------------
+  let chosen = null;
+  function describe(me) {
+    if (!me) return null;
+    const c = me.c, leg = me.legs[me.leg], p = me.walker && !me.walker.gone ? me.walker : null, v = me.vehicle && me.vehicle.box ? me.vehicle : null;
+    const slots = clockDay === 0 || clockDay === 6 ? c.weekendRoutine : c.routine, m = clockSec / 60;
+    let si = (slots || []).findIndex((s) => m >= s.startMin && m < s.endMin); if (si < 0) si = 0;
+    const slot = (slots || [])[si] || null, out = me.state === 'offmap' ? 'offmap' : p || v ? 'outdoor' : 'indoor';
+    let u, q;
+    if (p) { project(p.x, p.y, p.z, Q); u = Q.u; q = Q.v; } else if (v) { roads.pose(v, w, Q); project(Q.x, Q.y, Q.z, Q); u = Q.u; q = Q.v; } else if (me.place && me.place !== 'home' && out === 'indoor') { project(me.x, me.y, me.z, Q); u = Q.u; q = Q.v; } else { const uv = (c.home && c.home.uv) || [0.5, 0.5]; [u, q] = uv; }
+    const act = out === 'outdoor' && leg ? leg.act : slot ? slot.activity : 'home';
+    return {
+      id: c.id, name: c.name, age: c.age, ageGroup: c.ageGroup, archetype: c.archetype, role: c.role, householdId: c.householdId, home: c.home, workplace: c.workplace || null, mobility: c.mobility || null,
+      status: out, state: p ? (p.state === 'stay' ? p.pose : 'walking') : v ? 'driving' : out, activity: act, activityLabel: (p && p.label) || (out === 'indoor' && (!me.place || me.place === 'home') ? ACT.home : ACT[act]) || 'Unterwegs',
+      transport: v ? (v.kind === 'bike' ? 'bike' : 'car') : slot ? slot.transport : 'walk', targetPoi: leg ? leg.poi : slot ? slot.targetPoi : null, destination: p ? p.to : null, u, v: q, schedule: slots || [], currentSlotIndex: si, currentSlot: slot,
+    };
+  }
+  const active = () => life.people.filter((me) => (me.walker && !me.walker.gone && !me.walker.hidden) || (me.vehicle && me.vehicle.box && me.vehicle.state !== 'gone'));
+  const sample = (id) => { if (id != null) return describe(life.byId.get(String(id))); const a = active(); return describe(a[0] || life.people[0]); };
+  function search(q) {
+    const s = String(q || '').trim().toLowerCase(), out = [];
+    if (!s) return out;
+    for (const me of life.people) {
+      const c = me.c, d = [c.name, c.id, c.role, c.archetype, c.home && c.home.neighborhood, c.home && c.home.addr, me.legs[me.leg] && me.legs[me.leg].act];
+      if (d.some((x) => x && String(x).toLowerCase().includes(s))) { out.push(describe(me)); if (out.length >= 25) break; }
+    }
+    return out;
+  }
+  const select = (id) => { chosen = id == null || !life.byId.has(String(id)) ? null : String(id); return chosen ? sample(chosen) : null; };
+
+  function citizenTelemetry() {
+    const by = { walk: 0, bike: 0, car: 0, bus: 0, train: 0, postal: 0, sports: 0 };
+    let outdoor = 0, offmap = 0;
+    for (const me of life.people) {
+      const p = me.walker && !me.walker.gone ? me.walker : null, v = me.vehicle && me.vehicle.state !== 'gone' ? me.vehicle : null;
+      if (v) { outdoor++; by[v.kind === 'bike' ? 'bike' : 'car']++; } else if (p) { outdoor++; if (p.train) by.train++; else if (p.lines) by.bus++; else by.walk++; } else if (me.state === 'offmap') offmap++;
+    }
+    const total = life.people.length;
+    return { total, activeOutdoor: outdoor, indoor: total - outdoor - offmap, offmap, idleSkipped: total - outdoor, evaluatedPerFrame: outdoor, byMode: by, sample, search, select };
+  }
+
+  // ---- what the rest of the app knows as its three simulations ------------------------------------------------------------------------------
+  const pos = (v) => { roads.pose(v, w, Q); project(Q.x, Q.y, Q.z, P); return P; };
+  let statsAt = -1, vStats = null;
+  const stats = () => { if (statsAt !== frame || !vStats) { statsAt = frame; vStats = vehicleStats(); } return vStats; };
+  const hhmm = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
+
+  const trafficSim = {
+    updateToTime(t, m, _occupied, _live, c) { update(t, { mode: m, ...(c !== undefined ? { clock: c } : {}) }); return trafficSim.getTransitSnapshot(); },
+    getTransitSnapshot: () => ({ tSec: lastT, mode, get stats() { return stats(); }, buses: trafficSim.getBusTelemetry() }),
+    getDrawableVehicles, getStats: () => ({ ...stats() }),
+    getBusTelemetry: () => roads.all.filter((v) => v.look.group === 'buses').map((v) => { const p = pos(v), l = v.look.line, next = v.halts[v.halt ? 1 : 0]; return { id: v.id, specId: l.spec.id, lineId: l.spec.line, line: l.spec.line, direction: l.spec.direction, roadId: l.id, vehicleType: l.artic ? 'bus_artic' : 'bus_rigid', scheduledDepartureHHMM: hhmm(+v.id.split(':').pop()), nextStop: next ? next.st.name : l.spec.name.split('·').pop().trim(), currentStop: v.halt ? v.halt.st.name : null, frac: +(v.S / v.len).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, speedKmh: Math.round(kmh(v)), active: true }; }),
+    getPostalTelemetry: () => roads.all.filter((v) => v.look.tour).map((v) => { const p = pos(v), s = v.look.tour.spec, next = v.halts[v.halt ? 1 : 0]; return { id: v.id, sector: s.sector, vehicleType: s.vehicleType, kind: s.vehicleType, roadId: v.path[v.k].obj.road ? v.path[v.k].obj.road.name : '', currentStop: v.halt ? v.halt.name : '', nextStop: next ? next.name : 'Post Kilchberg', frac: +(v.S / v.len).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, active: true }; }),
+    getTransitTrafficTelemetry() { const s = stats(), by = { car: 0, van: 0, truck: 0 }; for (const v of roads.all) if (by[v.kind] !== undefined && v.look.group === 'cars') by[v.kind]++; const f = env().through; return { a3Count: s.a3Count, seestrasseCount: s.seestrasseCount, totalTransit: s.a3Count + s.seestrasseCount, byClass: by, volumeFactor: f, a3VolumeFactor: f, seestrasseVolumeFactor: f }; },
+    getFollowTarget(kind, W, h) { const v = roads.all.find((q) => (kind === 'postal' ? q.look.tour : q.look.group === 'buses') && q.alpha > 0.5); if (!v) return null; const p = pos(v); return { wx: p.u * W, wy: p.v * h, id: v.id }; },
+    getActiveVehiclePositions: () => roads.all.filter((v) => !v.look.corridor).map((v) => { const p = pos(v); return { id: v.id, u: p.u, v: p.v, kind: v.kind, speedMps: v.v }; }),
+    setBusRouteSpecs(s) { life.setBuses(s); ready = false; }, setPostalSpecs(s) { life.setPost(s); ready = false; },
+    setWeatherCondition() {}, setExternalVehicles() {}, setExternalPedestrians() {}, setExternalPedestrianStats() {}, setCrosswalkOverrideMode() {}, syncCitizenVehicles() {}, getSpatialGrid: () => null,
+  };
+  const pedSim = {
+    getActivePedestrianPositions: () => positions(null), getStats: peopleStats, getOccupiedCrosswalks: () => null, updateToTime() {},
+    getDrawablePedestrians: (W, h, wScale, cam, depthMgr) => drawablePeople(W, h, wScale, cam, depthMgr, false),
+    setWeatherSnapshot(s) { weather = s; }, setClockSnapshot(c) { clock = c; }, setRailPlatformStates(r) { rails = r; }, setInhabitantSpecs() {}, setExtraPedestrianPositions() {}, setSpatialGrid() {}, setBusRouteSpecs() {},
+  };
+  const citizenSim = {
+    setCitizens(list) { life.setCitizens(list); ready = false; }, update() {}, getTelemetry: citizenTelemetry, getDrawableCitizens: (W, h, wScale, cam, depthMgr) => drawablePeople(W, h, wScale, cam, depthMgr, true),
+    getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null), select, sample, search, getRouter: () => null,
+    hitTest(u, v, r = 0.012) { let best = null, bd = r * r; for (const me of active()) { const d = describe(me), e = (d.u - u) ** 2 + (d.v - v) ** 2; if (e <= bd) { bd = e; best = d; } } return best; },
+  };
+  void placeName; void WAY;
+  return { net, roads, walkers, life, update, reset, trafficSim, pedSim, citizenSim, env, setExtras(list) { extras = list || []; }, get time() { return time; }, get share() { return w; }, stats, peopleStats };
+}

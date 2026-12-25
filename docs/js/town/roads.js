@@ -120,8 +120,17 @@ export function createRoads(net, rnd) {
     return out;
   }
 
+  /** Lanes from `ids` and then into a driveway or parking place. */
+  function chainInto(ids, s0, d, long) {
+    const into = driveIn(d, ids[ids.length - 1], long);
+    if (ids.length === 1 && into.s0 < s0 + 6) return null;
+    const path = chain(ids, s0, into.s0), a = path[path.length - 1].b;
+    path.push({ obj: { line: into.line, vmax: null, limit: 2.4 }, type: 'drive', line: into.line, a, b: a + into.line.len, o: a, right: into.right });
+    return path;
+  }
+
   /** The curve from the lane into a driveway, and the driveway itself up to where the front of the car stops. */
-  function driveIn(d, lane, long) {
+  function driveIn(d, lane, long = SIZES.car[0]) {
     const near = laneOfDrive(d, lane);
     const sl = near.s;
     const s0 = Math.max(0.2, sl - (near.right ? 4.2 : 5.4));
@@ -161,6 +170,12 @@ export function createRoads(net, rnd) {
     v.state = 'drive';
     all.push(v);
     return v;
+  }
+
+  /** Puts a vehicle that was placed in mid-traffic on the lists of its lanes. */
+  function occupy(v) {
+    for (let i = v.k; i >= 0 && v.path[i].b > v.S - v.L - 0.5; i--) { const c = v.path[i].obj.cars; if (c && !c.includes(v)) c.push(v); }
+    for (const p of v.path) if (p.type === 'turn' && p.a < v.S && p.b > v.S - v.L) { v.grants.push(p.obj); p.obj.held.push(v); }
   }
 
   function side(v, L) {                // cyclists keep to the edge
@@ -300,7 +315,7 @@ export function createRoads(net, rnd) {
           if (tail !== undefined && c.S - c.L - o > tail) continue;
           if (f < S || (f === S && c.id > v.id)) continue;
           const gap = r - S;
-          if (c.kind === 'bike' || c.kind === 'moped') {
+          if (c.kind === 'bike' || c.kind === 'moped' || (c.halt && c.halt.pass)) {
             if (v.kind === 'bike' ? false : squeeze(c, gap, f - S + v.L, c.lat, c.W, c.v, 0.75, p, true)) continue;
           }
           const s0 = c.v < 0.5 ? 1.5 : 1.2;
@@ -511,10 +526,10 @@ export function createRoads(net, rnd) {
     return { line: lineOf(pts), rear: Math.max(0, sb - 1.3), s: near.s, right: near.right, lane: L };
   }
 
-  function backOut(v, d, ids, end, onto) {
+  function backOut(v, d, ids, end, onto, into) {
     const out = wayOut(d, ids[0], v.L);
     if (!out) return false;
-    v.state = 'back'; v.out = out; v.r = v.r0 = v.L; v.v = 0; v.next = { ids, end, onto }; v.path = []; v.S = v.S0 = 0; v.k = 0; v.drive = d;
+    v.state = 'back'; v.out = out; v.r = v.r0 = v.L; v.v = 0; v.next = { ids, end, onto, into }; v.path = []; v.S = v.S0 = 0; v.k = 0; v.drive = d;
     all.push(v);
     return true;
   }
@@ -548,8 +563,7 @@ export function createRoads(net, rnd) {
     v.r0 = v.r; v.r = Math.min(o.line.len, v.r + v.v * dt);
     v.blinker = 'hazard';
     if (v.r >= o.line.len - 0.02) {
-      const path = chain(v.next.ids, 0, v.next.onto === undefined ? -1 : v.next.onto);
-      if (v.next.end && v.next.end.into) { const q = v.next.end.into, a = path[path.length - 1].b; path.push({ obj: { line: q.line, vmax: null, limit: 2.4 }, type: 'drive', line: q.line, a, b: a + q.line.len, o: a, right: q.right }); }
+      const path = v.next.into ? chainInto(v.next.ids, 0, v.next.into, v.L) : chain(v.next.ids, 0, v.next.onto === undefined ? -1 : v.next.onto);
       const A = {}, B = {};
       pose(v, 1, A);
       all.splice(all.indexOf(v), 1);
@@ -628,7 +642,7 @@ export function createRoads(net, rnd) {
       v.blinker = v.halt ? 'right' : T ? (T.angle > 0.45 ? 'left' : T.angle < -0.45 ? 'right' : 'none') : ahead && ahead.type === 'drive' && ahead.a - v.S < 25 ? (ahead.right ? 'right' : 'left') : v.lat < -0.8 ? 'left' : 'none';
       v.alpha = v.end && v.end.type === 'gate' ? Math.max(0, Math.min(1, (v.len - v.S + v.L * 0.5) / 7)) : 1;
       if (v.fadeIn > 0) { v.alpha = Math.min(v.alpha, Math.max(0, Math.min(1, (v.S - v.fadeIn + 7) / 7))); if (v.S > v.fadeIn) v.fadeIn = 0; }
-      if (v.end && v.end.type === 'gate' && v.S >= v.len + v.L * 0.5 - 0.1) drop(v, i);
+      if (v.end && v.end.type === 'gate' && v.S >= v.len + v.L * 0.5 - 0.1) { drop(v, i); if (v.left) v.left(); }
       else if (v.end && v.end.type === 'drive' && v.S >= v.len - 0.25 && v.v < 0.3) { drop(v, i); if (v.end.park) v.end.park(v); }
       else if (v.end && v.end.type === 'stop' && v.S >= v.len - 0.3) { drop(v, i); if (v.end.done) v.end.done(v); }
     }
@@ -667,7 +681,7 @@ export function createRoads(net, rnd) {
       const r = v.r0 + (v.r - v.r0) * w, l = v.out.line;
       l.at(r, 0, P1); l.at(Math.max(0, r - v.L), 0, P2);               // P1 rear, P2 front
       const tx = P2.x - P1.x, ty = P2.y - P1.y, n = Math.hypot(tx, ty) || 1;
-      out.x = (P1.x + P2.x) / 2; out.y = (P1.y + P2.y) / 2; out.z = (P1.z + P2.z) / 2; out.tx = tx / n; out.ty = ty / n;
+      out.x = (P1.x + P2.x) / 2; out.y = (P1.y + P2.y) / 2; out.z = (P1.z + P2.z) / 2; out.tx = tx / n; out.ty = ty / n; out.tz = (P2.z - P1.z) / n;
     } else part(v, w, 0, v.L, out);
     if (v.shift && v.state === 'drive') {
       const f = 1 - (v.S - v.shift.at) / 5;
@@ -685,7 +699,7 @@ export function createRoads(net, rnd) {
     spot(v, S - a, lat, P2); const fx = P2.x, fy = P2.y, fz = P2.z;
     spot(v, S - b, lat, P2);
     let tx = fx - P2.x, ty = fy - P2.y; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
-    out.x = (fx + P2.x) / 2; out.y = (fy + P2.y) / 2; out.z = (fz + P2.z) / 2; out.tx = tx; out.ty = ty;
+    out.x = (fx + P2.x) / 2; out.y = (fy + P2.y) / 2; out.z = (fz + P2.z) / 2; out.tx = tx; out.ty = ty; out.tz = (fz - P2.z) / l;
     if (b - a > 5) {
       spot(v, S - (a + b) / 2, lat, P2);
       const off = ((P2.x - out.x) * ty - (P2.y - out.y) * tx) * 0.5;
@@ -712,7 +726,7 @@ export function createRoads(net, rnd) {
   }
 
   return {
-    all, parked, people, hull, make, enter, chain, route, free, where, drop, step, pose, part, JOINT, spot, driveIn, laneOfDrive, backOut, register, body,
-    setGrip(g) { grip = g; }, get now() { return now; },
+    all, parked, people, hull, make, enter, chain, chainInto, route, free, where, drop, occupy, step, pose, part, JOINT, spot, driveIn, laneOfDrive, backOut, register, body,
+    touch, setGrip(g) { grip = g; }, get now() { return now; },
   };
 }
