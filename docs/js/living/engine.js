@@ -9,6 +9,7 @@
  */
 
 import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=20.0';
+import { newPicture } from '../render/solid.js?v=20.0';
 
 export const LAYER_ORDER = Object.freeze([
   'water_fx',
@@ -234,6 +235,7 @@ export class LivingEngine {
 
   draw(ctx, cam, worldW, worldH, tSec, mode, fixedAnimTime = null, clockSnapshot = undefined, weatherSnapshot = undefined) {
     const t0 = nowMs();
+    newPicture(fixedAnimTime === null ? 5 : Infinity);                 // a still picture shows everything at once
     updateContextFrame(this._ctx, {
       cam,
       worldW,

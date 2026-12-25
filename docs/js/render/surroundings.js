@@ -41,6 +41,7 @@ const POLY_CENTROID = (() => {
 const EDGE_EPS = 1e-9;
 const INWARD_NUDGE = 1e-6;
 const MAX_PIECES = 72;
+const REST_FRAMES = 3;                                                    // so many equal views in a row, and it counts as resting
 const MAX_LOOKS = 4;               // looks whose coarse picture is kept (day, sunset, night and the one before)
 const NAMES = {
   land: { day: 'rgba(255,255,255,0.74)', sunset: 'rgba(255,232,216,0.72)', night: 'rgba(170,196,228,0.62)' },
@@ -182,6 +183,7 @@ export function createSurroundingsRenderer() {
   let current = null;              // the look on show
   let wanted = [];                 // pieces for idle moments
   let frame = 0;
+  const held = [{ key: '', same: 0, c: null }, { key: '', same: 0, c: null }]; // while the view rests: all pieces in one picture
   const stats = { skipped: true, drawMs: 0, buildMs: 0, visible: 0, built: 0, pending: 0, level: -1 };
   const now = () => performance.now();
   const drop = (c) => { if (c && c.close) c.close(); };
@@ -320,6 +322,38 @@ export function createSurroundingsRenderer() {
     const sc = cam.scale;
     const level = Math.max(0, Math.min(TOP, Math.floor(Math.log2(1 / sc) + 0.35)));
     stats.level = level;
+
+    // As long as the view rests, one picture of the size of the screen takes the place of the scaled pieces.
+    const rest = held[o.second ? 1 : 0];
+    const view = `${show.name}|${sc}|${cam.offsetX}|${cam.offsetY}|${viewW}|${viewH}|${cam.dpr}`;
+    if (rest.key !== view) {
+      rest.key = view;
+      rest.same = 0;
+    } else if (rest.same > REST_FRAMES) {
+      g.drawImage(rest.c, 0, 0);
+      stats.visible = rest.visible;
+      stats.skipped = stats.visible === 0;
+      stats.drawMs = now() - t0;
+      return true;
+    }
+    lay(g, cam, viewW, viewH, show, level, o, sync);
+    if (sync || stats.pending) rest.same = 0;
+    else if (++rest.same > REST_FRAMES) {
+      if (!rest.c) rest.c = document.createElement('canvas');
+      rest.c.width = viewW;                                             // also clears it
+      rest.c.height = viewH;
+      lay(rest.c.getContext('2d'), cam, viewW, viewH, show, level, o, sync);
+      rest.visible = stats.visible;
+    }
+    stats.skipped = stats.visible === 0;
+    stats.drawMs = now() - t0;
+    return true;
+  }
+
+  /** Lays the pieces of a view over the picture and orders the missing ones. */
+  function lay(g, cam, viewW, viewH, show, level, o, sync) {
+    const sc = cam.scale;
+    stats.visible = 0;
     const smooth = g.imageSmoothingEnabled;
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'medium';
@@ -374,9 +408,6 @@ export function createSurroundingsRenderer() {
     }
     g.imageSmoothingEnabled = smooth;
     drawNames(g, cam, viewW, viewH, show.mode);
-    stats.skipped = stats.visible === 0;
-    stats.drawMs = now() - t0;
-    return true;
   }
 
   /** Until a piece is ready, the same part of the coarse picture stands in for it. */

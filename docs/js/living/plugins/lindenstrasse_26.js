@@ -22,7 +22,7 @@ import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=20.0';
 const TWO_HOURS_SEC = 7200;
 const DAY_SEC = 86400;
 const DEFAULT_WORLD_W = 27971;
-const DEFAULT_WORLD_H = 12294;
+const DEFAULT_WORLD_H = 12293;
 const DEFAULT_WSCALE = 0.25 / 0.11;
 
 export const LINDENSTRASSE_26_HOME = Object.freeze({

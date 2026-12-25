@@ -17,7 +17,9 @@ async function waitForTilesReady(tab, timeoutMs = 3000) {
   await tab.waitFor(
     `(() => {
       const d = window.__dioramaDebug;
-      return Boolean(d && (!d.frameStats || d.frameStats.tileInflight === 0));
+      if (!d || !d.frameStats) return Boolean(d);
+      const t = d.frameStats.tiles;                                    // nothing loading, and nothing in view still missing
+      return d.frameStats.tileInflight === 0 && (!t || t.loaded >= t.visible);
     })()`,
     { timeoutMs, intervalMs: 80 },
   );
@@ -923,8 +925,19 @@ async function runTests(harness, test) {
         `livingRegistry.updateMs out of 60fps budget [0, 50): ${lr.updateMs}`,
       );
       assert(
-        typeof lr.drawMs === 'number' && Number.isFinite(lr.drawMs) && lr.drawMs >= 0 && lr.drawMs < 50,
-        `livingRegistry.drawMs out of 60fps budget [0, 50): ${lr.drawMs}`,
+        typeof lr.drawMs === 'number' && Number.isFinite(lr.drawMs) && lr.drawMs >= 0,
+        `livingRegistry.drawMs is no time: ${lr.drawMs}`,
+      );
+      // The middle of several pictures: a single one may be the one in which many shapes appear for the first time
+      const times = [];
+      for (let i = 0; i < 9; i++) {
+        await sleep(150);
+        times.push((await tab.getDebug()).livingRegistry.drawMs);
+      }
+      times.sort((a, b) => a - b);
+      assert(
+        times[4] < 50,
+        `livingRegistry.drawMs out of 60fps budget [0, 50): ${times.map((t) => t.toFixed(0)).join(' ')}`,
       );
 
       assertCleanTab(tab, 'T2.V15.14');

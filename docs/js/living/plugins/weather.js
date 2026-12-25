@@ -13,6 +13,8 @@
  * Layers: 'water_fx' lake glints; 'overlay' cloud shadows, haze, precipitation, clouds seen from above (wide views).
  */
 
+import { stepsInTime } from '../../render/solid.js?v=20.0';
+
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 
 const LAKE = 9;
@@ -95,7 +97,7 @@ function viewOf(cam, ctx) {
     y1: (height - (cam.offsetY || 0)) / scale,
     cssZoom: scale / dpr,
     worldW: ctx.worldW > 0 ? ctx.worldW : 27971,
-    worldH: ctx.worldH > 0 ? ctx.worldH : 12294,
+    worldH: ctx.worldH > 0 ? ctx.worldH : 12293,
   };
 }
 
@@ -107,24 +109,34 @@ const CLOUD_W = 288;
 const CLOUD_H = 136;
 const CLOUD_KINDS = 5;
 const painted = new Map();
+const begun = new Map();
 
-function once(key, w, h, paint) {
+/** A picture painted once, row by row, over several pictures of the animation if need be; null until it is finished. */
+function once(key, w, h, paintRow) {
   if (painted.has(key)) return painted.get(key);
   if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const g = c.getContext('2d');
-  if (!g) return null;
-  const img = g.createImageData(w, h);
-  paint(img.data, w, h);
-  g.putImageData(img, 0, 0);
-  painted.set(key, c);
-  return c;
+  let work = begun.get(key);
+  if (!work) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    work = { c, g, img: g.createImageData(w, h), row: 0 };
+    begun.set(key, work);
+  }
+  work.row = stepsInTime(work.row, h, (y) => paintRow(work.img.data, w, h, y));
+  if (work.row < h) return null;
+  work.g.putImageData(work.img, 0, 0);
+  begun.delete(key);
+  painted.set(key, work.c);
+  return work.c;
 }
 
 /** Puffs of a cloud: a flat base with rounded heaps on it. */
+const heaps = [];
 function puffsOf(kind) {
+  if (heaps[kind]) return heaps[kind];
   const list = [];
   const n = 9 + kind * 2;
   for (let i = 0; i < n; i++) {
@@ -138,6 +150,7 @@ function puffsOf(kind) {
     const r = 17 + 17 * rnd(kind, i, 14);
     list.push([f * CLOUD_W, 26 + r * 0.6 + 26 * rnd(kind, i, 15), r]);
   }
+  heaps[kind] = list;
   return list;
 }
 
@@ -151,107 +164,112 @@ const CLOUD_TONES = {
 };
 
 function cloudSprite(kind, tone) {
-  return once(`cloud${kind}${tone}`, CLOUD_W, CLOUD_H, (px, w, h) => {
-    const puffs = puffsOf(kind);
+  const puffs = puffsOf(kind);
+  const own = once(`cloud${kind}${tone}`, CLOUD_W, CLOUD_H, (px, w, h, y) => {
     const tones = CLOUD_TONES[tone];
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        let inside = 0;
-        let lit = -9;
-        for (const [cx, cy, r] of puffs) {
-          const dx = x - cx;
-          const dy = y - cy;
-          const d = Math.sqrt(dx * dx + dy * dy);
-          const cover = clamp01((r - d) / 1.6);
-          if (cover <= 0) continue;
-          const q = -(dx * 0.42 + dy * 0.9) / r + (h * 0.62 - y) / h;
-          if (q > lit) lit = q;
-          if (cover > inside) inside = cover;
-        }
-        const base = clamp01((h - 16 - y) / 7);
-        const a = inside * base;
-        if (a <= 0) continue;
-        const f = clamp01(0.62 - lit * 0.62) * 3;
-        const i0 = Math.min(2, Math.floor(f));
-        // four painted tones with narrow soft steps between them
-        const m = smooth(0.38, 0.62, f - i0);
-        const o = (y * w + x) * 4;
-        for (let k = 0; k < 3; k++) px[o + k] = tones[i0][k] + (tones[i0 + 1][k] - tones[i0][k]) * m;
-        px[o + 3] = 255 * a;
+    for (let x = 0; x < w; x++) {
+      let inside = 0;
+      let lit = -9;
+      for (const [cx, cy, r] of puffs) {
+        const dx = x - cx;
+        const dy = y - cy;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        const cover = clamp01((r - d) / 1.6);
+        if (cover <= 0) continue;
+        const q = -(dx * 0.42 + dy * 0.9) / r + (h * 0.62 - y) / h;
+        if (q > lit) lit = q;
+        if (cover > inside) inside = cover;
       }
+      const base = clamp01((h - 16 - y) / 7);
+      const a = inside * base;
+      if (a <= 0) continue;
+      const f = clamp01(0.62 - lit * 0.62) * 3;
+      const i0 = Math.min(2, Math.floor(f));
+      // four painted tones with narrow soft steps between them
+      const m = smooth(0.38, 0.62, f - i0);
+      const o = (y * w + x) * 4;
+      for (let k = 0; k < 3; k++) px[o + k] = tones[i0][k] + (tones[i0 + 1][k] - tones[i0][k]) * m;
+      px[o + 3] = 255 * a;
     }
   });
+  if (own) return own;
+  for (const other in CLOUD_TONES) if (painted.has(`cloud${kind}${other}`)) return painted.get(`cloud${kind}${other}`); // until it is ready
+  return null;
 }
 
 function cloudShadow(kind) {
-  return once(`shadow${kind}`, 144, 68, (px, w, h) => {
-    const puffs = puffsOf(kind);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        let a = 0;
-        for (const [cx, , r] of puffs) {
-          const dx = (x * 2 - cx) / (r * 1.5);
-          const dy = (y - h / 2 - (r % 7) + 3) / (r * 0.62);
-          a = Math.max(a, 1 - Math.sqrt(dx * dx + dy * dy));
-        }
-        const o = (y * w + x) * 4;
-        px[o] = 16; px[o + 1] = 26; px[o + 2] = 52;
-        px[o + 3] = 255 * smooth(0, 0.42, a);
+  const puffs = puffsOf(kind);
+  return once(`shadow${kind}`, 144, 68, (px, w, h, y) => {
+    for (let x = 0; x < w; x++) {
+      let a = 0;
+      for (const [cx, , r] of puffs) {
+        const dx = (x * 2 - cx) / (r * 1.5);
+        const dy = (y - h / 2 - (r % 7) + 3) / (r * 0.62);
+        a = Math.max(a, 1 - Math.sqrt(dx * dx + dy * dy));
       }
+      const o = (y * w + x) * 4;
+      px[o] = 16; px[o + 1] = 26; px[o + 2] = 52;
+      px[o + 3] = 255 * smooth(0, 0.42, a);
     }
   });
 }
 
 /** Repeating soft fog, white with varying opacity. */
 function fogTexture() {
-  return once('fog', 256, 128, (px, w, h) => {
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        let v = 0;
-        for (const [cell, amp] of [[64, 0.55], [32, 0.28], [16, 0.17]]) {
-          const mx = w / cell;
-          const my = h / (cell / 2);
-          const fx = x / cell;
-          const fy = y / (cell / 2);
-          const ix = Math.floor(fx);
-          const iy = Math.floor(fy);
-          const tx = smooth(0, 1, fx - ix);
-          const ty = smooth(0, 1, fy - iy);
-          const at = (i, j) => rnd(wrap(i, mx), wrap(j, my), cell);
-          const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
-          const bot = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
-          v += amp * (top + (bot - top) * ty);
-        }
-        const o = (y * w + x) * 4;
-        px[o] = 255; px[o + 1] = 255; px[o + 2] = 255;
-        px[o + 3] = 255 * smooth(0.24, 0.78, v);
+  return once('fog', 256, 128, (px, w, h, y) => {
+    for (let x = 0; x < w; x++) {
+      let v = 0;
+      for (const [cell, amp] of [[64, 0.55], [32, 0.28], [16, 0.17]]) {
+        const mx = w / cell;
+        const my = h / (cell / 2);
+        const fx = x / cell;
+        const fy = y / (cell / 2);
+        const ix = Math.floor(fx);
+        const iy = Math.floor(fy);
+        const tx = smooth(0, 1, fx - ix);
+        const ty = smooth(0, 1, fy - iy);
+        const at = (i, j) => rnd(wrap(i, mx), wrap(j, my), cell);
+        const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
+        const bot = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
+        v += amp * (top + (bot - top) * ty);
       }
+      const o = (y * w + x) * 4;
+      px[o] = 255; px[o + 1] = 255; px[o + 2] = 255;
+      px[o + 3] = 255 * smooth(0.24, 0.78, v);
     }
   });
 }
 
 /** Where fog lies: thick on the lake and along the shore, thinner up the hill. Covers the model and as much again around it. */
 function fogGround(surfaceAt, ready) {
-  return once(`ground${ready ? 1 : 0}`, 330, 144, (px, w, h) => {
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const u = Math.min(0.999, Math.max(0.001, (x + 0.5) / w * 3 - 1));      // the rim continues outwards
-        const v = Math.min(0.999, Math.max(0.001, (y + 0.5) / h * 3 - 1));
-        const low = smooth(0.24, 0.78, u * 0.54 + v * 0.66);
-        const lake = ready && surfaceAt(u, v) === LAKE ? 1 : 0;
-        px[(y * w + x) * 4 + 3] = 255 * Math.min(1, 0.36 + 0.5 * low + 0.14 * lake);
-      }
+  return once(`ground${ready ? 1 : 0}`, 330, 144, (px, w, h, y) => {
+    for (let x = 0; x < w; x++) {
+      const u = Math.min(0.999, Math.max(0.001, (x + 0.5) / w * 3 - 1));      // the rim continues outwards
+      const v = Math.min(0.999, Math.max(0.001, (y + 0.5) / h * 3 - 1));
+      const low = smooth(0.24, 0.78, u * 0.54 + v * 0.66);
+      const lake = ready && surfaceAt(u, v) === LAKE ? 1 : 0;
+      px[(y * w + x) * 4 + 3] = 255 * Math.min(1, 0.36 + 0.5 * low + 0.14 * lake);
     }
   });
 }
 
 let hazeCanvas = null;
+let veilCanvas = null;
 
-/** Drifting fog banks: put together small, then drawn large and soft. */
-function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready) {
+/**
+ * Drifting fog banks: put together small, then drawn large and soft. `tints` are even veils over everything ([r, g, b, a]),
+ * laid under the fog in the small picture, so that the large one is covered only once.
+ */
+function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready, tints = []) {
   const tex = fogTexture();
-  const ground = fogGround(surfaceAt, ready);
-  if (!tex || !ground || strength <= 0.01) return;
+  const ground = fogGround(surfaceAt, ready) || painted.get('ground0');
+  if (!tex || !ground || strength <= 0.01) {
+    for (const [r, gr, b, a] of tints) {
+      g.fillStyle = `rgba(${r}, ${gr}, ${b}, ${a.toFixed(3)})`;
+      g.fillRect(0, 0, view.width, view.height);
+    }
+    return;
+  }
   const k = 1 / (6 * view.dpr);
   const w = Math.max(8, Math.ceil(view.width * k));
   const h = Math.max(8, Math.ceil(view.height * k));
@@ -284,11 +302,21 @@ function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready) {
   const gw = view.worldW * sc;
   const gh = view.worldH * sc;
   c.drawImage(ground, view.ox * k - gw, view.oy * k - gh, gw * 3, gh * 3);
+  if (!veilCanvas) veilCanvas = document.createElement('canvas');
+  if (veilCanvas.width !== w || veilCanvas.height !== h) { veilCanvas.width = w; veilCanvas.height = h; }
+  const q = veilCanvas.getContext('2d');
+  q.globalAlpha = 1;
+  q.clearRect(0, 0, w, h);
+  for (const [r, gr, b, a] of tints) {
+    q.fillStyle = `rgba(${r}, ${gr}, ${b}, ${a.toFixed(3)})`;
+    q.fillRect(0, 0, w, h);
+  }
+  q.globalAlpha = strength;
+  q.drawImage(hazeCanvas, 0, 0);
   g.save();
   g.imageSmoothingEnabled = true;
-  g.imageSmoothingQuality = 'medium';
-  g.globalAlpha = strength;
-  g.drawImage(hazeCanvas, 0, 0, w / k, h / k);
+  g.imageSmoothingQuality = 'low';                                      // it only gets larger here
+  g.drawImage(veilCanvas, 0, 0, w / k, h / k);
   g.restore();
 }
 
@@ -593,28 +621,26 @@ export function createWeatherPlugin() {
               const sw = w * 1.24 * view.scale;
               const sh = h * 1.15 * view.scale;
               if (sx > view.width || sy > view.height || sx + sw < 0 || sy + sh < 0) return;
+              const shadow = cloudShadow(kind);
+              if (!shadow) return;
               g.globalAlpha = a * edge;
-              g.drawImage(cloudShadow(kind), sx, sy, sw, sh);
+              g.drawImage(shadow, sx, sy, sw, sh);
             });
             g.globalAlpha = 1;
           }
 
           const gloom = condition === 'rain' ? 0.20 + 0.08 * intensity : (condition === 'cloudy' ? 0.13 : (condition === 'snow' ? 0.07 : (condition === 'fog' ? 0.10 : 0)));
-          if (gloom > 0) {
-            const [r, gr, b] = GLOOM[mode];
-            g.fillStyle = `rgba(${r}, ${gr}, ${b}, ${gloom.toFixed(3)})`;
-            g.fillRect(0, 0, view.width, view.height);
-          }
+          const tints = gloom > 0 ? [[...GLOOM[mode], gloom]] : [];
 
           if (condition === 'fog') {
             const far = Number.isFinite(weather.visibilityM) ? weather.visibilityM : 350;
             const dense = Math.max(0.45, Math.min(1, 1 - (far - 200) / 1400));
-            const [r, gr, b] = HAZE[mode];
-            g.fillStyle = `rgba(${r}, ${gr}, ${b}, ${(0.20 * dense).toFixed(3)})`;
-            g.fillRect(0, 0, view.width, view.height);
-            drawHaze(g, view, tSec, windKmh, 0.86 * dense, HAZE[mode], surfaceAt, ready);
+            tints.push([...HAZE[mode], 0.20 * dense]);
+            drawHaze(g, view, tSec, windKmh, 0.86 * dense, HAZE[mode], surfaceAt, ready, tints);
           } else if (wetSky) {
-            drawHaze(g, view, tSec, windKmh, (condition === 'rain' ? 0.24 : 0.30) * (0.6 + 0.4 * intensity), HAZE[mode], surfaceAt, ready);
+            drawHaze(g, view, tSec, windKmh, (condition === 'rain' ? 0.24 : 0.30) * (0.6 + 0.4 * intensity), HAZE[mode], surfaceAt, ready, tints);
+          } else if (tints.length) {
+            drawHaze(g, view, tSec, windKmh, 0, HAZE[mode], surfaceAt, ready, tints);
           }
 
           if (condition === 'rain') drawRain(g, view, tSec, mode, windKmh, intensity, surfaceAt);
@@ -631,8 +657,10 @@ export function createWeatherPlugin() {
               const sw = w * view.scale;
               const sh = h * view.scale;
               if (sx > view.width || sy > view.height || sx + sw < 0 || sy + sh < 0) return;
+              const cloud = cloudSprite(kind, tone);
+              if (!cloud) return;
               g.globalAlpha = 0.9 * cloudAlpha * edge;
-              g.drawImage(cloudSprite(kind, tone), sx, sy, sw, sh);
+              g.drawImage(cloud, sx, sy, sw, sh);
             });
           }
           g.restore();

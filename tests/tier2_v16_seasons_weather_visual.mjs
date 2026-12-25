@@ -549,7 +549,7 @@ async function runTests(harness, test) {
           const d = window.__dioramaDebug;
           const dpr = d?.dpr || 1;
           const pad = 20 * dpr;
-          const fitScale = Math.min((c.width - pad * 2) / 27971, (c.height - pad * 2) / 12294) / dpr;
+          const fitScale = Math.min((c.width - pad * 2) / 27971, (c.height - pad * 2) / 12293) / dpr;
           return {
             inCinema: document.body.classList.contains('cinema-mode'),
             scale: d?.scale ?? 0,
@@ -696,11 +696,11 @@ async function runTests(harness, test) {
     async () => {
       const cases = [
         {
-          url: '/?season=autumn&weather=fog&mode=sunset&zoom=1.2&t=10&pins=0&cinema=1',
+          url: '/?season=autumn&weather=fog&mode=sunset&zoom=0.7&t=10&pins=0&cinema=1',
           season: 'autumn',
           weather: 'fog',
           mode: 'sunset',
-          zoom: 1.2,
+          zoom: 0.7,
           cinema: true,
         },
         {
@@ -708,7 +708,7 @@ async function runTests(harness, test) {
           season: 'winter',
           weather: 'snow',
           mode: 'night',
-          zoom: 2.5,
+          zoom: 1, // no closer than one point of the picture to one of the screen, whatever the link says
           cinema: false,
         },
       ];

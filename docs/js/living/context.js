@@ -28,7 +28,7 @@ export function createLivingContext(opts = {}) {
     placesData: safeOpts.placesData || null,
     depthMgr: null,
     worldW: 27971,
-    worldH: 12294,
+    worldH: 12293,
     mppMaster: 0.11,
     wScale: 0.25 / 0.11,
     resFactor: 0.25 / 0.11,
@@ -172,7 +172,7 @@ export function updateContextFrame(ctx, params) {
     ctx._weatherSource = weatherSource;
   }
   ctx.worldW = worldW > 0 ? worldW : 27971;
-  ctx.worldH = worldH > 0 ? worldH : 12294;
+  ctx.worldH = worldH > 0 ? worldH : 12293;
   ctx.mppMaster = (animData && typeof animData.mpp === 'number' && animData.mpp > 0) ? animData.mpp : 0.11;
   const masterW = (animData && animData.canvas_width) ? animData.canvas_width : 27971;
   ctx.resFactor = 0.25 / ctx.mppMaster;

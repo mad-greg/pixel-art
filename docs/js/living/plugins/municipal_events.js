@@ -364,7 +364,7 @@ export function createMunicipalEventsPlugin() {
       lindtVisitorSlots.push({
         u: vu,
         v: vv,
-        d16: Math.round(plazaD16 - (vv - plazaV) * 12294 * 5.89),
+        d16: Math.round(plazaD16 - (vv - plazaV) * 12293 * 5.89),
         coat: TOURIST_COATS[Math.floor(lindtRng() * TOURIST_COATS.length)],
         pants: TOURIST_PANTS[Math.floor(lindtRng() * TOURIST_PANTS.length)],
         hair: TOURIST_HAIRS[Math.floor(lindtRng() * TOURIST_HAIRS.length)],
@@ -608,7 +608,7 @@ export function createMunicipalEventsPlugin() {
 
       const secOfDay = extractSecOfDay(clockSnap);
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
-      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12294;
+      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
 
       activeVehicles = computeVehicles(secOfDay, worldW, worldH, lastActiveEvents);
 
@@ -728,7 +728,7 @@ export function createMunicipalEventsPlugin() {
       const drawables = [];
       const inspectables = [];
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
-      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12294;
+      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
       const wScale = Number.isFinite(ctx.wScale) && ctx.wScale > 0 ? ctx.wScale : 2.2727;
       const tSec = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
       const s = Number.isFinite(ctx.s) && ctx.s > 0 ? ctx.s : 1;
@@ -1229,7 +1229,7 @@ export function createMunicipalEventsPlugin() {
 
             const kwx = ku * worldW;
             const kwy = kv * worldH;
-            let kd16 = Math.round(33520 - (kv - 0.3608) * 12294 * 5.89);
+            let kd16 = Math.round(33520 - (kv - 0.3608) * 12293 * 5.89);
             if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
               kd16 = depthMgr.guardGroundWalkerD16(ku, kv, kd16, false);
             }

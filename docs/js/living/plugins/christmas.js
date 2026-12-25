@@ -14,7 +14,7 @@ import { townLights } from '../town_lights.js?v=20.0';
 import { evalActiveEvents } from './municipal_events.js?v=20.0';
 
 const U = 1 / (0.11 * 27971);                                          // one metre across, in parts of the picture
-const V = 0.5 / (0.11 * 12294);                                        // one metre towards the viewer on level ground
+const V = 0.5 / (0.11 * 12293);                                        // one metre towards the viewer on level ground
 const MARKET = { u: 0.52876, v: 0.38425, z: 480.4 };
 
 /** Firs: place, height of the ground, size. */

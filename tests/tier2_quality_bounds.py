@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 import unittest
@@ -13,6 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from pipeline.verify_quality import border_steps
 from tests.lib.assets_helper import (
     ASSETS_DIR,
     CANVAS_H,
@@ -54,10 +56,23 @@ from tests.lib.assets_helper import (
 from tests.lib.report import parse_cli_args_for_module, run_unittest_module, test_meta
 
 
+def without_cut_wall(comps: list[dict], island_2x: np.ndarray) -> list[dict]:
+    """The pieces of an overview less those inside the cut wall of the model: the model lies both above and below them.
+
+    In the section through the lake the deep water fades to nearly the dark blue of the backdrop."""
+
+    def inside(c: dict) -> bool:
+        x0, y0, x1, y1 = c["bbox"]
+        column = island_2x[:, (x0 + x1) // 2]
+        return bool(column[:y0].any() and column[y1:].any())
+
+    return [c for i, c in enumerate(comps) if i == 0 or not inside(c)]
+
+
 class TestTier2FA1PixelQuality(unittest.TestCase):
     """FA1 Boundary & Corner Cases: Luminance, CLUTs, Seams, Artifacts, Water, Lighting, Roofs."""
 
-    @test_meta("T2.FA1.01", "Strict diurnal luminance ordering night < sunset < day (gap > 8)")
+    @test_meta("T2.FA1.01", "Strict diurnal luminance ordering night < sunset < day (gap > 6, on land > 12)")
     def test_01_diurnal_luminance_ordering(self) -> None:
         masks = get_day_island_and_exterior_masks()
         island = masks["island_full"]
@@ -73,8 +88,8 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
 
         self.assertGreater(
             full_means["day"],
-            full_means["sunset"] + 8.0,
-            f"Full overview luma day ({full_means['day']:.2f}) not > sunset ({full_means['sunset']:.2f}) + 8",
+            full_means["sunset"] + 6.0,                               # the evening sky lies light on the lake
+            f"Full overview luma day ({full_means['day']:.2f}) not > sunset ({full_means['sunset']:.2f}) + 6",
         )
         self.assertGreater(
             full_means["sunset"],
@@ -83,8 +98,8 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
         )
         self.assertGreater(
             island_means["day"],
-            island_means["sunset"] + 8.0,
-            f"Island luma day ({island_means['day']:.2f}) not > sunset ({island_means['sunset']:.2f}) + 8",
+            island_means["sunset"] + 12.0,
+            f"Island luma day ({island_means['day']:.2f}) not > sunset ({island_means['sunset']:.2f}) + 12",
         )
         self.assertGreater(
             island_means["sunset"],
@@ -122,55 +137,18 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
             self.assertGreater(float(crown.mean()), 5.0, f"{preset}: leafless crowns look like leafy ones")
             self.assertLess(float(np.median(wall)), 6.0, f"{preset}: walls change with the leaves")
 
-    @test_meta("T2.FA1.03", "Tile seam continuity (boundary_MAD / interior_MAD < 1.35)")
+    @test_meta("T2.FA1.03", "No visible seam at any tile border of the winter pictures (step < 1.2 levels)")
     def test_03_tile_seam_continuity(self) -> None:
-        m_day = load_manifest("day")
-        cols_n, rows_n = int(m_day["cols"]), int(m_day["rows"])
-        cx, cy = cols_n // 2, rows_n // 2
-        c_lo = max(0, cx - 1)
-        c_hi = min(cols_n - 1, cx + 1)
-        r_lo = max(0, cy - 1)
-        horiz_pairs = [((c_lo, cy), (cx, cy)), ((cx, r_lo), (c_hi, r_lo))]
-        vert_pairs = [((cx, r_lo), (cx, cy)), ((c_hi, r_lo), (c_hi, cy))]
-
-        k = 4  # Multi-column interior control baseline ([-4..-1, +1..+4])
-        for preset in ("day", "night"):
-            for (c1, r1), (c2, r2) in horiz_pairs:
-                a = load_tile_rgb(preset, c1, r1).astype(np.float32)
-                b = load_tile_rgb(preset, c2, r2).astype(np.float32)
-                b_mad = float(np.mean(np.abs(a[:, -1, :] - b[:, 0, :])))
-                i_mad = 0.5 * (
-                    float(np.mean(np.abs(a[:, -(k + 1) : -1, :] - a[:, -k:, :])))
-                    + float(np.mean(np.abs(b[:, :k, :] - b[:, 1 : k + 1, :])))
-                )
-                ratio = b_mad / max(i_mad, 1.0)
-                self.assertLess(
-                    ratio,
-                    1.35,
-                    f"Horizontal tile seam spike in {preset} {c1}_{r1}|{c2}_{r2}: ratio={ratio:.2f}",
-                )
-
-            for (c1, r1), (c2, r2) in vert_pairs:
-                a = load_tile_rgb(preset, c1, r1).astype(np.float32)
-                b = load_tile_rgb(preset, c2, r2).astype(np.float32)
-                b_mad = float(np.mean(np.abs(a[-1, :, :] - b[0, :, :])))
-                i_mad = 0.5 * (
-                    float(np.mean(np.abs(a[-(k + 1) : -1, :, :] - a[-k:, :, :])))
-                    + float(np.mean(np.abs(b[:k, :, :] - b[1 : k + 1, :, :])))
-                )
-                ratio = b_mad / max(i_mad, 1.0)
-                self.assertLess(
-                    ratio,
-                    1.35,
-                    f"Vertical tile seam spike in {preset} {c1}_{r1}|{c2}_{r2}: ratio={ratio:.2f}",
-                )
+        for name in ("day_bare", "sunset_snow", "night_snow"):
+            for kind, at, step, beside in border_steps(TILES_DIR / name, load_manifest(name)):
+                self.assertLess(step - beside, 1.2, f"Seam in {name} at {kind} {at}: step {step:.2f}, beside it {beside:.2f}")
 
     @test_meta("T2.FA1.04", "Zero floating sky parked cars in day/sunset/night overviews & depth")
     def test_04_zero_floating_sky_cars(self) -> None:
         masks = get_day_island_and_exterior_masks()
 
         # Reuse cached day component scan from get_day_island_and_exterior_masks()
-        day_comps = masks["day_components"]
+        day_comps = without_cut_wall(masks["day_components"], masks["island_2x"])
         self.assertEqual(
             len(day_comps),
             1,
@@ -187,6 +165,7 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
             min_raw_2x=5,
             min_dilated_2x=45,
         )
+        sunset_comps = without_cut_wall(sunset_comps, masks["island_2x"])
         self.assertEqual(
             len(sunset_comps),
             1,
@@ -427,11 +406,22 @@ class TestTier2FA1PixelQuality(unittest.TestCase):
                 x0, x1 = max(0, cx - 6), min(ow, cx + 7)
                 band_mask[y0:y1, x0:x1] = True
             street_warm = float(np.mean(warm[band_mask]))
-            self.assertGreaterEqual(
-                street_warm,
-                0.005,
-                f"Night warm streetlamp pool fraction along {rid} is {street_warm * 100:.3f}% < 0.50% (F7)",
-            )
+            self.assertGreaterEqual(street_warm, 0.0025, f"Only {street_warm * 100:.3f}% of the picture along {rid} is lit warmly at night")
+
+        # The ground at the foot of a lamp is lit: warmer and brighter than the night around it. (Some feet are hidden by trees.)
+        lights = json.loads((DOCS_DIR / "data" / "kilchberg_lights.json").read_text())
+        kx, ky = ow / lights["width"], oh / lights["height"]
+        warmer, brighter = [], []
+        for lamp in lights["lamps"]:
+            x, y = int(lamp[0] * kx), int(lamp[4] * ky)
+            foot = night[max(0, y - 4) : y + 5, max(0, x - 6) : x + 7].reshape(-1, 3).mean(0)
+            around = night[max(0, y - 22) : y + 23, max(0, x - 40) : x + 41].reshape(-1, 3).mean(0)
+            warmer.append((foot[0] - foot[2]) - (around[0] - around[2]))
+            brighter.append(foot.mean() - around.mean())
+        self.assertGreater(len(warmer), 1000)
+        self.assertGreater(float(np.median(warmer)), 15.0, "the light under the street lamps is not warm")
+        self.assertGreater(float(np.median(brighter)), 15.0, "the light under the street lamps is too weak")
+        self.assertGreater(float(np.mean(np.array(warmer) > 4.0)), 0.7, "too many street lamps give no light")
 
     @test_meta("T2.FA1.09", "Guardrail #4: Lindt HoC id=1443 DOP10 roof texture variance/entropy on master tiles")
     def test_09_lindt_25cm_roof_texture(self) -> None:

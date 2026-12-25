@@ -585,7 +585,7 @@ export function createMultimodalRouter(animData, interactiveData, placesData) {
         : (nearRoad.nodeId >= 0 ? nodes[nearRoad.nodeId] : null);
       if (refNode) {
         const dv = v - refNode.v;
-        resolvedD16 = Math.max(1, Math.min(65534, Math.round(refNode.d16 - dv * 12294 * 5.89)));
+        resolvedD16 = Math.max(1, Math.min(65534, Math.round(refNode.d16 - dv * 12293 * 5.89)));
       }
     }
     const nid = addNode(u, v, resolvedD16, 0, kind);

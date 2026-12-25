@@ -5,7 +5,7 @@
  * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
  */
 
-import { LIGHT, RISE, across, beam, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=20.0';
+import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=20.0';
 
 const HEADINGS = 128;
 const DARK = [44, 47, 56];
@@ -333,14 +333,29 @@ const BUILD = {
 const SIZE = { car: [2.4, 1.8], van: [2.8, 2.6], lorry: [5.1, 3.5], bus: [6.2, 3.4], busFront: [5.4, 3.4], busRear: [4.0, 3.4], coach: [5.7, 3.9], refuse: [4.0, 3.2], plough: [4.0, 2.4], sweeper: [2.0, 2.0], roadster: [2.1, 1.4], scooter: [1.2, 1.8] };
 
 const kept = new Map();
-export function vehicle(kind, variant, index, mode, fair) {
-  const key = `${kind}:${variant}:${index}:${mode}:${fair ? 1 : 0}`;
+/** The picture of a vehicle in one direction. While there is no time to paint it: a neighbouring direction, another light, or null. */
+export function vehicle(kind, variant, index, mode, fair, must = false) {
+  const keyOf = (i, light = mode, sun = fair) => `${kind}:${variant}:${(i + HEADINGS) % HEADINGS}:${light}:${sun ? 1 : 0}`;
+  const key = keyOf(index);
   let s = kept.get(key);
   if (s) return s;
-  const [reach, height] = SIZE[kind];
-  const st = makeStage({ reach: reach + 1.4, height }, (index / HEADINGS) * Math.PI * 2, mode);
-  const info = BUILD[kind](st, fair, variant);
-  s = Object.assign(st.done(), info);
+  s = inTime(() => {
+    const [reach, height] = SIZE[kind];
+    const st = makeStage({ reach: reach + 1.4, height }, (index / HEADINGS) * Math.PI * 2, mode);
+    const info = BUILD[kind](st, fair, variant);
+    return Object.assign(st.done(), info);
+  }, must);
+  if (!s) {
+    for (let d = 1; d <= 6; d++) {
+      s = kept.get(keyOf(index + d)) || kept.get(keyOf(index - d));
+      if (s) return s;
+    }
+    for (const light of ['day', 'sunset', 'night']) {                 // the light has just changed
+      s = kept.get(keyOf(index, light, true)) || kept.get(keyOf(index, light, false));
+      if (s) return s;
+    }
+    return null;
+  }
   if (kept.size > 1400) kept.delete(kept.keys().next().value);
   kept.set(key, s);
   return s;
@@ -409,7 +424,8 @@ function drawVehicle(g, cam, pos, wScale, mode, kind, variant, signals, tSec, ex
   const index = indexOf(gx, gy, HEADINGS);
   const f = frameOf(cam, pos.wx, pos.wy, index, wScale, 1, HEADINGS);
   if (!seen(f, cam, 9 * f.k + 20)) return null;
-  const s = vehicle(kind, variant, index, mode, !(signals && signals.overcast));
+  const s = vehicle(kind, variant, f.k < 1.5 ? (index & ~7) : index, mode, !(signals && signals.overcast)); // tiny from afar: eight times fewer
+  if (!s) return null;
   const o = { ...options(signals), ...extra };
   lightsBelow(g, f, s, mode, o);
   blit(g, s, f);
@@ -470,7 +486,7 @@ export function drawArticulatedBus(g, cam, rear, midRear, midFront, front, wScal
   if (!seen(ff, cam, 16 * ff.k + 20)) return;
   const fair = !(signals && signals.overcast);
   const index = (p) => indexOf(...onGround(p.tx, p.ty), HEADINGS);
-  const sf = vehicle('busFront', 0, index(pf), mode, fair); const sr = vehicle('busRear', 0, index(pr), mode, fair);
+  const sf = vehicle('busFront', 0, index(pf), mode, fair, true); const sr = vehicle('busRear', 0, index(pr), mode, fair, true);
   const o = { ...options(signals), braking: isDwelling || speedRatio < 0.45 || !!(signals && signals.braking), blinker: (signals && signals.blinker) || (isDwelling ? 'hazard' : 'none'), long: 1.2 };
   lightsBelow(g, ff, sf, mode, { ...o, rear: false }); lightsBelow(g, fr, sr, mode, { ...o, front: false });
   const drawFront = () => { blit(g, sf, ff); lightsAbove(g, ff, sf, mode, { ...o, rear: false }, tSec); if (isDwelling) openDoors(g, ff, mode, [3.95, -0.4]); };

@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from pipeline.verify_quality import border_steps
 from tests.lib.assets_helper import (
     ASSETS_DIR,
     DOCS_DIR,
@@ -163,120 +164,13 @@ class TestTier2V12VisualPolish(unittest.TestCase):
             f"Interior day tiles strong-edge fraction (>=18 luma) too low: {mean_se * 100:.1f}% < 8.0% ({diag_str})",
         )
 
-    @staticmethod
-    def _load_macro_strip_v(
-        preset: str,
-        mf: dict,
-        x_seam: int,
-        y0: int,
-        y1: int,
-        cache: dict[tuple[int, int], np.ndarray],
-    ) -> np.ndarray:
-        """Load 4-px-wide vertical strip [x_seam-2 : x_seam+2, y0:y1] across enclosing tiles."""
-        ts = int(mf.get("tileSize", 1024))
-        out = np.zeros((y1 - y0, 4, 3), dtype=np.float32)
-        xs = (x_seam - 2, x_seam - 1, x_seam, x_seam + 1)
-        for xi, gx in enumerate(xs):
-            tc = gx // ts
-            lx = gx % ts
-            gy_cur = y0
-            while gy_cur < y1:
-                tr = gy_cur // ts
-                ly0 = gy_cur % ts
-                gy_end = min(y1, (tr + 1) * ts)
-                ly1 = ly0 + (gy_end - gy_cur)
-                key = (tc, tr)
-                if key not in cache:
-                    cache[key] = load_tile_rgb(preset, tc, tr)
-                out[gy_cur - y0 : gy_end - y0, xi, :] = cache[key][ly0:ly1, lx, :].astype(np.float32)
-                gy_cur = gy_end
-        return out
-
-    @staticmethod
-    def _load_macro_strip_h(
-        preset: str,
-        mf: dict,
-        y_seam: int,
-        x0: int,
-        x1: int,
-        cache: dict[tuple[int, int], np.ndarray],
-    ) -> np.ndarray:
-        """Load 4-px-tall horizontal strip [y_seam-2 : y_seam+2, x0:x1] across enclosing tiles."""
-        ts = int(mf.get("tileSize", 1024))
-        out = np.zeros((4, x1 - x0, 3), dtype=np.float32)
-        ys = (y_seam - 2, y_seam - 1, y_seam, y_seam + 1)
-        for yi, gy in enumerate(ys):
-            tr = gy // ts
-            ly = gy % ts
-            gx_cur = x0
-            while gx_cur < x1:
-                tc = gx_cur // ts
-                lx0 = gx_cur % ts
-                gx_end = min(x1, (tc + 1) * ts)
-                lx1 = lx0 + (gx_end - gx_cur)
-                key = (tc, tr)
-                if key not in cache:
-                    cache[key] = load_tile_rgb(preset, tc, tr)
-                out[yi, gx_cur - x0 : gx_end - x0, :] = cache[key][ly, lx0:lx1, :].astype(np.float32)
-                gx_cur = gx_end
-        return out
-
-    @test_meta("T2.V12.04", "True macro-tile seam ratio <1.35 (day/sunset/night)")
+    @test_meta("T2.V12.04", "No visible seam at any tile border (step < 1.2 levels); an artificial seam of 3 levels is found")
     def test_04_seam_ratio(self) -> None:
         for preset in PRESETS:
-            mf = load_manifest(preset)
-            cols_n, rows_n = int(mf["cols"]), int(mf["rows"])
-            wf, hf = int(mf["width"]), int(mf["height"])
-            nx_m = int(mf.get("macroCols", 12))
-            ny_m = int(mf.get("macroRows", 6))
-            self.assertGreater(nx_m, 1, f"{preset}/manifest.json macroCols must be > 1 (got {nx_m})")
-            self.assertGreater(ny_m, 1, f"{preset}/manifest.json macroRows must be > 1 (got {ny_m})")
-
-            tile_cache: dict[tuple[int, int], np.ndarray] = {}
-
-            # Seam ratio < 1.35 along the borders of the painted tiles. The control are borders of the 16-pixel blocks in
-            # which the pictures are compressed, just beside: there the compression leaves a small jump of its own.
-            # Jumps count from 1 to 12 levels: a single level is how any smooth gradient goes on, and a house wall standing
-            # right on a border must not pass for a seam. (A seam of 3 levels gives a ratio of 1.5 to 1.7.)
-            y_pad = 440 if hf >= 9000 else 220
-            x_pad = 440 if wf >= 18000 else 220
-
-            def jump(strip: np.ndarray) -> float:
-                return float(np.clip(np.abs(strip[1] - strip[0]) - 1.0, 0.0, 11.0).mean())
-
-            def across(x: int) -> float:
-                st = self._load_macro_strip_v(preset, mf, x, y_pad, hf - y_pad, tile_cache)
-                return jump(st[:, 1:3, :].swapaxes(0, 1))
-
-            def down(y: int) -> float:
-                st = self._load_macro_strip_h(preset, mf, y, x_pad, wf - x_pad, tile_cache)
-                return jump(st[1:3, :, :])
-
-            checked = {"Vertical": 0, "Horizontal": 0}
-            for kind, measure, count, size in (("Vertical", across, nx_m, wf), ("Horizontal", down, ny_m, hf)):
-                for k in range(1, count):
-                    at = k * int(mf["tileSize"])
-                    d_seam = measure(at)
-                    d_ctrl = float(np.mean([measure(at + d) for d in (-48, -32, -16, 16, 32, 48) if at + d + 2 <= size]))
-                    if d_ctrl > 0.5:
-                        checked[kind] += 1
-                        self.assertLess(
-                            d_seam / d_ctrl,
-                            1.35,
-                            f"{kind} macro-tile seam ratio >= 1.35 in {preset} at {at} (k={k}/{count}): ratio={d_seam / d_ctrl:.3f}",
-                        )
-            checked_v, checked_h = checked["Vertical"], checked["Horizontal"]
-
-            self.assertGreater(
-                checked_v,
-                0,
-                f"No vertical macro-tile seams evaluated in {preset}",
-            )
-            self.assertGreater(
-                checked_h,
-                0,
-                f"No horizontal macro-tile seams evaluated in {preset}",
-            )
+            for kind, at, step, beside in border_steps(TILES_DIR / preset, load_manifest(preset)):
+                self.assertLess(step - beside, 1.2, f"Seam in {preset} at {kind} {at}: step {step:.2f}, beside it {beside:.2f}")
+        missed = [(kind, at) for kind, at, step, beside in border_steps(TILES_DIR / "day", load_manifest("day"), shift=3.0) if step - beside < 1.2]
+        self.assertEqual(missed, [], "the measure overlooks a seam of 3 levels")
 
     @test_meta("T2.V12.05", "v12 guardrails: zero obsolete plates, 0.11 m/px master, Lindt HoC roof & St. Elisabeth white tower no clock")
     def test_05_v12_guardrails_plates_lindt_st_elisabeth(self) -> None:

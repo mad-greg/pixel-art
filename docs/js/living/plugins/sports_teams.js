@@ -1549,7 +1549,7 @@ export function createSportsTeamsPlugin() {
     getDrawables(cam, ctx) {
       if (!ctx) return [];
       const worldW = toPosFiniteOr(ctx.worldW, 27971);
-      const worldH = toPosFiniteOr(ctx.worldH, 12294);
+      const worldH = toPosFiniteOr(ctx.worldH, 12293);
       const wScale = toPosFiniteOr(ctx.wScale, 1);
       const camScale = toPosFiniteOr(cam && cam.scale, 1);
       const s = toPosFiniteOr(ctx.s, camScale * wScale);

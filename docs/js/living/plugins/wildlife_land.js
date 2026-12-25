@@ -615,7 +615,7 @@ export function createWildlifeLandPlugin() {
           counts.frogs += pond.count;
           const seat = stand.pads.find((q) => !q.bloom) || stand.pads[0];
           const wx = (stand.u + seat.x / (0.11 * 27971)) * worldW;
-          const wy = (stand.v + seat.y / (0.11 * 12294)) * worldH;
+          const wy = (stand.v + seat.y / (0.11 * 12293)) * worldH;
 
           inspectables.push({
             kind: 'wildlife',

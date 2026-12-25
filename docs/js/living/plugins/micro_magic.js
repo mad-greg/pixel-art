@@ -443,7 +443,7 @@ export function createMicroMagicPlugin() {
 
       const { depthMgr, worldW, worldH, wScale, mode, s } = ctx;
       const safeWorldW = Number.isFinite(worldW) && worldW > 0 ? worldW : 27971;
-      const safeWorldH = Number.isFinite(worldH) && worldH > 0 ? worldH : 12294;
+      const safeWorldH = Number.isFinite(worldH) && worldH > 0 ? worldH : 12293;
       const safeScale = Number.isFinite(wScale) && wScale > 0 ? wScale : 2.2727;
       const safeS = Number.isFinite(s) && s > 0 ? s : 1;
       const drawables = [];

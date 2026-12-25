@@ -11,7 +11,7 @@ const ZONES = [                                                        // bays w
   { u0: 0.646, u1: 0.712, v0: 0.470, v1: 0.524, stands: 5 },
   { u0: 0.778, u1: 0.852, v0: 0.352, v1: 0.426, stands: 5 },
 ];
-const W = 27971; const H = 12294; const MPP = 0.11;                    // size of the picture and of one of its points
+const W = 27971; const H = 12293; const MPP = 0.11;                    // size of the picture and of one of its points
 const UP = 0.866;                                                      // height as seen by the camera
 
 const rnd = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };

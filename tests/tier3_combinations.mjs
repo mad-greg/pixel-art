@@ -192,7 +192,7 @@ async function runTests(harness, test) {
 
   // ── T3.05: URL Deep-Link x Deterministic ?t= Rendering ──
   await test('T3.05', 'URL Deep-Link x Deterministic ?t= rendering in fresh tabs', async () => {
-    const urlA = '/?mode=sunset&zoom=2&u=0.52&v=0.55&t=10';
+    const urlA = '/?mode=sunset&zoom=1&u=0.52&v=0.55&t=10';
     const tab1 = await harness.openTab(urlA, { width: 1280, height: 800, dpr: 1, waitReady: true });
     let s1a, s1b, s15;
     try {
@@ -202,7 +202,7 @@ async function runTests(harness, test) {
       s1b = await tab1.captureCanvasSample('#diorama-canvas', 96, 54);
 
       // Reuse same context to confirm ?t=10 vs ?t=15 differs deterministically at the same viewpoint
-      await tab1.navigate('/?mode=sunset&zoom=2&u=0.52&v=0.55&t=15', { waitReady: true });
+      await tab1.navigate('/?mode=sunset&zoom=1&u=0.52&v=0.55&t=15', { waitReady: true });
       await sleep(200);
       s15 = await tab1.captureCanvasSample('#diorama-canvas', 96, 54);
     } finally {
@@ -226,7 +226,7 @@ async function runTests(harness, test) {
     try {
       const dbg = await tab2.getDebug();
       assert(dbg && dbg.mode === 'sunset', `Second tab mode expected 'sunset', got '${dbg?.mode}'`);
-      assert(Math.abs(dbg.scale - 2.0) < 0.35, `Second tab scale expected ~2.0, got ${dbg.scale}`);
+      assert(Math.abs(dbg.scale - 1.0) < 0.1, `Second tab scale expected 1.0, got ${dbg.scale}`);
       assert(Math.abs(dbg.u - 0.52) < 0.06 && Math.abs(dbg.v - 0.55) < 0.06, `Second tab (u,v) mismatch: (${dbg.u}, ${dbg.v})`);
     } finally {
       await harness.closeTab(tab2);

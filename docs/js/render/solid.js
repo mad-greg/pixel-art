@@ -37,6 +37,31 @@ function hull(pts) {
   return [...half(p), ...half(p.reverse())];
 }
 
+let spare = Infinity;
+
+/** At the start of each picture: how many milliseconds may go into shapes that are needed for the first time. */
+export function newPicture(ms) {
+  spare = ms;
+}
+
+/** Paints a shape if this picture still has time for it, or if it must; otherwise null, and the next picture asks again. */
+export function inTime(paint, must = false) {
+  if (!must && spare <= 0) return null;
+  const t = performance.now();
+  const shape = paint();
+  spare -= performance.now() - t;
+  return shape;
+}
+
+/** For large pictures: does steps from `from` up to `to` as long as this picture has time; gives back how far it got. */
+export function stepsInTime(from, to, step) {
+  let i = from;
+  const t = performance.now();
+  while (i < to && (spare === Infinity || performance.now() - t < spare)) step(i++);
+  spare -= performance.now() - t;
+  return i;
+}
+
 /** A sheet of paper for one model at one heading. Points are [along, to starboard, up] in metres. */
 export function makeStage(size, heading, mode, heel = 0) {
   const w = Math.ceil((size.reach * 2) / MPP) + 4;

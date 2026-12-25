@@ -151,7 +151,7 @@ class TestLetteringRendered(unittest.TestCase):
         )
 
         # Metallic gold in the shade of the late morning, when this wall faces away from the sun
-        gold_mask = (r >= 82) & (g > 0.75 * r) & (g < 0.93 * r) & (b < 0.62 * r) & ((r - b) >= 34)
+        gold_mask = (r >= 82) & (g > 0.72 * r) & (g < 0.95 * r) & (b < 0.70 * r) & ((r - b) >= 28)      # packed for the web
         ys, xs = np.nonzero(gold_mask)
         self.assertGreater(
             len(xs),

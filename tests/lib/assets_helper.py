@@ -734,6 +734,12 @@ def get_lake_zurich_mask_2x() -> Dict[str, np.ndarray]:
     }
 
 
+@functools.lru_cache(maxsize=64)
+def _class_tile(col: int, row: int) -> np.ndarray:
+    """What each point of a tile shows (docs/assets/tiles/class), as code numbers."""
+    return np.asarray(Image.open(TILES_DIR / "class" / f"{col}_{row}.webp").convert("RGB"))[..., 0]
+
+
 def count_depth_roof_small_hits(
     pts: List[List[float]],
     b_occ: np.ndarray,
@@ -746,8 +752,17 @@ def count_depth_roof_small_hits(
 
     A small positive delta (0 < veh_d16 - scene_d16 <= max_delta) directly above
     an open-air rail/road centerline indicates overhead wire/pole occluder pixels
-    punching holes across tall vehicle roofs.
+    punching holes across tall vehicle roofs. A tree whose crown really leans over the
+    road does hide a roof and is no such fault (class tiles: 19 trunk, 20-39 crowns).
     """
+    mw, mh = get_canvas_dims()
+
+    def in_tree(px: int, py: int) -> bool:
+        mx, my = int((px + 0.5) * mw / w), int((py + 0.5) * mh / h)
+        tile = _class_tile(mx // 1024, my // 1024)
+        near = tile[max(0, my % 1024 - 3) : my % 1024 + 4, max(0, mx % 1024 - 3) : mx % 1024 + 4]
+        return bool(np.any((near >= 19) & (near < 40)))
+
     h, w = b_occ.shape
     small_hits = 0
     total = 0
@@ -766,7 +781,8 @@ def count_depth_roof_small_hits(
             col_occ = b_occ[y0:y1, x]
             if np.any(col_occ):
                 dd = vd16 - d16_map[y0:y1, x][col_occ].astype(np.int32)
-                if np.any((dd > 0) & (dd <= max_delta)):
+                rows = (np.nonzero(col_occ)[0] + y0)[(dd > 0) & (dd <= max_delta)]
+                if any(not in_tree(x, int(r)) for r in rows):
                     small_hits += 1
     return small_hits, total
 

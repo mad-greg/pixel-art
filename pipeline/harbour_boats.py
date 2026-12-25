@@ -131,7 +131,7 @@ def _in_the_way(b: dict) -> bool:
     here = np.array([U[0] + U[1] * (b["e"] - ORIGIN[0]) + U[2] * (b["n"] - ORIGIN[1]), V[0] + V[1] * (b["e"] - ORIGIN[0]) + V[2] * (b["n"] - ORIGIN[1])])
     for s in ships:
         way = np.array([p[:2] for p in s["pts"]])
-        if np.hypot(*((way - here) * [27971 * 0.11, 12294 * 0.22]).T).min() < 14.0:
+        if np.hypot(*((way - here) * [27971 * 0.11, 12293 * 0.22]).T).min() < 14.0:
             return True
     return False
 

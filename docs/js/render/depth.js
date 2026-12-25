@@ -192,7 +192,7 @@ export function createDepthManager() {
     if (!ground) return 440;
     const { z, w, h } = ground;
     const x = Math.min(w - 1.001, Math.max(0, u * ((animData && animData.canvas_width) || 27971) / 32 - 0.5));
-    const y = Math.min(h - 1.001, Math.max(0, v * ((animData && animData.canvas_height) || 12294) / 32 - 0.5));
+    const y = Math.min(h - 1.001, Math.max(0, v * ((animData && animData.canvas_height) || 12293) / 32 - 0.5));
     const i = Math.floor(x); const j = Math.floor(y); const a = x - i; const b = y - j; const o = j * w + i;
     return (z[o] * (1 - a) + z[o + 1] * a) * (1 - b) + (z[o + w] * (1 - a) + z[o + w + 1] * a) * b;
   }

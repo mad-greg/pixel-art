@@ -4,7 +4,7 @@
  * sails stowed, an open motorboat. Painted once per kind, colour, heading and light.
  */
 
-import { blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=20.0';
+import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=20.0';
 import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=20.0';
 
 const L = 6.4;                                                         // the model; boats are painted in five sizes of it
@@ -105,10 +105,15 @@ function paint(kind, colour, size, heading, mode, snow) {
 
 const kept = new Map();
 function sprite(kind, colour, size, index, mode, snow) {
-  const key = `${kind}:${colour}:${size}:${index}:${mode}:${snow ? 1 : 0}`;
+  const keyOf = (light, white) => `${kind}:${colour}:${size}:${index}:${light}:${white ? 1 : 0}`;
+  const key = keyOf(mode, snow);
   let s = kept.get(key);
   if (!s) {
-    s = paint(kind, colour, size, (index / 64) * Math.PI * 2, mode, snow);
+    s = inTime(() => paint(kind, colour, size, (index / 64) * Math.PI * 2, mode, snow));
+    if (!s) {                                                          // no time left: as it looked in another light, if at all
+      for (const light of ['day', 'sunset', 'night']) s = s || kept.get(keyOf(light, snow));
+      return s || null;
+    }
     if (kept.size > 420) kept.delete(kept.keys().next().value);
     kept.set(key, s);
   }
@@ -154,6 +159,7 @@ export function drawBerthed(g, depthMgr, cam, b, wx, wy, d16, worldW, worldH, wS
     return;
   }
   const s = sprite(b.kind, b.colour, b.size, index, mode, snow);
+  if (!s) return;                                                      // no time left in this picture; the next one asks again
   const u = f.k / cam.scale;                                            // picture pixels per metre of the model
   const bounds = { ex: own * 0.66 * u, eyUp: (s.top * 1.02 + own * 0.36) * u, eyDn: own * 0.38 * u };
   const bob = Math.sin(tSec * (1.3 + 0.5 * b.h) + b.h * 50) * 0.05 * m * (0.5 + wind);

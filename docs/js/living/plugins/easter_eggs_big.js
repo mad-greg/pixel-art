@@ -827,7 +827,7 @@ export function createEasterEggsBigPlugin() {
       // Update live counts
       const activeWalkers = lastState.umbrellas ? gatherActiveWalkers(ctx) : [];
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
-      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12294;
+      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
       const tmPose = lastState.thomasMann ? evalThomasMannPose(tSec, worldW, worldH) : null;
 
       counts = {
@@ -858,7 +858,7 @@ export function createEasterEggsBigPlugin() {
       const drawables = [];
       const inspectables = [];
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
-      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12294;
+      const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
       const wScale = Number.isFinite(ctx.wScale) && ctx.wScale > 0 ? ctx.wScale : 2.2727;
       const tSec = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
       const s = Number.isFinite(ctx.s) && ctx.s > 0 ? ctx.s : 1;
