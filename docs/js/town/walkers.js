@@ -93,7 +93,7 @@ export function createWalkers(net, roads, rnd) {
   function add(look, o = {}) {
     const w = {
       id: o.id || `walk:${++seq}`, nr: ++count, look, route: null, i: 0, q: 0, v: 0, pace: o.pace || 1.22 + 0.3 * rnd(), side: o.side === undefined ? 0.35 + 0.65 * rnd() : o.side, lat: 0,
-      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, pinned: 0, forced: -9, came: -9, atHalt: -9, kept: 0, keptAt: -9, onRoad: false, gone: false, hidden: false,
+      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, pinned: 0, forced: -9, came: -9, atHalt: -9, letGo: -9, kept: 0, keptAt: -9, onRoad: false, gone: false, hidden: false,
       walked: 0, end: null, until: 0, pose: 'stand', fresh: true, alpha: 1, alpha0: 1, goal: 1, trip: null, legs: 0,
     };
     all.push(w);
@@ -200,9 +200,10 @@ export function createWalkers(net, roads, rnd) {
     const far = Math.hypot(O.x - w.x, O.y - w.y) * k, most = (w.v * 1.5 + 1.6) * tick;
     if (k < 1 && far > most) k *= most / far;                           // nobody jumps
     let m = k;
-    if (k < 1 && !w.friend) {                                           // never into a vehicle that is there, wherever the way leads
-      const c = insideOf(w.x + (O.x - w.x) * k, w.y + (O.y - w.y) * k, w.z, now - w.tight < 2 ? 0.06 : 0);
-      if (c && !insideOf(w.x, w.y, w.z, 0)) { if (c.v.halt) w.atHalt = now; if ((w.kept += tick) < (now - w.atHalt < 6 ? 70 : 20) || c.v.v > 0.05 || turnBack(w)) { m = 0; if (far > 0.45) w.keptAt = now; } } else w.kept = 0;
+    if (k < 1 && now - w.letGo < 0.05) m = 0;
+    else if (k < 1 && !w.friend) {                                           // never into a vehicle that is there, wherever the way leads
+      const c = into(w, w.x + (O.x - w.x) * k, w.y + (O.y - w.y) * k, now - w.tight < 2 ? 0.06 : 0);
+      if (c) { if (c.v.halt) w.atHalt = now; if ((w.kept += tick) < (now - w.atHalt < 6 || c.v.still > 5 ? 90 : 20) || c.v.v > 0.05 || turnBack(w)) { m = 0; if (far > 0.45) w.keptAt = now; } } else w.kept = 0;
     }
     w.x += (O.x - w.x) * m; w.y += (O.y - w.y) * m; w.z += (O.z - w.z) * m;
     const h = k === 1 ? 1 : 0.3;
@@ -318,6 +319,15 @@ export function createWalkers(net, roads, rnd) {
     return null;
   }
 
+  /** Into a vehicle, or, for somebody whom one touches already, deeper into it? Then it is returned. */
+  function into(w, x, y, m) {
+    const c = insideOf(x, y, w.z, m);
+    if (!c) return null;
+    const deep = (px, py) => Math.min(c.l - Math.abs((px - c.x) * c.tx + (py - c.y) * c.ty), c.w - Math.abs((px - c.x) * c.ty - (py - c.y) * c.tx));
+    const is = deep(w.x, w.y);
+    return is < 0.02 || deep(w.x + (x - w.x) * 0.3, w.y + (y - w.y) * 0.3) > is + 0.004 ? c : null;
+  }
+
   function step(dt, t) {
     now = t; tick = dt;
     const soft = 1 - Math.exp(-dt * 6.5);
@@ -383,6 +393,10 @@ export function createWalkers(net, roads, rnd) {
       }
       if (w.on && w.retreat > now) { back = true; go = 1.2; w.tight = now; }      // it waits for us and we for it: back to the kerb
       if (w.round !== undefined) { if (w.blocked > 0) want = w.round; else if (Math.abs(w.lat) < 0.8) w.round = undefined; }
+      if (w.v < 0.3 && now - w.atHalt < 9 && !back && !w.on) {            // what stood here pulls away: let it go first
+        roads.hull.near(w.x, w.y, REACH, near);
+        for (const q of near) if (q.v.v > 0.05 && q.v !== w.friend && within(q, w, 0.9)) { go = 0; want = w.lat; w.letGo = now; break; }
+      }
       const dl = want - w.lat, ml = (now - w.tight < 1.5 ? 1.1 : 0.7) * dt;
       if (Math.abs(dl) > 0.01) {                                       // aside, but not into a vehicle
         const m = Math.max(-ml, Math.min(ml, dl)), a = Math.sign(m) * 0.2;
@@ -391,9 +405,9 @@ export function createWalkers(net, roads, rnd) {
       }
       // never into a vehicle
       if (go > 0 && !back) {
-        let hit = insideOf(w.x + w.tx * 0.62, w.y + w.ty * 0.62, w.z, 0.16);
-        if (!hit && w.v > 1.7) hit = insideOf(w.x + w.tx * w.v * 0.65, w.y + w.ty * w.v * 0.65, w.z, 0.16);
-        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (hit.v.halt) w.atHalt = now; if (w.blocked < (now - w.atHalt < 6 ? 90 : 25) || hit.v.v > 0.05 || turnBack(w)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
+        let hit = into(w, w.x + w.tx * 0.62, w.y + w.ty * 0.62, 0.16);
+        if (!hit && w.v > 1.7) hit = into(w, w.x + w.tx * w.v * 0.65, w.y + w.ty * w.v * 0.65, 0.16);
+        if (hit && hit.v !== w.friend) { w.blocked += dt; if (hit.v.halt) w.atHalt = now; if (w.blocked < (now - w.atHalt < 6 || hit.v.still > 5 ? 90 : 25) || hit.v.v > 0.05 || turnBack(w)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
       }
       if (now - w.keptAt < 0.15) go = 0;
       // from the side to the edge of a street: not while something drives along there

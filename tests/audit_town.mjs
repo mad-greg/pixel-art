@@ -64,7 +64,7 @@ const [, , part = 'all', length = '60', later = '0'] = process.argv;
 const [k, n] = part === 'all' ? [1, 1] : part.split('/').map(Number);
 const moments = MOMENTS.filter((_, i) => i % n === k - 1);
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
-const clockAt = (sec, dayOfWeek, season, jumpNonce) => ({ clockMode: 'manual', zurichSecOfDay: sec, dayOfWeek, jumpNonce, season, isTimelapse: false, diurnalActivity: computeDiurnalActivity(sec, dayOfWeek) });
+const clockAt = (sec, dayOfWeek, season, jumpNonce) => ({ clockMode: 'manual', zurichSecOfDay: sec, dayOfWeek, dayOfYear: 1 + (Number(later) * 37) % 365, jumpNonce, season, isTimelapse: false, diurnalActivity: computeDiurnalActivity(sec, dayOfWeek) });
 
 function newTown() {
   const town = createTown(raw);

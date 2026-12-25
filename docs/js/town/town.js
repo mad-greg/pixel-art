@@ -36,7 +36,7 @@ export function createTown(raw) {
     const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
     return {
       through: f.trafficFactor ?? 0.8, people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
-      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails,
+      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0,
     };
   }
 
@@ -102,7 +102,7 @@ export function createTown(raw) {
     if (jumped || (dt < -1 && ready)) settleAt = info.patient ? wall : wall + 350;    // somebody turns the clock: wait until it rests
     if (!job && (!ready || lastKey !== 'live' || (settleAt && wall >= settleAt))) {
       lastKey = 'live'; settleAt = 0; ready = false;
-      job = prepare(`${Math.floor(clockSec / 60)}`, clockSec - WARM);
+      job = prepare(`${clock.dayOfYear || 0}:${Math.floor(clockSec / 60)}`, clockSec - WARM);      // every day has its own traffic
     }
     if (job) {                                                         // a few milliseconds per picture until the town is there
       const most = info.patient ? 1e15 : 9;
@@ -133,7 +133,7 @@ export function createTown(raw) {
     return out;
   }
   const kmh = (v) => v.v * 3.6;
-  const signals = (v) => ({ speedKmh: kmh(v), speedRatio: Math.min(1, v.v / 13.4), braking: v.a < -0.7 || (v.v < 0.3 && v.state === 'drive'), blinker: v.blinker === 'hazard' ? 'hazard' : v.blinker, reversing: v.state === 'back', isDeliveryStop: !!(v.halt && v.halt.pass), overtaking: v.lat < -0.9, isDwelling: false });
+  const signals = (v) => ({ speedKmh: kmh(v), speedRatio: Math.min(1, v.v / 13.4), braking: v.a < -0.7 || (v.v < 0.3 && v.state === 'drive'), blinker: v.blinker === 'hazard' ? 'hazard' : v.blinker, reversing: v.state === 'back' || !!v.reverse, isDeliveryStop: !!(v.halt && v.halt.pass), overtaking: v.lat < -0.9, isDwelling: false });
   let drawn = null, drawnKey = '';
 
   function getDrawableVehicles(W, h) {

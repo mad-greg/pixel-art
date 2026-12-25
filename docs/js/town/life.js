@@ -521,7 +521,7 @@ export function createLife(net, roads, walkers, rnd) {
         early = null; continue;
       }
       const t = early ? early.t : s.startMin * 60;
-      const jitter = (hash(me.h, i * 7 + dow) % 420) - 120;
+      const jitter = (hash(me.h, i * 7 + dow + (env.date || 0) * 1009) % 420) - 120;
       legs.push({ t: Math.max(30, Math.min(DAY - 60, t + jitter)), to: at0, from: here, via, mode: (early && early.mode) || s.transport, act, poi, line: s.transport, stop: early && early.poi, slot: i, end: s.endMin * 60, indoor: !!s.indoor });
       here = at0; early = null;
     }
@@ -538,7 +538,7 @@ export function createLife(net, roads, walkers, rnd) {
 
   const wet = () => env.wet > 0;
   /** Bad weather keeps people at home when nothing calls them. */
-  const staysIn = (me, leg) => LEISURE.has(leg.there || leg.act) && leg.to !== 'home' && part(hash(me.h, leg.slot + 90)) > (env.wet > 1 ? 0.15 : env.wet ? 0.35 : env.cold ? 0.62 : 0.95);
+  const staysIn = (me, leg) => LEISURE.has(leg.there || leg.act) && leg.to !== 'home' && part(hash(me.h, leg.slot + 90 + (env.date || 0) * 1009)) > (env.wet > 1 ? 0.15 : env.wet ? 0.35 : env.cold ? 0.62 : 0.95);
 
   function drop(me) {
     if (me.walker && !me.walker.gone) { release(me.walker); walkers.remove(me.walker); }
