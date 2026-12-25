@@ -383,8 +383,8 @@ async function runTests(harness, test) {
         await fTab.clickPoint(vp.x, vp.y);
         await sleep(180);
         const insp = await fTab.evaluate(`(() => ({
-          title: (document.getElementById('insp-title')?.textContent || '').trim(),
-          sub: (document.getElementById('insp-sub')?.textContent || '').trim(),
+          title: (window.__dioramaDebug.inspected?.title || '').trim(),
+          sub: (window.__dioramaDebug.inspected?.sub || '').trim(),
           selectedBuilding: window.__dioramaDebug ? window.__dioramaDebug.selectedBuilding : null,
           selectedEntity: window.__dioramaDebug ? window.__dioramaDebug.selectedEntity : null,
         }))()`);
@@ -394,7 +394,7 @@ async function runTests(harness, test) {
         );
         assert(
           insp.title.length > 0,
-          `Inspecting living '${followKind}' left #insp-title empty`,
+          `Inspecting living '${followKind}' left the title empty`,
         );
         assert(
           !RAW_ID_RE.test(insp.title) && !RAW_ROAD_FRAGMENT_RE.test(insp.title),
@@ -449,17 +449,10 @@ async function runTests(harness, test) {
         `Expected audible near-shore lake_waves at bendlikon_pier (>0.005), got ${gShore.toFixed(4)}`,
       );
 
-      // Fly inland to Sanatorium Kilchberg ridge (landmark #6) at 2x zoom
-      const clickedInland = await audioTab.evaluate(`(() => {
-        const items = Array.from(document.querySelectorAll('#landmark-list .lm-item'));
-        const target = items.find((el) => /sanatorium/i.test(el.textContent || '')) || items[5];
-        if (!target) return false;
-        target.click();
-        return true;
-      })()`);
-      assert(clickedInland, 'Could not find Sanatorium Ridge landmark in #landmark-list');
+      // Fly inland to Sanatorium Kilchberg ridge (landmark #6) at 1:1
+      await audioTab.view('fly', 'sanatorium_ridge');
       await audioTab.waitForCameraSettled();
-      await audioTab.clickSelector('#btn-zoom-2x');
+      await audioTab.view('zoom', 1);
       await audioTab.waitForCameraSettled();
       await sleep(380);
 
@@ -561,7 +554,7 @@ async function runTests(harness, test) {
       assert(baseCount > 0, `Expected active baseline rAF loop, got ${baseCount}`);
 
       for (let i = 0; i < 8; i++) {
-        await tab.clickSelector('#btn-toggle-anim');
+        await tab.view('live', i % 2 === 1);
         await sleep(20);
       }
       await sleep(120);

@@ -183,17 +183,15 @@ async function runTests(harness, test) {
         await sleep(150);
         const info = await tab.evaluate(`(() => {
           const loader = document.getElementById('boot-loader');
-          const coords = document.getElementById('hud-coords')?.getBoundingClientRect();
+          const clock = document.getElementById('kilchberg-clock')?.getBoundingClientRect();
           const nav = document.querySelector('.nav-overlay')?.getBoundingClientRect();
           const btnTl = document.getElementById('btn-timelapse');
-          const btnPc = document.getElementById('btn-postcard');
           return {
             loaderDisplay: loader ? getComputedStyle(loader).display : null,
             loading: window.__dioramaDebug?.loading || null,
             hasDeterministicClass: document.documentElement.classList.contains('deterministic-boot'),
             btnTlVisible: !!(btnTl && btnTl.offsetWidth > 0),
-            btnPcVisible: !!(btnPc && btnPc.offsetWidth > 0),
-            coords: coords ? { left: coords.left, right: coords.right, top: coords.top, bottom: coords.bottom, width: coords.width, height: coords.height } : null,
+            clock: clock ? { left: clock.left, right: clock.right, top: clock.top, bottom: clock.bottom, width: clock.width, height: clock.height } : null,
             nav: nav ? { left: nav.left, right: nav.right, top: nav.top, bottom: nav.bottom, width: nav.width, height: nav.height } : null,
           };
         })()`);
@@ -210,8 +208,7 @@ async function runTests(harness, test) {
     assert(runA.info.hasDeterministicClass, 'Expected html.deterministic-boot on /?t=10');
     assert(runA.info.loaderDisplay === 'none', `Expected #boot-loader display:none on /?t=10, got ${runA.info.loaderDisplay}`);
     assert(runA.info.loading?.visible === false && runA.info.loading?.done === true, 'Expected loading.visible=false, done=true on /?t=10');
-    assert(runA.info.btnTlVisible && runA.info.btnPcVisible, 'Expected #btn-timelapse and #btn-postcard visible');
-    assert(!rectsOverlap(runA.info.coords, runA.info.nav), 'Expected zero overlap between #hud-coords and .nav-overlay');
+    assert(!rectsOverlap(runA.info.clock, runA.info.nav), 'Expected zero overlap between #kilchberg-clock and .nav-overlay');
     const diff = diffCanvasSamples(runA.sample, runB.sample);
     assert(diff.maxDiff === 0, `Expected exact 0-diff /?t=10 canvas parity, got maxDiff=${diff.maxDiff}`);
     return '0-diff /?t=10 parity verified, deterministic-boot active, 0 HUD overlap';
@@ -447,7 +444,7 @@ async function runTests(harness, test) {
         fs.writeFileSync(path.join(VISUAL_OUT_DIR, `${target.name}.png`), Buffer.from(shot.data, 'base64'));
         beatSamples.push({ name: target.name, sample });
 
-        // Verify #timelapse-hud never overlaps #hud-coords, .nav-overlay, or #kilchberg-clock
+        // Verify #timelapse-hud never overlaps .nav-overlay, or #kilchberg-clock
         const hudRects = await tab.evaluate(`(() => {
           const box = (el) => {
             if (!el) return null;
@@ -456,7 +453,6 @@ async function runTests(harness, test) {
           };
           return {
             hud: box(document.getElementById('timelapse-hud')),
-            coords: box(document.getElementById('hud-coords')),
             nav: box(document.querySelector('.nav-overlay')),
             clock: box(document.getElementById('kilchberg-clock')),
           };
@@ -497,7 +493,6 @@ async function runTests(harness, test) {
 
       for (let i = 0; i < hudOverlapChecks.length; i++) {
         const h = hudOverlapChecks[i];
-        assert(!rectsOverlap(h.hud, h.coords), `#timelapse-hud overlapped #hud-coords at beat ${i}`);
         assert(!rectsOverlap(h.hud, h.nav), `#timelapse-hud overlapped .nav-overlay at beat ${i}`);
         assert(!rectsOverlap(h.hud, h.clock), `#timelapse-hud overlapped #kilchberg-clock at beat ${i}`);
       }

@@ -339,6 +339,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     if (mfW && mfH) {
       return { width: mfW, height: mfH, tiled: true, mf };
     }
+    const other = Object.values(tileManifests).find((m) => m && m.width && m.height);
+    if (other) return { width: other.width, height: other.height, tiled: false, mf: null };     // this light's list is not here (yet): same map
     const ov = overviewImages[currentMode];
     if (ov) {
       return { width: ov.width, height: ov.height, tiled: false, mf: null };
@@ -1292,7 +1294,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     flyToLandmark(meta.landmarks[nextIdx]);
   }
 
+  let inspected = null;                                              // what was last clicked, landed on or followed
   function showInspector({ title, sub, specs }) {
+    inspected = { title, sub, specs };
     const titleEl = document.getElementById('insp-title');
     if (!titleEl) return;
     titleEl.textContent = title;
@@ -1700,7 +1704,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     else if (e.key === 'f' || e.key === 'F') { const b = document.getElementById('btn-follow'); if (b) b.click(); }
     else if (e.key === 'h' || e.key === 'H') { setCinemaMode(!cinemaMode); }
     else if (e.key === 'm' || e.key === 'M') { const b = document.getElementById('btn-toggle-sound'); if (b) b.click(); }
-    else if (e.key === ' ') { e.preventDefault(); const b = document.getElementById('btn-toggle-anim'); if (b) b.click(); }
+    else if (e.key === ' ') { e.preventDefault(); }
     else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); setSidebarCollapsed(!sidebarCollapsed); }
     else if (e.key === '/') { e.preventDefault(); const si = document.getElementById('search-input'); if (si) si.focus(); }
     else if (e.key === '[') { e.preventDefault(); cycleLandmark(-1); }
@@ -2136,8 +2140,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
       if (tlState && tlState.running && fixedAnimTime === null) {
         if (!showAnimations) {
           showAnimations = true;
-          const ba = document.getElementById('btn-toggle-anim');
-          if (ba) { ba.textContent = 'Live: On'; ba.classList.add('active'); }
         }
         startAnimLoop();
       }
@@ -2598,8 +2600,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     if (followTarget) {
       if (!showAnimations) {
         showAnimations = true;
-        const ba = document.getElementById('btn-toggle-anim');
-        if (ba) { ba.textContent = 'Live: On'; ba.classList.add('active'); }
         startAnimLoop();
       }
       if (cssScale() < 0.75) {
@@ -2792,19 +2792,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     btnExitCinema.addEventListener('click', () => setCinemaMode(false));
   }
 
-  const btnToggleAnim = document.getElementById('btn-toggle-anim');
-  if (btnToggleAnim) {
-    btnToggleAnim.addEventListener('click', (e) => {
-      showAnimations = !showAnimations;
-      e.currentTarget.textContent = showAnimations ? 'Live: On' : 'Live: Off';
-      e.currentTarget.classList.toggle('active', showAnimations);
-      if (showAnimations) {
-        startAnimLoop();
-      } else {
-        stopAnimLoop();
-        scheduleDraw();
-      }
-    });
+  function setAnimations(on) {
+    showAnimations = !!on;
+    if (showAnimations) {
+      startAnimLoop();
+    } else {
+      stopAnimLoop();
+      scheduleDraw();
+    }
   }
 
   audioEngine.bindUI();
@@ -3438,10 +3433,24 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
         followTarget,
         showAnimations,
         waterMaskReady: depthMgr.isWaterMaskReady(),
+        livingInitialized,
         depthStats: depthMgr.getDepthStats(),
         livingCounts: livingEngine.getLivingCounts(),
         simStats,
         loading: bootLoader.getState(),
+        inspected,
+        view: {                                                          // the tests steer the picture with these
+          fly(which, zoom = null) {
+            const lm = typeof which === 'number' ? meta.landmarks[which - 1] : meta.landmarks.find((l) => l.id === which);
+            if (lm) flyToLandmark(lm, zoom);
+            return lm ? lm.id : null;
+          },
+          light: switchLightingMode,
+          zoom: zoomPreset,
+          fit: () => fitToScreen(),
+          follow: setFollowMode,
+          live: setAnimations,
+        },
         clock: {
           ...clockSnap,
           setMode(mode) {

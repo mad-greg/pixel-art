@@ -410,8 +410,8 @@ export class CDPTab {
   async waitForDioramaReady(timeoutMs = 15000) {
     const ready = await this.waitFor(
       `(() => {
-        const items = document.querySelectorAll('#landmark-list .lm-item');
-        if (items.length < 10) return false;
+        const dbg = window.__dioramaDebug;                               // map, depth and living town loaded
+        if (!dbg || !dbg.waterMaskReady || !dbg.simStats || !dbg.scale || !dbg.livingInitialized) return false;
         const c = document.getElementById('diorama-canvas');
         if (!c || c.width < 10 || c.height < 10) return false;
         try {
@@ -555,6 +555,17 @@ export class CDPTab {
     if (pt.hidden) throw new AssertionError(`Element has zero size / is hidden: ${selector}`);
     await this.clickPoint(pt.x, pt.y);
     return pt;
+  }
+
+  /** Steer the picture through window.__dioramaDebug.view: view('fly', 5), view('light', 'night'), view('zoom', 1), view('live', false), view('hour', 23) … */
+  async view(what, ...args) {
+    const res = await this.evaluate(`(() => {
+      const v = { ...window.__dioramaDebug.view, hour: window.__dioramaDebug.clock.jumpToHour };
+      const r = v[${JSON.stringify(what)}](...${JSON.stringify(args)});
+      return typeof r === 'string' ? r : true;
+    })()`);
+    if (!res) throw new AssertionError(`view.${what}(${args.join(', ')}) did nothing`);
+    return res;
   }
 
   async typeText(selector, text) {
@@ -874,15 +885,7 @@ export const SOUND_INACTIVE_EXPR = `(() => {
   );
 })()`;
 
-export const ANIM_PAUSED_EXPR = `(() => {
-  const btn = document.getElementById('btn-toggle-anim');
-  const txt = (btn?.textContent || '').trim();
-  return Boolean(
-    /\\boff\\b|pause/i.test(txt) ||
-    btn?.getAttribute('aria-pressed') === 'false' ||
-    (btn && !btn.classList.contains('active') && !/\\bon\\b/i.test(txt))
-  );
-})()`;
+export const ANIM_PAUSED_EXPR = 'window.__dioramaDebug.showAnimations === false';
 
 export async function waitForSoundActive(tab, timeoutMs = 6000, { minMp3Count = 0 } = {}) {
   const deadline = Date.now() + timeoutMs;

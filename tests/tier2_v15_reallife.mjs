@@ -689,6 +689,8 @@ async function runTests(harness, test) {
 
       for (const s of seasons) {
         await setWeatherAndSeason(tab, { season: s, weather: 'sunny' });
+        await sleep(120);
+        await tab.waitFor('window.__dioramaDebug.seasons.ready && window.__dioramaDebug.frameStats.tileInflight === 0', { timeoutMs: 15000 });
         await sleep(260);
         const dbg = await tab.getDebug();
         assert(

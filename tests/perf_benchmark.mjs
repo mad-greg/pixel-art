@@ -311,9 +311,8 @@ async function measureColdLoadScenario(harness, scenario) {
     };
 
     const isTtiReady = () => {
-      if (document.querySelectorAll('#landmark-list .lm-item').length < 10) return false;
       const d = window.__dioramaDebug;
-      if (!d) return false;
+      if (!d || !d.livingInitialized) return false;
       if (d.waterMaskReady !== true) return false;
       if (d.seasons?.ready !== true) return false;
       if (d.surroundings && d.surroundings.maskReady !== true) return false;

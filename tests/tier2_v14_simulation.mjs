@@ -133,10 +133,10 @@ async function runTests(harness, test) {
         );
 
         const roiOn = await tab.captureCanvasRegion('#diorama-canvas', { cxFrac: 0.5, cyFrac: 0.5, boxW: 120, boxH: 80 });
-        await tab.clickSelector('#btn-toggle-anim');
+        await tab.view('live', false);
         await sleep(140);
         const roiOff = await tab.captureCanvasRegion('#diorama-canvas', { cxFrac: 0.5, cyFrac: 0.5, boxW: 120, boxH: 80 });
-        await tab.clickSelector('#btn-toggle-anim');
+        await tab.view('live', true);
         await sleep(100);
 
         const m = analyzeVehicleRoofOpacity(roiOn, roiOff, 14);
@@ -633,7 +633,6 @@ async function runTests(harness, test) {
         const b = n.getBoundingClientRect();
         return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height };
       };
-      const topbar = document.querySelector('.topbar') || document.getElementById('topbar');
       return {
         found: true,
         id: el.id || '',
@@ -644,10 +643,8 @@ async function runTests(harness, test) {
         opacity: st.opacity,
         text: (el.textContent || '').trim(),
         rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
-        hudCoords: getRect('#hud-coords'),
         navOverlay: getRect('.nav-overlay'),
-        topbarScrollW: topbar ? topbar.scrollWidth : 0,
-        topbarClientW: topbar ? topbar.clientWidth : 0,
+        scrollW: document.documentElement.scrollWidth,
         vw,
         vh,
       };
@@ -724,10 +721,6 @@ async function runTests(harness, test) {
         `Desktop clock HUD clips outside 1280x800 viewport: ${JSON.stringify(hudDesk.rect)}`,
       );
       assert(
-        !rectsOverlap(hudDesk.rect, hudDesk.hudCoords),
-        `Desktop clock HUD overlaps #hud-coords: clock=${JSON.stringify(hudDesk.rect)} coords=${JSON.stringify(hudDesk.hudCoords)}`,
-      );
-      assert(
         !rectsOverlap(hudDesk.rect, hudDesk.navOverlay),
         `Desktop clock HUD overlaps .nav-overlay: clock=${JSON.stringify(hudDesk.rect)} nav=${JSON.stringify(hudDesk.navOverlay)}`,
       );
@@ -765,8 +758,8 @@ async function runTests(harness, test) {
       const hudMob = await mobTab.evaluate(findClockHudExpr);
       assert(hudMob.found, 'Kilchberg clock HUD element not found on mobile 390x844');
       assert(
-        hudMob.topbarScrollW <= hudMob.topbarClientW + 1,
-        `Mobile 390x844 .topbar overflows horizontally: scrollWidth=${hudMob.topbarScrollW} > clientWidth=${hudMob.topbarClientW}`,
+        hudMob.scrollW <= hudMob.vw + 1,
+        `Mobile 390x844 page overflows sideways: ${hudMob.scrollW} > ${hudMob.vw}`,
       );
       assert(
         hudMob.rect.left >= 0 &&
@@ -879,16 +872,9 @@ async function runTests(harness, test) {
       const unlocked = await waitForSoundActive(tab, 6000);
       assert(unlocked, 'Trusted click on #btn-toggle-sound failed to unlock spatial audio');
 
-      const clickedInland = await tab.evaluate(`(() => {
-        const items = Array.from(document.querySelectorAll('#landmark-list .lm-item'));
-        const target = items.find((el) => /sanatorium|stockengut|hochweid|kirche/i.test(el.textContent || '')) || items[1];
-        if (!target) return false;
-        target.click();
-        return true;
-      })()`);
-      assert(clickedInland, 'Could not find inland landmark in #landmark-list');
+      await tab.view('fly', 'sanatorium_ridge');
       await tab.waitForCameraSettled();
-      await tab.clickSelector('#btn-zoom-2x');
+      await tab.view('zoom', 1);
       await tab.waitForCameraSettled();
       await sleep(380);
 

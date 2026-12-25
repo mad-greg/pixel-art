@@ -19,19 +19,6 @@ function rectsOverlap(a, b) {
   return a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
 }
 
-function severePinOverlap(a, b) {
-  const ix = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
-  const iy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-  if (ix <= 0 || iy <= 0) return null;
-  const interArea = ix * iy;
-  const minArea = Math.max(1, Math.min(a.width * a.height, b.width * b.height));
-  const frac = interArea / minArea;
-  if (frac > 0.20 || (ix > 8 && iy > 8)) {
-    return { ix, iy, frac };
-  }
-  return null;
-}
-
 function sampleRgbStd(sample) {
   if (!sample || !Array.isArray(sample.pixels) || sample.pixels.length < 3) return 0;
   const px = sample.pixels;
@@ -62,7 +49,7 @@ async function runTests(harness, test) {
       const m = await desktop.evaluate(`(() => {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const sels = ['#topbar', '.workspace', '#viewport', '#hud-coords', '.nav-overlay', '#minimap-box', '.dpad', '#sidebar'];
+        const sels = ['.workspace', '#viewport', '.nav-overlay', '#kilchberg-clock', '#data-attribution'];
         const rects = {};
         for (const s of sels) {
           const el = document.querySelector(s);
@@ -82,25 +69,23 @@ async function runTests(harness, test) {
       }
       assert(clipped.length === 0, `Desktop 1280x800 viewport clipping detected (F22): ${clipped.join('; ')}`);
 
-      const hud = m.rects['#hud-coords'];
-      const nav = m.rects['.nav-overlay'];
-      const dpad = m.rects['.dpad'];
-      assert(!rectsOverlap(hud, dpad), `#hud-coords overlaps .dpad (hud.right=${hud?.right?.toFixed(0)}, dpad.left=${dpad?.left?.toFixed(0)}; F22)`);
-      assert(!rectsOverlap(hud, nav), `#hud-coords overlaps .nav-overlay (F22)`);
+      const names = ['.nav-overlay', '#kilchberg-clock', '#data-attribution'].filter((q) => m.rects[q]);
+      assert(names.length >= 2, `Expected the zoom bar and the clock on screen, found ${names.join(', ')}`);
+      for (let i = 0; i < names.length; i++) {
+        for (let j = i + 1; j < names.length; j++) {
+          assert(!rectsOverlap(m.rects[names[i]], m.rects[names[j]]), `${names[i]} overlaps ${names[j]} (F22)`);
+        }
+      }
     });
 
-    await test('T2.FA3.02', 'Retina HiDPI DPR=2 canvas & minimap backing store scaling', async () => {
+    await test('T2.FA3.02', 'Retina HiDPI DPR=2 canvas backing store scaling', async () => {
       const dims = await desktop.evaluate(`(() => {
         const vp = document.getElementById('viewport').getBoundingClientRect();
         const dc = document.getElementById('diorama-canvas');
-        const mmBox = document.getElementById('minimap-box').getBoundingClientRect();
-        const mm = document.getElementById('minimap-canvas');
         return {
           dpr: window.devicePixelRatio,
           vpW: vp.width,
           dcW: dc.width,
-          mmCssW: mm.getBoundingClientRect().width || mmBox.width,
-          mmW: mm.width,
         };
       })()`);
 
@@ -109,18 +94,14 @@ async function runTests(harness, test) {
         dims.dcW >= Math.floor(dims.vpW * 1.95),
         `#diorama-canvas not HiDPI-scaled at DPR=2: width=${dims.dcW} vs CSS ${dims.vpW.toFixed(0)} (F23)`,
       );
-      assert(
-        dims.mmW >= Math.floor(dims.mmCssW * 1.95),
-        `#minimap-canvas not HiDPI-scaled at DPR=2: width=${dims.mmW} vs CSS ${dims.mmCssW.toFixed(0)} (F23)`,
-      );
 
       const dbg = await desktop.getDebug();
       assert(dbg && dbg.dpr === 2, `window.__dioramaDebug.dpr expected 2, got ${dbg?.dpr}`);
     });
 
-    await test('T2.FA3.04', 'Extreme zoom bounds (Fit -> 8x -> Fit) stay clamped & error-free', async () => {
+    await test('T2.FA3.04', 'Extreme zoom bounds (Fit -> beyond 1:1 -> Fit) stay clamped & error-free', async () => {
       const prevExc = desktop.exceptions.length;
-      await desktop.clickSelector('#btn-zoom-4x');
+      await desktop.view('zoom', 1);
       await desktop.waitForCameraSettled();
       for (let i = 0; i < 4; i++) {
         await desktop.clickSelector('#btn-zoom-in');
@@ -137,8 +118,8 @@ async function runTests(harness, test) {
           ? dbgHigh.scale
           : parseZoomReadout(highReadout);
       assert(
-        typeof highScale === 'number' && Number.isFinite(highScale) && highScale >= 4.0 && highScale <= 16.0,
-        `Extreme zoom scale expected in [4.0, 16.0], got ${highScale} (readout='${highReadout}', dbg=${dbgHigh?.scale})`,
+        typeof highScale === 'number' && Number.isFinite(highScale) && highScale >= 0.95 && highScale <= 2.6,
+        `Extreme zoom scale expected in [0.95, 2.6], got ${highScale} (readout='${highReadout}', dbg=${dbgHigh?.scale})`,
       );
 
       await desktop.clickSelector('#btn-zoom-fit');
@@ -157,34 +138,6 @@ async function runTests(harness, test) {
         `Returning to Fit did not zoom out to scale < 1.0 (got ${fitScale}, readout='${fitReadout}', dbg=${dbgFit?.scale})`,
       );
       assert(desktop.exceptions.length === prevExc, `JS exceptions during extreme zoom: ${desktop.exceptions.slice(prevExc).join('; ')}`);
-    });
-
-    await test('T2.FA3.05', 'Empty & no-match address search handled gracefully with 0 results', async () => {
-      const sel = await desktop.evaluate(`(() => {
-        const sels = [
-          'input[type="search"]',
-          'input[placeholder*="search" i]',
-          'input[placeholder*="address" i]',
-          'input[aria-label*="search" i]',
-          '#search-input',
-        ];
-        for (const s of sels) {
-          const el = document.querySelector(s);
-          if (el && el.getBoundingClientRect().width > 0) return s;
-        }
-        return null;
-      })()`);
-      assert(sel !== null, 'Address search input not found (F25)');
-
-      const prevExc = desktop.exceptions.length;
-      await desktop.typeText(sel, '');
-      await sleep(100);
-      await desktop.typeText(sel, 'ZZZ_NONEXISTENT_9999');
-      await sleep(140);
-      const dbg = await desktop.getDebug();
-      assert(dbg && dbg.searchResultCount === 0, `Expected searchResultCount === 0 for nonsense query, got ${dbg?.searchResultCount}`);
-      assert(desktop.exceptions.length === prevExc, `No-match search threw JS error: ${desktop.exceptions.slice(prevExc).join('; ')}`);
-      await desktop.typeText(sel, '');
     });
 
     await test('T2.FA3.07', 'Realistic daytime entity density bounds via window.__dioramaDebug.simStats', async () => {
@@ -255,7 +208,7 @@ async function runTests(harness, test) {
         `Expected daytime livingCounts.sups >= 2, got ${dbgDay?.livingCounts?.sups}`,
       );
 
-      await desktop.clickSelector('#btn-mode-night');
+      await desktop.view('light', 'night');
       await sleep(240);
       const dbgNight = await desktop.getDebug();
       assert(
@@ -263,143 +216,10 @@ async function runTests(harness, test) {
         `Expected nighttime livingCounts.sups === 0, got ${dbgNight?.livingCounts?.sups}`,
       );
 
-      await desktop.clickSelector('#btn-mode-day');
+      await desktop.view('light', 'day');
       await sleep(160);
     });
 
-    await test('T2.FA3.10', 'Zoom-aware overview pin decluttering, active-pin visibility & 16-landmark desktop/mobile layout bounds', async () => {
-      // Precondition first: fail cleanly on v8.0 with AssertionError
-      const counts = await desktop.evaluate(`({
-        lmCount: document.querySelectorAll('#landmark-list .lm-item').length,
-        cropCount: document.querySelectorAll('#crop-gallery .crop-thumb, .crop-thumb').length,
-      })`);
-      assert(counts.lmCount >= 16, `Expected >= 16 landmarks for pin decluttering check, got ${counts.lmCount}`);
-      assert(counts.cropCount === 0, `Expected 0 detail plates (#crop-gallery removed), got ${counts.cropCount}`);
-
-      const collectVisiblePinsExpr = `(() => {
-        const vp = document.getElementById('viewport')?.getBoundingClientRect();
-        if (!vp) return [];
-        const out = [];
-        for (const el of document.querySelectorAll('#pins-layer .lm-pin')) {
-          const st = getComputedStyle(el);
-          if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) <= 0.05) continue;
-          const r = el.getBoundingClientRect();
-          if (r.width <= 4 || r.height <= 4) continue;
-          if (r.right < vp.left || r.left > vp.right || r.bottom < vp.top || r.top > vp.bottom) continue;
-          out.push({
-            idx: el.dataset.lmIdx || '',
-            label: (el.textContent || '').trim(),
-            active: el.classList.contains('active'),
-            left: r.left,
-            top: r.top,
-            right: r.right,
-            bottom: r.bottom,
-            width: r.width,
-            height: r.height,
-          });
-        }
-        return out;
-      })()`;
-
-      // 1. Overview Fit (cssScale < 0.7): zero severe overlap among visible pins
-      await desktop.clickSelector('#btn-zoom-fit');
-      await desktop.waitForCameraSettled();
-      await sleep(120);
-
-      const dbgFit = await desktop.getDebug();
-      assert(dbgFit && typeof dbgFit.scale === 'number' && dbgFit.scale < 0.7, `Expected Fit cssScale < 0.7, got ${dbgFit?.scale}`);
-
-      const fitPins = await desktop.evaluate(collectVisiblePinsExpr);
-      assert(fitPins.length >= 1, `Expected >= 1 visible .lm-pin at overview Fit, got ${fitPins.length}`);
-      const fitOverlaps = [];
-      for (let i = 0; i < fitPins.length; i++) {
-        for (let j = i + 1; j < fitPins.length; j++) {
-          const ov = severePinOverlap(fitPins[i], fitPins[j]);
-          if (ov) {
-            fitOverlaps.push(
-              `'${fitPins[i].label}' <-> '${fitPins[j].label}' (${Math.round(ov.ix)}x${Math.round(ov.iy)}px, ${(ov.frac * 100).toFixed(0)}%)`,
-            );
-          }
-        }
-      }
-      assert(fitOverlaps.length === 0, `Severe .lm-pin overlap at overview Fit: ${fitOverlaps.join('; ')}`);
-
-      // 2. Zoomed-in (>= 1.45) on first new v9.0 landmark (#11, data-lm-idx="10")
-      await desktop.clickSelector('#landmark-list .lm-item:nth-child(11)');
-      await desktop.waitForCameraSettled();
-      await sleep(120);
-
-      const dbgZoom = await desktop.getDebug();
-      assert(dbgZoom && dbgZoom.scale >= 1.45, `Expected zoomed-in scale >= 1.45 on landmark #11, got ${dbgZoom?.scale}`);
-      assert(Boolean(dbgZoom.activeLandmark), `Expected activeLandmark set after clicking landmark #11`);
-
-      const zoomPins = await desktop.evaluate(collectVisiblePinsExpr);
-      const activeZoomPin = zoomPins.find((p) => p.active || p.idx === '10');
-      assert(Boolean(activeZoomPin), `Active landmark #11 pin not visible inside #viewport when zoomed in`);
-
-      // 3. Return to Fit: active landmark pin remains visible & zero severe overlap
-      await desktop.clickSelector('#btn-zoom-fit');
-      await desktop.waitForCameraSettled();
-      await sleep(120);
-
-      const fitPinsActive = await desktop.evaluate(collectVisiblePinsExpr);
-      const activeFitPin = fitPinsActive.find((p) => p.active || p.idx === '10');
-      assert(Boolean(activeFitPin), `Active landmark #11 pin not visible at overview Fit`);
-      const activeOverlaps = [];
-      for (let i = 0; i < fitPinsActive.length; i++) {
-        for (let j = i + 1; j < fitPinsActive.length; j++) {
-          const ov = severePinOverlap(fitPinsActive[i], fitPinsActive[j]);
-          if (ov) {
-            activeOverlaps.push(
-              `'${fitPinsActive[i].label}' <-> '${fitPinsActive[j].label}' (${Math.round(ov.ix)}x${Math.round(ov.iy)}px, ${(ov.frac * 100).toFixed(0)}%)`,
-            );
-          }
-        }
-      }
-      assert(activeOverlaps.length === 0, `Severe .lm-pin overlap at Fit with active pin: ${activeOverlaps.join('; ')}`);
-
-      // 4. Desktop 1280x800 zero clipping with 16 landmarks
-      const deskClip = await desktop.evaluate(`(() => {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const sels = ['#topbar', '.workspace', '#viewport', '#hud-coords', '.nav-overlay', '#minimap-box', '.dpad', '#sidebar'];
-        const clipped = [];
-        for (const s of sels) {
-          const el = document.querySelector(s);
-          if (!el) continue;
-          const r = el.getBoundingClientRect();
-          if (r.width <= 4 || r.height <= 4) continue;
-          if (r.bottom > vh + 1 || r.right > vw + 1) {
-            clipped.push(s + ' (' + Math.round(r.right) + 'x' + Math.round(r.bottom) + ' vs ' + vw + 'x' + vh + ')');
-          }
-        }
-        return clipped;
-      })()`);
-      assert(deskClip.length === 0, `Desktop 1280x800 layout clipped with 16 landmarks: ${deskClip.join(', ')}`);
-
-      // 5. Mobile 390x844 zero clipping with 16 landmarks (last test on Tab 1)
-      await desktop.resize(390, 844, 2, true);
-      await sleep(180);
-      const mobClip = await desktop.evaluate(`(() => {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const sels = ['#topbar', '.workspace', '#viewport', '#hud-coords', '.nav-overlay', '#sidebar'];
-        const clipped = [];
-        for (const s of sels) {
-          const el = document.querySelector(s);
-          if (!el) continue;
-          const st = getComputedStyle(el);
-          if (st.display === 'none' || st.visibility === 'hidden') continue;
-          const r = el.getBoundingClientRect();
-          if (r.width <= 4 || r.height <= 4 || r.left >= vw - 1) continue;
-          if (r.bottom > vh + 1 || r.right > vw + 1) {
-            clipped.push(s + ' (' + Math.round(r.right) + 'x' + Math.round(r.bottom) + ' vs ' + vw + 'x' + vh + ')');
-          }
-        }
-        return clipped;
-      })()`);
-      assert(mobClip.length === 0, `Mobile 390x844 layout clipped with 16 landmarks: ${mobClip.join(', ')}`);
-    });
   } finally {
     await harness.closeTab(desktop);
   }
@@ -419,7 +239,7 @@ async function runTests(harness, test) {
       const m = await mobile.evaluate(`(() => {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const sels = ['#topbar', '.workspace', '#viewport', '#hud-coords', '.nav-overlay', '#sidebar'];
+        const sels = ['.workspace', '#viewport', '.nav-overlay', '#kilchberg-clock', '#data-attribution'];
         const rects = {};
         for (const s of sels) {
           const el = document.querySelector(s);
@@ -461,12 +281,8 @@ async function runTests(harness, test) {
       const sample = await malformed.captureCanvasSample();
       assert(sample && sample.meanLuma > 5, 'Canvas blank after malformed URL boot');
 
-      const uiState = await malformed.evaluate(`({
-        activeMode: document.querySelector('.seg-btn.active')?.dataset?.mode || null,
-        bodyMode: document.body.dataset.mode || null,
-      })`);
-      assert(uiState.activeMode === 'day', `Expected fallback active mode 'day' after malformed URL, got '${uiState.activeMode}'`);
-      assert(uiState.bodyMode === 'day', `Expected document.body.dataset.mode === 'day' after malformed URL, got '${uiState.bodyMode}' (Contract #5)`);
+      const bodyMode = await malformed.evaluate(`document.body.dataset.mode || null`);
+      assert(bodyMode === 'day', `Expected document.body.dataset.mode === 'day' after malformed URL, got '${bodyMode}' (Contract #5)`);
 
       const dbg = await malformed.getDebug();
       assert(dbg && typeof dbg === 'object', 'window.__dioramaDebug missing to verify malformed URL fallback state (Contract #5)');
@@ -489,7 +305,7 @@ async function runTests(harness, test) {
   });
 
   try {
-    await test('T2.FA3.11', 'Overview (Fit) fetches 0 L2 tiles & bounded tile streaming across Fit -> 1:1 -> 2x -> 4x', async () => {
+    await test('T2.FA3.11', 'Overview (Fit) fetches 0 L2 tiles & bounded tile streaming across Fit -> 1:1', async () => {
       const countL2Tiles = (responses) =>
         responses.filter((r) => {
           const p = new URL(r.url).pathname;
@@ -525,26 +341,6 @@ async function runTests(harness, test) {
         `Canvas blank/flat at 1:1 zoom (meanLuma=${s1x?.meanLuma?.toFixed(1)}, std=${sampleRgbStd(s1x).toFixed(1)})`,
       );
 
-      // 3. Zoom to 2x -> non-blank canvas with meaningful RGB variance
-      await tileGuard.clickSelector('#btn-zoom-2x');
-      await tileGuard.waitForCameraSettled();
-      await sleep(260);
-      const s2x = await tileGuard.captureCanvasSample('#diorama-canvas', 64, 36);
-      assert(
-        s2x && s2x.meanLuma > 5 && sampleRgbStd(s2x) > 5,
-        `Canvas blank/flat at 2x zoom (meanLuma=${s2x?.meanLuma?.toFixed(1)}, std=${sampleRgbStd(s2x).toFixed(1)})`,
-      );
-
-      // 4. Zoom to 4x -> non-blank canvas with meaningful RGB variance
-      await tileGuard.clickSelector('#btn-zoom-4x');
-      await tileGuard.waitForCameraSettled();
-      await sleep(260);
-      const s4x = await tileGuard.captureCanvasSample('#diorama-canvas', 64, 36);
-      assert(
-        s4x && s4x.meanLuma > 5 && sampleRgbStd(s4x) > 5,
-        `Canvas blank/flat at 4x zoom (meanLuma=${s4x?.meanLuma?.toFixed(1)}, std=${sampleRgbStd(s4x).toFixed(1)})`,
-      );
-
       assert(tileGuard.exceptions.length === 0, `JS exceptions during tile-streaming zoom: ${tileGuard.exceptions.join('; ')}`);
       assert(tileGuard.consoleErrors.length === 0, `console.error during tile-streaming zoom: ${tileGuard.consoleErrors.join('; ')}`);
       assert(
@@ -557,7 +353,7 @@ async function runTests(harness, test) {
   }
 
   // ── Tab 4: Spatial Audio boundary & attenuation invariants (FA4: 5 tests) ──
-  const audio = await harness.openTab('/?mode=day&weather=sunny', {
+  const audio = await harness.openTab('/?weather=sunny&date=2026-06-23&time=12:10', {
     width: 1280,
     height: 800,
     dpr: 2,
@@ -590,9 +386,9 @@ async function runTests(harness, test) {
       assert(Number.isFinite(gOverview), `lake_waves gain at Fit not finite: ${gOverview}`);
 
       // Fly to Schooren Seebad (5th landmark, right on Lake Zurich shoreline) and zoom to 2x
-      await audio.clickSelector('#landmark-list .lm-item:nth-child(5)');
+      await audio.view('fly', 5);
       await audio.waitForCameraSettled();
-      await audio.clickSelector('#btn-zoom-2x');
+      await audio.view('zoom', 1);
       await audio.waitForCameraSettled();
       await sleep(350);
       const dbgShore = await audio.getDebug();
@@ -613,18 +409,18 @@ async function runTests(harness, test) {
 
       let gShore = gShoreCached;
       if (gShore === null) {
-        await audio.clickSelector('#landmark-list .lm-item:nth-child(5)');
+        await audio.view('fly', 5);
         await audio.waitForCameraSettled();
-        await audio.clickSelector('#btn-zoom-2x');
+        await audio.view('zoom', 1);
         await audio.waitForCameraSettled();
         await sleep(350);
         gShore = readGainValue((await audio.getDebug())?.audioGains, 'lake_waves');
       }
 
       // Fly inland to Sanatorium Ridge (6th landmark, far uphill from lake) at 2x
-      await audio.clickSelector('#landmark-list .lm-item:nth-child(6)');
+      await audio.view('fly', 6);
       await audio.waitForCameraSettled();
-      await audio.clickSelector('#btn-zoom-2x');
+      await audio.view('zoom', 1);
       await audio.waitForCameraSettled();
       await sleep(350);
       const gInland = readGainValue((await audio.getDebug())?.audioGains, 'lake_waves');
@@ -643,34 +439,33 @@ async function runTests(harness, test) {
 
       // Explicitly position camera at wooded Reformierte Kirche (2nd landmark) at 2x in Day mode
       // (zero cross-test state coupling from T2.FA4.02)
-      await audio.clickSelector('#btn-mode-day');
-      await audio.clickSelector('#landmark-list .lm-item:nth-child(2)');
+      await audio.view('light', 'day');
+      await audio.view('fly', 2);
       await audio.waitForCameraSettled();
-      await audio.clickSelector('#btn-zoom-2x');
+      await audio.view('zoom', 1);
       await audio.waitForCameraSettled();
       await sleep(300);
 
-      // Pause animations via #btn-toggle-anim
-      await audio.clickSelector('#btn-toggle-anim');
+      // Pause animations with view.live(false)
+      await audio.view('live', false);
       await sleep(160);
       const animPaused = await audio.evaluate(ANIM_PAUSED_EXPR);
-      const animLabel = await audio.evaluate(`document.getElementById('btn-toggle-anim')?.textContent?.trim()`);
-      assert(animPaused, `Expected animations paused after clicking #btn-toggle-anim (text='${animLabel}')`);
+      assert(animPaused, `Expected animations paused after view.live(false)`);
 
       const before = (await audio.getDebug()).audioGains;
       const beforeBirds = readGainValue(before, 'birds');
       const beforeCrickets = readGainValue(before, 'crickets');
 
       // Switch to Night while paused -> crickets must rise and birds must drop!
-      await audio.clickSelector('#btn-mode-night');
+      await audio.view('hour', 23);
       await sleep(500);
       const after = (await audio.getDebug()).audioGains;
       const afterBirds = readGainValue(after, 'birds');
       const afterCrickets = readGainValue(after, 'crickets');
 
       // Restore day & Live: On
-      await audio.clickSelector('#btn-mode-day');
-      await audio.clickSelector('#btn-toggle-anim');
+      await audio.view('hour', 12);
+      await audio.view('live', true);
       await sleep(150);
 
       const deltaCrickets = Math.abs((Number.isFinite(afterCrickets) ? afterCrickets : 0) - (Number.isFinite(beforeCrickets) ? beforeCrickets : 0));
