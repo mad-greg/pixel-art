@@ -3447,6 +3447,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
     get() {
       const { u: cu, v: cv } = getCenterUV();
       const tNow = getAnimTimeSec();
+      const town = livingInitialized && livingEngine._ctx && livingEngine._ctx.shared ? livingEngine._ctx.shared.town : null;
+      if (town) town.finish();                                         // numbers of a finished town, not of one that is still being laid out
       const fallbackBell = evalBellState(tNow, currentMode).bellPhase;
       const simStats = livingInitialized
         ? livingEngine.getSimStats()

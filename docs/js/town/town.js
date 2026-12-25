@@ -91,7 +91,7 @@ export function createTown(raw) {
     if (lastKey === 'live' && dt === 0 && clock === seenClock && !info.patient) return;
     seenClock = clock;
     rushed = !!clock.isTimelapse;
-    const moved = Math.abs(((sec - clockSec + 129600) % 86400) - 43200), jumped = !rushed && (moved > 100 || (clock.jumpNonce !== nonce && moved > 45));
+    const moved = Math.abs(((sec - clockSec + 129600) % 86400) - 43200), jumped = !rushed && (moved > 100 || (clock.jumpNonce !== nonce && (moved > 45 || dow !== clockDay)));
     clockSec = sec; clockDay = dow; nonce = clock.jumpNonce; lastT = tSec;
     if (jumped || (dt < -1 && ready)) settleAt = info.patient ? wall : wall + 350;    // somebody turns the clock: wait until it rests
     if (!job && (!ready || lastKey !== 'live' || (settleAt && wall >= settleAt))) {
@@ -144,7 +144,7 @@ export function createTown(raw) {
       if (L.group === 'buses') {
         const line = L.line, next = v.halts[0];
         item.type = v.kind; item.routeNum = line.spec.line; item.roadId = line.id; item.isDwelling = !!v.halt; item.speedRatio = item.signals.speedRatio;
-        item.tripLabel = `ZVV ${line.spec.line} · ${v.halt ? `at ${v.halt.st.name}` : next ? `next stop ${next.st.name}` : line.spec.name.split('·').pop().trim()}`;
+        item.tripLabel = `ZVV Bus ${line.spec.line} · ${v.halt ? `at ${v.halt.st.name}` : next ? `next stop ${next.st.name}` : line.spec.name.split('·').pop().trim()}`;
         if (v.kind === 'bus_artic') {
           const e = (q, m) => spotAt(q.x + q.tx * m, q.y + q.ty * m, q.z + q.tz * m, q.tx, q.ty, q.tz, W, h, {});
           const J = roads.JOINT;
@@ -252,14 +252,14 @@ export function createTown(raw) {
 
   // ---- numbers -------------------------------------------------------------------------------------------------------------------------
   function vehicleStats() {
-    const n = { vehicles: 0, cars: 0, buses: 0, cyclists: 0, trucks: 0, vans: 0, postal: 0, braking: 0, yielding: 0, dwelling: 0, overlapCount: 0, clippingCount: 0, pedVehicleOverlapCount: 0, cyclistVehicleOverlapCount: 0, a3Count: 0, seestrasseCount: 0 };
+    const n = { vehicles: 0, cars: 0, buses: 0, cyclists: 0, trucks: 0, vans: 0, postal: 0, brakingCount: 0, yieldingCount: 0, dwelling: 0, minBusGapM: 999, overlapCount: 0, clippingCount: 0, pedVehicleOverlapCount: 0, cyclistVehicleOverlapCount: 0, a3Count: 0, seestrasseCount: 0 };
     for (const v of roads.all) {
       const g = v.look.group;
       if (g === 'cyclists' || g === 'citizenBikes') n.cyclists++; else n.vehicles++;
       if (g === 'buses') n.buses++; else if (g === 'cars' || g === 'citizenCars') n.cars++; else if (g !== 'cyclists' && g !== 'citizenBikes') n.postal++;
       if (v.kind === 'truck') n.trucks++; if (v.kind === 'van') n.vans++;
       if (v.look.corridor) n.a3Count++; else if (v.state === 'drive' && v.path[v.k].obj.road && v.path[v.k].obj.road.rank >= 6) n.seestrasseCount++;
-      if (v.a < -0.5) n.braking++; if (time - (v.gives || -9) < 0.6) n.yielding++; if (v.halt) n.dwelling++;
+      if (v.a < -0.5) n.brakingCount++; if (time - (v.gives || -9) < 0.6) n.yieldingCount++; if (v.halt) n.dwelling++;
       for (const q of v.box2 || (v.box ? [v.box] : [])) {
         roads.people.near(q.x, q.y, v.L / 2 + 1, near);
         for (const p of near) if (!p.gone && Math.abs(p.z - q.z) < 2.5 && Math.abs((p.x - q.x) * q.tx + (p.y - q.y) * q.ty) < q.l && Math.abs((p.x - q.x) * q.ty - (p.y - q.y) * q.tx) < q.w) { if (g === 'cyclists' || g === 'citizenBikes') n.cyclistVehicleOverlapCount++; else n.pedVehicleOverlapCount++; }
@@ -269,6 +269,9 @@ export function createTown(raw) {
       roads.hull.near(v.box.x, v.box.y, 12, near);
       for (const q of near) if (q.v !== v && q.v.id > v.id && Math.abs(q.z - v.box.z) < 2.5 && roads.touch(v.box.x, v.box.y, v.box.tx, v.box.ty, v.L / 2, v.W / 2, q, -0.35)) n.overlapCount++;
     }
+    n.clippingCount = n.overlapCount;
+    const buses = roads.all.filter((v) => v.look.group === 'buses' && v.box);
+    for (const a of buses) for (const b of buses) if (a.id < b.id) n.minBusGapM = Math.min(n.minBusGapM, Math.hypot(a.box.x - b.box.x, a.box.y - b.box.y));
     return n;
   }
   const near = [];
@@ -354,7 +357,10 @@ export function createTown(raw) {
     getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null), select, sample, search, getRouter: () => null,
     hitTest(u, v, r = 0.012) { let best = null, bd = r * r; for (const me of active()) { const d = describe(me), e = (d.u - u) ** 2 + (d.v - v) ** 2; if (e <= bd) { bd = e; best = d; } } return best; },
   };
-  return { raw, net, roads, walkers, life, update, trafficSim, pedSim, citizenSim, env, setExtras(list) { extras = list || []; }, get time() { return time; }, get share() { return w; }, get ready() { return ready; }, get veil() { return veil; }, get epoch() { return epoch; }, where, stand: standing, trail, asked: {}, spot: (p, W, h) => spotAt(p.x, p.y, p.z, p.tx, p.ty, 0, W, h, {}), stats, peopleStats };
+  /** Whoever asks for numbers while the town is still being laid out gets the finished town. */
+  function finish() { if (lastT !== null && clock && !det() && (job || settleAt || !ready)) { update(lastT, { patient: true }); } }
+
+  return { raw, net, roads, walkers, life, update, finish, trafficSim, pedSim, citizenSim, env, setExtras(list) { extras = list || []; }, get time() { return time; }, get share() { return w; }, get ready() { return ready; }, get veil() { return veil; }, get epoch() { return epoch; }, where, stand: standing, trail, asked: {}, spot: (p, W, h) => spotAt(p.x, p.y, p.z, p.tx, p.ty, 0, W, h, {}), stats, peopleStats };
 }
 
 /** The one town of a page, shared by everything that draws or asks. */

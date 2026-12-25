@@ -56,7 +56,8 @@ export function createLivingContext(opts = {}) {
     visV0: 0,
     visV1: 1,
     shared: {
-      router: null,
+      town: null,                    // people and traffic (js/town/), made by the first plugin that asks
+      warming: false,                // true while the scenes run up to a frozen moment
       trafficSim: null,
       pedSim: null,
       citizenSim: null,
