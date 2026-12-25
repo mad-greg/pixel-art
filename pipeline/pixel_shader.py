@@ -1419,6 +1419,7 @@ class SceneData:
         off = side * (tab[k, 3] + np.where(tab[k, 4] > 0.5, tab[k, 4] - 0.22, 0.40))
         self.lamp_e = np.where(ok, tab[k, 0] - tn / ln * off, self.lamp_e).astype(np.float32)
         self.lamp_n = np.where(ok, tab[k, 1] + te / ln * off, self.lamp_n).astype(np.float32)
+        self._add_lane_lamps()
         z = _sample_bilinear_05m(self.dem, self.lamp_e.astype(np.float64), self.lamp_n.astype(np.float64))
         deck = self.deck_height(self.lamp_e, self.lamp_n)
         self.lamp_z = np.where(np.isfinite(deck), deck + 0.13, z).astype(np.float32)
@@ -1427,6 +1428,47 @@ class SceneData:
         spots = parked_cars(self)
         pz = _sample_bilinear_05m(self.dem, np.array([c[0] for c in spots]), np.array([c[1] for c in spots]))
         self.parked_cars = [(c[0], c[1], float(h), *c[2:]) for c, h in zip(spots, pz)]
+
+    def _add_lane_lamps(self, every: float = 30.0) -> None:
+        """Streets without a pavement have lamps too: one side of the lane, wherever people live beside it."""
+        from .road_network import KIND_ID
+
+        kinds = [KIND_ID[k] for k in ("main", "collector", "street")]
+        homes = ndimage.distance_transform_edt(~np.asarray(self.bldg_roof_mask, bool)) * GRID_RES
+        lamps = list(zip(self.lamp_e.tolist(), self.lamp_n.tolist()))
+        old = len(lamps)
+        carr = self.streets.carr
+        f = carr.shape[0] // GRID_H
+
+        def fits(e: float, n: float) -> bool:
+            r, c = int((N_MAX - n) * 2), int((e - E_MIN) * 2)
+            if not (4 <= r < GRID_H - 4 and 4 <= c < GRID_W - 4) or not self.diorama_mask[r - 4:r + 5, c - 4:c + 5].all():
+                return False
+            q = int((N_MAX - n) * 2 * f), int((e - E_MIN) * 2 * f)
+            return (carr[q] > 250 and 1.2 < homes[r, c] < 38.0 and not self.lake_mask[r, c]
+                    and self.parking_sdf_05m[r, c] > 0.4 and self.streets.rail_sdf[q] > 1500 and self.wall_at(e, n) < 0.3)
+
+        for st in self.streets.strokes:
+            if st.length < 14.0 or int(np.median(st.kind)) not in kinds:
+                continue
+            te, tn = np.gradient(st.e), np.gradient(st.n)
+            ln = np.maximum(np.hypot(te, tn), 1e-6)
+            for s in np.arange(7.0, st.length - 4.0, 2.0):
+                i = int(np.searchsorted(st.s, s))
+                if st.elev[i]:
+                    continue
+                off = float(st.hw[i]) + max(float(st.sw[i]) - 0.22, 0.42)
+                spots = [(float(st.e[i] - k * tn[i] / ln[i] * off), float(st.n[i] + k * te[i] / ln[i] * off)) for k in (1.0, -1.0)]
+                if min(math.hypot(a - spots[0][0], b - spots[0][1]) for a, b in lamps) < every:
+                    continue
+                for e, n in spots:
+                    if fits(e, n):
+                        lamps.append((e, n))
+                        break
+        new = np.array(lamps[old:], np.float32).reshape(-1, 2)
+        self.lamp_e = np.concatenate([self.lamp_e, new[:, 0]]).astype(np.float32)
+        self.lamp_n = np.concatenate([self.lamp_n, new[:, 1]]).astype(np.float32)
+        self.lamp_kind = np.concatenate([self.lamp_kind, np.zeros(len(new), self.lamp_kind.dtype)])
 
     @property
     def graves(self):
