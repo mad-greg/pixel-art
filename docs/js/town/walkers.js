@@ -109,6 +109,10 @@ export function createWalkers(net, roads, rnd) {
     while (w.fresh && w.i < path.length - 1 && path[w.i].way.cross) { w.i++; w.q = 0; }
     if (w.fresh && path.length) {
       const p = path[w.i];
+      if (w.q === 0 && p.way.kind !== WAY.EDGE && p.way.kind !== WAY.PAVE) for (const id of links[p.rev ? p.way.b : p.way.a]) {      // the house is right at a street: out of its door, not onto the street
+        const e = ways[id];
+        if (e.kind === WAY.EDGE) w.q = Math.max(w.q, Math.min(p.way.len * 0.6, roomAt(e, e.a === (p.rev ? p.way.b : p.way.a) ? 0 : e.len) + 0.4));
+      }
       if (p.way.kind === WAY.EDGE) w.lat = roomAt(p.way, p.rev ? p.way.len - w.q : w.q) * (p.rev ? -1 : 1);      // out of a door beside a street: at the wall, not at the wheels
       place(w, 1); settle(w);
     }

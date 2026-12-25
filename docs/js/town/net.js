@@ -286,6 +286,14 @@ export function unproject(u, v, z, out) {
   return out;
 }
 
+/** The same place on the lane of the other direction. In bends the two are not equally long: point by point, not by length. */
+export function across(L, O, s) {
+  if (s <= 0) return O.len - s;
+  if (s >= L.len) return L.len - s;
+  const i = L.line.find(s), j = Math.min(L.line.n - 1, i + 1), l = L.line.s[j] - L.line.s[i], n = O.line.n - 1;
+  return O.line.s[n - i] + (O.line.s[n - j] - O.line.s[n - i]) * (l > 0 ? (s - L.line.s[i]) / l : 0);
+}
+
 /** Free room beside a way on the side away from the street, at s metres. */
 export function roomAt(W, s) {
   const r = W.room;

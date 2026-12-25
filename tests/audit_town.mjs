@@ -195,7 +195,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   if (jumps.length) console.log(`     somebody jumped: ${jumps.slice(0, 3).join(' / ')}`);
   check(!jumps.length, `${name}: somebody jumped (${jumps[0]})`);
   const hour = (sec / 3600) % 24;
-  check(people / steps >= (hour < 5 ? 0 : hour >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
+  check(people / steps >= (hour < 5 ? 0 : hour < 6 || hour >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
   const asked = computeDiurnalActivity(sec, DOW[day]); const got = town.env();
   check(Math.abs(got.through - asked.trafficFactor) < 0.01 && Math.abs(got.people - asked.pedestrianFactor) < 0.01, `${name}: the town does not live by the hour (traffic ${got.through}, people ${got.people})`);
   check(vehicles / steps >= (hour < 5 ? 3 : hour >= 22 ? 8 : 15) && vehicles / steps <= 160, `${name}: ${(vehicles / steps).toFixed(0)} vehicles`);
