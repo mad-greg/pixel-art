@@ -234,45 +234,38 @@ class TestTier2V12VisualPolish(unittest.TestCase):
 
             tile_cache: dict[tuple[int, int], np.ndarray] = {}
 
-            # Seam ratio < 1.35 along the borders of the painted tiles
+            # Seam ratio < 1.35 along the borders of the painted tiles. The control are borders of the 16-pixel blocks in
+            # which the pictures are compressed, just beside: there the compression leaves a small jump of its own.
+            # Jumps count from 1 to 12 levels: a single level is how any smooth gradient goes on, and a house wall standing
+            # right on a border must not pass for a seam. (A seam of 3 levels gives a ratio of 1.5 to 1.7.)
             y_pad = 440 if hf >= 9000 else 220
             x_pad = 440 if wf >= 18000 else 220
-            checked_v = 0
-            checked_h = 0
 
-            for k in range(1, nx_m):
-                xs = k * int(mf["tileSize"])
-                st = self._load_macro_strip_v(preset, mf, xs, y_pad, hf - y_pad, tile_cache)
-                d_seam = float(np.abs(st[:, 2, :] - st[:, 1, :]).mean())
-                d_ctrl = 0.5 * (
-                    float(np.abs(st[:, 1, :] - st[:, 0, :]).mean())
-                    + float(np.abs(st[:, 3, :] - st[:, 2, :]).mean())
-                )
-                if d_ctrl > 0.5:
-                    ratio = d_seam / d_ctrl
-                    checked_v += 1
-                    self.assertLess(
-                        ratio,
-                        1.35,
-                        f"Vertical macro-tile seam ratio >= 1.35 in {preset} at x={xs} (k={k}/{nx_m}): ratio={ratio:.3f}",
-                    )
+            def jump(strip: np.ndarray) -> float:
+                return float(np.clip(np.abs(strip[1] - strip[0]) - 1.0, 0.0, 11.0).mean())
 
-            for k in range(1, ny_m):
-                ys = k * int(mf["tileSize"])
-                st = self._load_macro_strip_h(preset, mf, ys, x_pad, wf - x_pad, tile_cache)
-                d_seam = float(np.abs(st[2, :, :] - st[1, :, :]).mean())
-                d_ctrl = 0.5 * (
-                    float(np.abs(st[1, :, :] - st[0, :, :]).mean())
-                    + float(np.abs(st[3, :, :] - st[2, :, :]).mean())
-                )
-                if d_ctrl > 0.5:
-                    ratio = d_seam / d_ctrl
-                    checked_h += 1
-                    self.assertLess(
-                        ratio,
-                        1.35,
-                        f"Horizontal macro-tile seam ratio >= 1.35 in {preset} at y={ys} (k={k}/{ny_m}): ratio={ratio:.3f}",
-                    )
+            def across(x: int) -> float:
+                st = self._load_macro_strip_v(preset, mf, x, y_pad, hf - y_pad, tile_cache)
+                return jump(st[:, 1:3, :].swapaxes(0, 1))
+
+            def down(y: int) -> float:
+                st = self._load_macro_strip_h(preset, mf, y, x_pad, wf - x_pad, tile_cache)
+                return jump(st[1:3, :, :])
+
+            checked = {"Vertical": 0, "Horizontal": 0}
+            for kind, measure, count, size in (("Vertical", across, nx_m, wf), ("Horizontal", down, ny_m, hf)):
+                for k in range(1, count):
+                    at = k * int(mf["tileSize"])
+                    d_seam = measure(at)
+                    d_ctrl = float(np.mean([measure(at + d) for d in (-48, -32, -16, 16, 32, 48) if at + d + 2 <= size]))
+                    if d_ctrl > 0.5:
+                        checked[kind] += 1
+                        self.assertLess(
+                            d_seam / d_ctrl,
+                            1.35,
+                            f"{kind} macro-tile seam ratio >= 1.35 in {preset} at {at} (k={k}/{count}): ratio={d_seam / d_ctrl:.3f}",
+                        )
+            checked_v, checked_h = checked["Vertical"], checked["Horizontal"]
 
             self.assertGreater(
                 checked_v,
