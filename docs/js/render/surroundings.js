@@ -7,7 +7,7 @@
  * cut out of every piece. Here the finished pieces are kept and laid over the picture; moving the view only moves pieces.
  */
 
-import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=20.0';
+import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=20.1';
 
 // Kilchberg in normalized picture coordinates (clockwise, +u right, +v down); the camera stays inside it.
 export const KILCHBERG_BOUNDS_POLY = [

@@ -3,7 +3,7 @@
  *   in:  { id, look, mode, blobs, x0, y0, step, size? }
  *   out: { id, bmp } with the ImageBitmap transferred, or { id, error }
  */
-import { runComposeJob } from './seasons.js?v=20.0';
+import { runComposeJob } from './seasons.js?v=20.1';
 
 let last = Promise.resolve();
 

@@ -16,13 +16,13 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=20.0';
-import { uvToMeters } from '../../sim/spatial.js?v=20.0';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.0';
-import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=20.0';
-import { shadeHex } from '../../render/vehicles.js?v=20.0';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=20.0';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=20.0';
+import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=20.1';
+import { uvToMeters } from '../../sim/spatial.js?v=20.1';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.1';
+import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=20.1';
+import { shadeHex } from '../../render/vehicles.js?v=20.1';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=20.1';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=20.1';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 

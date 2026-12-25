@@ -3,8 +3,8 @@
  * market stalls, standing tables, and stars of light for the street lamps.
  */
 
-import { blitGlow } from '../living/draw.js?v=20.0';
-import { RISE, block, blit, makeStage } from './solid.js?v=20.0';
+import { blitGlow } from '../living/draw.js?v=20.1';
+import { RISE, block, blit, makeStage } from './solid.js?v=20.1';
 
 const FIR = 9.2;                                                       // height in metres
 const TIERS = 7;

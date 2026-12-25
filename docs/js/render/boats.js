@@ -5,8 +5,8 @@
  * once per heading, light and variant at the resolution of the pictures, and kept. Wakes, smoke and flags are drawn live.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=20.0';
-import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=20.0';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=20.1';
+import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=20.1';
 
 const TEAK = [186, 146, 102];
 const WHITE = [244, 242, 236];

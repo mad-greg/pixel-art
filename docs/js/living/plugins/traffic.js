@@ -11,13 +11,13 @@
  *   - Cyclists & fallback crosswalk walkers: 2.0
  */
 
-import { createTrafficSim } from '../../sim/traffic.js?v=20.0';
-import { formatRoadName } from '../../sim/schedule.js?v=20.0';
-import { shadeHex } from '../../render/vehicles.js?v=20.0';
+import { createTrafficSim } from '../../sim/traffic.js?v=20.1';
+import { formatRoadName } from '../../sim/schedule.js?v=20.1';
+import { shadeHex } from '../../render/vehicles.js?v=20.1';
 import {
   drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter,
-} from '../../render/wheels.js?v=20.0';
-import { drawMiniPerson } from '../draw.js?v=20.0';
+} from '../../render/wheels.js?v=20.1';
+import { drawMiniPerson } from '../draw.js?v=20.1';
 
 const CW_COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20'];
 const CW_HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];

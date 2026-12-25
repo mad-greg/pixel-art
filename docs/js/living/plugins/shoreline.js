@@ -4,8 +4,8 @@
  * Layer: 'water_fx' (100% depthMgr.isWaterUV-strict, zero land bleed, zero per-frame array allocations).
  */
 
-import { drawReeds, plantReeds } from '../../render/reeds.js?v=20.0';
-import { hashCoords } from '../../sim/rng.js?v=20.0';
+import { drawReeds, plantReeds } from '../../render/reeds.js?v=20.1';
+import { hashCoords } from '../../sim/rng.js?v=20.1';
 
 const N_WAVE_SUB = 8;
 const waveBufX = new Float64Array(N_WAVE_SUB + 1);

@@ -18,11 +18,11 @@
  * Emits spatial audio signals for `sound` worker: crickets, frogs, owls.
  */
 
-import { cat, deer, drawButterfly, drawParts, fox, hedgehog, songbird, squirrel } from '../../render/animals.js?v=20.0';
-import { drawBird } from '../../render/birds.js?v=20.0';
-import { createRng } from '../../sim/rng.js?v=20.0';
-import { drawWaterRipples } from '../draw.js?v=20.0';
-import { drawFrogs, planted } from '../../render/reeds.js?v=20.0';
+import { cat, deer, drawButterfly, drawParts, fox, hedgehog, songbird, squirrel } from '../../render/animals.js?v=20.1';
+import { drawBird } from '../../render/birds.js?v=20.1';
+import { createRng } from '../../sim/rng.js?v=20.1';
+import { drawWaterRipples } from '../draw.js?v=20.1';
+import { drawFrogs, planted } from '../../render/reeds.js?v=20.1';
 
 // Verified open-ground forest-edge Roe Deer (Reh) habitats
 const DEER_HERDS = [

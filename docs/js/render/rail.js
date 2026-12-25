@@ -5,7 +5,7 @@
  * lamps and their beams are drawn live.
  */
 
-import { LIGHT, across, beam, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan } from './solid.js?v=20.0';
+import { LIGHT, across, beam, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan } from './solid.js?v=20.1';
 
 const HEADINGS = 256;
 const HALF = 9.05;                                                     // a vehicle is 18.1 m long
