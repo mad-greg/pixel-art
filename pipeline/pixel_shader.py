@@ -2199,6 +2199,7 @@ def _shade_drawn_ground_90s(
     pool_rim: np.ndarray | None = None,
     stream_soft: np.ndarray | None = None,
     winter: bool = False,
+    asphalt_out: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """V6.0/v10 Museum-Grade 90s Pixel-Art Ground Shader:
     - Organic wildflower Swiss alpine meadows & lush manicured residential garden lawns (ZERO fake mowing stripes,
@@ -2392,10 +2393,8 @@ def _shade_drawn_ground_90s(
         yard_col[yk == 5] = [186.0, 178.0, 162.0]                    # places along a walk look like the walk
         m = yk == 6                                                  # wide pavements: as the pavement along the street
         yard_col[m] = (np.array([160.0, 159.0, 154.0]) + 6.0 * np.clip(m_noise[m], -0.5, 0.5)[:, None]).astype(np.float32)
-        m = yk == 7                                                  # mouths and bends of streets: as the carriageway
-        yard_col[m] = (np.array([101.0, 105.5, 113.5]) + 4.0 * np.clip(m_noise[m], -0.5, 0.5)[:, None]).astype(np.float32)
-        m = yk == 4
-        yard_col[m] = np.where((m_noise[m] > 0.45)[:, None], [122.0, 126.0, 133.0], np.where((m_noise[m] < -0.45)[:, None], [112.0, 116.0, 124.0], [117.0, 121.0, 128.0]))
+        m = (yk == 7) | (yk == 4)                                    # asphalt, street mouths and yards alike: as the carriageway
+        yard_col[m] = (np.array([103.0, 107.0, 114.5]) + 4.0 * np.clip(m_noise[m], -0.5, 0.5)[:, None]).astype(np.float32)
     yard_inner_sh = is_pave & (yp_sdf <= -0.22) & (yp_sdf > -0.42)
     yard_col[yard_inner_sh] *= 0.94
     yard_kerb = is_pave & (yp_sdf > -0.22)
@@ -2409,6 +2408,10 @@ def _shade_drawn_ground_90s(
         is_pave = is_pave | (under & (~glake))
         surf_out[under & (~glake)] = 6
         surf_out[is_pave & (yk == 7) & (~glake)] = 5
+        if asphalt_out is not None:                                  # where streets (1) and paths (2) across it leave no trace
+            asphalt = (yk == 4) | (yk == 7)
+            asphalt_out[:] = 1 * (asphalt & (yp_sdf < -1.6)) + 2 * ((asphalt | (yk == 1) | (yk == 6)) & (yp_sdf < 0.0))
+            asphalt_out[glake] = 0
     is_lawn = (~is_pave) | is_for | in_cem | park_gravel
     yard_turf_ao = (~is_pave) & (~is_for) & (~in_cem) & (~park_gravel) & (yp_sdf > 0.0) & (yp_sdf <= 0.35)
     if yard_turf_ao.any():
@@ -3397,6 +3400,7 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
     pier = s(scene.pier_sdf_05m)
     gharbor = glake & (pier >= 0.48)
     surf = np.zeros(len(ge), np.uint8)
+    asphalt = np.zeros(len(ge), np.uint8)
     col, mat, z, pool = _shade_drawn_ground_90s(
         scene, ge, gn, z0.copy(), gsem, glake, s(scene.bathy_z), gharbor, np.zeros((len(ge), 3), np.uint8),
         s(scene.road_dist, max_jump=4.0), s(scene.road_along, max_jump=3.0), s(scene.road_hw, max_jump=3.5),
@@ -3404,7 +3408,7 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
         nx, ny, nz, z0,
         preset_key=preset_key, mpp=0.11, dist_lake=None, gz_smooth=None, pier_sdf=pier,
         pier_h_val=scene.pier_deck_h_05m[r, c], lake_sdf=lake_sdf, surf_out=surf, turf_u=gu, winter=winter,
-        stream_soft=stream_soft, pool_rim=(pool_soft >= 0.15) & (pool_soft < 0.5) & (~glake),
+        stream_soft=stream_soft, asphalt_out=asphalt, pool_rim=(pool_soft >= 0.15) & (pool_soft < 0.5) & (~glake),
     )
     hedge = s(scene.hedge_edt_05m)
     if (hedge > 0.05).any():
@@ -3415,7 +3419,7 @@ def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: n
         "rgb": col, "mat": mat, "z": z.astype(np.float32), "z0": z0, "surf": surf, "lake": glake,
         "wall": wall_soft.astype(np.float32), "plat": s(scene.platform_sdf_05m), "block": glake | (gsem == G_POOL) | (gsem == G_PITCH),
         "obj": np.where(pool, 259999, np.where(mat == M_HARBOR_OBJ, 250000, 0)).astype(np.int32),
-        "n": (nx, ny, nz), "fade": (~(scene.kpoly_mask[r, c] > 0)) & (~glake),
+        "asphalt": asphalt, "n": (nx, ny, nz), "fade": (~(scene.kpoly_mask[r, c] > 0)) & (~glake),
     }
 
 
@@ -4214,7 +4218,7 @@ def _render_elevated_bridges_and_rail_portals(
                 camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
                 pe_c, pn_c, z_pl, 427.85, 0.16, (118.0, 126.0, 136.0), 312001, M_BRIDGE,
             )
-        # Canopy roof deck (solid 3D polygon: translucent cyan-blue glass panels + galvanized steel ribs, zero gaps!)
+        # Roof of the platform by the station building: pale grey sheet metal, as in the photographs
         if _pt_ok_bhf(0.5 * (ee0 + ee1), 0.5 * (en0 + en1), ins=1.0):
             canopy_pts = [
                 (ee0 - hw_s * enx, en0 - hw_s * eny, 427.88),
@@ -4222,11 +4226,10 @@ def _render_elevated_bridges_and_rail_portals(
                 (ee1 + hw_s * enx, en1 + hw_s * eny, 427.88),
                 (ee0 + hw_s * enx, en0 + hw_s * eny, 427.88),
             ]
-            glass_c = [74.0, 128.0, 168.0] if is_night else [108.0, 184.0, 212.0]
             _fill_3d_poly(
                 camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                canopy_pts, glass_c, 312001, mat_id=M_BRIDGE, norm=(0.0, 0.0, 1.0),
-                rib_u_step=4.1, rib_col=[172.0, 178.0, 186.0], rib_w=0.28, edge_frame_w=0.22,
+                canopy_pts, [178.0, 179.0, 178.0], 312001, mat_id=M_BRIDGE, norm=(0.0, 0.0, 1.0),
+                rib_u_step=4.1, rib_col=[164.0, 165.0, 165.0], rib_w=0.20, edge_frame_w=0.22,
             )
 
         # 4c. 3 Backlit Blue-and-White SBB Platform Signs (KILCHBERG) as solid 3D vertical quads (zero dots!)

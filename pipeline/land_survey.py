@@ -119,6 +119,45 @@ def soft_walls(single: list[dict], lines: list[dict], roofs: np.ndarray) -> None
     os.replace(OUT / "soft_wall.tmp.npy", OUT / "soft_wall.npy")
 
 
+def trim_streets(paved: np.ndarray) -> int:
+    """Pavements only where the survey has them; and a street that ends in a square or at a hedge stops where the paving does."""
+    from .road_network import load_strokes
+
+    out = cv2.GaussianBlur(np.clip(cv2.distanceTransform(1 - paved, cv2.DIST_L2, 5) - cv2.distanceTransform(paved, cv2.DIST_L2, 5), -24, 24),
+                           (0, 0), 2.0) / FINE
+    maps = {nm: np.load(OUT / f"{nm}.npy") for nm in ("street_carr", "street_walk")}
+    n = 0
+    for st in load_strokes(OUT / "street_strokes.npz"):
+        held = {0 if j[0] < 1.0 else -1 for j in st.joints if j[2] >= 0}
+        for i in (0, -1):
+            if i in held or st.elev[i] or st.length < 6.0:
+                continue
+            x, y, reach = (st.e[i] - E_MIN) * FINE, (N_MAX - st.n[i]) * FINE, (float(st.hw[i]) + float(st.sw[i]) + 2.5) * FINE
+            x0, y0, x1, y1 = int(x - reach) - 12, int(y - reach) - 12, int(x + reach) + 13, int(y + reach) + 13
+            if x0 < 0 or y0 < 0 or x1 > paved.shape[1] or y1 > paved.shape[0]:
+                continue
+            k = int(np.argmin(np.abs(st.s - (reach / FINE if i == 0 else st.length - reach / FINE))))
+            if out[int((N_MAX - st.n[k]) * FINE), int((st.e[k] - E_MIN) * FINE)] > -0.8:       # the survey knows no street here
+                continue
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            far = np.clip((np.hypot(xx - x, yy - y) - reach) / 12.0, 0, 1)
+            limit = out[y0:y1, x0:x1] - 8.0 * far                    # fades out along the street
+            if ((maps["street_walk"][y0:y1, x0:x1] < 0) & (limit > 0.3)).sum() < 1.5 * FINE * FINE:
+                continue
+            n += 1
+            for m in maps.values():
+                m[y0:y1, x0:x1] = np.maximum(m[y0:y1, x0:x1], np.round(np.clip(limit, -8, 10) * 1000).astype(m.dtype))
+    carr, walk = maps["street_carr"], maps["street_walk"]
+    beside = carr > 0
+    # as a distance everywhere, not only on the pavement: the levelling of the terrain follows this field outwards
+    edge = np.maximum(walk[beside], np.round(np.clip(out[beside], -8, 10) * 1000).astype(walk.dtype))
+    walk[beside] = np.where(edge > carr[beside] - 500, carr[beside], edge)    # none narrower than half a metre
+    for nm, m in maps.items():
+        np.save(OUT / f"{nm}.tmp.npy", m)
+        os.replace(OUT / f"{nm}.tmp.npy", OUT / f"{nm}.npy")
+    return n
+
+
 def main() -> None:
     der = RAW_CACHE_DIR / "scene_05m_derived"
     gh, gw = np.load(der / "dem.npy", mmap_mode="r").shape
@@ -141,6 +180,8 @@ def main() -> None:
     low = (np.load(RAW_CACHE_DIR / "scene_05m" / "chm.npy", mmap_mode="r")[:gh, :gw] < 1.3).astype(np.float32)
     share = cv2.GaussianBlur(low, (0, 0), 2.4)
     spring, summer = (cv2.GaussianBlur(v * low, (0, 0), 2.4) / np.maximum(share, 0.05) for v in greenness(gh, gw))
+    every = (road | yard | park | draw(single, {"Brücke, Passerelle", "Treppe"})).astype(np.uint8)
+    print(f"[survey] {trim_streets(every)} ends of streets trimmed", flush=True)
     disc = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
     half = np.minimum(yard[::2, ::2], yard[1::2, 1::2])
     seen = ((spring > 0.12) & (summer > 0.12) & (share > 0.3)).astype(np.uint8) & cv2.morphologyEx(half, cv2.MORPH_OPEN, disc(9))
@@ -172,7 +213,7 @@ def main() -> None:
     walk = draw(cover, {"Trottoir", "Verkehrsinsel befestigt"})
     beyond = [np.load(OUT / f"{nm}.npy", mmap_mode="r") > 0 for nm in ("street_walk", "path_sdf")]
     deck = draw(single, {"Brücke, Passerelle"})                       # what is surveyed there lies on the bridge, not below
-    spare = (road & (yard == 0) & (park == 0) & (deck == 0) & beyond[0] & beyond[1]).astype(np.uint8)
+    spare = (road & (yard == 0) & (park == 0) & (deck == 0) & beyond[0] & (beyond[1] | (walk > 0))).astype(np.uint8)
     spare = cv2.morphologyEx(spare, cv2.MORPH_OPEN, disc(8))
     lab, k = ndimage.label(spare)
     size = np.bincount(lab.ravel(), minlength=k + 1)
@@ -187,6 +228,9 @@ def main() -> None:
     size = np.bincount(lab.ravel(), minlength=k + 1)
     size[0] = 10**9
     yard |= (size[lab] < 6 * FINE * FINE).astype(np.uint8)
+    solid = (solid | yard).astype(np.uint8)                          # and gaps narrower than half a metre
+    yard |= cv2.morphologyEx(solid, cv2.MORPH_CLOSE, disc(3)) & (1 - solid)
+    yard |= (near(yard, 1.0) & (beyond[0] == 0)).astype(np.uint8)    # no grass between a yard and the street before it
     yard |= (near(yard, 1.6) & (road > 0) & (park == 0)).astype(np.uint8)
     park |= (near(park, 1.0) & (road > 0) & (yard == 0)).astype(np.uint8)
     np.save(OUT / "yard_sdf.npy", signed(yard, 1.4).astype(np.float16))

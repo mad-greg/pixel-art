@@ -218,12 +218,13 @@ def street_rgb(carr, walk, dist, lat, s, hw, sw, kind, marks, xw, yd, e, n, out)
 
 
 @njit(cache=True, parallel=True)
-def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sdf, rail_seg, rl, plat, lake, block, paved,
+def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sdf, rail_seg, rl, plat, lake, block, paved, square,
                   rgb, zoff, cls, snow):
     """Overlay streets, railways and paths on painted ground (flat point arrays).
 
     cls: 0 untouched, 1 carriageway, 2 kerb, 3 sidewalk, 4 path, 5 railway, 6 darkened verge
-    Where the ground beside is `paved` as well, one surface runs into the other without a rim.
+    Where the ground beside is `paved` as well, one surface runs into the other without a rim. On a `square` of asphalt
+    (1) a street without markings or pavement does not show; on asphalt, slabs and pavements (2) paths do not show.
     """
     inv = 1.0 / FIELD_RES
     m = len(e)
@@ -251,8 +252,9 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
                     carr = min(carr, -0.2) if carr < 0.0 and sw <= 0.45 else carr
                 q = street_rgb(carr, walk, d, lat, _mix(st[j, 2], st[j + 1, 2], t), hw, sw, st[j, 5], st[j, 6],
                                _mix(st[j, 7], st[j + 1, 7], t), _mix(st[j, 8], st[j + 1, 8], t), e[i], n[i], out)
-                if q > 0:
+                if q > 0 and not (square[i] & 1 and sw <= 0.45 and st[j, 6] <= 0.5 and out[1] < 150.0):
                     rgb[i, 0] = out[0]; rgb[i, 1] = out[1]; rgb[i, 2] = out[2]
+                if q > 0:
                     cls[i] = q
                     if q == 1:
                         snow[i] = 64 + road_snow(lat, hw, st[j, 5], e[i], n[i])
@@ -291,6 +293,8 @@ def paint_streets(e, n, carr_g, walk_g, seg, st, path_sdf, path_seg, pt, rail_sd
         k = path_seg[r, c]
         if k >= 0 and not block[i]:
             sd = 0.001 * _bil(path_sdf, fr, fc)
+            if sd < 0.0 and square[i] & 2:
+                continue
             if sd < 0.0:
                 j = int(k)
                 kind = pt[j, 5]
@@ -580,7 +584,7 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, WALL
                         k = -16.0 if (jx % 1.0) < 0.07 or ((z - lake_z) / 0.34 % 1.0) < 0.14 else 0.0
                         cr, cg, cb = 150.0 + t + k, 146.0 + t + k, 136.0 + t + k
                     sf = 6; m = 6; o = 0
-                elif CLS[i, x] == 2 or CLS[i, x] == 3:
+                elif CLS[i, x] == 2 or (CLS[i, x] == 3 and CLS[p, x] != 3):
                     if z1 - z0 < 0.4:
                         cr, cg, cb = 150.0, 148.0, 141.0
                         sf = 6
@@ -611,10 +615,11 @@ def resolve(hit, frac, Z, RGB, MAT, OBJ, SURF, CLS, NX, NY, NZ, LAKE, PLAT, WALL
                     if top > 0.0:
                         cr, cg, cb = 188.0, 182.0, 168.0
                     sf = 6; m = 6; o = 0
-                elif slope > 1.25:
-                    cr *= 0.90; cg *= 0.90; cb *= 0.90
-                if wall or CLS[i, x] in (2, 3) or PLAT[i, x] == 1:
+                if wall or CLS[i, x] == 2 or (CLS[i, x] == 3 and CLS[p, x] != 3) or PLAT[i, x] == 1:
                     nx, ny, nz = vx, vy, 0.12
+            if sf == 1 or sf == 3 or sf == 4:                        # steep banks a little darker, without following the cells
+                k = 1.0 - 0.10 * _sstep(0.9, 1.6, rise / ((b - a) * dd))
+                cr *= k; cg *= k; cb *= k
             zbuf[r, x] = dep
             rgb[r, x, 0] = cr; rgb[r, x, 1] = cg; rgb[r, x, 2] = cb
             mat[r, x] = m; obj[r, x] = o; surf[r, x] = sf
@@ -691,7 +696,7 @@ def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active,
         zoff = np.zeros(len(e), np.float32)
         snow = np.zeros(len(e), np.uint8)
         paint_streets(e, n, sd.carr, sd.walk, sd.seg, sd.st, sd.path_sdf, sd.path_seg, sd.pt, sd.rail_sdf, sd.rail_seg, sd.rl,
-                      g["plat"], g["lake"], g["block"], (g["surf"] == 5) | (g["surf"] == 6), g["rgb"], zoff, cls, snow)
+                      g["plat"], g["lake"], g["block"], (g["surf"] == 5) | (g["surf"] == 6), g["asphalt"], g["rgb"], zoff, cls, snow)
         fade = g["fade"]                                             # neighbouring villages step back a little
         g["rgb"][fade] = 0.80 * g["rgb"][fade] + 0.20 * g["rgb"][fade].mean(axis=1, keepdims=True)
         road = (cls >= 1) & (cls <= 5)
