@@ -722,7 +722,7 @@ def render_ground(scene, camera, shift_x, shift_y, W, H, r0, r1, c0, c1, active,
         mat[road] = 6; mat[cls == 5] = 14
         Z[a:b][ok] = z; RGB[a:b][ok] = g["rgb"]; MAT[a:b][ok] = mat; SURF[a:b][ok] = surf; CLS[a:b][ok] = cls
         OBJ[a:b][ok] = np.where(road, 0, g["obj"]); LAKE[a:b][ok] = g["lake"]
-        WALL[a:b][ok] = np.where(road | g["lake"], 0.0, g["wall"])
+        WALL[a:b][ok] = np.where(road | g["lake"] | (surf == 10) | (surf == 11), 0.0, g["wall"])      # sports fields reach across
         PLAT[a:b][ok] = (g["plat"] <= 0.0) & (~g["lake"])
         nx, ny, nz = g["n"]
         NX[a:b][ok] = nx; NY[a:b][ok] = ny; NZ[a:b][ok] = nz
