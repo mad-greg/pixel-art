@@ -235,7 +235,8 @@ export class LivingEngine {
 
   draw(ctx, cam, worldW, worldH, tSec, mode, fixedAnimTime = null, clockSnapshot = undefined, weatherSnapshot = undefined) {
     const t0 = nowMs();
-    newPicture(fixedAnimTime === null ? 5 : Infinity);                 // a still picture shows everything at once
+    // milliseconds for new shapes: a still picture shows everything at once, a moving view keeps its pace
+    newPicture(fixedAnimTime !== null ? Infinity : (cam && cam.moving ? 2 : 5));
     updateContextFrame(this._ctx, {
       cam,
       worldW,

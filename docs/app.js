@@ -6,6 +6,7 @@ import { evalBellState } from './js/sim/schedule.js?v=20.0';
 import { createKilchbergLivingRuntime } from './js/living/index.js?v=20.0';
 import { createWeatherService } from './js/living/weather.js?v=20.0';
 import { createSurroundingsRenderer } from './js/render/surroundings.js?v=20.0';
+import { createGround } from './js/render/ground.js?v=20.0';
 import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=20.0';
 import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=20.0';
 import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=20.0';
@@ -663,6 +664,52 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     }
   }
 
+  // --- the kept ground (render/ground.js): backdrop, overview, tiles and towns in one canvas ---------------------------
+  let groundView = null;           // the tile view of the frame being drawn
+  let groundOv = null;             // the overview the kept ground was painted from, and how many there were before
+  let groundOvNo = 0;
+  let lastDrawnScale = 0;
+  let lastZoom = { grown: 0, ms: -1e9 };
+  let wholePixels = false;         // this frame moves by whole pixels, everything on the ground with it
+
+  /** Paints the part of the overview inside `rect`; it fills (x, y, w, h). */
+  function paintOverview(g, mode, img, x, y, w, h, rect) {
+    const src = w <= 3700 ? getOverviewMip(mode, img) : img;
+    const srcW = src.naturalWidth || src.width || 1;
+    const srcH = src.naturalHeight || src.height || 1;
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = w < srcW * 0.72 ? 'high' : 'medium';
+    const x0 = Math.max(rect.x0, x);
+    const y0 = Math.max(rect.y0, y);
+    const x1 = Math.min(rect.x1, x + w);
+    const y1 = Math.min(rect.y1, y + h);
+    if (x1 <= x0 || y1 <= y0 || w <= 0 || h <= 0) return;
+    g.drawImage(src, ((x0 - x) / w) * srcW, ((y0 - y) / h) * srcH, ((x1 - x0) / w) * srcW, ((y1 - y0) / h) * srcH, x0, y0, x1 - x0, y1 - y0);
+  }
+
+  const ground = createGround({
+    paint(g, scale, ox, oy, rect) {
+      const v = { ...groundView, scale, lodScale: groundView.scale };
+      const under = tileMgr.underPart(v, currentMode, ox, oy, rect);
+      if (under > 0) {
+        g.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
+        g.fillRect(rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0);
+      }
+      if (under > 1 && v.overview) {
+        // some pixels more than the part, so that its rim is not blended differently
+        const wide = { x0: rect.x0 - 16, y0: rect.y0 - 16, x1: rect.x1 + 16, y1: rect.y1 + 16 };
+        paintOverview(g, currentMode, v.overview, ox, oy, v.worldW * v.scale, v.worldH * v.scale, wide);
+      }
+      tileMgr.paintPart(g, v, currentMode, ox, oy, rect);
+      surroundingsRenderer.paintPart(g, v.scale, ox, oy, rect);
+    },
+    changed(scale, ox, oy, rect, fresh) {
+      const v = { ...groundView, scale, lodScale: groundView.scale };
+      return tileMgr.changedParts(v, currentMode, ox, oy, rect, fresh)
+        .concat(surroundingsRenderer.changedParts(scale, ox, oy, rect, fresh));
+    },
+  });
+
   function draw(nowMs = performance.now(), simTimeSec = null, frameClockSnap = null, frameWeatherSnap = null) {
     const drawT0 = performance.now();
     needsDraw = false;
@@ -752,47 +799,49 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
       && overviewImages[activeTimelapseTwilight.secondaryMode]
     );
 
+    if (overviewFade && (overviewFade.mode !== currentMode || nowMs - overviewFade.startMs >= 420)) overviewFade = null;
+    // The ground comes from one kept canvas. Frozen pictures are always painted afresh.
+    const keepGround = fixedAnimTime === null && !overviewFade && !isTwilightBlend && !timelapseCtrl.isRunning();
+    if (scale !== lastDrawnScale) {
+      const grown = lastDrawnScale > 0 ? scale / lastDrawnScale : 0;
+      lastZoom = { grown, ms: grown > 0.8 && grown < 1.25 ? nowMs : -1e9 };      // a jump is no zoom
+      lastDrawnScale = scale;
+    }
+    const zooming = nowMs - lastZoom.ms < 110;                        // fingers pause between two moves: still the same zoom
+    wholePixels = keepGround && !zooming && !followTarget;            // following something slow by whole pixels would make it tremble
+    if (ov !== groundOv) {
+      groundOv = ov;
+      groundOvNo++;
+    }
+
     // Skip the backdrop and the overview when opaque tiles cover the whole view
-    const vpCovered = !isTwilightBlend && tileMgr.isViewportCovered(tileView, currentMode);
+    const vpCovered = keepGround || (!isTwilightBlend && tileMgr.isViewportCovered(tileView, currentMode));
 
     if (!vpCovered) {
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // 1. Overview underneath, so that nothing is ever blank
-      if (ov) {
+      // 1. Overview underneath, so that nothing is ever blank; frozen pictures always have it
+      if (ov && (fixedAnimTime !== null || overviewFade || isTwilightBlend || !tileMgr.isWorldCovered(tileView, currentMode))) {
         ctx.imageSmoothingEnabled = true;
-        const paintOverview = (img) => {
-          const src = destW <= 3700 ? getOverviewMip(currentMode, img) : img;
-          const srcW = src.naturalWidth || src.width || 1;
-          const srcH = src.naturalHeight || src.height || 1;
-          ctx.imageSmoothingQuality = destW < srcW * 0.72 ? 'high' : 'medium';
-          const dx0 = Math.max(0, destX);
-          const dy0 = Math.max(0, destY);
-          const dx1 = Math.min(canvas.width, destX + destW);
-          const dy1 = Math.min(canvas.height, destY + destH);
-          if (dx1 <= dx0 || dy1 <= dy0 || destW <= 0 || destH <= 0) return;
-          ctx.drawImage(src, ((dx0 - destX) / destW) * srcW, ((dy0 - destY) / destH) * srcH,
-            ((dx1 - dx0) / destW) * srcW, ((dy1 - dy0) / destH) * srcH, dx0, dy0, dx1 - dx0, dy1 - dy0);
-        };
+        const all = { x0: 0, y0: 0, x1: canvas.width, y1: canvas.height };
         const fade = overviewFade && overviewFade.mode === currentMode ? Math.min(1, (nowMs - overviewFade.startMs) / 420) : 1;
         if (fade < 1) {
           const { prev } = overviewFade;
           ctx.drawImage(prev, destX, destY, destW, destH);
           ctx.globalAlpha = fade;
-          paintOverview(ov);
+          paintOverview(ctx, currentMode, ov, destX, destY, destW, destH, all);
           ctx.globalAlpha = 1;
           seasonFading = true;
         } else {
-          overviewFade = null;
-          paintOverview(ov);
+          paintOverview(ctx, currentMode, ov, destX, destY, destW, destH, all);
         }
       }
     }
 
     // 2. Tiles
     const segT0 = performance.now();
-    const tileRes = tileMgr.drawTiles(ctx, tileView, { mode: currentMode });
+    const tileRes = tileMgr.drawTiles(ctx, tileView, { mode: currentMode, planOnly: keepGround });
 
     // 2t. Continuous dual-mode twilight crossfade pass during directed 24h timelapse
     if (isTwilightBlend) {
@@ -874,6 +923,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     }
     surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, look, {
       syncBuild: fixedAnimTime !== null,
+      planOnly: keepGround,
       deferBuild: fixedAnimTime === null && (moving || smoothSettleAlpha > 0.01 || timelapseCtrl.isRunning()),
     });
     if (isTwilightBlend && surroundingsBuiltModes.has(activeTimelapseTwilight.secondaryMode)) {
@@ -884,6 +934,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
         deferBuild: true,
       });
       ctx.globalAlpha = prevAlpha;
+    }
+    if (keepGround) {
+      groundView = zooming ? { ...tileView, atOnce: true } : tileView;
+      const cam = getCamState();
+      const what = `${currentMode}|${look.id}|${groundOvNo}|${width}|${height}|${tileMgr.levelAt(tileView, currentMode, scale)}|${surroundingsRenderer.getShown()}`;
+      if (zooming) ground.zoom(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what, lastZoom.grown);
+      else ground.show(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what);
+      surroundingsRenderer.paintNames(ctx, cam, canvas.width, canvas.height);
     }
     const pendingSurroundings = fixedAnimTime === null && surroundingsRenderer.getPendingCollarChunks() > 0;
 
@@ -936,7 +994,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
     renderStamps.push(nowStamp);
     while (renderStamps.length && nowStamp - renderStamps[0] > 1000) renderStamps.shift();
 
-    return tileRes.crossfading || modeFading || pendingSurroundings || smoothSettleAlpha > 0.01 || seasonFading;
+    return tileRes.crossfading || modeFading || pendingSurroundings || smoothSettleAlpha > 0.01 || seasonFading
+      || (zooming && keepGround);                                     // the picture at exactly this scale is still to come
   }
 
   // Gold diamond reticle on inspected building, or teal tracking reticle on inspected moving entity.
@@ -2502,8 +2561,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
   function getCamState() {
     return {
       scale: camState.scale,
-      offsetX: camState.offsetX,
-      offsetY: camState.offsetY,
+      offsetX: wholePixels ? Math.round(camState.offsetX) : camState.offsetX,
+      offsetY: wholePixels ? Math.round(camState.offsetY) : camState.offsetY,
       width: canvas.width,
       height: canvas.height,
       dpr,
@@ -3523,6 +3582,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.0';
           composer: seasonComposer.getStats(),
         },
         surroundings: surroundingsRenderer.getDebugState(),
+        ground: ground.getStats(),
         timelapse: {
           ...timelapseCtrl.getState(),
           start(opts) {

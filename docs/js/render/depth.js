@@ -399,20 +399,6 @@ export function createDepthManager() {
     const sCanvas = slot.canvas;
     const sCtx = slot.ctx;
 
-    sCtx.clearRect(0, 0, sw, sh);
-    sCtx.save();
-    if (scratchScale < 1.0) sCtx.scale(scratchScale, scratchScale);
-    sCtx.translate(-cx0, -cy0);
-    drawFn(sCtx);
-    sCtx.restore();
-
-    const imgData = sCtx.getImageData(0, 0, sw, sh);
-    const d = imgData.data;
-    const u32 = new Uint32Array(d.buffer, d.byteOffset, sw * sh);
-    const invScratch = 1 / scratchScale;
-    let anyVisible = false;
-    let anyMasked = false;
-
     // Which cells of the depth picture stand in front, then a smooth outline between their middles.
     const gx0 = Math.floor((cx0 - offsetX) * invWorldScaleX - 0.5);
     const gy0 = Math.floor((cy0 - offsetY) * invWorldScaleY - 0.5);
@@ -421,6 +407,7 @@ export function createDepthManager() {
     if (!hiddenCells || hiddenCells.length < gw * gh) hiddenCells = new Uint8Array(Math.max(4096, gw * gh * 2));
     const hidden = hiddenCells;
     const cellH = worldH / depthH;
+    let hx0 = gw; let hx1 = -1; let hy0 = gh; let hy1 = -1;              // the cells that hide something
     for (let j = 0; j < gh; j++) {
       const dy = gy0 + j;
       const rowD16 = evalRowD16(((dy + 0.5) * cellH - wy) * wScaleInv);
@@ -428,21 +415,55 @@ export function createDepthManager() {
       for (let i = 0; i < gw; i++) {
         const dx = gx0 + i;
         const inside = dy >= 0 && dy < depthH && dx >= 0 && dx < depthW;
-        hidden[j * gw + i] = inside && occMask[rowOff + dx] && rowD16 > depthU16[rowOff + dx] ? 1 : 0;
+        const hides = inside && occMask[rowOff + dx] && rowD16 > depthU16[rowOff + dx];
+        hidden[j * gw + i] = hides ? 1 : 0;
+        if (hides) {
+          if (i < hx0) hx0 = i;
+          if (i > hx1) hx1 = i;
+          if (j < hy0) hy0 = j;
+          if (j > hy1) hy1 = j;
+        }
       }
     }
+    const invScratch = 1 / scratchScale;
     const stepX = invScratch * invWorldScaleX;
     const stepY = invScratch * invWorldScaleY;
     const sharp = Math.max(1, 0.9 / stepX);
     const firstX = (cx0 + 0.5 * invScratch - offsetX) * invWorldScaleX - 0.5 - gx0;
     const firstY = (cy0 + 0.5 * invScratch - offsetY) * invWorldScaleY - 0.5 - gy0;
-    for (let ly = 0; ly < sh; ly++) {
+
+    // Only this part of the box can be touched: a hidden cell reaches as far as the middles of its neighbours.
+    const px0 = hx1 < 0 || hx0 <= 1 ? 0 : Math.min(sw, Math.max(0, Math.floor((hx0 - 1 - firstX) / stepX) - 1));
+    const px1 = hx1 >= gw - 3 ? sw : Math.min(sw, Math.max(0, Math.ceil((hx1 + 1 - firstX) / stepX) + 2));
+    const py0 = hy1 < 0 || hy0 <= 1 ? 0 : Math.min(sh, Math.max(0, Math.floor((hy0 - 1 - firstY) / stepY) - 1));
+    const py1 = hy1 >= gh - 3 ? sh : Math.min(sh, Math.max(0, Math.ceil((hy1 + 1 - firstY) / stepY) + 2));
+    const pw = px1 - px0;
+    const ph = py1 - py0;
+    if (hx1 < 0 || pw <= 0 || ph <= 0) {
+      drawFn(ctx);                                                      // the coarse check above was too careful
+      return;
+    }
+
+    sCtx.clearRect(0, 0, sw, sh);
+    sCtx.save();
+    if (scratchScale < 1.0) sCtx.scale(scratchScale, scratchScale);
+    sCtx.translate(-cx0, -cy0);
+    drawFn(sCtx);
+    sCtx.restore();
+
+    const imgData = sCtx.getImageData(px0, py0, pw, ph);
+    const d = imgData.data;
+    const u32 = new Uint32Array(d.buffer, d.byteOffset, pw * ph);
+    let anyVisible = pw < sw || ph < sh;
+    let anyMasked = false;
+
+    for (let ly = py0; ly < py1; ly++) {
       const fy = Math.max(0, firstY + ly * stepY);
       const j = Math.min(gh - 2, Math.floor(fy));
       const ty = Math.min(1, fy - j);
       const upper = j * gw;
-      const pixRow = ly * sw;
-      for (let lx = 0; lx < sw; lx++) {
+      const pixRow = (ly - py0) * pw - px0;
+      for (let lx = px0; lx < px1; lx++) {
         const pixIdx = pixRow + lx;
         if (u32[pixIdx] === 0) continue;
         const p = (pixIdx << 2) + 3;
@@ -466,7 +487,7 @@ export function createDepthManager() {
     }
     if (anyVisible) {
       if (anyMasked) {
-        sCtx.putImageData(imgData, 0, 0, 0, 0, sw, sh);
+        sCtx.putImageData(imgData, px0, py0);
       }
       if (scratchScale < 1.0) {
         ctx.save();

@@ -48,12 +48,10 @@ export function metersToUv(xM, yM, out = null) {
   return { u, v };
 }
 
-// Integer cell key hashing: safe exact integer for cell coords in [-32768, 32767]
-const KEY_BIAS = 32768;
-const KEY_STRIDE = 65536;
-
+// Cell keys stay below 2^28, so that engines keep them as plain small integers. Cells more than 16384 apart share a key;
+// that only offers more candidates, the distance decides.
 function cellKey(cx, cy) {
-  return (cx + KEY_BIAS) * KEY_STRIDE + (cy + KEY_BIAS);
+  return (((cx + 8192) & 16383) << 14) | ((cy + 8192) & 16383);
 }
 
 /**

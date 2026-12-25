@@ -225,67 +225,98 @@ function safeSetPan(panner, value, time, tc) {
 }
 
 /**
- * Build seamlessly loopable deterministic pink & brown noise buffers.
+ * Seamlessly loopable pink and brown noise, always the same samples. A generator, so that the work can be spread over
+ * idle moments: it pauses every few thousand samples and finally returns { pink, brown }.
  */
+function* noiseSteps(length) {
+  const CHUNK = 4096;
+  const pink = new Float32Array(length);
+  const brown = new Float32Array(length);
+  const finish = (data, maxAbs) => {
+    const scale = 0.85 / maxAbs;
+    for (let i = 0; i < length; i++) data[i] *= scale;
+    const fade = Math.min(384, Math.floor(length / 12));
+    for (let i = 0; i < fade; i++) {
+      const w = i / fade;
+      const tail = length - fade + i;
+      data[tail] = data[tail] * (1 - w) + data[i] * w;
+    }
+  };
+
+  const rngPink = createMulberry32(0x4B494C43);
+  let b0 = 0; let b1 = 0; let b2 = 0; let b3 = 0; let b4 = 0; let b5 = 0; let b6 = 0;
+  let maxAbs = 0.001;
+  for (let i = 0; i < length; i++) {
+    if (i % CHUNK === CHUNK - 1) yield;
+    const white = rngPink() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    const sample = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+    b6 = white * 0.115926;
+    pink[i] = sample;
+    const a = Math.abs(sample);
+    if (a > maxAbs) maxAbs = a;
+  }
+  finish(pink, maxAbs);
+  yield;
+
+  const rngBrown = createMulberry32(0x5A555249);
+  let lastOut = 0;
+  maxAbs = 0.001;
+  for (let i = 0; i < length; i++) {
+    if (i % CHUNK === CHUNK - 1) yield;
+    const white = rngBrown() * 2 - 1;
+    lastOut = (lastOut + 0.02 * white) / 1.02;
+    brown[i] = lastOut;
+    const a = Math.abs(lastOut);
+    if (a > maxAbs) maxAbs = a;
+  }
+  finish(brown, maxAbs);
+  return { pink, brown };
+}
+
+const NOISE_LENGTH = 132300;       // three seconds at 44.1 kHz, also used at higher rates
+let noise = null;                  // { length, steps, done }
+
+function noiseOf(length) {
+  if (!noise || noise.length !== length) noise = { length, steps: noiseSteps(length), done: null };
+  return noise;
+}
+
+/** Works out the noise while the page is idle, so that the first touch, which starts the sound, need not wait for it. */
+function prepareNoise() {
+  if (typeof requestIdleCallback !== 'function') return;
+  const n = noiseOf(NOISE_LENGTH);
+  const go = (deadline) => {
+    while (!n.done && deadline.timeRemaining() > 2) {
+      const r = n.steps.next();
+      if (r.done) n.done = r.value;
+    }
+    if (!n.done) requestIdleCallback(go);
+  };
+  requestIdleCallback(go);
+}
+
 function createDeterministicNoiseBuffers(ctx) {
   if (!ctx || typeof ctx.createBuffer !== 'function') return null;
   const sampleRate = Number.isFinite(ctx.sampleRate) && ctx.sampleRate > 0 ? ctx.sampleRate : 44100;
-  const length = Math.max(4096, Math.min(sampleRate * 3, 132300));
-  const fadeSamples = Math.min(384, Math.floor(length / 12));
-
-  const pinkBuf = ctx.createBuffer(1, length, sampleRate);
-  const brownBuf = ctx.createBuffer(1, length, sampleRate);
-  const pinkData = pinkBuf.getChannelData ? pinkBuf.getChannelData(0) : null;
-  const brownData = brownBuf.getChannelData ? brownBuf.getChannelData(0) : null;
-
-  if (pinkData) {
-    const rngPink = createMulberry32(0x4B494C43);
-    let b0 = 0; let b1 = 0; let b2 = 0; let b3 = 0; let b4 = 0; let b5 = 0; let b6 = 0;
-    let maxAbs = 0.001;
-    for (let i = 0; i < length; i++) {
-      const white = rngPink() * 2 - 1;
-      b0 = 0.99886 * b0 + white * 0.0555179;
-      b1 = 0.99332 * b1 + white * 0.0750759;
-      b2 = 0.96900 * b2 + white * 0.1538520;
-      b3 = 0.86650 * b3 + white * 0.3104856;
-      b4 = 0.55000 * b4 + white * 0.5329522;
-      b5 = -0.7616 * b5 - white * 0.0168980;
-      const sample = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
-      b6 = white * 0.115926;
-      pinkData[i] = sample;
-      const a = Math.abs(sample);
-      if (a > maxAbs) maxAbs = a;
-    }
-    const scale = 0.85 / maxAbs;
-    for (let i = 0; i < length; i++) pinkData[i] *= scale;
-    for (let i = 0; i < fadeSamples; i++) {
-      const w = i / fadeSamples;
-      const tailIdx = length - fadeSamples + i;
-      pinkData[tailIdx] = pinkData[tailIdx] * (1 - w) + pinkData[i] * w;
-    }
+  const n = noiseOf(Math.max(4096, Math.min(sampleRate * 3, NOISE_LENGTH)));
+  while (!n.done) {
+    const r = n.steps.next();
+    if (r.done) n.done = r.value;
   }
-
-  if (brownData) {
-    const rngBrown = createMulberry32(0x5A555249);
-    let lastOut = 0;
-    let maxAbs = 0.001;
-    for (let i = 0; i < length; i++) {
-      const white = rngBrown() * 2 - 1;
-      lastOut = (lastOut + 0.02 * white) / 1.02;
-      brownData[i] = lastOut;
-      const a = Math.abs(lastOut);
-      if (a > maxAbs) maxAbs = a;
-    }
-    const scale = 0.85 / maxAbs;
-    for (let i = 0; i < length; i++) brownData[i] *= scale;
-    for (let i = 0; i < fadeSamples; i++) {
-      const w = i / fadeSamples;
-      const tailIdx = length - fadeSamples + i;
-      brownData[tailIdx] = brownData[tailIdx] * (1 - w) + brownData[i] * w;
-    }
-  }
-
-  return { pinkBuf, brownBuf };
+  const buffer = (data) => {
+    const buf = ctx.createBuffer(1, n.length, sampleRate);
+    if (buf.getChannelData) buf.getChannelData(0).set(data);
+    return buf;
+  };
+  const made = { pinkBuf: buffer(n.done.pink), brownBuf: buffer(n.done.brown) };
+  noise = null;                    // the buffers hold their own copy
+  return made;
 }
 
 /**
@@ -417,6 +448,7 @@ export function createAudioEngine(options = {}) {
   } = options;
 
   let soundEnabled = (options.defaultEnabled !== undefined) ? Boolean(options.defaultEnabled) : Boolean(defaultEnabled);
+  if (soundEnabled) prepareNoise();
   let autoplayPending = false;
   let autoplayAttempted = false;
   let gestureListenersAttached = false;
@@ -558,7 +590,7 @@ export function createAudioEngine(options = {}) {
     gestureListenersAttached = false;
     const target = getWindowRef() || getDocumentRef();
     if (!target || typeof target.removeEventListener !== 'function') return;
-    target.removeEventListener('pointerdown', onFirstUserGesture, true);
+    target.removeEventListener('pointerup', onFirstUserGesture, false);
     target.removeEventListener('keydown', onFirstUserGesture, true);
     target.removeEventListener('wheel', onFirstUserGesture, true);
   }
@@ -569,12 +601,16 @@ export function createAudioEngine(options = {}) {
     if (!target || typeof target.addEventListener !== 'function') return;
     gestureListenersAttached = true;
     const opts = { capture: true, passive: true };
-    target.addEventListener('pointerdown', onFirstUserGesture, opts);
+    // Opening the sound device takes a moment: not while a drag begins, and only after the release has set the view gliding.
+    target.addEventListener('pointerup', onFirstUserGesture, { capture: false, passive: true });
     target.addEventListener('keydown', onFirstUserGesture, opts);
     target.addEventListener('wheel', onFirstUserGesture, opts);
   }
 
   function onFirstUserGesture(ev) {
+    // turning the wheel alone does not permit sound yet; the next click, touch or key does
+    const activation = typeof navigator !== 'undefined' && navigator ? navigator.userActivation : null;
+    if (ev && ev.type === 'wheel' && activation && !activation.hasBeenActive) return;
     detachGestureListeners();
     if (!soundEnabled) {
       autoplayPending = false;
@@ -582,7 +618,7 @@ export function createAudioEngine(options = {}) {
     }
     try {
       const isToggleActivation = ev && (
-        ev.type === 'pointerdown'
+        ev.type === 'pointerup'
         || (ev.type === 'keydown' && (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar'))
       );
       if (isToggleActivation && ev.target) {
@@ -1815,7 +1851,7 @@ export function createAudioEngine(options = {}) {
 
   function update(force = false) {
     const tNowMs = nowMs();
-    if (!force && tNowMs - lastAudioUpdateMs < 60) return;
+    if (!force && tNowMs - lastAudioUpdateMs < 100) return;            // levels glide over about 0.2 s anyway
     lastAudioUpdateMs = tNowMs;
 
     const animData = typeof getAnimData === 'function' ? getAnimData() : null;

@@ -840,10 +840,12 @@ export function createTrafficSim(animData) {
   const externalCrosswalkMap = new Map();
   let externalPedStats = null;
   let externalPedestrians = null; // Array<{ id, u, v, state, onElevatedDeck }>
+  const pedEntries = [];
   let externalVehicles = []; // Array<{ id, kind, roadId, xM, yM, txM, tyM, v, lengthM }>
 
   // Cached telemetry updated after every step / query
   let overtakesCompleted = 0;
+  let statsDueAt = null;           // the moment the statistics have not been counted for yet
   let stats = {
     vehicles: 0,
     brakingCount: 0,
@@ -985,8 +987,12 @@ export function createTrafficSim(animData) {
           ) {
             continue;
           }
-          const pm = uvToMeters(p.u, p.v);
-          spatialGrid.insert(p.id, pm.xM, pm.yM, 0.65, 'ped', { id: p.id, xM: pm.xM, yM: pm.yM, state: p.state });
+          // the same list goes into several grids per frame: one entry per person, brought up to date
+          const e = pedEntries[i] || (pedEntries[i] = { id: null, xM: 0, yM: 0, state: '' });
+          uvToMeters(p.u, p.v, e);
+          e.id = p.id;
+          e.state = p.state;
+          spatialGrid.insert(p.id, e.xM, e.yM, 0.65, 'ped', e);
         }
       } else if (!useExternalCrosswalks) {
         for (let i = 0; i < crosswalkDefs.length; i++) {
@@ -1724,7 +1730,7 @@ export function createTrafficSim(animData) {
     // Resolve any initial cross-corridor spawn overlaps across shared physical roads
     resolve2DOverlapsPostStep();
     initialized = true;
-    recomputeStats(tStart);
+    refreshPositions(tStart);
   }
 
   function updateCrosswalkOccupancy(tNow) {
@@ -2707,18 +2713,8 @@ export function createTrafficSim(animData) {
     }
   }
 
-  function recomputeStats(tNow) {
-    let totalVehicles = 0;
-    let brakingCount = 0;
-    let yieldingCount = 0;
-    let busCount = 0;
-    let clippingCount = 0;
-    let overlapCount = 0;
-    let pedVehicleOverlapCount = 0;
-    let cyclistVehicleOverlapCount = 0;
-    let minBusGapM = 999;
-
-    // Refresh 2D meter coordinates for true 2D overlap telemetry
+  /** Brings positions and the neighbour grid up to date; the statistics are only counted when somebody asks. */
+  function refreshPositions(tNow) {
     for (let li = 0; li < lanes.length; li++) {
       const lane = lanes[li];
       for (let i = 0; i < lane.vehicles.length; i++) {
@@ -2734,7 +2730,21 @@ export function createTrafficSim(animData) {
       if (lane) updateCyclistMeters(cyc, lane.rd);
     }
     rebuildSpatialGrid(true);
+    statsDueAt = tNow;
+  }
 
+  function countStats(tNow) {
+    let totalVehicles = 0;
+    let brakingCount = 0;
+    let yieldingCount = 0;
+    let busCount = 0;
+    let clippingCount = 0;
+    let overlapCount = 0;
+    let pedVehicleOverlapCount = 0;
+    let cyclistVehicleOverlapCount = 0;
+    let minBusGapM = 999;
+
+    rebuildSpatialGrid(true);
     const countedPairs = new Set();
 
     for (const lane of lanes) {
@@ -4053,7 +4063,7 @@ export function createTrafficSim(animData) {
     citizenBikes = nextBikes;
     if (clockSnap) lastClockSnap = clockSnap;
     if (initialized) {
-      recomputeStats(lastTargetT);
+      refreshPositions(lastTargetT);
     }
     return { cars: citizenCars.length, bikes: citizenBikes.length };
   }
@@ -4693,11 +4703,16 @@ export function createTrafficSim(animData) {
     }
     lastTargetT = safeT;
     updateTransitTelemetry(hasClock ? clockSnap : null, safeT, normMode);
-    recomputeStats(safeT);
+    refreshPositions(safeT);
     return getTransitSnapshot();
   }
 
   function getStats() {
+    if (statsDueAt !== null) {
+      const at = statsDueAt;
+      statsDueAt = null;
+      countStats(at);
+    }
     return { ...stats };
   }
 
@@ -4761,7 +4776,7 @@ export function createTrafficSim(animData) {
     postalSpecs = Array.isArray(specs) && specs.length > 0 ? specs.slice() : null;
     if (initialized && lastClockSnap) {
       updatePostalVehicles(lastClockSnap);
-      recomputeStats(lastTargetT);
+      refreshPositions(lastTargetT);
     }
   }
 
@@ -4867,7 +4882,11 @@ export function createTrafficSim(animData) {
       vehiclePositions: getActiveVehiclePositions(),
       wind: getWindVector(tNow),
       bell: evalBellState(tNow, currentMode),
-      stats: getStats(),
+      get stats() {                // counted at the first look, then kept
+        const value = getStats();
+        Object.defineProperty(this, 'stats', { value, enumerable: true, configurable: true, writable: true });
+        return value;
+      },
     };
   }
 
@@ -5447,7 +5466,7 @@ export function createTrafficSim(animData) {
     }
 
     resolve2DOverlapsPostStep();
-    recomputeStats(lastTargetT);
+    refreshPositions(lastTargetT);
   }
 
   function setExternalPedestrians(pedList) {

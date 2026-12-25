@@ -271,6 +271,11 @@ export function createTileManager(opts = {}) {
 
   // --- drawing -------------------------------------------------------------------------------------------------------
 
+  /** While the view zooms, a tile that has arrived stands at once. */
+  function settle(entry) {
+    if (!entry.prev) entry.readyAtMs = -1e9;
+  }
+
   /** Opacity of a tile that has just arrived; 1 once it stands alone. */
   function fadeOf(entry, nowMs, noFade) {
     if (noFade) return 1;
@@ -370,7 +375,7 @@ export function createTileManager(opts = {}) {
       for (const { c, r, entry } of list) {
         const alpha = fadeOf(entry, nowMs, noFade);
         if (alpha < 0.999) res.crossfading = true;
-        drawEntry(ctx, entry, offsetX + c * rg.ts * rg.sx * scale, offsetY + r * rg.ts * rg.sy * scale,
+        if (!drawOpts.planOnly) drawEntry(ctx, entry, offsetX + c * rg.ts * rg.sx * scale, offsetY + r * rg.ts * rg.sy * scale,
           entry.width * rg.sx * scale, entry.height * rg.sy * scale, snapInt, alpha);
       }
     };
@@ -461,7 +466,7 @@ export function createTileManager(opts = {}) {
         ctx.imageSmoothingEnabled = moving || smoothHold > 0.01 || (scale * zr.sx) < 0.98;
         ctx.imageSmoothingQuality = (live && (moving || smoothHold > 0.01)) ? 'medium' : 'high';
         for (const { c, r, entry } of under) {
-          drawEntry(ctx, entry, offsetX + c * zr.ts * zr.sx * scale, offsetY + r * zr.ts * zr.sy * scale,
+          if (!drawOpts.planOnly) drawEntry(ctx, entry, offsetX + c * zr.ts * zr.sx * scale, offsetY + r * zr.ts * zr.sy * scale,
             entry.width * zr.sx * scale, entry.height * zr.sy * scale, false, 1);
         }
       }
@@ -530,23 +535,125 @@ export function createTileManager(opts = {}) {
     return res;
   }
 
-  function isViewportCovered(view, modeOverride = null) {
-    const mode = modeOverride || activeMode;
+  // --- parts of the picture, for the kept ground (render/ground.js) ---------------------------------------------------
+  // The world's origin lies at (ox, oy) of the canvas painted on; everything looks as it does in a resting view.
+
+  /** Which pictures a view at this scale is made of. */
+  function levelAt(view, mode, scale) {
+    const { need, useZ1 } = lodOf(manifests[mode], view, scale);
+    return need ? (useZ1 ? 'z1' : 'l2') : 'overview';
+  }
+
+  /** `view.lodScale`: the scale that decides on the level, if it is not the one painted at. */
+  function partOf(view, mode, ox, oy, rect) {
     const mf = manifests[mode];
-    const { width: canvasW, height: canvasH, offsetX, offsetY, scale, worldW, worldH, fixedAnimTime = null, nowMs = performance.now() } = view;
-    if (!usable(mf) || canvasW <= 0 || canvasH <= 0 || scale <= 0) return false;
-    if (offsetX > 0 || offsetY > 0 || (offsetX + worldW * scale) < canvasW || (offsetY + worldH * scale) < canvasH) return false;
-    const { need, z1, useZ1 } = lodOf(mf, view, scale);
-    if (!need) return false;
-    const noFade = fixedAnimTime !== null || CROSSFADE_MS <= 0;
-    const rg = rangeOf(useZ1 ? z1 : mf, view);
+    const { need, z1, useZ1 } = lodOf(mf, view, view.lodScale || view.scale);
+    if (!need) return null;
+    const level = useZ1 ? z1 : mf;
+    const at = { ...view, width: rect.x1 - rect.x0, height: rect.y1 - rect.y0 };
+    const range = (lv) => rangeOf(lv, at, view.scale, ox - rect.x0, oy - rect.y0);
+    return { name: useZ1 ? 'z1' : 'l2', z1, range, rg: range(level) };
+  }
+
+  /** What is needed underneath the tiles inside `rect`: 0 nothing, 1 the backdrop (the world ends there), 2 the overview too. */
+  function underPart(view, mode, ox, oy, rect) {
+    const p = partOf(view, mode, ox, oy, rect);
+    if (!p || !standing(mode, p.name, p.rg, view.nowMs, false)) return 2;
+    return ox > rect.x0 || oy > rect.y0 || ox + view.worldW * view.scale < rect.x1 || oy + view.worldH * view.scale < rect.y1 ? 1 : 0;
+  }
+
+  function paintPart(g, view, mode, ox, oy, rect) {
+    const p = partOf(view, mode, ox, oy, rect);
+    if (!p) return;
+    const { scale, nowMs } = view;
+    const cssZoom = scale / (view.dpr || 1);
+    const place = (e, rg, c, r, snap, alpha) => drawEntry(g, e, ox + c * rg.ts * rg.sx * scale, oy + r * rg.ts * rg.sy * scale,
+      e.width * rg.sx * scale, e.height * rg.sy * scale, snap, alpha);
+    const list = [];
+    let whole = true;
+    for (let r = p.rg.r0; r <= p.rg.r1; r++) {
+      for (let c = p.rg.c0; c <= p.rg.c1; c++) {
+        const e = cache.get(keyOf(mode, p.name, c, r));
+        const alpha = e ? fadeOf(e, nowMs, false) : 0;
+        if (!e || (!e.prev && alpha < 1)) whole = false;
+        if (e) list.push([e, c, r, alpha]);
+      }
+    }
+    g.imageSmoothingQuality = 'high';
+    if (p.name === 'l2' && !whole && p.z1) {
+      const under = p.range(p.z1);
+      g.imageSmoothingEnabled = (scale * under.sx) < 0.98;
+      for (let r = under.r0; r <= under.r1; r++) {
+        for (let c = under.c0; c <= under.c1; c++) {
+          const e = cache.get(keyOf(mode, 'z1', c, r));
+          if (e) place(e, under, c, r, false, 1);
+        }
+      }
+    }
+    const eff = p.name === 'z1' ? scale * p.rg.sx : scale;
+    const snap = eff >= (p.name === 'z1' ? 0.96 : 0.95) && Math.abs(eff - Math.round(eff)) < 0.02;
+    g.imageSmoothingEnabled = p.name === 'z1' && snap ? false : (cssZoom < 0.96 || eff < 0.98);
+    if (p.name === 'z1' && eff >= 0.98) g.imageSmoothingQuality = 'medium';
+    for (const [e, c, r, alpha] of list) place(e, p.rg, c, r, snap, alpha);
+  }
+
+  let seenParts = new Map();      // key -> [tile, opacity, coarser tile underneath], as found by the last changedParts
+
+  /** Rectangles of the tiles inside `rect` that look different from the last call. */
+  function changedParts(view, mode, ox, oy, rect, fresh) {
+    const before = seenParts;
+    seenParts = new Map();
+    const out = [];
+    const p = partOf(view, mode, ox, oy, rect);
+    if (!p) return out;
+    const { rg } = p;
+    const w = rg.ts * rg.sx * view.scale;
+    const h = rg.ts * rg.sy * view.scale;
     for (let r = rg.r0; r <= rg.r1; r++) {
       for (let c = rg.c0; c <= rg.c1; c++) {
-        const entry = cache.get(keyOf(mode, useZ1 ? 'z1' : 'l2', c, r));
-        if (!entry || (!entry.prev && fadeOf(entry, nowMs, noFade) < 1)) return false;
+        const key = keyOf(mode, p.name, c, r);
+        const e = cache.get(key) || null;
+        if (e && view.atOnce) settle(e);
+        const alpha = e ? fadeOf(e, view.nowMs, false) : 0;
+        const coarser = !e && p.name === 'l2' ? cache.get(keyOf(mode, 'z1', c >> 1, r >> 1)) : null;
+        const now = [e && e.bmp, alpha, coarser ? coarser.bmp : null];
+        const was = fresh ? null : before.get(key);
+        // a tile that merely left the cache is still painted: nothing coarser may replace it
+        const worse = was && !e && (was[0] || !coarser);
+        seenParts.set(key, worse ? was : now);
+        if (was && !worse && (was[0] !== now[0] || was[1] !== alpha || (!e && was[2] !== now[2]))) {
+          out.push({ x0: Math.floor(ox + c * w), y0: Math.floor(oy + r * h), x1: Math.ceil(ox + (c + 1) * w), y1: Math.ceil(oy + (r + 1) * h) });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** True if finished tiles stand wherever the world shows in the view: nothing coarser is needed underneath. */
+  function isWorldCovered(view, modeOverride = null) {
+    const mode = modeOverride || activeMode;
+    const mf = manifests[mode];
+    if (!usable(mf) || view.width <= 0 || view.height <= 0 || view.scale <= 0) return false;
+    const { need, z1, useZ1 } = lodOf(mf, view, view.scale);
+    if (!need) return false;
+    const { fixedAnimTime = null, nowMs = performance.now() } = view;
+    return standing(mode, useZ1 ? 'z1' : 'l2', rangeOf(useZ1 ? z1 : mf, view), nowMs, fixedAnimTime !== null || CROSSFADE_MS <= 0);
+  }
+
+  function standing(mode, name, rg, nowMs, noFade) {
+    for (let r = rg.r0; r <= rg.r1; r++) {
+      for (let c = rg.c0; c <= rg.c1; c++) {
+        const e = cache.get(keyOf(mode, name, c, r));
+        if (!e || (!e.prev && fadeOf(e, nowMs, noFade) < 1)) return false;
       }
     }
     return true;
+  }
+
+  function isViewportCovered(view, modeOverride = null) {
+    const { width, height, offsetX, offsetY, scale, worldW, worldH } = view;
+    if (offsetX > 0 || offsetY > 0 || (offsetX + worldW * scale) < width || (offsetY + worldH * scale) < height) return false;
+    return isWorldCovered(view, modeOverride);
   }
 
   // --- loading ahead -------------------------------------------------------------------------------------------------
@@ -659,6 +766,6 @@ export function createTileManager(opts = {}) {
   }
 
   return {
-    setMode, setLook, setManifest, drawTiles, warmIdleTiles, prewarmTiles, isViewportCovered, getTileImage, getStats, clearAll,
+    setMode, setLook, setManifest, drawTiles, warmIdleTiles, prewarmTiles, isViewportCovered, isWorldCovered, levelAt, underPart, paintPart, changedParts, getTileImage, getStats, clearAll,
   };
 }
