@@ -56,7 +56,7 @@ function isOutdoorSportsSuppressedByWeather(ctx) {
   const w = ctx && ctx.weather;
   if (!w || !w.condition) return false;
   if (w.source === 'deterministic' && w.condition === 'sunny') return false;
-  if (w.condition === 'snow') return true;
+  if (w.condition === 'snow' || Number(w.snowCover) > 0.15) return true;      // nobody plays while snow lies on the courts
   if (w.condition === 'rain') {
     const intensity = Number.isFinite(w.precipIntensity) ? w.precipIntensity : 0.72;
     return intensity >= 0.5;

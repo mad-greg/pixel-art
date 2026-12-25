@@ -272,10 +272,11 @@ export function evalSportsTeamsSchedule(clockSnap, weatherSnap) {
   );
 
   // Weather suppression gates
-  const fcSuppressed = condition === 'snow' || (condition === 'rain' && precipIntensity >= 0.55);
+  const snowed = condition === 'snow' || toFiniteOr(weatherSnap ? weatherSnap.snowCover : undefined, 0) > 0.15;      // as in sports.js
+  const fcSuppressed = snowed || (condition === 'rain' && precipIntensity >= 0.55);
   const runSuppressed = condition === 'snow' || (condition === 'rain' && precipIntensity >= 0.65);
-  const beachSuppressed = condition === 'snow' || condition === 'rain';
-  const tennisSuppressed = condition === 'snow' || condition === 'rain';
+  const beachSuppressed = snowed || condition === 'rain';
+  const tennisSuppressed = snowed || condition === 'rain';
 
   // --- A. FC Kilchberg ---
   let fcPhase = 'idle';
@@ -1256,7 +1257,7 @@ export function createSportsTeamsPlugin() {
   function isSportsSimWeatherSuppressed(weatherSnap) {
     if (!weatherSnap || typeof weatherSnap.condition !== 'string') return false;
     if (weatherSnap.source === 'deterministic' && weatherSnap.condition === 'sunny') return false;
-    if (weatherSnap.condition === 'snow') return true;
+    if (weatherSnap.condition === 'snow' || toFiniteOr(weatherSnap.snowCover, 0) > 0.15) return true;
     if (weatherSnap.condition === 'rain') {
       const intensity = toFiniteOr(weatherSnap.precipIntensity, 0.72);
       return intensity >= 0.50;

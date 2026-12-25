@@ -261,17 +261,26 @@ export function composePixels(out, px, cls, w, h, look, mode, x0, y0, step, tabl
   const wet = look.wet / 3;
   const s = look.snow;
   const partial = s > 0 && s < 1;
+  const edge = step > 2 ? 12 : 26;          // how sharply a patch of snow ends
   const litter = (look.tinted && look.doy > 285) ? 0.10 * smoothstep(290, 312, look.doy) * (1 - smoothstep(328, 340, look.doy)) : 0;
   const vineGold = (look.tinted && look.doy > 250) ? smoothstep(272, 296, look.doy) : 0;
   const meadow = look.tinted && look.doy < 200 ? 1 - smoothstep(120, 150, look.doy) : 0;
   const cover = table.cover;
   const tint = table.tint;
   const base = bare || leaf || snow;
+  // the noise in two sizes, blended between its points: first down the picture for a whole row, then along it
+  const noisy = partial || wet > 0 || litter > 0;
+  const FINE = step > 4 ? 0.067 : 0.25; const BROAD = 0.067;
+  const f0 = Math.floor(x0 * FINE); const b0 = Math.floor(x0 * BROAD + 37);
+  const fine = new Float32Array(noisy ? Math.ceil(w * step * FINE) + 3 : 0); const broad = new Float32Array(noisy ? Math.ceil(w * step * BROAD) + 3 : 0);
+  const fillRow = (row, at, from) => {
+    const j = Math.floor(at); const t = at - j; const up = (j & 511) << 9; const down = ((j + 1) & 511) << 9;
+    for (let q = 0; q < row.length; q++) { const k = (from + q) & 511; const v = noise[up | k]; row[q] = v + (noise[down | k] - v) * t; }
+  };
   let i = 0;
   for (let y = 0; y < h; y++) {
     const wy = y0 + y * step;
-    const n1y = ((wy * 0.25) & 511) << 9;
-    const n2y = ((wy * 0.067 + 91) & 511) << 9;
+    if (noisy) { fillRow(fine, wy * FINE, f0); fillRow(broad, wy * BROAD + 91, b0); }
     for (let x = 0; x < w; x++, i += 4) {
       const c = cls[i];
       const wx = x0 + x * step;
@@ -290,7 +299,10 @@ export function composePixels(out, px, cls, w, h, look, mode, x0, y0, step, tabl
       if (meadow > 0 && c === 1) { r *= 1 + 0.07 * meadow; g *= 1 + 0.08 * meadow; b *= 1 - 0.05 * meadow; }
       if (vineGold > 0 && c === 4 && g > r * 0.92) { r *= 1 + 0.85 * vineGold; g *= 1 + 0.16 * vineGold; b *= 1 - 0.25 * vineGold; }
       let n1 = 0;
-      if (partial || wet > 0 || litter > 0) n1 = 0.62 * noise[n1y | ((wx * 0.25) & 511)] + 0.38 * noise[n2y | ((wx * 0.067 + 37) & 511)];
+      if (noisy) {
+        const p = wx * FINE - f0; const pi = p | 0; const q = wx * BROAD + 37 - b0; const qi = q | 0;
+        n1 = 0.62 * (fine[pi] + (fine[pi + 1] - fine[pi]) * (p - pi)) + 0.38 * (broad[qi] + (broad[qi + 1] - broad[qi]) * (q - qi));
+      }
       if (litter > 0 && (c === 1 || c === 3 || c === 5 || c === 6 || c === 7)) {
         // fallen leaves: single leaves close up, their average further away
         const dens = litter * (n1 > 0.45 ? (n1 - 0.45) * 2.6 : 0) * (c === 5 ? 0.5 : 1) * (c === 3 ? 3 : 1);
@@ -308,7 +320,7 @@ export function composePixels(out, px, cls, w, h, look, mode, x0, y0, step, tabl
       // 2. snow on the ground
       if (s > 0 && c !== 0) {
         let k = 1;
-        if (partial) { k = (s * 1.36 - 0.10 - (n1 * 0.9 + melt[c])) * 7 + 0.5; k = k <= 0 ? 0 : (k >= 1 ? 1 : k); }
+        if (partial) { k = (s * 1.36 - 0.10 - (n1 * 0.9 + melt[c])) * edge + 0.5; k = k <= 0 ? 0 : (k >= 1 ? 1 : k); }
         if (k > 0) { r += (snow[i] - r) * k; g += (snow[i + 1] - g) * k; b += (snow[i + 2] - b) * k; }
       }
       // 3. leaves in today's colour, thinning out tree by tree, frosted when it has snowed
