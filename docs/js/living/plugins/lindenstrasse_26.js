@@ -1,22 +1,15 @@
 /**
- * Lindenstrasse 26 Resident Cyclist & Moon-Grey Convertible Mazda MX-5 Plugin.
+ * Lindenstrasse 26: its cyclist and its moon-grey Mazda MX-5.
  *
- * Exclusive LivingEngine plugin for Kilchberg ZH (v15.0):
- * - Resident cyclist departing from Lindenstrasse 26 (parcel buildingId 1744,
- *   LV95 2684137 / 1241135) on deterministic 2-hour (7200 s) road-bike rides
- *   and returning cleanly to Lindenstrasse 26 at exact `tStart + 7200`.
- * - Resident driving a recognizable pixel-art Moon-Grey Convertible Mazda MX-5
- *   on periodic local trips (Coop Bahnhofstrasse 11 Mon-Sat only, Kilchberg
- *   schools, Seebad, Bendlikon Pier, Dorfplatz, Restaurant Chez Fritz, Lindt)
- *   and parking neatly in the Lindenstrasse 26 driveway between trips.
- * - Weather/season-reactive convertible soft-top (open on dry non-winter warm
- *   days >= 12C, closed dark charcoal fabric soft-top in rain/snow/winter/cold).
- * - Pure deterministic analytical evaluation from clockSnap + weatherSnap:
- *   no RNG calls, instant rewind / fast-forward / jump support,
- *   viewport-culled, pre-M6 resilient.
+ * - The cyclist leaves for a two-hour ride and comes home again; the roadster runs errands in the town (Coop only from Monday to
+ *   Saturday, schools, Seebad, Bendlikon pier, village, Chez Fritz, Lindt) and otherwise stands in its place beside the house.
+ * - The plan of the day is evaluated from clock and weather; the driving itself happens in the town (docs/js/town/) among all others:
+ *   the same lanes, the same zebra crossings, a real parking place at the end.
+ * - The roof is open on dry, warm days and closed in rain, snow and cold.
  */
 
-import { createMultimodalRouter, evalRouteAtFrac } from '../../sim/router.js?v=20.1';
+import { townOf } from '../../town/town.js?v=20.1';
+import { unproject } from '../../town/net.js?v=20.1';
 import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=20.1';
 
 const TWO_HOURS_SEC = 7200;
@@ -672,14 +665,6 @@ export function evalLindenstrasse26State(clockSnap, weatherSnap) {
   };
 }
 
-function headingToWorldTangent(headingRad, worldW, worldH) {
-  const rad = Number.isFinite(headingRad) ? headingRad : 0;
-  const gx = Math.cos(rad) * worldW;
-  const gy = Math.sin(rad) * worldH;
-  const gLen = Math.hypot(gx, gy) || 1;
-  return { tx: gx / gLen, ty: gy / gLen };
-}
-
 function isValidCam(cam) {
   return Boolean(
     cam &&
@@ -688,21 +673,6 @@ function isValidCam(cam) {
     Number.isFinite(cam.offsetX) &&
     Number.isFinite(cam.offsetY)
   );
-}
-
-function makeLinearFallbackRoute(fromUv, fromD16, toUv, toD16, worldW, worldH) {
-  const dx = (toUv[0] - fromUv[0]) * worldW * 0.11;
-  const dy = (toUv[1] - fromUv[1]) * worldH * 0.11;
-  const dist = Math.max(10, Math.hypot(dx, dy));
-  return {
-    pts: [
-      [fromUv[0], fromUv[1], 0, fromD16],
-      [toUv[0], toUv[1], 0, toD16],
-    ],
-    totalMeters: dist,
-    segCumMeters: [0, dist],
-    isFallback: true,
-  };
 }
 
 /** The Mazda MX-5 of the house, in moon grey. opts: { topDown, lightsOn, isDriving, braking }. */
@@ -726,167 +696,73 @@ export function draw3DLindenCyclist(targetCtx, cam, pos, wScale, mode, tSec, opt
 /**
  * Create the LivingEngine plugin for Lindenstrasse 26.
  */
-export function createLindenstrasse26Plugin(opts = {}) {
-  let router = null;
-  let routeCacheReady = false;
-  let routeCacheBuiltWithRouter = false;
-  let routerActive = false;
-  let fallbackRouteCount = 0;
-  const mx5Routes = new Map();     // destKey -> { out, back }
-  const cyclistRoutes = new Map(); // corridor -> { out, back }
-  const mx5RouteLengths = {};      // destKey -> { outMeters, backMeters }
-  const cyclistRouteLengths = {};  // corridor -> { outMeters, backMeters }
-
+export function createLindenstrasse26Plugin() {
   let lastState = null;
   let cachedInspectables = [];
   let lastWorldW = DEFAULT_WORLD_W;
   let lastWorldH = DEFAULT_WORLD_H;
+  let town = null;
+  let epoch = -1;
+  let home = null;                                                      // the parking place of the house
+  let car = null;                                                       // { at: where it stands, trip: { v }, goal }
+  let bike = null;                                                      // { place: 'home' | 'away', trip: { v } }
+  const CAR = { group: 'own', id: 'lindenstrasse26_mx5', colorIdx: 0, label: 'Moon-Grey Mazda MX-5 (Lindenstrasse 26)' };
+  const BIKE = { group: 'own', id: 'lindenstrasse26_cyclist', colorIdx: 0, label: 'Lindenstrasse 26 Cyclist' };
+  const spot = {};
 
-  function ensureRouter(ctx) {
-    if (router) return router;
-    if (opts.router) {
-      router = opts.router;
-      return router;
-    }
-    if (ctx && ctx.shared && ctx.shared.router) {
-      router = ctx.shared.router;
-      return router;
-    }
-    if (ctx && ctx.animData) {
-      try {
-        const interactiveData = ctx.interactiveData || ctx.meta || null;
-        const placesData = ctx.placesData || null;
-        router = createMultimodalRouter(ctx.animData, interactiveData, placesData);
-        if (ctx.shared) {
-          ctx.shared.router = router;
-        }
-      } catch (_err) {
-        router = null;
-      }
-    }
-    return router;
+  /** The parking place for an errand: a free bay near the goal. */
+  function placeFor(key) {
+    const d = MX5_DESTINATIONS[key];
+    unproject(d.uv[0], d.uv[1], 30, spot);
+    const p = town.net.places[d.poiId];
+    const node = p && p.doors ? town.net.doors[p.doors[0]].node : (p && p.spots ? town.net.spots[p.spots[0]].node : -1);
+    const x = node >= 0 ? town.net.points.x[node] : spot.x; const y = node >= 0 ? town.net.points.y[node] : spot.y;
+    return town.life.parkNear(x, y) || town.life.parkNear(x, y, 600);
   }
 
-  function resolveHomeAnchor(r) {
-    if (!r) return null;
-    try {
-      const a = r.resolveAnchor(LINDENSTRASSE_26_HOME.buildingId);
-      if (a) return a;
-    } catch (_err) {
-      // Fallback below
+  function steerCar(plan) {
+    const goalKey = plan.state === 'driving_out' || plan.state === 'parked_dest' ? plan.destKey : 'home';
+    const fresh = !car;
+    if (fresh) {
+      car = { at: home, key: 'home', trip: null };
+      if (plan.state === 'parked_dest' || plan.state === 'driving_back') { const d = placeFor(plan.destKey); if (d) { car.at = d; car.key = plan.destKey; } }
     }
-    try {
-      return r.resolveAnchor({
-        uv: LINDENSTRASSE_26_HOME.uv,
-        d16: LINDENSTRASSE_26_HOME.d16,
-      });
-    } catch (_err) {
-      return null;
+    if (car.trip) return;
+    if (car.key !== goalKey) {
+      const to = goalKey === 'home' ? home : placeFor(goalKey); const from = car.at;
+      const share = fresh && plan.isDriving ? Math.max(0.02, Math.min(0.92, plan.routeFrac)) : 0;
+      if (to) {
+        car.goal = goalKey;
+        from.car = CAR;
+        const arrived = () => { car.at = to; car.key = goalKey; car.trip = null; };
+        if (share > 0) from.car = null;
+        car.trip = town.life.carTrip(CAR, from, to, arrived, share);
+        if (!car.trip) { from.car = null; arrived(); }
+      }
     }
+    if (!car.trip) car.at.car = CAR;
   }
 
-  function resolveDestAnchor(r, dest) {
-    if (!r) return null;
-    if (dest.poiId) {
-      try {
-        const a = r.resolveAnchor(dest.poiId);
-        if (a) return a;
-      } catch (_err) {
-        // Fallback to UV below
-      }
-    }
-    try {
-      return r.resolveAnchor({ uv: dest.uv, d16: dest.d16 });
-    } catch (_err) {
-      return null;
-    }
-  }
-
-  function buildRouteCaches(ctx) {
-    const r = ensureRouter(ctx);
-    if (routeCacheReady && (routeCacheBuiltWithRouter || !r)) return;
-    const worldW = (ctx && Number.isFinite(ctx.worldW) && ctx.worldW > 0) ? ctx.worldW : DEFAULT_WORLD_W;
-    const worldH = (ctx && Number.isFinite(ctx.worldH) && ctx.worldH > 0) ? ctx.worldH : DEFAULT_WORLD_H;
-    const homeAnchor = resolveHomeAnchor(r);
-
-    mx5Routes.clear();
-    cyclistRoutes.clear();
-    fallbackRouteCount = 0;
-    routerActive = Boolean(r && homeAnchor && homeAnchor.id);
-
-    // 1. Pre-cache MX-5 car routes for every destination
-    const destKeys = Object.keys(MX5_DESTINATIONS);
-    for (let i = 0; i < destKeys.length; i++) {
-      const key = destKeys[i];
-      const dest = MX5_DESTINATIONS[key];
-      let out = null;
-      let back = null;
-      if (r && homeAnchor && homeAnchor.id) {
-        const destAnchor = resolveDestAnchor(r, dest);
-        if (destAnchor && destAnchor.id) {
-          try {
-            out = r.findRoute(homeAnchor.id, destAnchor.id, 'car');
-            back = r.findRoute(destAnchor.id, homeAnchor.id, 'car');
-          } catch (_err) {
-            out = null;
-            back = null;
-          }
-        }
-      }
-      if (!out || !out.pts || out.pts.length < 2) {
-        out = makeLinearFallbackRoute(LINDENSTRASSE_26_HOME.uv, LINDENSTRASSE_26_HOME.d16, dest.uv, dest.d16, worldW, worldH);
-        fallbackRouteCount++;
-      }
-      if (!back || !back.pts || back.pts.length < 2) {
-        back = makeLinearFallbackRoute(dest.uv, dest.d16, LINDENSTRASSE_26_HOME.uv, LINDENSTRASSE_26_HOME.d16, worldW, worldH);
-        fallbackRouteCount++;
-      }
-      mx5Routes.set(key, { out, back });
-      mx5RouteLengths[key] = { outMeters: out.totalMeters, backMeters: back.totalMeters };
-    }
-
-    // 2. Pre-cache Cyclist bike routes for each corridor
-    const allSlots = [
-      ...CYCLIST_RIDE_SLOTS.weekday,
-      ...CYCLIST_RIDE_SLOTS.weekend,
-    ];
-    for (let i = 0; i < allSlots.length; i++) {
-      const slot = allSlots[i];
-      if (cyclistRoutes.has(slot.corridor)) continue;
-      let out = null;
-      let back = null;
-      if (r && homeAnchor && homeAnchor.id) {
-        try {
-          const exitAnchor = r.resolveAnchor({ uv: slot.exitUv, d16: slot.exitD16 });
-          if (exitAnchor && exitAnchor.id) {
-            out = r.findRoute(homeAnchor.id, exitAnchor.id, 'bike');
-            back = r.findRoute(exitAnchor.id, homeAnchor.id, 'bike');
-          }
-        } catch (_err) {
-          out = null;
-          back = null;
-        }
-      }
-      if (!out || !out.pts || out.pts.length < 2) {
-        out = makeLinearFallbackRoute(LINDENSTRASSE_26_HOME.uv, LINDENSTRASSE_26_HOME.d16, slot.exitUv, slot.exitD16, worldW, worldH);
-        fallbackRouteCount++;
-      }
-      if (!back || !back.pts || back.pts.length < 2) {
-        back = makeLinearFallbackRoute(slot.exitUv, slot.exitD16, LINDENSTRASSE_26_HOME.uv, LINDENSTRASSE_26_HOME.d16, worldW, worldH);
-        fallbackRouteCount++;
-      }
-      cyclistRoutes.set(slot.corridor, { out, back });
-      cyclistRouteLengths[slot.corridor] = { outMeters: out.totalMeters, backMeters: back.totalMeters };
-    }
-
-    routeCacheReady = true;
-    routeCacheBuiltWithRouter = Boolean(r);
+  function steerBike(plan) {
+    const fresh = !bike;
+    if (fresh) bike = { place: plan.state === 'riding_offmap' || plan.state === 'riding_back' ? 'away' : 'home', trip: null };
+    const goal = plan.state === 'riding_out' || plan.state === 'riding_offmap' ? 'away' : 'home';
+    if (bike.trip || bike.place === goal) return;
+    const out = goal === 'away';
+    const rides = [...CYCLIST_RIDE_SLOTS.weekday, ...CYCLIST_RIDE_SLOTS.weekend];
+    const slot = rides.find((x) => x.corridor === (plan.corridor || bike.corridor)) || rides[0];
+    bike.corridor = slot.corridor;
+    unproject(slot.exitUv[0], slot.exitUv[1], 12, spot);
+    const gate = town.life.gateNear(spot.x, spot.y, out);
+    const share = fresh && plan.onMap ? Math.max(0.02, Math.min(0.9, plan.routeFrac)) : 0;
+    const done = () => { bike.trip = null; bike.place = out ? 'away' : 'home'; };
+    bike.trip = town.life.bikeTrip(BIKE, home, gate, out, done, share);
+    if (!bike.trip) done();
   }
 
   function evaluateFrame(ctx) {
     if (ctx && Number.isFinite(ctx.worldW)) lastWorldW = ctx.worldW;
     if (ctx && Number.isFinite(ctx.worldH)) lastWorldH = ctx.worldH;
-    buildRouteCaches(ctx);
 
     const clockSnap = ctx ? ctx.clock : null;
     const weatherSnap = ctx ? (ctx.weather || (ctx.shared && ctx.shared.weather) || null) : null;
@@ -898,68 +774,30 @@ export function createLindenstrasse26Plugin(opts = {}) {
       effectivePreset: clockNorm.mode,
       diurnalActivity: { nightFactor: clockNorm.nightFactor },
     };
+    const cycSched = evalCyclistSchedule(effectiveClock, weatherSnap);
+    const plan = evalMx5Schedule(effectiveClock, weatherSnap);
 
-    const cycSched = evalCyclistSchedule(effectiveClock, weatherSnap, cyclistRouteLengths);
-    const mx5Sched = evalMx5Schedule(effectiveClock, weatherSnap, mx5RouteLengths);
-
-    // Compute cyclist world position if on-map
-    let cycPose = null;
-    let activeCycRoute = null;
-    if (cycSched.onMap && cycSched.corridor) {
-      const pair = cyclistRoutes.get(cycSched.corridor);
-      const route = cycSched.state === 'riding_back' ? (pair && pair.back) : (pair && pair.out);
-      activeCycRoute = route || null;
-      const sample = route ? evalRouteAtFrac(route, cycSched.routeFrac) : null;
-      if (sample) {
-        const tan = headingToWorldTangent(sample.headingRad, lastWorldW, lastWorldH);
-        cycPose = {
-          u: sample.u,
-          v: sample.v,
-          wx: sample.u * lastWorldW,
-          wy: sample.v * lastWorldH,
-          tx: tan.tx,
-          ty: tan.ty,
-          d16: sample.d16,
-          headingRad: sample.headingRad,
-        };
-      }
+    const now = townOf(ctx);
+    if (now !== town) { town = now; home = town ? town.life.ownDrive('Lindenstrasse 26') : null; epoch = -1; }
+    if (town && home && town.ready) {
+      if (epoch !== town.epoch) { epoch = town.epoch; car = bike = null; }
+      steerCar(plan);
+      steerBike(cycSched);
     }
 
-    // Compute MX-5 world position (always visible: driving on road, parked at dest, or parked at home driveway)
-    let mx5Pose = null;
-    let activeMx5Route = null;
-    if (mx5Sched.state === 'parked_home') {
-      const tan = headingToWorldTangent(LINDENSTRASSE_26_HOME.drivewayHeadingRad, lastWorldW, lastWorldH);
-      mx5Pose = {
-        u: LINDENSTRASSE_26_HOME.drivewayUv[0],
-        v: LINDENSTRASSE_26_HOME.drivewayUv[1],
-        wx: LINDENSTRASSE_26_HOME.drivewayUv[0] * lastWorldW,
-        wy: LINDENSTRASSE_26_HOME.drivewayUv[1] * lastWorldH,
-        tx: tan.tx,
-        ty: tan.ty,
-        d16: LINDENSTRASSE_26_HOME.drivewayD16,
-        headingRad: LINDENSTRASSE_26_HOME.drivewayHeadingRad,
-      };
-    } else if (mx5Sched.destKey) {
-      const pair = mx5Routes.get(mx5Sched.destKey);
-      const route = mx5Sched.state === 'driving_back' ? (pair && pair.back) : (pair && pair.out);
-      activeMx5Route = route || null;
-      const frac = mx5Sched.state === 'parked_dest' ? 1 : mx5Sched.routeFrac;
-      const sample = route ? evalRouteAtFrac(route, frac) : null;
-      if (sample) {
-        const tan = headingToWorldTangent(sample.headingRad, lastWorldW, lastWorldH);
-        mx5Pose = {
-          u: sample.u,
-          v: sample.v,
-          wx: sample.u * lastWorldW,
-          wy: sample.v * lastWorldH,
-          tx: tan.tx,
-          ty: tan.ty,
-          d16: sample.d16,
-          headingRad: sample.headingRad,
-        };
-      }
-    }
+    const pose = (trip, at) => {
+      if (trip && trip.v && trip.v.state !== 'gone') return town.where(trip.v, lastWorldW, lastWorldH);
+      return at ? town.stand(at, lastWorldW, lastWorldH) : null;
+    };
+    const mx5Pose = car ? pose(car.trip, car.trip && !car.trip.v ? null : car.at) : null;
+    const cycPose = bike && bike.trip ? pose(bike.trip, null) : null;
+    const driving = !!(car && car.trip); const v = driving ? car.trip.v : null;
+    const state = driving ? (car.goal === 'home' ? 'driving_back' : 'driving_out') : (!car || car.key === 'home' ? 'parked_home' : 'parked_dest');
+    const mx5Sched = {
+      ...plan, state, isDriving: driving, lightsOn: driving && areLightsNeeded(clockNorm), braking: !!(v && v.a < -0.7),
+      ...(state === 'parked_home' && plan.state !== 'parked_home' ? { destinationName: 'Lindenstrasse 26 Driveway', destKey: null } : {}),
+    };
+    cycSched.onMap = !!cycPose;
 
     const telemetry = {
       home: {
@@ -970,12 +808,6 @@ export function createLindenstrasse26Plugin(opts = {}) {
       },
       clockSecOfDay: clockNorm.secOfDay,
       mode: clockNorm.mode,
-      routing: {
-        routerActive,
-        fallbackRouteCount,
-        mx5RoutesCached: mx5Routes.size,
-        cyclistRoutesCached: cyclistRoutes.size,
-      },
       cyclist: {
         state: cycSched.state,
         phase: cycSched.phase,
@@ -988,9 +820,6 @@ export function createLindenstrasse26Plugin(opts = {}) {
         progressPct: cycSched.progressPct,
         u: cycPose ? cycPose.u : LINDENSTRASSE_26_HOME.uv[0],
         v: cycPose ? cycPose.v : LINDENSTRASSE_26_HOME.uv[1],
-        headingRad: cycPose ? cycPose.headingRad : 0,
-        routePts: activeCycRoute ? activeCycRoute.pts.length : 0,
-        isFallbackRoute: Boolean(activeCycRoute && activeCycRoute.isFallback),
       },
       mx5: {
         state: mx5Sched.state,
@@ -1005,24 +834,11 @@ export function createLindenstrasse26Plugin(opts = {}) {
         returnTime: mx5Sched.returnTime,
         u: mx5Pose ? mx5Pose.u : LINDENSTRASSE_26_HOME.drivewayUv[0],
         v: mx5Pose ? mx5Pose.v : LINDENSTRASSE_26_HOME.drivewayUv[1],
-        headingRad: mx5Pose ? mx5Pose.headingRad : LINDENSTRASSE_26_HOME.drivewayHeadingRad,
-        routePts: activeMx5Route ? activeMx5Route.pts.length : 0,
-        isFallbackRoute: Boolean(activeMx5Route && activeMx5Route.isFallback),
       },
     };
+    if (ctx && ctx.shared) ctx.shared.lindenstrasse26Telemetry = telemetry;
 
-    if (ctx && ctx.shared) {
-      ctx.shared.lindenstrasse26Telemetry = telemetry;
-    }
-
-    lastState = {
-      clockNorm,
-      cycSched,
-      cycPose,
-      mx5Sched,
-      mx5Pose,
-      telemetry,
-    };
+    lastState = { clockNorm, cycSched, cycPose, mx5Sched, mx5Pose, telemetry };
     return lastState;
   }
 
@@ -1047,14 +863,7 @@ export function createLindenstrasse26Plugin(opts = {}) {
     enabledByDefault: true,
 
     init(ctx) {
-      routeCacheReady = false;
-      routeCacheBuiltWithRouter = false;
-      routerActive = false;
-      fallbackRouteCount = 0;
-      mx5Routes.clear();
-      cyclistRoutes.clear();
-      router = null;
-      buildRouteCaches(ctx);
+      town = null;
       evaluateFrame(ctx);
     },
 
@@ -1156,7 +965,10 @@ export function createLindenstrasse26Plugin(opts = {}) {
                 d16: p.d16,
                 extraVertPx: 3.0,
                 draw(targetCtx, drawCam) {
+                  const was = targetCtx.globalAlpha;
+                  targetCtx.globalAlpha = was * p.alpha;
                   draw3DMazdaMX5(targetCtx, drawCam, p, wScale, mode, drawOpts);
+                  targetCtx.globalAlpha = was;
                 },
               });
             }
@@ -1228,7 +1040,10 @@ export function createLindenstrasse26Plugin(opts = {}) {
                 d16: p.d16,
                 extraVertPx: 2.0,
                 draw(targetCtx, drawCam) {
+                  const was = targetCtx.globalAlpha;
+                  targetCtx.globalAlpha = was * p.alpha;
                   draw3DLindenCyclist(targetCtx, drawCam, p, wScale, mode, cycSec, cycOpts);
+                  targetCtx.globalAlpha = was;
                 },
               });
             }
@@ -1283,13 +1098,8 @@ export function createLindenstrasse26Plugin(opts = {}) {
     },
 
     destroy() {
-      router = null;
-      routeCacheReady = false;
-      routeCacheBuiltWithRouter = false;
-      routerActive = false;
-      fallbackRouteCount = 0;
-      mx5Routes.clear();
-      cyclistRoutes.clear();
+      town = null;
+      home = car = bike = null;
       lastState = null;
       cachedInspectables = [];
     },

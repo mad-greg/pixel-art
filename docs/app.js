@@ -3265,6 +3265,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
   const stage2DepthP = Promise.all([depthMgr.loadDepthMap(ASSET_VER, look.leaf < 0.5), depthMgr.loadSurface(ASSET_VER), depthMgr.loadGround(ASSET_VER), surroundingsRenderer.load(ASSET_VER, { still: fixedAnimTime !== null })]);
   const stage2AnimP = fetch(`data/kilchberg_animations.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage2PlacesP = fetch(`data/kilchberg_places.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const stage2TownP = fetch(`data/kilchberg_town.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage3CitizensP = fetch(`data/kilchberg_citizens.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
   if (fixedAnimTime !== null) {
@@ -3277,7 +3278,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
       stage2AnimP,
       stage2PlacesP,
       stage3CitizensP,
-    ]).then(([_, __, ___, loadedMeta, loadedAnim, loadedPlaces, loadedCitizens]) => {
+      stage2TownP,
+    ]).then(([_, __, ___, loadedMeta, loadedAnim, loadedPlaces, loadedCitizens, loadedTown]) => {
       meta = loadedMeta;
       animData = loadedAnim;
       depthMgr.setAnimData(animData);
@@ -3289,6 +3291,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
       if (livingEngine._ctx) {
         livingEngine._ctx.interactiveData = meta;
         livingEngine._ctx.placesData = loadedPlaces;
+        livingEngine._ctx.townData = loadedTown;
         livingEngine._ctx._weatherSource = weatherService;
         livingEngine._ctx.clock = bootClockSnap;
         livingEngine._ctx.weather = bootWeatherSnap;
@@ -3375,7 +3378,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
       });
     };
 
-    Promise.all([stage1Done, stage2DepthP, stage2AnimP, stage2PlacesP]).then(async ([_, __, loadedAnim, loadedPlaces]) => {
+    Promise.all([stage1Done, stage2DepthP, stage2AnimP, stage2PlacesP, stage2TownP]).then(async ([_, __, loadedAnim, loadedPlaces, loadedTown]) => {
       animData = loadedAnim;
       depthMgr.setAnimData(animData);
       const bootClockSnap = livingRuntime.getClockSnapshot(0);
@@ -3384,6 +3387,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
       if (livingEngine._ctx) {
         livingEngine._ctx.interactiveData = meta;
         livingEngine._ctx.placesData = loadedPlaces;
+        livingEngine._ctx.townData = loadedTown;
         livingEngine._ctx._weatherSource = weatherService;
         livingEngine._ctx.clock = bootClockSnap;
         livingEngine._ctx.weather = bootWeatherSnap;

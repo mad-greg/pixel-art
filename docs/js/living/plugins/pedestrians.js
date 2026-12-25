@@ -1,49 +1,17 @@
 /**
- * Purposeful Pedestrians & 1,000-Citizen Kilchberg Inhabitants Plugin (Kilchberg v15.0).
+ * The people of Kilchberg: its 1,000 residents with their plan of the day, and everybody else on foot.
  *
- * Integrates:
- *   - docs/js/sim/pedestrians.js (createPedestrianSim) with SpatialGrid2D O(1) vehicle safety
- *   - docs/js/sim/citizens.js (createCitizenSim) with Zero-Cost Idle Active-Set execution
- *     for any N citizens (0, 20, 500, 1,000, 2,000+)
- *   - docs/js/sim/router.js (createMultimodalRouter) shared via ctx.shared.router
- *   - Citizen car/bike synchronization with trafficSim.syncCitizenVehicles(...)
- *   - Rich click inspection and Follow mode for both ambient pedestrians and named citizens.
+ * Where they go and how they get there is decided in docs/js/town/; this plugin draws them and tells about them.
  */
 
-import { createPedestrianSim, drawPedestrianEntity } from '../../sim/pedestrians.js?v=20.1';
-import { computeRailPlatformStates } from './trains.js?v=20.1';
-import { createMultimodalRouter } from '../../sim/router.js?v=20.1';
-import { createCitizenSim } from '../../sim/citizens.js?v=20.1';
-
-function isCitizenDataset(list) {
-  if (!Array.isArray(list) || list.length === 0) return false;
-  if (list.length > 30) return true;
-  const first = list[0];
-  return !!(first && (
-    (first.home && first.home.buildingId != null)
-    || Array.isArray(first.weekendRoutine)
-  ));
-}
-
+import { townOf, stepTown } from '../../town/town.js?v=20.1';
+import { drawPerson } from '../people.js?v=20.1';
 
 export function createPedestriansPlugin() {
-  let pedSim = null;
-  let citizenSim = null;
-  let unsubInhabSpecs = null;
+  let town = null;
+  let undo = null;
   let counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: 0 };
   let cachedInspectables = [];
-  const railPlatformBuf = { se: {}, nw: {} };
-
-  function syncInhabitants(list) {
-    const arr = Array.isArray(list) ? list : [];
-    if (isCitizenDataset(arr)) {
-      if (citizenSim) citizenSim.setCitizens(arr);
-      if (pedSim) pedSim.setInhabitantSpecs([]);
-    } else {
-      if (citizenSim) citizenSim.setCitizens([]);
-      if (pedSim) pedSim.setInhabitantSpecs(arr);
-    }
-  }
 
   return {
     id: 'pedestrians',
@@ -54,267 +22,70 @@ export function createPedestriansPlugin() {
     enabledByDefault: true,
 
     init(ctx) {
-      if (unsubInhabSpecs) {
-        unsubInhabSpecs();
-        unsubInhabSpecs = null;
-      }
-      pedSim = ctx.animData ? createPedestrianSim(ctx.animData) : null;
-
-      let router = (ctx.shared && ctx.shared.router) || null;
-      if (!router && ctx.animData) {
-        router = createMultimodalRouter(
-          ctx.animData,
-          ctx.interactiveData || null,
-          ctx.placesData || null,
-        );
+      if (undo) undo();
+      undo = null;
+      town = townOf(ctx);
+      const { specs } = ctx;
+      if (town && specs && typeof specs.getInhabitants === 'function') {
+        const tell = () => town.citizenSim.setCitizens(specs.getInhabitants() || []);
+        tell();
+        if (typeof specs.onChange === 'function') undo = specs.onChange('inhabitants', tell);
       }
       if (ctx.shared) {
-        ctx.shared.router = router;
-      }
-
-      citizenSim = createCitizenSim({
-        animData: ctx.animData || null,
-        interactiveData: ctx.interactiveData || null,
-        placesData: ctx.placesData || null,
-        router,
-        citizens: [],
-      });
-
-      if (ctx.specs && typeof ctx.specs.getInhabitants === 'function') {
-        syncInhabitants(ctx.specs.getInhabitants());
-        if (typeof ctx.specs.onChange === 'function') {
-          unsubInhabSpecs = ctx.specs.onChange('inhabitants', () => {
-            syncInhabitants(ctx.specs.getInhabitants());
-            if (ctx.shared && citizenSim) {
-              ctx.shared.citizensTelemetry = citizenSim.getTelemetry();
-            }
-          });
-        }
-      }
-
-      if (ctx.shared) {
-        ctx.shared.pedSim = pedSim;
-        ctx.shared.citizenSim = citizenSim;
-        ctx.shared.citizensTelemetry = citizenSim.getTelemetry();
+        ctx.shared.pedSim = town ? town.pedSim : null;
+        ctx.shared.citizenSim = town ? town.citizenSim : null;
+        ctx.shared.citizensTelemetry = town ? town.citizenSim.getTelemetry() : null;
       }
       counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: 0 };
       cachedInspectables = [];
     },
 
     update(_dt, ctx) {
-      if (!pedSim && !citizenSim) return;
-
-      const spatialGrid = (ctx.shared && ctx.shared.trafficSim && typeof ctx.shared.trafficSim.getSpatialGrid === 'function'
-        ? ctx.shared.trafficSim.getSpatialGrid()
-        : null) || (ctx.shared && ctx.shared.spatialGrid) || null;
-
-      const liveSnap = (ctx.shared && ctx.shared.lastSimSnapshot && ctx.shared.lastSimSnapshot.mode === ctx.mode)
-        ? ctx.shared.lastSimSnapshot
-        : null;
-      const isLiveMode = !!(ctx.clock && ctx.clock.clockMode !== 'deterministic');
-
-      if (pedSim) {
-        if (typeof pedSim.setSpatialGrid === 'function') {
-          pedSim.setSpatialGrid(spatialGrid);
-        }
-        if (typeof pedSim.setClockSnapshot === 'function') {
-          pedSim.setClockSnapshot(ctx.clock || null);
-        }
-        if (typeof pedSim.setWeatherSnapshot === 'function') {
-          pedSim.setWeatherSnapshot(ctx.weather || null);
-        }
-        if (typeof pedSim.setRailPlatformStates === 'function') {
-          const railSpecs = ctx.specs && typeof ctx.specs.getRailServices === 'function' ? ctx.specs.getRailServices() : null;
-          pedSim.setRailPlatformStates(computeRailPlatformStates(railSpecs, ctx.clock || null, railPlatformBuf));
-        }
-        if (typeof pedSim.setBusRouteSpecs === 'function') {
-          const busSpecs = ctx.specs && typeof ctx.specs.getBusRoutes === 'function' ? ctx.specs.getBusRoutes() : null;
-          pedSim.setBusRouteSpecs(busSpecs);
-        }
-        pedSim.updateToTime(ctx.tSec, ctx.mode, liveSnap, isLiveMode);
-      }
-
-      if (citizenSim) {
-        citizenSim.update(ctx.clock || null, ctx.tSec, ctx.mode, {
-          weather: ctx.weather || null,
-          spatialGrid,
-          depthMgr: ctx.depthMgr || null,
-          transitSnapshot: liveSnap,
-          postalTelemetry: (ctx.shared && ctx.shared.postalTelemetry) || null,
-        });
-
-        const walkerPositions = citizenSim.getActiveWalkerPositions();
-        if (pedSim && typeof pedSim.setExtraPedestrianPositions === 'function') {
-          pedSim.setExtraPedestrianPositions(walkerPositions);
-        }
-
-        const trafficSim = ctx.shared && ctx.shared.trafficSim;
-        if (trafficSim && typeof trafficSim.syncCitizenVehicles === 'function') {
-          if (pedSim && typeof pedSim.getActivePedestrianPositions === 'function' && typeof trafficSim.setExternalPedestrians === 'function') {
-            trafficSim.setExternalPedestrians(pedSim.getActivePedestrianPositions());
-          }
-          const { carTrips, bikeTrips } = citizenSim.getActiveVehicleTrips();
-          trafficSim.syncCitizenVehicles(carTrips, bikeTrips, ctx.clock || null);
-        }
-
-        if (ctx.shared) {
-          ctx.shared.citizensTelemetry = citizenSim.getTelemetry();
-        }
-      }
-
-      if (pedSim && ctx.shared) {
-        ctx.shared.occupiedCrosswalks = pedSim.getOccupiedCrosswalks();
-        ctx.shared.pedStats = pedSim.getStats();
-      }
+      if (town) stepTown(town, ctx);
     },
 
     getDrawables(cam, ctx) {
-      const camDpr = (cam && typeof cam.dpr === 'number' && cam.dpr > 0)
-        ? cam.dpr
-        : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-      const cssZoom = (cam && typeof cam.scale === 'number' && cam.scale > 0)
-        ? (cam.scale / camDpr)
-        : (ctx.s / Math.max(0.1, ctx.wScale || 1));
-      if ((!pedSim && !citizenSim) || cssZoom < 0.25) {
-        counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: 0 };
-        cachedInspectables = [];
-        return [];
-      }
+      const dpr = cam && cam.dpr > 0 ? cam.dpr : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+      const zoom = cam && cam.scale > 0 ? cam.scale / dpr : ctx.s / Math.max(0.1, ctx.wScale || 1);
+      counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: 0 };
+      cachedInspectables = [];
+      if (!town || zoom < 0.25) return [];
 
       const { worldW, worldH, wScale, tSec, mode, depthMgr } = ctx;
-      const isMoving = !!(cam && cam.moving);
-      const buildInspectables = !isMoving && cssZoom >= 0.35;
-      const pedItems = pedSim ? pedSim.getDrawablePedestrians(worldW, worldH, wScale, cam, depthMgr) : [];
-      const citizenItems = citizenSim
-        ? citizenSim.getDrawableCitizens(worldW, worldH, wScale, cam, depthMgr, ctx.weather || null)
-        : [];
+      const looking = !(cam && cam.moving) && zoom >= 0.35;
       const drawables = [];
-      const inspectables = [];
-      counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: citizenItems.length };
-
-      for (let i = 0; i < pedItems.length; i++) {
-        const pItem = pedItems[i];
-        if (
-          pItem.role === 'bus_rider'
-          && (pItem.state === 'queue_bus' || pItem.state === 'boarding' || pItem.state === 'alighting')
-        ) {
-          counts.busStopCommuters++;
-        } else {
-          counts.roadPeds++;
-        }
-
-        if (buildInspectables) {
-          const isInhab = !!pItem.inhabitantName;
-          inspectables.push({
-            kind: 'pedestrian',
-            id: pItem.id,
-            inhabitantId: pItem.inhabitantId || null,
-            wx: pItem.pos.wx,
-            wy: pItem.pos.wy,
-            radiusCss: 8,
-            title: isInhab ? pItem.inhabitantName : (pItem.tripLabel || 'Villager · Kilchberg'),
-            sub: isInhab
-              ? `${pItem.inhabitantRole || 'Kilchberg Resident'} · ${pItem.activityLabel || pItem.state.replace(/_/g, ' ')}`
-              : `Purposeful Footpath Trip · ${pItem.state.replace(/_/g, ' ')}`,
-            specs: isInhab
-              ? [
-                  ['Resident', pItem.inhabitantName],
-                  ['Home', pItem.homeLabel || pItem.originName || 'Kilchberg'],
-                  ['Activity', pItem.activityLabel || 'Walking'],
-                  ['Destination', pItem.destName || 'Kilchberg'],
-                ]
-              : [
-                  ['Origin', pItem.originName || 'Kilchberg'],
-                  ['Destination', pItem.destName || 'Kilchberg'],
-                  ['Role', pItem.role.replace(/_/g, ' ')],
-                  ['Status', pItem.state.replace(/_/g, ' ')],
-                ],
-          });
-        }
-
-        const bounds = pItem.bounds || { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
-        drawables.push({
-          layer: 'ground_y',
-          sortY: pItem.pos.wy,
-          depthMasked: true,
-          wx: pItem.pos.wx,
-          wy: pItem.pos.wy,
-          bounds,
-          d16: pItem.pos.d16,
-          extraVertPx: 2.0,
-          draw(targetCtx, drawCam) {
-            drawPedestrianEntity(targetCtx, drawCam, pItem, wScale, mode, tSec);
-          },
-        });
-      }
-
-      for (let i = 0; i < citizenItems.length; i++) {
-        const cItem = citizenItems[i];
+      const put = (item) => {
         counts.roadPeds++;
-
-        if (buildInspectables) {
-          inspectables.push({
-            kind: 'citizen',
-            id: cItem.id,
-            citizenId: cItem.citizenId,
-            inhabitantId: cItem.inhabitantId,
-            label: cItem.inhabitantName,
-            role: cItem.inhabitantRole,
-            activity: cItem.activity,
-            wx: cItem.pos.wx,
-            wy: cItem.pos.wy,
-            radiusCss: 8,
-            title: cItem.inhabitantName,
-            sub: `${cItem.inhabitantRole} · ${cItem.activityLabel}`,
-            specs: [
-              ['Citizen', cItem.inhabitantName],
-              ['Role', cItem.inhabitantRole],
-              ['Home', cItem.homeLabel || cItem.originName || 'Kilchberg'],
-              ['Activity', cItem.activityLabel || 'Walking'],
-              ['Destination', cItem.destName || 'Kilchberg'],
-            ],
+        if (item.citizenId) counts.citizensOutdoor++; else if (item.state === 'queue_bus') counts.busStopCommuters++;
+        if (looking) {
+          const c = item.citizenId; const doing = item.activityLabel;
+          cachedInspectables.push({
+            kind: c ? 'citizen' : 'pedestrian', id: item.id, citizenId: c || null, inhabitantId: c || null, label: item.inhabitantName, role: item.inhabitantRole, activity: item.activity, wx: item.pos.wx, wy: item.pos.wy, radiusCss: 8,
+            title: c ? item.inhabitantName : 'Villager · Kilchberg', sub: c ? `${item.inhabitantRole} · ${doing}` : `${item.originName} → ${item.destName}`,
+            specs: c
+              ? [['Citizen', item.inhabitantName], ['Role', item.inhabitantRole], ['Home', item.homeLabel || 'Kilchberg'], ['Activity', doing], ['Destination', item.destName]]
+              : [['Origin', item.originName], ['Destination', item.destName], ['Role', item.role.replace(/_/g, ' ')], ['Status', item.state.replace(/_/g, ' ')]],
           });
         }
-
-        const bounds = cItem.bounds || { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
         drawables.push({
-          layer: 'ground_y',
-          sortY: cItem.pos.wy,
-          depthMasked: true,
-          wx: cItem.pos.wx,
-          wy: cItem.pos.wy,
-          bounds,
-          d16: cItem.pos.d16,
-          extraVertPx: 2.0,
-          draw(targetCtx, drawCam) {
-            drawPedestrianEntity(targetCtx, drawCam, cItem, wScale, mode, tSec);
-          },
+          layer: 'ground_y', sortY: item.pos.wy, depthMasked: true, wx: item.pos.wx, wy: item.pos.wy, bounds: item.bounds, d16: item.pos.d16, extraVertPx: 2.0,
+          draw(g, c) { drawPerson(g, c, item, wScale, mode, tSec); },
         });
-      }
-
-      cachedInspectables = inspectables;
+      };
+      for (const p of town.pedSim.getDrawablePedestrians(worldW, worldH, wScale, cam, depthMgr)) put(p);
+      for (const p of town.citizenSim.getDrawableCitizens(worldW, worldH, wScale, cam, depthMgr)) put(p);
       return drawables;
     },
 
     getFollowTarget(kind, ctx) {
-      if (!citizenSim || !kind) return null;
-      let snap = null;
+      if (!town || !kind) return null;
+      let who = null;
       if (kind === 'citizen') {
-        const targetId = (ctx && ctx.shared && ctx.shared.followedCitizenId) || null;
-        snap = targetId ? citizenSim.getCitizenById(targetId) : citizenSim.getSelectedCitizen();
-      } else if (typeof kind === 'string' && kind.startsWith('citizen:')) {
-        snap = citizenSim.getCitizenById(kind.slice(8));
-      }
-      if (snap && Number.isFinite(snap.u) && Number.isFinite(snap.v)) {
-        const worldW = (ctx && ctx.worldW) || 1;
-        const worldH = (ctx && ctx.worldH) || 1;
-        return {
-          wx: snap.u * worldW,
-          wy: snap.v * worldH,
-          citizenId: snap.id,
-        };
-      }
-      return null;
+        const id = (ctx && ctx.shared && ctx.shared.followedCitizenId) || null;
+        who = id ? town.citizenSim.getCitizenById(id) : town.citizenSim.getSelectedCitizen();
+      } else if (typeof kind === 'string' && kind.startsWith('citizen:')) who = town.citizenSim.getCitizenById(kind.slice(8));
+      if (!who || !Number.isFinite(who.u) || !Number.isFinite(who.v)) return null;
+      return { wx: who.u * ((ctx && ctx.worldW) || 1), wy: who.v * ((ctx && ctx.worldH) || 1), citizenId: who.id };
     },
 
     getInspectables() {
@@ -326,18 +97,14 @@ export function createPedestriansPlugin() {
     },
 
     getSimStats() {
-      return pedSim ? pedSim.getStats() : null;
+      return town ? town.pedSim.getStats() : null;
     },
 
     destroy() {
-      if (unsubInhabSpecs) {
-        unsubInhabSpecs();
-        unsubInhabSpecs = null;
-      }
-      pedSim = null;
-      citizenSim = null;
+      if (undo) undo();
+      undo = null;
+      town = null;
       cachedInspectables = [];
     },
   };
 }
-

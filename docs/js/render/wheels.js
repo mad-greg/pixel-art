@@ -387,6 +387,7 @@ function lightsAbove(g, f, s, mode, o, tSec) {
   if (rearSeen && o.rear !== false) {
     if (o.braking || (dusk && o.lit !== false)) for (const w of [-y, y]) { const p = f.at(-s.half + 0.03, w, s.lamp); spot(g, p, (o.braking ? 0.46 : 0.34) * f.k, '255,40,34', o.braking ? 0.34 : 0.22); spot(g, p, (o.braking ? 0.18 : 0.13) * f.k, o.braking ? '255,74,60' : '236,40,36'); }
     if (o.braking) { const p = f.at(s.stopAt, 0, s.stop); spot(g, p, 0.11 * f.k, '255,74,60'); }
+    if (o.reversing) for (const w of [-y * 0.72, y * 0.72]) { const p = f.at(-s.half + 0.03, w, s.lamp); spot(g, p, 0.3 * f.k, '255,255,250', 0.35); spot(g, p, 0.12 * f.k, '255,255,250'); }
   }
   if (o.blinker && o.blinker !== 'none' && Math.floor(tSec * 2.8) % 2 === 0) {
     for (const w of (o.blinker === 'hazard' ? [-1, 1] : (o.blinker === 'right' ? [1] : [-1]))) {
@@ -415,6 +416,7 @@ function place(cam, pos, wScale) {
 }
 
 const options = (signals, dim = 1) => ({
+  lit: !(signals && signals.parked), reversing: !!(signals && signals.reversing),
   braking: !!(signals && signals.braking), blinker: (signals && signals.blinker) || 'none', wetness: signals && Number.isFinite(signals.wetness) ? signals.wetness : 0,
   dim: Math.max(0.25, Math.min(1, signals && typeof signals.headlightDim === 'number' ? signals.headlightDim : dim)),
 });

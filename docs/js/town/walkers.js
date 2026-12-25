@@ -105,8 +105,8 @@ export function createWalkers(net, roads, rnd) {
     w.route = path; w.i = 0; w.q = 0; w.end = end || null; w.state = 'walk'; w.wait = 0; w.blocked = 0; w.goal = 1;
     while (at > 0 && w.i < path.length) { const l = path[w.i].way.len; if (at < l) { w.q = at; at = 0; } else { at -= l; w.i++; } }
     if (w.i >= path.length) { w.i = Math.max(0, path.length - 1); w.q = path.length ? path[w.i].way.len : 0; }
-    // nobody begins in the middle of a street: go on to its other side
-    while (w.i < path.length - 1 && path[w.i].way.cross) { w.i++; w.q = 0; }
+    // nobody appears in the middle of a street: go on to its other side
+    while (w.fresh && w.i < path.length - 1 && path[w.i].way.cross) { w.i++; w.q = 0; }
     if (w.fresh && path.length) { place(w, 1); settle(w); }
     return w;
   }
@@ -204,6 +204,13 @@ export function createWalkers(net, roads, rnd) {
       }
       if (!w.route || !w.route.length) { const e = w.end; w.end = null; if (e) e(w); else fade(w); if (w.state === 'walk' && (!w.route || !w.route.length)) fade(w); continue; }
       const p = w.route[w.i], W = p.way, rest = W.len - w.q, nx = w.route[w.i + 1];
+      // the way begins with a street to cross: to the kerb, and look
+      if (W.cross && !w.on) {
+        aim(P, w); const off = Math.hypot(P.x - w.x, P.y - w.y);
+        if (off > 0.75) { step1(w, P, off, dt); continue; }
+        if (!canGo(W.cross, w, p.rev, dt)) { w.v = 0; w.wait += dt; continue; }
+        W.cross.on.push(w); w.on = W.cross; w.next = null; w.onRoad = true; w.wait = 0;
+      }
       let go = w.pace * PACE[W.kind];
       if (w.on && rest > 0.3) go = Math.max(go, 1.35);
       // before a street: look

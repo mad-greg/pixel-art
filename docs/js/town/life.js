@@ -16,11 +16,11 @@ export const SCARVES = ['#dc2626', '#f59e0b', '#e2e8f0', '#0284c7', '#10b981', '
 
 const DAY = 86400;
 const NAMES = {
-  poi_coop_kilchberg: 'Coop', poi_post_kilchberg: 'Post', poi_hallenbad_hochweid: 'Hallenbad Hochweid', poi_tc_kilchberg: 'Tennisclub', poi_sportplatz_hochweid: 'Sportplatz Hochweid',
-  poi_stockengut: 'Stockengut', poi_bakery_dorf: 'Bäckerei im Dorf', poi_cafe_chez_fritz: 'Chez Fritz', poi_cf_meyer_haus: 'C.F. Meyer-Haus', poi_bahnhof: 'Bahnhof', poi_lindt_plaza: 'Lindt Home of Chocolate',
-  poi_seebad: 'Seebad', poi_sanatorium: 'Sanatorium', poi_kirche: 'Reformierte Kirche', poi_st_elisabeth: 'St. Elisabeth', poi_gemeindehaus: 'Gemeindehaus', poi_schulhaus_dorf: 'Schulhaus Dorf',
+  poi_coop_kilchberg: 'Coop', poi_post_kilchberg: 'Post office', poi_hallenbad_hochweid: 'Hallenbad Hochweid', poi_tc_kilchberg: 'Tennis club', poi_sportplatz_hochweid: 'Sportplatz Hochweid',
+  poi_stockengut: 'Stockengut', poi_bakery_dorf: 'Village bakery', poi_cafe_chez_fritz: 'Chez Fritz', poi_cf_meyer_haus: 'C.F. Meyer-Haus', poi_bahnhof: 'Kilchberg station', poi_lindt_plaza: 'Lindt Home of Chocolate',
+  poi_seebad: 'Seebad', poi_sanatorium: 'Sanatorium', poi_kirche: 'Reformed church', poi_st_elisabeth: 'St. Elisabeth', poi_gemeindehaus: 'Gemeindehaus', poi_schulhaus_dorf: 'Schulhaus Dorf',
   poi_schulhaus_brunnenmoos: 'Schulhaus Brunnenmoos', poi_schulhaus_alte_landstr: 'Schulhaus Alte Landstrasse', poi_campus_kilchberg: 'Campus Kilchberg', poi_morfanlage: 'Morfanlage',
-  poi_navillepark: 'Navillepark', poi_sulzergut: 'Sulzergut', poi_bendlikon_pier: 'Schiffsteg Bendlikon', poi_fountain_kirche: 'Kirchplatz', poi_fountain_cf_meyer: 'Dorfbrunnen', poi_fountain_bahnhof: 'Bahnhofplatz',
+  poi_navillepark: 'Navillepark', poi_sulzergut: 'Sulzergut', poi_bendlikon_pier: 'Bendlikon pier', poi_fountain_kirche: 'Church square', poi_fountain_cf_meyer: 'Village fountain', poi_fountain_bahnhof: 'Station square',
 };
 export const placeName = (poi) => NAMES[poi] || (poi && poi.startsWith('poi_res_') ? poi.slice(8).replace(/(^|_)(\w)/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase()) : 'Kilchberg');
 
@@ -173,6 +173,117 @@ export function createLife(net, roads, walkers, rnd) {
     return true;
   }
 
+  const costOf = (ids) => { let c = 0; for (const k of ids) c += k < 0 ? net.turns[-1 - k].len : lane(k).len; return c; };
+  /** One way through several places in turn ({ road, s }), and out by the lane `last`: the pieces, and where on them each place lies. */
+  function wayVia(cur, marks, last = null) {
+    const ids = [cur], where = [];
+    for (const m of last ? [...marks, { last }] : marks) {
+      let best = null, bl = 1e9;
+      for (const l of m.last ? [m.last.id] : [m.road.id * 2, m.road.id * 2 + 1]) {
+        if (!m.last && !lane(l).main) continue;
+        for (const ti of lane(cur).turns) {
+          const rest = roads.route(net.turns[ti].dst, l);
+          if (!rest) continue;
+          const c = net.turns[ti].len + costOf(rest);
+          if (c < bl) { bl = c; best = [-1 - ti, ...rest]; }
+        }
+      }
+      if (!best) return null;
+      ids.push(...best); cur = best[best.length - 1];
+      if (!m.last) where.push([ids.length - 1, cur % 2 ? lane(cur).len * (1 - m.s / m.road.len) : m.s]);
+    }
+    return { ids, where };
+  }
+
+  // ---- vehicles with a task: refuse lorries, sweepers, ploughs, coaches -----------------------------------------------------------
+  const duties = new Map();
+  let wantedDuties = [];
+  /** [{ id, kind, look, streets: [names], every, dwell, stopAt, guests }] as long as they should be under way. */
+  function setDuties(list) { wantedDuties = list; }
+  function dutyWay(d, n) {
+    const gates = [], marks = [];
+    for (const name of d.streets) {
+      const list = net.roads.filter((r) => r.name === name && r.len > 40 && lane(r.id * 2).main && lane(r.id * 2 + 1).main).sort((a, b) => b.len - a.len).slice(0, 2);
+      if (n % 2) list.reverse();
+      for (const r of list) marks.push({ road: r, s: r.len / 2 });
+    }
+    if (n % 2) marks.reverse();
+    const near = d.streets.length ? inLanes.filter((L) => L.road.name === d.streets[0] && L.road.rank >= 5) : [];
+    const first = near.length ? near[n % near.length] : pickLane(inLanes, part(hash(d.id, n)), 5);
+    for (const L of outLanes) if (L.road.rank >= 5 && L.road !== first.road) gates.push(L);
+    let last = null;
+    for (const L of gates) if (d.streets.includes(L.road.name) && Math.hypot(points.x[L.to] - points.x[first.from], points.y[L.to] - points.y[first.from]) > 600) last = L;
+    if (!last) last = pickOf(gates);
+    const w = wayVia(first.id, last.road.name === first.road.name && marks.every((m) => m.road.name === first.road.name) ? [] : marks, last);
+    return w ? { path: roads.chain(w.ids, 0, -1), first } : null;
+  }
+  function onDutyNow(share = 0) {
+    for (const d of wantedDuties) {
+      let q = duties.get(d.id);
+      if (!q) duties.set(d.id, q = { n: hash(d.id, Math.floor(sec / 1800)) % 2, v: null, coming: false, rest: 0 });
+      if ((q.v && q.v.state !== 'gone') || q.coming || (share <= 0 && now < q.rest)) continue;
+      const w = dutyWay(d, q.n++);
+      if (!w) { q.rest = now + 60; continue; }
+      const len = w.path[w.path.length - 1].b, halts = [];
+      if (d.stopAt) {                                                   // a coach stops where the buses do
+        for (const st of stops.values()) if (st.poi === d.stopAt) { const p = w.path.find((x) => x.type === 'lane' && x.obj === st.L); if (p && !halts.length) halts.push({ S: p.o + st.m + 3.2, dwell: d.dwell, st, name: st.name, coach: d.guests || 0 }); }
+      } else if (d.every) {
+        for (let S = 45 + 20 * part(hash(d.id)); S < len - 40; S += d.every) { const p = w.path.find((x) => x.a <= S && x.b > S); if (p && p.type === 'lane' && p.obj.road.rank < 6 && S - p.a > 14 && p.b - S > 16) halts.push({ S, dwell: d.dwell, name: p.obj.road.name || 'Kilchberg', pass: true }); }
+      }
+      const make = () => { const v = roads.make(d.kind, { group: 'duty', id: d.id, duty: d, label: d.look.label }); v.v = 5; if (d.push) v.push = d.push; v.halts = halts.map((h) => ({ ...h })); q.v = v; q.coming = false; v.left = () => { q.rest = now + 40; }; return roads.enter(v, w.path, 0.5, { type: 'gate' }); };
+      q.coming = true;
+      startAt(w.path, make, w.first, share > 0 ? 0.04 + 0.86 * part(hash(d.id, Math.floor(sec / 300))) : 0);
+      const wait = waiting[waiting.length - 1];
+      if (q.coming && wait && wait.make === make) wait.lost = () => { q.coming = false; };
+    }
+  }
+
+  // ---- vehicles that follow somebody's own plan --------------------------------------------------------------------------------------
+  /** The driveway of a house, kept free for its own car. */
+  function ownDrive(name) { const d = (drivesOf.get(name) || [])[0]; if (d) { d.own = true; d.owner = null; d.car = null; } return d || null; }
+  /** A free place to park near a point, for a car that stays a while. */
+  function parkNear(x, y, far = 260) {
+    let best = null, bd = far;
+    for (const b of drives) if ((b.bay || !b.owner) && !b.taken && !b.own) { const e = Math.hypot(b.x - x, b.y - y) * (b.bay ? 0.55 : 1) + (b.car ? 60 : 0); if (e < bd) { bd = e; best = b; } }
+    return best;
+  }
+  /** A car goes from one place to another; done() when it stands there. */
+  function carTrip(look, from, to, done, share = 0) {
+    if (to.car && !to.car.me) to.car = null;
+    if (share > 0) {
+      let best = null, bl = 1e9;
+      for (const l of [from.road * 2, from.road * 2 + 1]) { const ids = toDrive(l, to), c = ids && ids.length > 1 ? costOf(ids) : 1e9; if (c < bl) { bl = c; best = ids; } }
+      const path = best && roads.chainInto(best, Math.min(from.s, lane(best[0]).len * 0.6), to, SIZES.car[0]);
+      if (path) {
+        to.taken = true;
+        const o = { v: null };
+        startAt(path, () => { const v = roads.make('car', look); v.v = 6; o.v = v; return roads.enter(v, path, 0.5, parkIn(to, look, done)); }, lane(best[0]), share);
+        return o;
+      }
+    }
+    const v = driveOff(from, look, null, to, parkIn(to, look, done));
+    return v ? { v } : null;
+  }
+  /** A bicycle from a place out of the town, or home from there. */
+  function bikeTrip(look, home, gate, out, done, share = 0) {
+    const r = net.nearRoad(home.x, home.y, 90, (q, s) => s > 8 && s < q.len - 8 && lane(q.id * 2).main && lane(q.id * 2 + 1).main);
+    if (!r) return null;
+    let best = null, bl = 1e9;
+    for (const i of [0, 1]) {
+      const l = r.road.id * 2 + i, ids = out ? roads.route(l, gate.id) : roads.route(gate.id, l), s = i ? lane(l).len - r.s : r.s;
+      if (!ids) continue;
+      const c = costOf(ids) - (out ? s : lane(l).len - s);
+      if (c < bl) { bl = c; best = { ids, s }; }
+    }
+    if (!best) return null;
+    const path = out ? roads.chain(best.ids, best.s, -1) : roads.chain(best.ids, 0, best.s), o = { v: null };
+    const make = () => { const v = roads.make('bike', look); v.v = 3; v.fadeIn = 3; o.v = v; v.left = done; return roads.enter(v, path, 0.6, out ? { type: 'gate' } : { type: 'stop', done }); };
+    if (share > 0) startAt(path, make, lane(best.ids[0]), share); else waiting.push({ make, L: lane(best.ids[0]), s: (out ? best.s : 0) + 0.6, v: 3, since: now, lost: done });
+    return o;
+  }
+  /** The street that leaves the town nearest to a point. */
+  function gateNear(x, y, out) { let best = null, bd = 1e9; for (const L of out ? outLanes : inLanes) if (L.road.rank >= 5) { const n = out ? L.to : L.from, d = Math.hypot(points.x[n] - x, points.y[n] - y); if (d < bd) { bd = d; best = L; } } return best; }
+
   // ---- traffic that passes through ---------------------------------------------------------------------------------------------
   let nextThrough = 0, nextFast = 0;
   function through(share = 0) {
@@ -182,7 +293,7 @@ export function createLife(net, roads, walkers, rnd) {
     const ids = roads.route(a.id, b.id);
     if (!ids) return;
     const path = roads.chain(ids, 0, -1), h = hash(Math.floor(rnd() * 1e9));
-    const make = () => { const v = roads.make(kind, { group: kind === 'bike' ? 'cyclists' : 'cars', colorIdx: paint(h), label: `Durchfahrt · ${a.road.name || 'Kilchberg'} → ${b.road.name || 'Zürich'}` }); v.v = kind === 'bike' ? 4.5 : 8; return roads.enter(v, path, 0.5, { type: 'gate' }); };
+    const make = () => { const v = roads.make(kind, { group: kind === 'bike' ? 'cyclists' : 'cars', colorIdx: paint(h), label: `Through traffic · ${a.road.name || 'Kilchberg'} → ${b.road.name || 'Zürich'}` }); v.v = kind === 'bike' ? 4.5 : 8; return roads.enter(v, path, 0.5, { type: 'gate' }); };
     startAt(path, make, a, share);
   }
   function fast(share = 0) {
@@ -202,23 +313,16 @@ export function createLife(net, roads, walkers, rnd) {
       const id = spec.corridorSegments && spec.corridorSegments[0] && spec.corridorSegments[0].roadId, b = net.buses[id];
       if (!b) continue;
       const ids = b.way.map((q, i) => (i % 2 ? -1 - q : q)), path = roads.chain(ids, 0, -1), list = [];
-      for (const [poi, i, m] of b.stops) {
+      for (const [poi, i, m, , room] of b.stops) {
         const L = lane(b.way[i]), key = `${poi}|${id}`;
         let st = stops.get(key);
         if (!st) {
-          const o = {}; let best = null, bd = 1e9;                      // where along the kerb people can stand best
-          for (let q = Math.max(8, m - 32); q <= Math.min(L.len - 3, m + 32); q += 2) {
-            L.line.at(q, L.road.hw - L.road.off + 0.9, o);
-            const n = net.nearPoint(o.x, o.y, 30);
-            if (n < 0) continue;
-            const d = Math.hypot(points.x[n] - o.x, points.y[n] - o.y), c = d * 3 + Math.abs(q - m) * 0.12;
-            if (c < bd) { bd = c; best = { m: q, node: n, d }; }
-          }
-          if (!best) continue;
-          L.line.at(best.m, L.road.hw - L.road.off + 0.9, o);
-          const p = at(best.node), near = best.d < 2.2;
-          st = { key, poi, name: '', node: best.node, m: best.m, L, x: near ? o.x : p.x, y: near ? o.y : p.y, z: p.z, tx: o.tx, ty: o.ty, look: Math.atan2(-o.tx, o.ty) + Math.PI, wait: [], near };
-          st.look = Math.atan2(o.tx, -o.ty);                            // towards the street
+          const o = {}; L.line.at(m, L.road.hw - L.road.off + 0.9, o);
+          const places = [];                                            // where there is room to wait, the best places first
+          for (let k = 0; k < room.length; k += 2) places.push({ x: room[k], y: room[k + 1], taken: null });
+          const x = places.length ? places[0].x : o.x, y = places.length ? places[0].y : o.y, tied = spots.find((q) => q.tag === `stop:${id}:${poi}`), n = tied ? tied.node : net.nearPoint(x, y, 40);
+          if (n < 0) continue;
+          st = { key, poi, name: '', node: n, m, L, x, y, z: at(n).z, tx: o.tx, ty: o.ty, look: Math.atan2(o.tx, -o.ty), wait: [], places, near: places.length > 2 };
           stops.set(key, st);
         }
         const spec1 = (spec.stops || []).find((s) => s.poiId === poi);
@@ -263,6 +367,15 @@ export function createLife(net, roads, walkers, rnd) {
     for (const v of roads.all) {
       if (!v.halt || !v.halt.st || v.halt.served) continue;
       const h = v.halt, st = h.st;
+      if (v.look.group === 'duty') {
+        h.served = true;
+        for (let i = 0; i < h.coach; i++) {
+          const q = roads.spot(v, v.S - (i % 2 ? 8.4 : 1.6), v.W / 2 + 0.6, {}), d = doorOf('poi_lindt_plaza', i), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'lindt_visitor'), {});
+          w.node = st.node; w.alpha = w.alpha0 = 0; w.from = 'Tourist coach'; w.to = 'Lindt Home of Chocolate';
+          walkers.stay(w, q.x, q.y, st.z, null, 'stand', now + 2 + i * 2.2, (p) => { if (d) go(p, d.node, (r) => walkers.fade(r)); else walkers.fade(p); });
+        }
+        continue;
+      }
       h.served = true; st.since = now; st.boarding = 0;
       const door = (k) => { const q = roads.spot(v, v.S - [2.0, 5.2, 8.6, 12.6][k % (v.kind === 'bus_artic' ? 4 : 3)], v.W / 2 + 0.5, {}); return q; };
       const line = v.look.line, load = env.people * (day === 0 ? 0.6 : 1);
@@ -272,7 +385,7 @@ export function createLife(net, roads, walkers, rnd) {
         if (w.gone || w.state !== 'stay' || (w.lines && !w.lines.includes(line.spec.line))) return;
         const q = door(i + 1);
         st.boarding++;
-        w.lines = null;
+        w.lines = null; w.stop = null;
         walkers.stay(w, q.x, q.y, w.z, Math.atan2(q.tx, -q.ty), 'stand', now + 1.5 + Math.hypot(q.x - w.x, q.y - w.y) / 0.9, (p) => { st.boarding--; const e = p.aboard; walkers.fade(p, e); });
       });
       st.wait = st.wait.filter((w) => !w.gone && w.lines !== null);
@@ -281,7 +394,7 @@ export function createLife(net, roads, walkers, rnd) {
   function stepOut(st, q) {
     const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {});
     w.node = st.node; w.alpha = w.alpha0 = 0;
-    w.from = `Bushaltestelle ${st.name}`;
+    w.from = `Bus stop ${st.name}`;
     const back = st.near ? 1.2 : 0;
     walkers.stay(w, q.x, q.y, st.z, null, 'stand', 0, () => {});
     walkers.stay(w, q.x + q.ty * back, q.y - q.tx * back, st.z, null, 'stand', now + 2 + rnd() * 3, (p) => homeward(p, st.x, st.y));
@@ -297,10 +410,11 @@ export function createLife(net, roads, walkers, rnd) {
     return pickOf(doors);
   }
   function waitForBus(w, st, wanted, aboard) {
-    const k = st.wait.length, off = (k % 2 ? -1 : 1) * (0.5 + Math.ceil(k / 2) * 0.95);
-    w.lines = wanted; w.aboard = aboard;
+    const q = st.places.find((c) => !c.taken || c.taken.gone || c.taken.stop !== st) || pickOf(st.places) || st;
+    if (q !== st) q.taken = w;
+    w.lines = wanted; w.aboard = aboard; w.stop = st;
     st.wait.push(w);
-    walkers.stay(w, st.x + st.tx * off + st.ty * 0.35 * (k % 3), st.y + st.ty * off - st.tx * 0.35 * (k % 3), st.z, st.look, 'stand', now + 2100, (p) => { p.lines = null; homeward(p, st.x, st.y); });
+    walkers.stay(w, q.x, q.y, st.z, st.look + (rnd() - 0.5) * 1.2, 'stand', now + 2100, (p) => { p.lines = null; p.stop = null; homeward(p, st.x, st.y); });
   }
 
   // ---- trains ----------------------------------------------------------------------------------------------------------------------
@@ -369,7 +483,7 @@ export function createLife(net, roads, walkers, rnd) {
       const a = c.appearance || {};
       me.look = { role: 'citizen', h, coatCol: a.coat || COATS[h % 12], pantsCol: a.pants || PANTS[h % 5], hairCol: a.hair || HAIRS[h % 5], bagCol: a.bag || null, hatCol: a.hat || null, hasDog: false, dogCol: a.dog || DOGS[h % 5], hasStroller: false, partnerCoat: null, partnerHair: null, me };
       if (c.mobility && c.mobility.hasCar) {
-        const free = (drivesOf.get(door.name) || []).find((d) => !taken.has(d)) || bays.concat(drives).find((d) => !taken.has(d) && Math.hypot(d.x - me.x, d.y - me.y) < 60);
+        const free = (drivesOf.get(door.name) || []).find((d) => !taken.has(d) && !d.own) || bays.concat(drives).find((d) => !taken.has(d) && !d.own && Math.hypot(d.x - me.x, d.y - me.y) < 60);
         if (free) { taken.add(free); me.drive = free; free.owner = me; }
       }
       me.carLook = { group: 'citizenCars', id: `citizen-car-${c.id}`, me, colorIdx: paint(h >>> 3) };
@@ -423,7 +537,7 @@ export function createLife(net, roads, walkers, rnd) {
     me.walker = null; me.vehicle = null;
   }
 
-  const label = (me, leg) => (leg.to === 'home' ? 'Auf dem Heimweg' : leg.to.startsWith('off') ? 'Unterwegs zur Arbeit' : ACT[leg.act] || 'Unterwegs');
+  const label = (me, leg) => (leg.to === 'home' ? 'On the way home' : leg.to.startsWith('off') ? 'On the way to work' : ACT[leg.act] || 'Out and about');
 
   function person(me, node, from) {
     const w = walkers.add(me.look, { id: `cit:${me.c.id}`, pace: 1.18 + 0.34 * part(me.h >>> 2) * (me.c.age > 72 ? 0.3 : 1) });
@@ -515,7 +629,7 @@ export function createLife(net, roads, walkers, rnd) {
   /** Outdoors with time to spare: sit on a bench, look at the lake, stroll on. */
   function linger(me, w, leg, spot) {
     const until = Math.min(leg.end - sec, 5400);
-    me.place = leg.to; w.label = ACT[leg.act] || 'Unterwegs';
+    me.place = leg.to; w.label = ACT[leg.act] || 'Out and about';
     if (me.late) { me.state = 'outdoor'; me.walker = w; w.state = 'stay'; next(me); return; }
     const roam = leg.act === 'dog_walk' || leg.act === 'evening_walk' || leg.act === 'promenade_walk';
     const p = at(w.node);
@@ -540,7 +654,7 @@ export function createLife(net, roads, walkers, rnd) {
       for (const h of line.list) { const st = h.st, d = Math.hypot(st.x - me.x, st.y - me.y) + (st.poi === leg.stop ? -400 : 0); if (d < bd) { bd = d; best = st; } }
     }
     if (!best) { walkers.fade(w, () => arrived(me)); return; }
-    w.to = `Bushaltestelle ${best.name}`; w.label = 'Zum Bus';
+    w.to = `Bus stop ${best.name}`; w.label = 'Walking to the bus';
     const len = go(w, best.node, (q) => { if (env.quick) walkers.fade(q, () => arrived(me)); else waitForBus(q, best, num ? [num] : null, () => arrived(me)); }, 0, true);
     if (ago > 0) skip(w, ago, len);
   }
@@ -549,7 +663,7 @@ export function createLife(net, roads, walkers, rnd) {
     const d = me.drive;
     if (ago > 170) { d.car = null; me.state = 'offmap'; me.place = me.legs[me.leg].to; return; }
     const out = pickLane(outLanes, part(hash(me.h, 5)), 5);
-    me.carLook.label = `${me.c.name} · zur Arbeit`;
+    me.carLook.label = `${me.c.name} · to work`;
     const v = driveOff(d, me.carLook, out.id, null, { type: 'gate' });
     if (!v) { d.car = null; me.state = 'offmap'; me.place = me.legs[me.leg].to; return; }
     me.vehicle = v; me.state = 'driving';
@@ -561,7 +675,7 @@ export function createLife(net, roads, walkers, rnd) {
       const d = me.drive;
       if (ago > 200) { d.car = me.carLook; d.taken = false; me.node = footOf(d) >= 0 && leg.to !== 'home' ? footOf(d) : me.door.node; me.place = 'home'; me.awayBy = null; if (leg.to === 'home') { me.state = 'indoor'; return; } depart(me, me.leg, Math.max(0, ago - 200)); return; }
       const gate = pickLane(inLanes, part(hash(me.h, 5)), 5);
-      me.carLook.label = `${me.c.name} · nach Hause`;
+      me.carLook.label = `${me.c.name} · home`;
       const ok = driveHome(gate, d, me.carLook, () => { me.awayBy = null; me.vehicle = null; me.node = me.door.node; me.place = 'home'; me.state = 'indoor'; if (leg.to !== 'home') { me.leg--; me.late = true; } next(me); }, ago > 0 ? ago / 200 : 0);
       if (ok) { me.state = 'driving'; return; }
       d.car = me.carLook; me.awayBy = null; me.place = 'home'; me.state = 'indoor';
@@ -597,18 +711,18 @@ export function createLife(net, roads, walkers, rnd) {
       let bd = 260;
       for (const b of bays) if (!b.taken && !b.car) { const e = Math.hypot(b.x - q.x, b.y - q.y); if (e < bd) { bd = e; goal = b; } }
       const p = places[leg.poi];
-      if (!goal && p && p.doors) for (const k of p.doors) for (const b of drivesOf.get(doors[k].name) || []) if (!b.taken && !b.car && !b.owner) goal = b;
+      if (!goal && p && p.doors) for (const k of p.doors) for (const b of drivesOf.get(doors[k].name) || []) if (!b.taken && !b.car && !b.owner && !b.own) goal = b;
     }
     if (!goal || goal === d || goal.taken) return false;
     const inside = () => {
       me.parked = goal === me.drive ? null : goal; me.vehicle = null;
       if (leg.to === 'home') { me.node = me.door.node; me.state = 'indoor'; me.place = 'home'; me.walker = null; next(me); return; }
-      const p = person(me, footOf(goal) >= 0 ? footOf(goal) : g.node, 'Parkplatz');
+      const p = person(me, footOf(goal) >= 0 ? footOf(goal) : g.node, 'Car park');
       footTo(me, leg, p, 0);
     };
     if (ago > 150) { if (w) walkers.remove(w); me.walker = null; d.car = null; goal.car = me.carLook; inside(); return true; }
     const start = () => {
-      me.carLook.label = `${me.c.name} · ${leg.to === 'home' ? 'nach Hause' : placeName(leg.poi)}`;
+      me.carLook.label = `${me.c.name} · ${leg.to === 'home' ? 'home' : placeName(leg.poi)}`;
       const v = driveOff(d, me.carLook, null, goal, parkIn(goal, me.carLook, inside));
       if (!v) return false;
       me.vehicle = v; me.state = 'driving'; me.walker = null;
@@ -616,9 +730,9 @@ export function createLife(net, roads, walkers, rnd) {
     };
     if (me.parked && footOf(d) >= 0) {                                    // first back to where the car stands
       const p = w || person(me, me.node, placeName(leg.from.slice(4)));
-      p.label = 'Zum Auto'; p.busy = true;
+      p.label = 'Walking to the car'; p.busy = true;
       goal.taken = true;
-      go(p, footOf(d), (r) => { walkers.fade(r); goal.taken = false; me.walker = null; if (!start()) { me.parked = null; if (d.car && d.car.me === me) d.car = null; if (me.drive) me.drive.car = me.carLook; me.node = footOf(d); footTo(me, leg, person(me, me.node, 'Parkplatz'), 0); } });
+      go(p, footOf(d), (r) => { walkers.fade(r); goal.taken = false; me.walker = null; if (!start()) { me.parked = null; if (d.car && d.car.me === me) d.car = null; if (me.drive) me.drive.car = me.carLook; me.node = footOf(d); footTo(me, leg, person(me, me.node, 'Car park'), 0); } });
       return true;
     }
     if (w) walkers.remove(w);
@@ -641,9 +755,9 @@ export function createLife(net, roads, walkers, rnd) {
     }
     if (!best) return false;
     const path = roads.chain(best.ids, best.s0, best.s1), h = me.h;
-    const off = () => { me.vehicle = null; const p = person(me, net.nearPoint(b.x, b.y, 60), 'Velo'); const s = net.nearRoad(b.x, b.y, 70); void s; const o = {}; path[path.length - 1].line.at(best.s1, 1, o); const n = net.nearPoint(o.x, o.y, 40); if (n >= 0) p.node = n; footTo(me, leg, p, 0); };
+    const off = () => { me.vehicle = null; const p = person(me, net.nearPoint(b.x, b.y, 60), 'Bike'); const s = net.nearRoad(b.x, b.y, 70); void s; const o = {}; path[path.length - 1].line.at(best.s1, 1, o); const n = net.nearPoint(o.x, o.y, 40); if (n >= 0) p.node = n; footTo(me, leg, p, 0); };
     if (ago > bl / 5) { off(); return true; }
-    const make = () => { const v = roads.make('bike', { group: 'citizenBikes', id: `citizen-bike-${me.c.id}`, me, colorIdx: h % 40, label: `${me.c.name} · mit dem Velo` }); v.v = 1.5; v.fadeIn = 3; me.vehicle = v; return roads.enter(v, path, 0.6, { type: 'stop', done: off }); };
+    const make = () => { const v = roads.make('bike', { group: 'citizenBikes', id: `citizen-bike-${me.c.id}`, me, colorIdx: h % 40, label: `${me.c.name} · by bike` }); v.v = 1.5; v.fadeIn = 3; me.vehicle = v; return roads.enter(v, path, 0.6, { type: 'stop', done: off }); };
     me.state = 'driving';
     me.vehicle = { state: 'waiting' };
     if (ago > 0) startAt(path, make, best.L, Math.min(0.95, (ago * 5) / Math.max(1, bl))); else waiting.push({ make, L: best.L, s: best.s0 + 0.6, v: 3, since: now, lost: off });
@@ -660,7 +774,7 @@ export function createLife(net, roads, walkers, rnd) {
     const h = hash(Math.floor(rnd() * 1e9)), w = walkers.add(lookOf(h, role), { pace: role === 'jogger' ? 2.6 + 0.5 * rnd() : role === 'stroller_parent' ? 1.05 : undefined });
     guests.add(w);
     const start = role === 'lindt_visitor' ? doors[places.poi_bahnhof.doors[0]] : pickOf(doors);
-    w.node = start.node; w.from = role === 'lindt_visitor' ? 'Bahnhof' : start.name;
+    w.node = start.node; w.from = role === 'lindt_visitor' ? 'Station' : start.name;
     const p = at(start.node), back = (q) => { q.to = q.from; go(q, start.node, (z) => walkers.fade(z)); };
     const round = (n) => (q) => {                                          // from place to place, at last home
       if (n <= 0) { back(q); return; }
@@ -681,6 +795,7 @@ export function createLife(net, roads, walkers, rnd) {
   function park(seed) {
     for (const d of drives) {
       d.taken = false; d.car = null;
+      if (d.own) continue;
       if (d.owner) { d.car = d.owner.carLook; continue; }
       const h = hash(d.id, seed);
       if (part(h) < (d.bay ? 0.42 : 0.5)) d.car = { group: 'parked', colorIdx: paint(h >>> 5) };
@@ -700,28 +815,9 @@ export function createLife(net, roads, walkers, rnd) {
       }
       if (marks.length < 2) continue;
       // one long way through all of them, in whichever direction fits
-      const ids = [], halts = [];
-      let cur = marks[0].r.road.id * 2 + (lane(marks[0].r.road.id * 2).main ? 0 : 1), ok = true;
-      const s0 = cur % 2 ? marks[0].r.road.len - marks[0].r.s : marks[0].r.s;
-      ids.push(cur);
-      halts.push([0, s0 + 1, marks[0].w]);
-      for (let i = 1; i < marks.length && ok; i++) {
-        let best = null, bl = 1e9;
-        for (const way of [0, 1]) {
-          const l = marks[i].r.road.id * 2 + way;
-          if (!lane(l).main) continue;
-          for (const ti of lane(cur).turns) {
-            const T = net.turns[ti], rest = roads.route(T.dst, l);
-            if (!rest) continue;
-            let c = T.len; for (const k of rest) c += k < 0 ? net.turns[-1 - k].len : lane(k).len;
-            if (c < bl) { bl = c; best = [-1 - ti, ...rest]; }
-          }
-        }
-        if (!best) { ok = false; break; }
-        ids.push(...best); cur = best[best.length - 1];
-        halts.push([ids.length - 1, cur % 2 ? lane(cur).len - marks[i].r.s * (lane(cur).len / marks[i].r.road.len) : marks[i].r.s, marks[i].w]);
-      }
-      if (!ok) continue;
+      const r0 = marks[0].r, cur = r0.road.id * 2 + (lane(r0.road.id * 2).main ? 0 : 1), s0 = cur % 2 ? r0.road.len - r0.s : r0.s, way = wayVia(cur, marks.slice(1).map((m) => m.r));
+      if (!way) continue;
+      const { ids } = way, halts = [[0, s0 + 1, marks[0].w], ...way.where.map((q, k) => [q[0], q[1], marks[k + 1].w])];
       const path = roads.chain(ids, Math.max(0.5, s0 - 6), halts[halts.length - 1][1] + 8), list = [];
       for (let i = 0; i < halts.length; i++) list.push({ S: path[halts[i][0]].o + halts[i][1], dwell: Math.max(14, (halts[i][2].dwellSec || 8) * 2.5), poi: halts[i][2].poiId, name: halts[i][2].label || placeName(halts[i][2].poiId), pass: true });
       for (let S = 60; S < path[path.length - 1].b - 40; S += moped ? 75 : 190) {                 // letter boxes in between
@@ -753,8 +849,8 @@ export function createLife(net, roads, walkers, rnd) {
   });
   const count = (g, c) => { let n = 0; for (const v of roads.all) if (v.look.group === g && (!c || v.look.corridor === c)) n++; return n; };
 
-  /** Fill the town as it is at this moment of the day. */
-  function reset(time, secOfDay, dow, e) {
+  /** Fill the town as it is at this moment of the day; stops now and then, so a live picture can go on meanwhile. */
+  function* placing(time, secOfDay, dow, e) {
     now = time; sec = secOfDay; env = e;
     for (const v of roads.all.slice()) roads.drop(v);
     for (const w of walkers.all.slice()) walkers.remove(w);
@@ -764,11 +860,15 @@ export function createLife(net, roads, walkers, rnd) {
     for (const p of [...plat.se, ...plat.nw]) p.taken = null;
     waiting.length = 0; comers.length = 0; guests.clear();
     for (const t of tours) { t.v = null; t.coming = false; t.rest = 0; }
+    duties.clear();
     park(7);
     newDay(dow);
     for (const me of people) { me.walker = me.vehicle = null; me.state = 'indoor'; me.place = 'home'; me.node = me.door.node; me.x = points.x[me.node]; me.y = points.y[me.node]; me.z = points.z[me.node]; me.awayBy = null; me.parked = null; me.late = false; me.platform = null; for (const l of me.legs) l.skipped = false; }
+    yield;
     // where everybody is by now
+    let n = 0;
     for (const me of people) {
+      if (++n % 24 === 0) yield;
       let i = -1;
       while (i + 1 < me.legs.length && me.legs[i + 1].t <= sec) i++;
       if (i < 0) continue;
@@ -792,16 +892,23 @@ export function createLife(net, roads, walkers, rnd) {
     }
     cursor = 0; while (cursor < due.length && due[cursor][0] <= sec) cursor++;
     const a = aims();
+    yield;
     for (let i = 0; i < a.fast; i++) fast(0.02 + 0.95 * rnd());
-    for (let i = 0; i < a.cars; i++) through(0.03 + 0.9 * rnd());
+    for (let i = 0; i < a.cars; i++) { if (i % 8 === 7) yield; through(0.03 + 0.9 * rnd()); }
+    yield;
+    onDutyNow(1);
+    yield;
     for (const line of lines) for (const t0 of departures(line)) if (t0 <= sec && t0 > sec - 460) sendBus(line, t0, sec - t0);
     post(1);
-    for (let i = 0; i < a.guests; i++) guest(rnd());
+    yield;
+    for (let i = 0; i < a.guests; i++) { if (i % 6 === 5) yield; guest(rnd()); }
     // people who already wait for the next bus
     for (const st of stops.values()) { const n = Math.floor(rnd() * 2.6 * env.people); for (let i = 0; i < n; i++) { const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = st.node; w.from = st.name; w.to = 'Bus'; w.x = st.x; w.y = st.y; w.z = st.z; waitForBus(w, st, null, null); } }
     for (const name of ['se', 'nw']) { const n = Math.floor((2 + rnd() * 5) * env.people); for (let i = 0; i < n; i++) { const p = pickOf(plat[name]); if (p.taken) continue; const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'rail_commuter'), {}); w.node = p.node; p.taken = w; w.spot = p; w.train = name; w.from = 'Kilchberg'; w.to = name === 'nw' ? 'Zürich HB' : 'Horgen'; walkers.stay(w, p.x, p.y, p.z, p.look, 'stand', now + 1500, (r) => { release(r); homeward(r, r.x, r.y); }); } }
     nextThrough = nextFast = now;
   }
+
+  function reset(...a) { const g = placing(...a); while (!g.next().done); }
 
   let slow = 0;
   /** Everything that is decided once a second. */
@@ -820,11 +927,11 @@ export function createLife(net, roads, walkers, rnd) {
     if (now >= nextThrough) { if (count('cars') - count('cars', 'a3_motorway') < a.cars) through(); nextThrough = now + (0.7 + 1.1 * rnd()) * 105 / Math.max(6, a.cars); }
     if (now >= nextFast) { if (count('cars', 'a3_motorway') < a.fast + 6) fast(); nextFast = now + (0.6 + 0.8 * rnd()) * 34 / Math.max(4, a.fast); }
     if ((slow = (slow + 1) % 4) === 0) {
-      post();
+      post(); onDutyNow();
       for (const w of guests) if (w.gone) guests.delete(w);
       if (guests.size < a.guests) guest();
-      if (rnd() < 0.10 * env.people) { const st = pickOf([...stops.values()]); if (st && st.wait.length < 6) { const d = someDoor(st.x, st.y, 420), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = d.node; w.from = d.name; w.to = `Bushaltestelle ${st.name}`; go(w, st.node, (q) => waitForBus(q, st, null, null), 0, true); } }
-      if (env.rails && rnd() < 0.16 * env.people) { const name = rnd() < 0.7 ? 'nw' : 'se', d = pickOf(doors), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'rail_commuter'), {}); w.node = d.node; w.from = d.name; w.to = 'Bahnhof'; waitForTrain(w, name, null); }
+      if (rnd() < 0.10 * env.people) { const st = pickOf([...stops.values()]); if (st && st.wait.length < 6) { const d = someDoor(st.x, st.y, 420), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = d.node; w.from = d.name; w.to = `Bus stop ${st.name}`; go(w, st.node, (q) => waitForBus(q, st, null, null), 0, true); } }
+      if (env.rails && rnd() < 0.16 * env.people) { const name = rnd() < 0.7 ? 'nw' : 'se', d = pickOf(doors), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'rail_commuter'), {}); w.node = d.node; w.from = d.name; w.to = 'Station'; waitForTrain(w, name, null); }
     }
   }
   /** In a time-lapse most people are simply where they should be. */
@@ -838,11 +945,11 @@ export function createLife(net, roads, walkers, rnd) {
     if (!leg.to.startsWith('off')) { me.node = leg.to === 'home' ? me.door.node : goalOf(me, leg).node; me.x = points.x[me.node]; me.y = points.y[me.node]; me.z = points.z[me.node]; }
   }
 
-  return { setCitizens, setBuses, setPost, reset, tick, get people() { return people; }, byId, stops, lines, get tours() { return tours; }, plat, guests, bays, get sec() { return sec; } };
+  return { setCitizens, setBuses, setPost, setDuties, duties, ownDrive, parkNear, carTrip, bikeTrip, gateNear, reset, placing, tick, get people() { return people; }, byId, stops, lines, get tours() { return tours; }, plat, guests, bays, get sec() { return sec; } };
 }
 
 export const ACT = {
-  home: 'Zu Hause', promenade_walk: 'Spaziert am See', work: 'Bei der Arbeit', sports: 'Beim Sport', shop_coop: 'Kauft im Coop ein', evening_walk: 'Abendspaziergang', school: 'In der Schule', dog_walk: 'Mit dem Hund unterwegs',
-  dining: 'Beim Essen', errand_village: 'Erledigungen im Dorf', bakery: 'Beim Bäcker', cafe: 'Im Café', evening_drive: 'Fährt noch weg', postal_round: 'Auf Posttour', commute_school: 'Auf dem Schulweg', commute_local: 'Auf dem Arbeitsweg',
-  commute_rail: 'Zum Bahnhof', commute_bus: 'Zum Bus', commute_car: 'Fährt zur Arbeit',
+  home: 'At home', promenade_walk: 'Lakeside walk', work: 'At work', sports: 'Doing sports', shop_coop: 'Shopping at Coop', evening_walk: 'Evening stroll', school: 'At school', dog_walk: 'Walking the dog',
+  dining: 'Out for a meal', errand_village: 'Errands in the village', bakery: 'At the bakery', cafe: 'At the café', evening_drive: 'Evening drive', postal_round: 'On the post round', commute_school: 'On the way to school',
+  commute_local: 'On the way to work', commute_rail: 'To the station', commute_bus: 'To the bus', commute_car: 'Driving to work',
 };

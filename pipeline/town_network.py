@@ -875,7 +875,7 @@ def round_off(p, times=2):
 def car_ground(t: Town):
     k = t.kind
     c = np.zeros(k.shape, np.float32)
-    for kinds, v in (((tg.ROAD, tg.PARKING), 1.0), ((tg.YARD,), 1.0), ((tg.PAVEMENT,), 1.3), ((tg.PATH,), 3.0), ((tg.LAND,), 2.6)):
+    for kinds, v in (((tg.ROAD, tg.PARKING), 1.0), ((tg.YARD,), 1.0), ((tg.PAVEMENT,), 1.3), ((tg.PATH,), 3.0), ((tg.LAND,), 9.0)):
         c[np.isin(k, kinds)] = v
     room = ndimage.distance_transform_edt(c > 0) * 0.5
     tight = c.copy()
@@ -887,6 +887,11 @@ def box_free(room, e, n, a, l=CAR_L, w=CAR_W, need=0.3):
     u = np.array([(x, y) for x in np.linspace(-l / 2, l / 2, 6) for y in (-w / 2, 0, w / 2)])
     c, s = math.cos(a), math.sin(a)
     return bool((pick(room, e + u[:, 0] * c - u[:, 1] * s, n + u[:, 0] * s + u[:, 1] * c) >= need).all())
+
+
+# metres east and north of the middle of the model
+ORIGIN = np.array([2683780.0, 1241890.0])
+PLACES_BY_HAND = [("Lindenstrasse 26", (350.9, -739.6), (351.4, -743.6))]
 
 
 def drives(t: Town, segs, names):
@@ -928,6 +933,7 @@ def drives(t: Town, segs, names):
 
     has_pave = ndimage.maximum_filter(np.where((np.abs(t.carr) < 0.8) & (t.carr - t.walk > 0.8), 1, 0).astype(np.uint8), 17) > 0
     soft = ~np.isin(t.kind, (tg.PATH, tg.PAVEMENT, tg.ROAD))
+    grass = t.kind == tg.LAND
 
     def gentle(line, most):
         d = np.diff(line[:, :2], axis=0)
@@ -939,7 +945,7 @@ def drives(t: Town, segs, names):
         c, s = math.cos(a), math.sin(a)
         ex, ny = x + u[:, 0] * c - u[:, 1] * s, y + u[:, 0] * s + u[:, 1] * c
         k = smooth_pick(t.carr, ex, ny)
-        return bool(pick(soft, ex, ny).all() and (k > np.where(pick(has_pave, ex, ny), 1.7, 0.3)).all())
+        return bool(pick(soft, ex, ny).all() and pick(grass, ex, ny).mean() < 0.1 and (k > np.where(pick(has_pave, ex, ny), 1.7, 0.3)).all())
 
     def off_road(line):
         k = smooth_pick(t.carr, line[:, 0], line[:, 1])
@@ -978,11 +984,18 @@ def drives(t: Town, segs, names):
             if not box_free(room, x, y, a) or not stands(x, y, a) or not gentle(line, 1.5):
                 continue
             own = off_road(line)
-            if len(own) < 5 or length(own) < 3.2:
+            if len(own) < 5 or length(own) < 3.2 or pick(grass, own[:, 0], own[:, 1]).mean() > 0.12:
                 continue
             out.append(dict(seg=int(I[i0]), s=float(S[i0]), pts=np.column_stack([own, smooth_pick(t.dem, own[:, 0], own[:, 1])]), door=d[0], bay=False))
             used.append((x, y))
             break
+    # places given by hand: (house, a point on the street in front, where the car stands)
+    for door, foot, stand in PLACES_BY_HAND:
+        i = tree.query(np.array(foot) + ORIGIN)[1]
+        a, b = P[i, :2], np.array(stand) + ORIGIN
+        line = resample(np.vstack([a, b]), 0.5)
+        own = off_road(line)
+        out.append(dict(seg=int(I[i]), s=float(S[i]), pts=np.column_stack([own, smooth_pick(t.dem, own[:, 0], own[:, 1])]), door=door, bay=False))
     homes = len(out)
     # free bays of the car parks
     from types import SimpleNamespace
@@ -1128,6 +1141,8 @@ def places(t: Town):
     for e, n in BENCHES:
         if t.kind[cell(e, n)] < tg.SOLID:
             a = lake_side(t, e, n)
+            if t.kind[cell(e + 0.55 * math.cos(a), n + 0.55 * math.sin(a))] >= tg.SOLID:
+                continue
             out.append(("bench", e + 0.55 * math.cos(a), n + 0.55 * math.sin(a), a))
     for i, (e, n) in enumerate(TABLES):
         for k in range(3):
@@ -1172,10 +1187,12 @@ def main(out_path=DOCS_DIR / "data" / "kilchberg_town.json"):
         c, s = math.cos(d["ang"]), math.sin(d["ang"])
         boxes.append([np.array([(p[-1, 0] + l * c - w * s, p[-1, 1] + l * s + w * c) for l, w in ((2.2, 0.95), (2.2, -0.95), (-2.2, -0.95), (-2.2, 0.95))])])
     t.kind[tg.fill(t.kind.shape, boxes)] = tg.CAR
-    N, doors, spots, best = attach(t, W, names, places(t))
+    buses = bus_lines(t, segs, turn_list)
+    stops = [(f"stop:{name}:{h[0]}", h[4][0] + CENTER_E, h[4][1] + CENTER_N, 0.0) for name, b in buses.items() for h in b["stops"] if h[4]]
+    N, doors, spots, best = attach(t, W, names, places(t) + stops)
     np.save(STREETS / "ground_with_cars.npy", t.kind)
     print(f"[town] {time.time() - t0:.0f} s")
-    export(t, segs, nodes, turn_list, N, doors, spots, ways, out_path)
+    export(t, segs, nodes, turn_list, N, doors, spots, ways, buses, out_path)
     print(f"[town] {time.time() - t0:.0f} s")
     return t, segs, nodes, turn_list, N, doors, spots, ways
 
@@ -1185,7 +1202,42 @@ def main(out_path=DOCS_DIR / "data" / "kilchberg_town.json"):
 UNIT = 0.05                          # metres per step of the written numbers
 
 
-def bus_lines(segs, turn_list):
+def waiting(t: Town, seg, way, m, _maps={}):
+    """Where people wait for the bus: the part of the kerb near the stop with the most room, and up to 14 places there (metres from the middle)."""
+    line = resample(lane_line(seg, way), 0.5)
+    d = np.gradient(line[:, :2], axis=0)
+    d /= np.hypot(d[:, 0], d[:, 1])[:, None] + 1e-9
+    right = np.column_stack([d[:, 1], -d[:, 0]])
+    kerb = seg["hw"] - seg["off"]
+    if not _maps:
+        _maps.update(good=np.isin(t.kind, (tg.PAVEMENT, tg.PLATFORM, tg.PATH, tg.YARD)), lawn=t.kind == tg.LAND, room=ndimage.distance_transform_edt(t.kind < tg.SOLID) * 0.5)
+    good, lawn, room = _maps["good"], _maps["lawn"], _maps["room"]
+    L = along(line)
+    rows = np.array([0.7, 1.45, 2.2, 2.95])
+    at = line[:, None, :2] + right[:, None, :] * (kerb + rows)[None, :, None]
+    e, n = at[..., 0], at[..., 1]
+    ok = (pick(good, e, n) * 1.0 + pick(lawn, e, n) * 0.3) * (pick(room, e, n) >= 0.75) * (smooth_pick(t.carr, e.ravel(), n.ravel()).reshape(e.shape) > 0.35)
+    best = None
+    for q in np.arange(max(8.0, m - 32), min(L[-1] - 3, m + 32) + 0.1, 1.0):
+        near = np.abs(L - q) < 5.0
+        v = min(ok[near].sum() / 2, 9.0) - abs(q - m) * 0.1
+        if best is None or v > best[0]:
+            best = (v, q)
+    if best is None:
+        return m, []
+    q = best[1]
+    have = []
+    cand = [(abs(L[i] - q) + 0.6 * k + (0 if ok[i, k] == 1 else 6), i, k) for i in np.nonzero(np.abs(L - q) < 9)[0] for k in range(len(rows)) if ok[i, k] > 0]
+    for c, i, k in sorted(cand):
+        x, y = at[i, k]
+        if all(math.hypot(x - a, y - b) > 0.85 for a, b in have):
+            have.append((x, y))
+        if len(have) >= 14:
+            break
+    return float(q), have
+
+
+def bus_lines(t: Town, segs, turn_list):
     """Every line as the lanes and turns it takes, with its stops: (place, index of the lane, metres along it)."""
     nxt, base = lane_graph(segs, turn_list)
     from shapely.geometry import Point
@@ -1215,9 +1267,10 @@ def bus_lines(segs, turn_list):
                         best = (float(d[k]), j, float(k), len(q))
                 d, j, k, n = best
                 j0 = j
-                halts.append([poi, j, round(min(max(k, min(19.0, n - 3.0)), n - 3.0), 1), round(d, 1)])
+                q, places = waiting(t, segs[r[j][0]], r[j][1], min(max(k, min(19.0, n - 3.0)), n - 3.0))
+                halts.append([poi, j, round(q, 1), round(d, 1), [round(float(v), 2) for x, y in places for v in (x - CENTER_E, y - CENTER_N)]])
             out[name] = dict(way=[v if isinstance(v, int) else v[0] * 2 + v[1] for v in r], stops=halts)
-            print(f"[town] bus {name}: {sum(length(segs[v[0]]['core']) for v in r[::2]) / 1000:.2f} km, stops off the line by {[h[3] for h in halts]} m")
+            print(f"[town] bus {name}: {sum(length(segs[v[0]]['core']) for v in r[::2]) / 1000:.2f} km, stops off the line by {[h[3] for h in halts]} m, room for {[len(h[4]) // 2 for h in halts]} to wait")
     return out
 
 
@@ -1240,7 +1293,7 @@ def verge(ground, dem, p, most=1.4):
     return most
 
 
-def export(t, segs, nodes, turn_list, N, doors, spots, ways, out_path):
+def export(t, segs, nodes, turn_list, N, doors, spots, ways, buses, out_path):
     at, E = knit(N)
     hold = np.zeros(len(at), bool)
     tree = cKDTree(at[:, :2])
@@ -1333,7 +1386,7 @@ def export(t, segs, nodes, turn_list, N, doors, spots, ways, out_path):
         gates=[i for i, nd in enumerate(nodes) if nd["edge"]],
         turns=[[c["node"], c["src"][0] * 2 + c["src"][1], c["dst"][0] * 2 + c["dst"][1], round(c["turn"], 2), packed(c["pts"], 0.03)] for c in turn_list],
         motorway=motorway,
-        buses=bus_lines(segs, turn_list),
+        buses=buses,
         points=[int(v) for v in np.round((at[used] - [CENTER_E, CENTER_N, 400.0]) / UNIT).astype(int).ravel()],
         ways=[[new[e[0]], new[e[1]], e[3], packed(e[2], 0.08)] + ([verge(ground, dem, e[2])] if e[3] in (PAVE, EDGEWAY) else []) for e in E],
         cross=cross,

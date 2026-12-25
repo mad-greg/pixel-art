@@ -193,10 +193,19 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   ctx.ellipse(px, py, 1.25 * p, 0.55 * p, 0, 0, 6.2832);
   ctx.fill();
 
-  const hip = py - 2.5 * p - up; const neck = py - 4.45 * p - up;
+  const seated = !!opts.sitting;                                        // on a bench: hips low, thighs towards where one looks
+  const hip = py - (seated ? 1.55 : 2.5) * p - up; const neck = py - (seated ? 3.5 : 4.45) * p - up;
   const hand = -reach * 0.75;
-  line(px + 0.25 * p, hip, px - reach, py - 0.35 * p, 0.85 * p, darker(pants));
-  line(px - 0.25 * p, hip, px + reach, py - 0.35 * p, 0.85 * p, pants);
+  if (seated) {
+    const knee = px + (Number.isFinite(opts.side) ? opts.side : facing) * 1.25 * p;
+    for (const [d, c] of [[0.28, darker(pants)], [-0.28, pants]]) {
+      line(px + d * p, hip, knee + d * p, hip + 0.35 * p, 0.85 * p, c);
+      line(knee + d * p, hip + 0.35 * p, knee + d * p, py + 0.15 * p, 0.7 * p, c);
+    }
+  } else {
+    line(px + 0.25 * p, hip, px - reach, py - 0.35 * p, 0.85 * p, darker(pants));
+    line(px - 0.25 * p, hip, px + reach, py - 0.35 * p, 0.85 * p, pants);
+  }
   line(px + 0.85 * p, neck + 0.45 * p, px + 0.95 * p - hand, neck + 2.0 * p, 0.62 * p, darker(coat));
 
   if (bag) {

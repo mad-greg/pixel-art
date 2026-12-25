@@ -16,8 +16,8 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName, samplePathAt } from '../../sim/schedule.js?v=20.1';
-import { uvToMeters } from '../../sim/spatial.js?v=20.1';
+import { formatRoadName } from '../../sim/schedule.js?v=20.1';
+import { townOf } from '../../town/town.js?v=20.1';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.1';
 import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=20.1';
 import { shadeHex } from '../../render/vehicles.js?v=20.1';
@@ -189,64 +189,6 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
   };
 }
 
-// =============================================================================
-// Analytical Route & Polyline Helpers (100% Rewind / FF / Jump Safe)
-// =============================================================================
-
-/**
- * Evaluate analytical progress along a single [0, 1] polyline leg with optional
- * deterministic dwell stops [{ frac, dwellSec }, ...].
- */
-function evalLegWithDwells(legT, legPeriodSec, dwellStops) {
-  const t = ((legT % legPeriodSec) + legPeriodSec) % legPeriodSec;
-  if (!dwellStops || dwellStops.length === 0) {
-    return { frac: t / legPeriodSec, dwelling: false, dwellProgress: 0 };
-  }
-  let totalDwell = 0;
-  for (let i = 0; i < dwellStops.length; i++) totalDwell += dwellStops[i].dwellSec;
-  const driveSec = Math.max(1, legPeriodSec - totalDwell);
-
-  let elapsed = 0;
-  let prevFrac = 0;
-  for (let i = 0; i < dwellStops.length; i++) {
-    const stop = dwellStops[i];
-    const segFrac = Math.max(0, stop.frac - prevFrac);
-    const segDrive = segFrac * driveSec;
-    if (t < elapsed + segDrive) {
-      const local = segDrive > 0 ? (t - elapsed) / segDrive : 0;
-      return { frac: prevFrac + local * segFrac, dwelling: false, dwellProgress: 0 };
-    }
-    elapsed += segDrive;
-    if (t < elapsed + stop.dwellSec) {
-      return { frac: stop.frac, dwelling: true, dwellProgress: (t - elapsed) / Math.max(0.001, stop.dwellSec) };
-    }
-    elapsed += stop.dwellSec;
-    prevFrac = stop.frac;
-  }
-  const remFrac = Math.max(0, 1 - prevFrac);
-  const remDrive = Math.max(0.001, remFrac * driveSec);
-  const local = Math.min(1, Math.max(0, (t - elapsed) / remDrive));
-  return { frac: prevFrac + local * remFrac, dwelling: false, dwellProgress: 0 };
-}
-
-/**
- * Find the normalized fraction along a polyline closest to target (tu, tv).
- */
-function findNearestFracOnPts(pts, tu, tv) {
-  if (!Array.isArray(pts) || pts.length < 2) return 0.5;
-  let bestIdx = 0;
-  let bestD2 = Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const du = pts[i][0] - tu;
-    const dv = pts[i][1] - tv;
-    const d2 = du * du + dv * dv;
-    if (d2 < bestD2) {
-      bestD2 = d2;
-      bestIdx = i;
-    }
-  }
-  return bestIdx / (pts.length - 1);
-}
 
 // =============================================================================
 // Plugin Factory
@@ -268,12 +210,8 @@ export function createMunicipalEventsPlugin() {
   };
 
   // Cached scene geometry populated in init(ctx)
-  let roadsById = new Map();
-  let feedersById = new Map();
   let poisById = new Map();
   let vignettes = {};
-  let lindtStopFracSB = 0.72;
-  let lindtStopFracNB = 0.28;
   let lindtVisitorSlots = [];
   // Verified 100% open (!isOcc, !road) 42m snowy meadow slope SW of Friedhof Kirchhügel
   const SLED_HILL = {
@@ -305,30 +243,12 @@ export function createMunicipalEventsPlugin() {
   }
 
   function buildStaticCaches(ctx) {
-    roadsById = new Map();
-    feedersById = new Map();
     poisById = new Map();
     vignettes = {};
 
     const animData = ctx && ctx.animData;
     if (animData) {
-      if (Array.isArray(animData.roads)) {
-        for (let i = 0; i < animData.roads.length; i++) {
-          const r = animData.roads[i];
-          if (r && r.id && Array.isArray(r.pts) && r.pts.length >= 2) {
-            roadsById.set(r.id, r);
-          }
-        }
-      }
       const net = animData.network || {};
-      if (Array.isArray(net.feeders)) {
-        for (let i = 0; i < net.feeders.length; i++) {
-          const f = net.feeders[i];
-          if (f && f.id && Array.isArray(f.pts) && f.pts.length >= 2) {
-            feedersById.set(f.id, f);
-          }
-        }
-      }
       if (Array.isArray(net.pois)) {
         for (let i = 0; i < net.pois.length; i++) {
           const p = net.pois[i];
@@ -339,15 +259,6 @@ export function createMunicipalEventsPlugin() {
         vignettes = animData.ambient.vignettes;
       }
     }
-
-    // 1. Compute exact Seestrasse stop fraction nearest to poi_bus_lindt
-    const busLindt = poisById.get('poi_bus_lindt');
-    const lindtBusU = busLindt ? busLindt.u : 0.42116;
-    const lindtBusV = busLindt ? busLindt.v : 0.65073;
-    const seeSB = roadsById.get('seestrasse_sb');
-    const seeNB = roadsById.get('seestrasse_nb');
-    lindtStopFracSB = seeSB ? findNearestFracOnPts(seeSB.pts, lindtBusU, lindtBusV) : 0.72;
-    lindtStopFracNB = seeNB ? findNearestFracOnPts(seeNB.pts, lindtBusU, lindtBusV) : 0.28;
 
     // 2. Precompute 14 deterministic Lindt Schokoladenplatz visitor slots strictly inside open (!isOcc) atrium plaza
     const lindtPoi = poisById.get('poi_lindt_plaza');
@@ -455,115 +366,27 @@ export function createMunicipalEventsPlugin() {
     };
   }
 
-  function computeVehicles(secOfDay, worldW, worldH, activeEvents) {
+  /** The vehicles with a task that should be under way now. They drive in the town among all others. */
+  function dutiesOf(ev) {
     const out = [];
-
-    const addPatrolPair = (id, kind, label, roadOutId, roadBackId, halfPeriodSec, phaseSec, dwellOut, dwellBack) => {
-      const rOut = roadsById.get(roadOutId) || feedersById.get(roadOutId);
-      const rBack = roadsById.get(roadBackId) || feedersById.get(roadBackId) || rOut;
-      if (!rOut || !Array.isArray(rOut.pts) || rOut.pts.length < 2) return;
-
-      const fullPeriod = halfPeriodSec * 2;
-      const cycleT = (((secOfDay + phaseSec) % fullPeriod) + fullPeriod) % fullPeriod;
-      const isReturn = cycleT >= halfPeriodSec;
-      const road = isReturn ? rBack : rOut;
-      const legT = isReturn ? cycleT - halfPeriodSec : cycleT;
-      const ev = evalLegWithDwells(legT, halfPeriodSec, isReturn ? dwellBack : dwellOut);
-      const pos = samplePathAt(road.pts, ev.frac, worldW, worldH, 3);
-      if (!pos) return;
-      out.push({
-        id,
-        kind,
-        label,
-        roadId: road.id,
-        pts: road.pts,
-        roadLenM: Math.max(40, road.length_m || 200),
-        frac: ev.frac,
-        wx: pos.wx,
-        wy: pos.wy,
-        u: pos.wx / worldW,
-        v: pos.wy / worldH,
-        tx: pos.tx,
-        ty: pos.ty,
-        d16: pos.d16 || 0,
-        dwelling: ev.dwelling,
-      });
-    };
-
-    // 1. Winterdienst snowplows (3 patrols covering Seestrasse, Dorfstrasse, Alte Landstrasse)
-    if (activeEvents.winterdienst) {
-      addPatrolPair('winterdienst_1', 'snowplow', 'Winterdienst Kilchberg · Seestrasse', 'seestrasse_sb', 'seestrasse_nb', 270, 0, null, null);
-      addPatrolPair('winterdienst_2', 'snowplow', 'Winterdienst Kilchberg · Dorfstrasse', 'dorfstrasse_viaduct_up', 'dorfstrasse_viaduct_dn', 300, 95, null, null);
-      addPatrolPair('winterdienst_3', 'snowplow', 'Winterdienst Kilchberg · Alte Landstrasse', 'alte_landstrasse_eb', 'alte_landstrasse_wb', 290, 190, null, null);
+    const add = (id, kind, size, label, streets, more = {}) => out.push({ id, kind: size, look: { kind, label }, streets, ...more });
+    if (ev.winterdienst) {
+      add('winterdienst_1', 'snowplow', 'truck', 'Winterdienst Kilchberg · Seestrasse', ['Seestrasse'], { push: 0.7 });
+      add('winterdienst_2', 'snowplow', 'truck', 'Winterdienst Kilchberg · Dorfstrasse', ['Dorfstrasse', 'Stockenstrasse'], { push: 0.7 });
+      add('winterdienst_3', 'snowplow', 'truck', 'Winterdienst Kilchberg · Alte Landstrasse', ['Alte Landstrasse', 'Weinbergstrasse'], { push: 0.7 });
     }
-
-    // 2. Kehrichtabfuhr garbage trucks (Tue/Fri 07:00–10:30, with deterministic collection dwells)
-    if (activeEvents.kehrichtabfuhr) {
-      const villageStops = [
-        { frac: 0.14, dwellSec: 14 },
-        { frac: 0.28, dwellSec: 14 },
-        { frac: 0.44, dwellSec: 14 },
-        { frac: 0.60, dwellSec: 14 },
-        { frac: 0.76, dwellSec: 14 },
-        { frac: 0.90, dwellSec: 14 },
-      ];
-      addPatrolPair('kehricht_1', 'garbage_truck', 'Kehrichtabfuhr Kilchberg · Dorf', 'alte_landstrasse_eb', 'alte_landstrasse_wb', 360, 40, villageStops, villageStops);
-
-      // Second garbage truck cycling through residential feeders
-      const feederIds = ['feeder_schoorenstrasse', 'feeder_weinbergstrasse', 'feeder_bahnhofstrasse', 'feeder_stockenstrasse']
-        .filter((fid) => feedersById.has(fid));
-      if (feederIds.length > 0) {
-        const legSec = 240;
-        const totalCycle = legSec * feederIds.length;
-        const tCyc = (((secOfDay + 120) % totalCycle) + totalCycle) % totalCycle;
-        const fIdx = Math.floor(tCyc / legSec) % feederIds.length;
-        const localT = tCyc - fIdx * legSec;
-        const feeder = feedersById.get(feederIds[fIdx]);
-        const fStops = [
-          { frac: 0.25, dwellSec: 14 },
-          { frac: 0.55, dwellSec: 14 },
-          { frac: 0.82, dwellSec: 14 },
-        ];
-        const ev = evalLegWithDwells(localT, legSec, fStops);
-        const pos = samplePathAt(feeder.pts, ev.frac, worldW, worldH, 3);
-        if (pos) {
-          out.push({
-            id: 'kehricht_2',
-            kind: 'garbage_truck',
-            label: `Kehrichtabfuhr · ${formatRoadName(feeder.id)}`,
-            roadId: feeder.id,
-            pts: feeder.pts,
-            roadLenM: Math.max(40, feeder.length_m || 120),
-            frac: ev.frac,
-            wx: pos.wx,
-            wy: pos.wy,
-            u: pos.wx / worldW,
-            v: pos.wy / worldH,
-            tx: pos.tx,
-            ty: pos.ty,
-            d16: pos.d16 || 0,
-            dwelling: ev.dwelling,
-          });
-        }
-      }
+    if (ev.kehrichtabfuhr) {
+      add('kehricht_1', 'garbage_truck', 'truck', 'Kehrichtabfuhr Kilchberg · Dorf', ['Alte Landstrasse', 'Dorfstrasse'], { every: 90, dwell: 13 });
+      add('kehricht_2', 'garbage_truck', 'truck', 'Kehrichtabfuhr Kilchberg · Quartiere', ['Schoorenstrasse', 'Weinbergstrasse', 'Bahnhofstrasse', 'Stockenstrasse'], { every: 90, dwell: 13 });
     }
-
-    // 3. Wischmaschine street sweepers (Mon/Thu 07:30–10:00)
-    if (activeEvents.wischmaschine) {
-      addPatrolPair('wisch_1', 'street_sweeper', 'Wischmaschine · Seestrasse', 'seestrasse_sb', 'seestrasse_nb', 360, 30, null, null);
-      addPatrolPair('wisch_2', 'street_sweeper', 'Wischmaschine · Dorfstrasse', 'dorfstrasse_viaduct_up', 'dorfstrasse_viaduct_dn', 380, 175, null, null);
+    if (ev.wischmaschine) {
+      add('wisch_1', 'street_sweeper', 'van', 'Wischmaschine · Seestrasse', ['Seestrasse'], { push: 0.42 });
+      add('wisch_2', 'street_sweeper', 'van', 'Wischmaschine · Dorfstrasse', ['Dorfstrasse'], { push: 0.42 });
     }
-
-    // 4. Lindt Home of Chocolate tourist coaches (1 weekday, 2 weekend)
-    if (activeEvents.lindtTourism && activeEvents.lindtTourism.active) {
-      const stopSB = [{ frac: lindtStopFracSB, dwellSec: 42 }];
-      const stopNB = [{ frac: lindtStopFracNB, dwellSec: 42 }];
-      addPatrolPair('lindt_coach_1', 'tourist_bus', 'Lindt Home of Chocolate · Tourist Coach', 'seestrasse_sb', 'seestrasse_nb', 320, 15, stopSB, stopNB);
-      if (activeEvents.lindtTourism.busCount >= 2) {
-        addPatrolPair('lindt_coach_2', 'tourist_bus', 'Lindt Home of Chocolate · Weekend Charter', 'seestrasse_nb', 'seestrasse_sb', 320, 180, stopNB, stopSB);
-      }
+    if (ev.lindtTourism && ev.lindtTourism.active) {
+      add('lindt_coach_1', 'tourist_bus', 'bus', 'Lindt Home of Chocolate · Tourist Coach', ['Seestrasse'], { stopAt: 'poi_bus_lindt', dwell: 42, guests: 7 });
+      if (ev.lindtTourism.busCount >= 2) add('lindt_coach_2', 'tourist_bus', 'bus', 'Lindt Home of Chocolate · Weekend Charter', ['Seestrasse'], { stopAt: 'poi_bus_lindt', dwell: 42, guests: 7 });
     }
-
     return out;
   }
 
@@ -606,95 +429,15 @@ export function createMunicipalEventsPlugin() {
 
       if (ctx.shared) ctx.shared.eventOverride = eventOverride;         // read by christmas.js
 
-      const secOfDay = extractSecOfDay(clockSnap);
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
       const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
-
-      activeVehicles = computeVehicles(secOfDay, worldW, worldH, lastActiveEvents);
-
-      // Ensure municipal vehicles (snowplows, garbage trucks, street sweepers, Lindt tourist coaches)
-      // never overlap trafficSim vehicles, and expose them to trafficSim's spatial grid so cars/buses yield.
-      const trafficSim = ctx.shared && ctx.shared.trafficSim;
-      const sGrid = trafficSim && typeof trafficSim.getSpatialGrid === 'function' ? trafficSim.getSpatialGrid() : null;
-      const qBuf = [];
-      const extVehs = [];
-      const vehLenForKind = (k) => (k === 'tourist_bus' ? 12.2 : (k === 'garbage_truck' ? 8.6 : (k === 'snowplow' ? 8.2 : 5.4)));
-      const vehKindForSim = (k) => (k === 'tourist_bus' ? 'bus' : (k === 'street_sweeper' ? 'van' : 'truck'));
-
-      for (let i = 0; i < activeVehicles.length; i++) {
-        const mv = activeVehicles[i];
-        const lenM = vehLenForKind(mv.kind);
-        const simKind = vehKindForSim(mv.kind);
-        const computeMeters = (p) => {
-          const u = p.wx / worldW;
-          const v = p.wy / worldH;
-          const m0 = uvToMeters(u, v);
-          const m1 = uvToMeters(u + p.tx / worldW, v + p.ty / worldH);
-          let txM = m1.xM - m0.xM;
-          let tyM = m1.yM - m0.yM;
-          const mag = Math.hypot(txM, tyM) || 1;
-          txM /= mag;
-          tyM /= mag;
-          return { xM: m0.xM, yM: m0.yM, txM, tyM };
-        };
-        let mp = computeMeters(mv);
-        if (sGrid && mv.pts && mv.pts.length >= 2) {
-          const checkHit = (xM, yM, txM, tyM) => {
-            sGrid.queryRadius(xM, yM, 0.5 * lenM + 12.0, 'veh', qBuf);
-            for (let q = 0; q < qBuf.length; q++) {
-              const other = qBuf[q].data;
-              if (!other || other.id === `municipal:${mv.id}` || other.isMotorway) continue;
-              const dx = other.xM - xM;
-              const dy = other.yM - yM;
-              const fwd = Math.abs(dx * txM + dy * tyM);
-              const lat = Math.abs(-dx * tyM + dy * txM);
-              const halfL = 0.5 * (lenM + (other.lengthM || 4.8)) + 1.2;
-              if (fwd < halfL && lat < 2.15) return true;
-            }
-            return false;
-          };
-          if (checkHit(mp.xM, mp.yM, mp.txM, mp.tyM)) {
-            const stepFrac = 5.5 / Math.max(40, mv.roadLenM || 200);
-            for (let tries = 1; tries <= 8; tries++) {
-              const candFrac = Math.max(0.01, Math.min(0.99, (mv.frac || 0.5) - tries * stepFrac));
-              const candPos = samplePathAt(mv.pts, candFrac, worldW, worldH, 3);
-              if (!candPos) continue;
-              const cmp = computeMeters(candPos);
-              if (!checkHit(cmp.xM, cmp.yM, cmp.txM, cmp.tyM)) {
-                mv.frac = candFrac;
-                mv.wx = candPos.wx;
-                mv.wy = candPos.wy;
-                mv.u = candPos.wx / worldW;
-                mv.v = candPos.wy / worldH;
-                mv.tx = candPos.tx;
-                mv.ty = candPos.ty;
-                mv.d16 = candPos.d16 || 0;
-                mv.dwelling = true;
-                mp = cmp;
-                break;
-              }
-            }
-          }
-        }
-        extVehs.push({
-          id: `municipal:${mv.id}`,
-          kind: simKind,
-          roadId: mv.roadId,
-          roadKind: mv.roadId && mv.roadId.startsWith('seestrasse') ? 'seestrasse' : 'village',
-          priority: 2,
-          isMotorway: false,
-          isFeeder: false,
-          lengthM: lenM,
-          v: mv.dwelling ? 0 : 7.0,
-          xM: mp.xM,
-          yM: mp.yM,
-          txM: mp.txM,
-          tyM: mp.tyM,
-        });
-      }
-      if (ctx.shared) {
-        ctx.shared.municipalExternalVehicles = extVehs;
-      }
+      const town = townOf(ctx);
+      if (town) {
+        town.life.setDuties(dutiesOf(lastActiveEvents));
+        activeVehicles = town.trafficSim.getDrawableVehicles(worldW, worldH, ctx.wScale || 2.2727).duty.map((d) => ({
+          id: d.id, kind: d.duty.look.kind, label: d.duty.look.label, roadId: d.roadId || d.duty.streets[0], ...d.pos, dwelling: d.dwelling, alpha: d.alpha, signals: d.signals,
+        }));
+      } else activeVehicles = [];
 
       let snowplows = 0;
       let garbageTrucks = 0;
@@ -815,6 +558,8 @@ export function createMunicipalEventsPlugin() {
           draw(targetCtx, drawCam) {
             const activeCam = drawCam || cam;
             if (!activeCam) return;
+            const was = targetCtx.globalAlpha;
+            targetCtx.globalAlpha = was * v.alpha;
             if (v.kind === 'snowplow') {
               drawPlough(targetCtx, activeCam, v, wScale, mode, tSec);
             } else if (v.kind === 'garbage_truck') {
@@ -824,6 +569,7 @@ export function createMunicipalEventsPlugin() {
             } else {
               drawCoach(targetCtx, activeCam, v, wScale, mode, tSec, v.dwelling);
             }
+            targetCtx.globalAlpha = was;
           },
         });
       }
@@ -1324,8 +1070,6 @@ export function createMunicipalEventsPlugin() {
     },
 
     destroy() {
-      roadsById.clear();
-      feedersById.clear();
       poisById.clear();
       vignettes = {};
       activeVehicles = [];

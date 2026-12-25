@@ -217,9 +217,11 @@ export function createKilchbergLivingRuntime(opts = {}) {
     const stepSec = 0.5;
     if (safeTarget > stepSec) {
       const startSec = safeTarget > 120 ? (safeTarget - 30) : stepSec;
+      if (engine._ctx && engine._ctx.shared) engine._ctx.shared.warming = true;      // the town goes straight to the last moment
       for (let t = startSec; t < safeTarget - 1e-6; t += stepSec) {
         engine.update(t, stepSec, mode);
       }
+      if (engine._ctx && engine._ctx.shared) engine._ctx.shared.warming = false;
     }
     engine.update(safeTarget, 0.016, mode);
   }
