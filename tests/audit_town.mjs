@@ -92,6 +92,15 @@ function overlap(a, b) {
 const GRAZE = 0.15;                    // metres that a person may be inside the outline of a vehicle: a pixel and a half
 const SCRAPE = 0.3;                    // and two vehicles, whose corners are round
 const boxes = (v) => v.box2 || [v.box];
+/** The zebra on whose stripes a vehicle is, if any. */
+const STRIPES = 1.75;                  // half of the painted depth
+function onZebra(v) {
+  for (let i = v.k; i >= 0 && v.path[i].b > v.S - v.L - 4; i--) {
+    const p = v.path[i];
+    for (const h of p.obj.cross || []) if (h.cross.kind === WAY.ZEBRA && v.S > p.o + h.s - STRIPES && v.S - v.L < p.o + h.s + STRIPES) return h.cross;
+  }
+  return null;
+}
 let second = 0;
 const wayOf = (p) => { const l = p.route && p.route[p.i]; return l ? Object.keys(WAY)[l.way.kind] : p.pose; };
 const stateOf = (v) => { const p = v.path[v.k]; return `${v.kind} ${v.state} ${v.v.toFixed(1)} m/s on ${p ? p.type : '-'}${p && p.obj.road ? ` ${p.obj.road.name || ''} hw ${p.obj.road.hw}` : ''} aside ${v.lat.toFixed(1)}${v.halt ? ' at a halt' : ''}${v.lead ? ` behind ${v.lead.id || ''}` : ''}${v.passing ? ' passing' : ''} because of ${v.why || '-'}${v.why === 'junction' ? `/${v.asks}` : ''}${v.of && ['junction', 'body', 'wide one', 'touch'].includes(v.why) ? ` ${v.of.id}` : ''}${v.of && String(v.why).startsWith('person') ? ` ${v.of.id} (${v.of.state} on ${wayOf(v.of)}, waits ${v.of.wait.toFixed(0)} s)` : ''} for ${v.still.toFixed(0)} s`; };
@@ -114,7 +123,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   const info = () => { const clock = clockAt(sec, DOW[day], season, nonce); return { patient: true, mode: 'day', clock, weather, rails: computeRailPlatformStates(rail, clock, states) }; };
   T += 10; town.update(T, info()); T += 0.1; town.update(T, info());
 
-  const hit = new Map(); const touched = new Map(); const jumps = []; const stuck = new Map(); const lost = new Map(); const onStreet = new Map();
+  const hit = new Map(); const touched = new Map(); const jumps = []; const stuck = new Map(); const lost = new Map(); const onStreet = new Map(); const onStripes = new Map(); const stands = new Map();
   let people = 0; let vehicles = 0; let steps = 0; let cost = 0; let samples = 0; let inOne = 0; let looks = 0;
   const last = new Map(); const O = {};
   for (let i = 0; i < Number(length) * 10; i++) {
@@ -125,6 +134,11 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
     const V = town.roads.all; const P = town.walkers.all;
     people += P.length; vehicles += V.length;
     for (const v of V) { town.roads.body(v); if (v.state === 'drive' && v.still > 90 && !v.halt) note(stuck, v.id, v.still, () => stateOf(v), v.box); }
+    for (const v of V) {
+      if (v.state !== 'drive' || v.v > 0.15 || !onZebra(v)) { stands.delete(v); continue; }
+      const n = (stands.get(v) || 0) + 0.1; stands.set(v, n);
+      if (n > 3) note(onStripes, v.id, n, () => stateOf(v), v.box);
+    }
     for (const p of P) {
       const was = last.get(p);
       if (was && !p.hidden && Math.hypot(p.x - was[0], p.y - was[1]) > 0.9) jumps.push(`${p.id} ${p.look.role} ${p.state} on ${wayOf(p)} ${was[0].toFixed(1)},${was[1].toFixed(1)} -> ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
@@ -168,7 +182,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   const name = `${day} ${hm} ${condition}`;
   console.log(`${name.padEnd(18)} vehicles ${(vehicles / steps).toFixed(0).padStart(3)}  people ${(people / steps).toFixed(0).padStart(3)}  step ${(cost / steps).toFixed(2)} ms  hit ${hit.size}  touching ${touched.size}  jumps ${jumps.length}  stuck ${stuck.size}  off the ways ${lost.size}  in each other ${(inOne / looks).toFixed(2)}`);
   check(inOne / looks < 1.5, `${name}: people stand in each other (${(inOne / looks).toFixed(1)} pairs at a time)`);
-  for (const [what, map] of [['a person was touched by a vehicle', hit], ['two vehicles touched', touched], ['a vehicle is stuck', stuck], ['somebody left the ways', lost], ['somebody crosses without having looked', onStreet]]) {
+  for (const [what, map] of [['a person was touched by a vehicle', hit], ['two vehicles touched', touched], ['a vehicle is stuck', stuck], ['somebody left the ways', lost], ['somebody crosses without having looked', onStreet], ['a vehicle stands on a zebra', onStripes]]) {
     for (const [key, o] of [...map].slice(0, 8)) console.log(`     ${what}: ${key} (${o.deep.toFixed(2)}, ${o.n}x from second ${o.t} at ${o.at}) ${o.text}`);
     check(!map.size, `${name}: ${what} (${map.size})`);
   }

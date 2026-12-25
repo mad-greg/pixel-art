@@ -107,7 +107,11 @@ export function createWalkers(net, roads, rnd) {
     if (w.i >= path.length) { w.i = Math.max(0, path.length - 1); w.q = path.length ? path[w.i].way.len : 0; }
     // nobody appears in the middle of a street: go on to its other side
     while (w.fresh && w.i < path.length - 1 && path[w.i].way.cross) { w.i++; w.q = 0; }
-    if (w.fresh && path.length) { place(w, 1); settle(w); }
+    if (w.fresh && path.length) {
+      const p = path[w.i];
+      if (p.way.kind === WAY.EDGE) w.lat = roomAt(p.way, p.rev ? p.way.len - w.q : w.q) * (p.rev ? -1 : 1);      // out of a door beside a street: at the wall, not at the wheels
+      place(w, 1); settle(w);
+    }
     return w;
   }
 
@@ -178,6 +182,12 @@ export function createWalkers(net, roads, rnd) {
   }
   /** Where the way of w is at this moment. */
   function aim(out, w) { const p = w.route[w.i]; p.way.line.at(p.rev ? p.way.len - w.q : w.q, p.rev ? -w.lat : w.lat, out); return out; }
+  /** In the middle of a street, and a queue stands in the way for good: back to the kerb rather than through a car. */
+  function turnBack(w) {
+    if (!w.on) return false;
+    w.retreat = now + 8; w.blocked = 0; w.kept = 0;
+    return true;
+  }
   /** Where the feet should be now; k = 1 jumps there, less than 1 goes there softly. */
   function place(w, k) {
     const p = w.route[w.i], W = p.way, s = p.rev ? W.len - w.q : w.q;
@@ -188,7 +198,7 @@ export function createWalkers(net, roads, rnd) {
     let m = k;
     if (k < 1 && !w.friend) {                                           // never into a vehicle that is there, wherever the way leads
       const c = insideOf(w.x + (O.x - w.x) * k, w.y + (O.y - w.y) * k, w.z, now - w.tight < 2 ? 0.06 : 0);
-      if (c && !insideOf(w.x, w.y, w.z, 0)) { if ((w.kept += tick) < (c.v.halt ? 70 : 20)) { m = 0; if (far > 0.45) w.keptAt = now; } } else w.kept = 0;
+      if (c && !insideOf(w.x, w.y, w.z, 0)) { if ((w.kept += tick) < (c.v.halt ? 70 : 20) || c.v.v > 0.05 || turnBack(w)) { m = 0; if (far > 0.45) w.keptAt = now; } } else w.kept = 0;
     }
     w.x += (O.x - w.x) * m; w.y += (O.y - w.y) * m; w.z += (O.z - w.z) * m;
     const h = k === 1 ? 1 : 0.3;
@@ -379,9 +389,15 @@ export function createWalkers(net, roads, rnd) {
       if (go > 0 && !back) {
         let hit = insideOf(w.x + w.tx * 0.62, w.y + w.ty * 0.62, w.z, 0.16);
         if (!hit && w.v > 1.7) hit = insideOf(w.x + w.tx * w.v * 0.65, w.y + w.ty * w.v * 0.65, w.z, 0.16);
-        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (w.blocked < (hit.v.halt ? 90 : 25)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
+        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (w.blocked < (hit.v.halt ? 90 : 25) || hit.v.v > 0.05 || turnBack(w)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
       }
       if (now - w.keptAt < 0.15) go = 0;
+      // from the side to the edge of a street: not while something drives along there
+      if (go > 0 && nx && nx.way.kind === WAY.EDGE && W.kind !== WAY.EDGE && W.kind !== WAY.PAVE && !w.on && rest < 1.3 && (w.peeks || 0) < 12) {
+        nx.way.line.at(nx.rev ? nx.way.len : 0, 0, P2); P2.z = w.z;
+        roads.hull.near(P2.x, P2.y, REACH, near);
+        for (const q of near) if (q.v.v > 0.3 && q.v !== w.friend && within(q, P2, 0.5)) { go = 0; w.peeks = (w.peeks || 0) + dt; break; }
+      } else if (w.peeks && rest > 1.3) w.peeks = 0;
       // from a bench or a platform first to the way itself
       if (w.q < 0.6 && w.i === 0 && !w.on) { aim(P, w); const off = Math.hypot(P.x - w.x, P.y - w.y); if (off > 0.75) { step1(w, P, off, dt); continue; } }
       w.v = go < w.v ? Math.max(go, w.v - 4 * dt) : Math.min(go, w.v + 1.8 * dt);

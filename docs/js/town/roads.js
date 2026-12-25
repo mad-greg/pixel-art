@@ -3,7 +3,7 @@
  * speed that every rule allows: keep a gap from which one can still stop, stop before crossings that somebody uses, enter a
  * junction only with the right of way and with room behind it, pass people and cyclists with a distance or not at all.
  */
-import { bend, lineOf } from './net.js?v=20.1';
+import { bend, lineOf, WAY } from './net.js?v=20.1';
 
 export const SIZES = Object.freeze({
   car: [4.3, 1.78], van: [5.4, 2.0], truck: [8.6, 2.4], bus: [11.6, 2.5], bus_artic: [17.6, 2.5], bike: [1.8, 0.6], moped: [2.1, 0.9],
@@ -64,12 +64,14 @@ export function createRoads(net, rnd) {
     }
     T.held = [];
     T.stop = 0;
+    T.zebras = T.cross.filter((h) => h.cross.kind === WAY.ZEBRA);
   }
   // a crossing right before the junction is kept free: one waits before it
   for (const L of lanes) {
     L.hold = L.len;
     for (let i = L.cross.length - 1; i >= 0; i--) if (L.hold - L.cross[i].s < 5.6 && L.cross[i].s > 5) L.hold = L.cross[i].s - L.cross[i].stop;
     L.blocks = [];
+    L.zebras = L.cross.filter((h) => h.cross.kind === WAY.ZEBRA);
     L.other = L.fast ? null : lanes[L.id ^ 1];
   }
 
@@ -211,17 +213,73 @@ export function createRoads(net, rnd) {
   // ---- rules --------------------------------------------------------------------------------------------------------------
   const stopSpeed = (d, b = SOFT) => (d <= 0 ? 0 : Math.sqrt(2 * b * d));
   let cap = 40, need = 0;              // of the vehicle being looked at: highest speed, and how hard it has to brake
+  // Nobody stands on a zebra: the ones ahead of the vehicle being looked at, where it waits before each of them, and how far
+  // its front has to get so that its tail is off the stripes.
+  const zStop = new Float64Array(8), zNeed = new Float64Array(8); let zn = 0, zS = 0;
+  const line = [];                     // those ahead on the same way
+  const STRIPES = 1.75;                // half of their depth
+  const OVER = 1.2;                    // so far a tail may reach back into the mouth of a junction while its front waits before a zebra
+  /** Whoever would come to stand at X with a part on the stripes waits before them. */
+  function back(v, X) {
+    for (let j = zn - 1; j >= 0; j--) if (X > zStop[j] + 0.05 && X < zNeed[j] && v.v * v.v < 9 * Math.max(0.2, zStop[j] - zS)) X = zStop[j];
+    return X;
+  }
+  function zebrasAhead(v, reach) {
+    zn = 0; zS = v.S;
+    if (v.still > 45) v.over = now + 8;  // rather on the stripes than for ever in the way
+    if (v.over > now) return;
+    for (let i = v.k; i < v.path.length && zn < 8; i++) {
+      const p = v.path[i], Z = p.obj.zebras;
+      if (p.a - zS > reach) break;
+      if (Z) for (const h of Z) {
+        const z = p.o + h.s, x = z - h.stop;
+        if (z > p.b + 0.5 || z < p.a - 0.5 || x - zS <= -0.7 || zn >= 8) continue;
+        if (x - v.L < p.o - OVER && i > 0 && v.path[i - 1].type === 'turn') continue;      // it would stand in the junction: that one is only entered with room behind the stripes
+        zStop[zn] = x; zNeed[zn++] = z + STRIPES + 0.35 + v.L;
+      }
+    }
+  }
+  /** A place to halt that leaves the zebras free: a little further on, or before them; who is going to be overtaken there keeps the distance that the law asks for. */
+  function besideZebras(v, X, far) {
+    for (let i = v.k; i < v.path.length && v.path[i].a < X + 4; i++) {
+      const p = v.path[i], Z = p.obj.zebras;
+      if (Z) for (const h of Z) {
+        const z = p.o + h.s, on = z + STRIPES + 0.35 + v.L + (far ? 9 : 0), off = z - h.stop - (far ? 5 : 0);
+        if (z > p.b + 0.5 || z < p.a - 0.5 || X <= off || X >= on) continue;
+        return on - X < X - off || off < v.S + 12 ? on : off;
+      }
+    }
+    return X;
+  }
   /** Be no faster than u in d metres. */
   function ease(v, u, d, b = SOFT, why = '') {
+    if (zn && u === 0 && d > 0) d = back(v, zS + d) - zS;
     const c = d <= 0 ? u : Math.sqrt(u * u + 2 * b * d);
     if (c < cap) { cap = c; v.why = why; }
     if (v.v > u) { const n = (v.v * v.v - u * u) / (2 * Math.max(d, 0.25)); if (n > need) need = n; }
   }
   const followSpeed = (gap, vl) => (gap <= 0 ? 0 : -1.7 + Math.sqrt(2.9 + vl * vl * 0.95 + 4.2 * gap));
 
+  /** Where the front of a vehicle will be if it stops soon, or at its next halt. */
+  function restsAt(c) {
+    const S = c.S + c.v * 0.3 + c.v * c.v / 6;
+    return c.halt ? c.S : c.halts.length ? Math.max(c.S, Math.min(S, c.halts[0].S)) : S;
+  }
+  /** Has to wait at the end of this lane, for all it knows. */
+  function staysIn(c, L) {
+    for (let i = c.k; i < c.path.length - 1 && i < c.k + 4; i++) if (c.path[i].obj === L) return c.path[i + 1].type === 'turn' && !c.grants.includes(c.path[i + 1].obj);
+    return false;
+  }
+  /** The first place of a lane, measured to the front, where a vehicle that comes out of a junction stands neither in it nor on a zebra. */
+  function firstPlace(v, L) {
+    let need = v.L;
+    for (const h of L.zebras) if (h.s - h.stop < need - OVER && h.s + STRIPES + v.L > need) need = h.s + STRIPES + 0.35 + v.L;
+    return need;
+  }
+
   const no = (v, why, who) => { v.asks = why; v.of = who; return false; };
   function clearTurn(v, T, d) {
-    const room = lanes[T.dst];
+    const room = lanes[T.dst], place = firstPlace(v, room) + 1.8;
     for (const f of T.foes) {
       const F = f.turn;
       for (const h of F.held) {
@@ -233,6 +291,13 @@ export function createRoads(net, rnd) {
     for (const c of room.cars) {       // never stop inside the junction
       const o = where(c, room), r = c.S - c.L - o;
       if (c !== v && r < v.L + 1.8 && c.v < 1.4) return no(v, 'full', c);
+    }
+    for (const b of room.blocks) if (b.by !== v && b.s0 < v.L + 1.8 && b.by.state === 'drive') return no(v, 'kept free', b.by);      // somebody turns in right behind the junction
+    if (place > v.L + 2 && v.still < 45) {      // a zebra right behind the junction: only with room behind it, for all who are on their way there
+      let end = 1e9, who = null, sum = 0;
+      for (const c of room.cars) if (c !== v) { const e = Math.min(restsAt(c) - where(c, room), staysIn(c, room) ? room.len - 0.4 : 1e9) - c.L; if (e < end) { end = e; who = c; } }
+      for (const b of room.back) for (const h of turns[b].held) if (h !== v && !room.cars.includes(h)) { sum += h.L + 1.8; if (staysIn(h, room)) end = Math.min(end, room.len + 1.4); if (h.halts.length) for (let i = h.k; i < h.path.length && i < h.k + 5; i++) if (h.path[i].obj === room) { end = Math.min(end, h.halts[0].S - h.path[i].o + 1.8); break; } }
+      if (end - sum < place) return no(v, 'zebra', who);
     }
     for (const c of T.cars) if (c !== v && c.v < 0.8 && c.S - c.L - where(c, T) > 0) return no(v, 'same', c);
     if (room.road.narrow && !(lanes[T.src].road === room.road)) {
@@ -295,7 +360,7 @@ export function createRoads(net, rnd) {
     for (;;) {
       const T = v.path[i].obj, on = v.path[i + 1];
       if (!v.grants.includes(T)) { if (!clearTurn(v, T, d)) return false; got.push(T); }
-      if (!on || on.type !== 'lane' || on.b - on.a > v.L + 2.6 || !v.path[i + 2] || v.path[i + 2].type !== 'turn') break;
+      if (!on || on.type !== 'lane' || on.b - on.a > firstPlace(v, on.obj) + (on.obj.zebras.length ? 0.4 : 2.6) && on.b - on.a > v.L + 2.6 || !v.path[i + 2] || v.path[i + 2].type !== 'turn') break;
       d += T.len + on.b - on.a; i += 2;
     }
     for (const T of got) { v.grants.push(T); T.held.push(v); }
@@ -320,9 +385,10 @@ export function createRoads(net, rnd) {
 
   function limitFor(v) {
     const path = v.path;
-    let k = v.k;
+    let k = v.k; line.length = 0;
     cap = 40; need = 0; v.was = v.why;
     const S = v.S, reach = Math.min(HORIZON, 10 + v.v * 1.2 + v.v * v.v / 3.0);
+    zebrasAhead(v, reach);
     let latGoal = null, near = Infinity;
     v.lead = null;
     const here = path[k];
@@ -352,8 +418,9 @@ export function createRoads(net, rnd) {
           if (f < S || (f === S && c.id > v.id)) continue;
           const gap = r - S;
           if (c.kind === 'bike' || c.kind === 'moped' || (c.halt && c.halt.pass)) {
-            if (v.kind === 'bike' ? false : squeeze(c, gap, f - S + v.L, c.lat, c.W, c.v, 0.75, p, true)) continue;
+            if (v.kind === 'bike' ? false : squeeze(c, gap, f - S + v.L, c.lat, c.W, c.v, 0.75, p, true)) { if (zn && c.halt && v.passing !== c) line.push({ f, L: c.L + 2.9, rest: f }); continue; }
           }
+          if (zn) line.push({ f, L: c.L, rest: f + (staysIn(c, obj) ? Math.min(restsAt(c) - c.S, Math.max(0, p.o + obj.len - 0.4 - f)) : restsAt(c) - c.S) });
           const s0 = c.halt && c.halt.pass && v.kind !== 'bike' ? 4.4 : c.v < 0.5 ? 1.5 : 1.2;
           const q = followSpeed(gap - s0, c.v);
           if (q < cap) { cap = q; v.why = 'gap'; }
@@ -393,12 +460,12 @@ export function createRoads(net, rnd) {
       }
       if (n && n.type === 'turn' && p.type === 'lane' && !v.grants.includes(n.obj) && n.a > S - 0.3) {
         const d = p.o + Math.max(obj.hold, S - p.o > obj.hold ? S - p.o : 0) - 0.4 - S, dEnd = n.a - S;
-        const T = n.obj;
-        if (i === k && first(v, obj, p.o) && dEnd < Math.max(7, obj.len - obj.hold + 2.5) + v.v * 1.0 + v.v * v.v / (2 * 1.7) && clearAll(v, i + 1, dEnd)) {
+        const T = n.obj, room = Math.max(7, n.a - back(v, p.o + obj.hold - 0.4) + 2.1);
+        if (i === k && first(v, obj, p.o) && dEnd < room + v.v * 1.0 + v.v * v.v / (2 * 1.7) && clearAll(v, i + 1, dEnd)) {
           // granted
         } else ease(v, 0, S - p.o > obj.hold ? dEnd - 0.4 : d, SOFT, 'junction');
         if (i === k && obj.other && obj.road.hw < 2.6 && dEnd - 4.6 > v.v * v.v / 7) for (const t of obj.other.back) for (const h of turns[t].held) if (h !== v && h.kind !== 'bike') ease(v, 0, dEnd - 4.6, SOFT, 'room to turn in');      // a narrow street: whoever turns in needs its mouth
-        if (v.v < 0.6 && dEnd < 10) { if (!v.wait) v.wait = now; } else if (v.v > 1.5) v.wait = 0;
+        if (v.v < 0.6 && dEnd < room + 3) { if (!v.wait) v.wait = now; } else if (v.v > 1.5) v.wait = 0;
       }
       if (n && n.type === 'drive' && p.type === 'lane') {
         const d = n.a - S;
@@ -409,6 +476,12 @@ export function createRoads(net, rnd) {
           } else ease(v, 0, d - 0.4, SOFT, 'driveway');
         }
       }
+    }
+    if (zn && line.length) {              // when all those ahead have closed up, is there room behind the stripes?
+      line.sort((p, q) => q.f - p.f);
+      let end = 1e9;
+      for (const c of line) end = Math.max(c.f, Math.min(c.rest, end)) - c.L - 1.5;
+      ease(v, 0, Math.max(0.01, end - S), SOFT, 'zebra');
     }
     // a long one keeps to the edge until the other long one is past
     if (v.L > 8 && v.latWish >= 0 && !v.halt && !(v.halts.length && v.halts[0].S - S < 12)) for (let i = k; i >= 0 && path[i].b > S - v.L - 3; i--) {
@@ -423,11 +496,12 @@ export function createRoads(net, rnd) {
     // halts of buses and the post
     if (v.halt === null && v.halts.length) {
       const h = v.halts[0];
+      if (!h.set) { h.S = besideZebras(v, h.S, h.pass); h.set = true; }
       ease(v, 0, h.S - S, 1.25, 'halt');
       if (h.S - S < 0.35 && v.v < 0.4) { v.halt = h; h.t = now; h.done = now + h.dwell; }
     }
     if (v.halt) { cap = 0; v.why = 'halt'; if (now >= v.halt.done && !(v.passedAt > now - 0.5) && !(v.halt.hold && v.halt.hold())) { v.halts.shift(); v.halt = null; } }
-    if (v.end && v.end.type !== 'gate') ease(v, 0, v.len - S, 1.2);
+    if (v.end && v.end.type !== 'gate') { const n = zn; zn = 0; ease(v, 0, v.len - S, 1.2); zn = n; }
     // people on the road or beside it
     lookAround(v, reach);
     guard(v);
@@ -454,6 +528,14 @@ export function createRoads(net, rnd) {
   }
 
   function block(L, s0, s1, by) { const b = { s0, s1, by }; L.blocks.push(b); b.L = L; return b; }
+  /** Turning in across the other lane: is the tail out of it? */
+  function offLane(v) {
+    const b = v.blocks[0], q = v.box;
+    if (!b || !q) return true;
+    const x = q.x - q.tx * (v.L / 2 + 0.3), y = q.y - q.ty * (v.L / 2 + 0.3);
+    for (let s = Math.max(0, b.s0 - 6); s <= Math.min(b.L.len, b.s1 + 14); s += 2) { b.L.line.at(s, 0, P2); if (Math.hypot(P2.x - x, P2.y - y) < v.W / 2 + 1.35) return false; }
+    return true;
+  }
   function unblock(v) {
     if (v.blocks) for (const b of v.blocks) { const i = b.L.blocks.indexOf(b); if (i >= 0) b.L.blocks.splice(i, 1); }
     v.blocks = null;
@@ -462,7 +544,11 @@ export function createRoads(net, rnd) {
   function acrossFree(v, L, s) {
     const O = L.other, a = O.len - s;
     for (const c of O.cars) { const f = c.S - where(c, O); if (f < a + 3 && f > a - 3 - 5 * Math.max(c.v, 1.5) - 4) return false; if (f >= a + 3 && f - c.L < a + 2) return false; }
-    for (const t of O.back) if (a < 24) for (const h of turns[t].held) if (h.v > 0.5) return false;
+    for (const t of O.back) {            // and those who come through the junction before it
+      const T = turns[t];
+      if (a < 24) for (const h of T.held) if (h.v > 0.5) return false;
+      if (a < 60) for (const c of lanes[T.src].cars) { const f = lanes[T.src].len - (c.S - where(c, lanes[T.src])) + T.len + a, n = c.path[c.k + 1]; if (c.v > 1.5 && f < 7 + 5 * c.v && n && n.obj === T) return false; }
+    }
     for (const b of O.blocks) if (b.by !== v && b.s1 > a - 7 && b.s0 < a + 2) return false;
     return true;
   }
@@ -854,7 +940,7 @@ export function createRoads(net, rnd) {
       const T = v.grants[i], o = where(v, T);
       if (o === o ? v.S - v.L - o > T.len : !v.path.some((p, j) => j >= v.k && p.obj === T)) { const j = T.held.indexOf(v); if (j >= 0) T.held.splice(j, 1); v.grants.splice(i, 1); }
     }
-    if (v.blocks && v.path[v.k].type === 'drive' && v.S - v.path[v.k].a > v.path[v.k].line.len * 0.5 + 1) unblock(v);
+    if (v.blocks && v.path[v.k].type === 'drive' && v.S - v.path[v.k].a > v.path[v.k].line.len * 0.5 + 1 && offLane(v)) unblock(v);
   }
 
   function drop(v, i = all.indexOf(v)) {
