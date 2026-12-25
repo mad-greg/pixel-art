@@ -156,6 +156,7 @@ export function createLife(net, roads, walkers, rnd) {
   }
 
   /** Puts a vehicle that is already under way somewhere along its path, or lets it come in at the start. */
+  const SPOT = {};
   function startAt(path, make, L, share) {
     if (share <= 0) { arrive(make, L, 0.5); return true; }
     let S = share * path[path.length - 1].b;
@@ -163,10 +164,12 @@ export function createLife(net, roads, walkers, rnd) {
       const p = path.find((q) => q.a <= S && q.b > S);
       if (!p) break;
       if (p.type !== 'lane' || S - p.a < 14 || p.b - S < 12 || !roads.free(p.obj, S - p.o, 6, 7)) continue;
+      p.line.at(S - p.o, 0, SPOT);
+      if (roads.all.some((c) => c.L > 8 && c.at && Math.hypot(c.at.x - SPOT.x, c.at.y - SPOT.y) < 32)) continue;      // room around buses and lorries
       const v = make();
       v.S = v.S0 = S; v.k = path.indexOf(p); v.v = Math.min(p.obj.limit * 0.8, Math.sqrt(2 * 1.5 * Math.max(0.5, p.b - S - 2)));
       while (v.halts.length && v.halts[0].S < S + 14) v.halts.shift();
-      roads.occupy(v);
+      roads.occupy(v); v.at = { x: SPOT.x, y: SPOT.y };
       return true;
     }
     arrive(make, L, 0.5);

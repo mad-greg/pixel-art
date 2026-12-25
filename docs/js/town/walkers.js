@@ -93,7 +93,7 @@ export function createWalkers(net, roads, rnd) {
   function add(look, o = {}) {
     const w = {
       id: o.id || `walk:${++seq}`, look, route: null, i: 0, q: 0, v: 0, pace: o.pace || 1.22 + 0.3 * rnd(), side: o.side === undefined ? 0.35 + 0.65 * rnd() : o.side, lat: 0,
-      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, wait: 0, blocked: 0, onRoad: false, gone: false, hidden: false,
+      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, onRoad: false, gone: false, hidden: false,
       walked: 0, end: null, until: 0, pose: 'stand', fresh: true, alpha: 1, alpha0: 1, goal: 1, trip: null, legs: 0,
     };
     all.push(w);
@@ -188,11 +188,13 @@ export function createWalkers(net, roads, rnd) {
       for (let d = 0.6; d < 2; d += 0.6) if (taken(w, d, true, 0.08) > 0) return 2;
       return any ? 1 : 0;
     }
+    const kept = now - w.fled < 4 ? w.flee : 0;                         // once decided, stay with it
+    const to = (d) => { w.flee = d; w.fled = now; return d; };
     let free = w.blocked < 1.5;                                         // nobody walks through a bus that stands there
     for (let d = 0.7; d < 20; d += 0.7) {
-      if (taken(w, -d, true, 0.12) === 0) return 4;
+      if (kept !== 3 && taken(w, -d, true, 0.12) === 0) return to(4);
       const f = free ? taken(w, d, true, 0.12) : 9;
-      if (f === 0) return 3;
+      if (f === 0 && kept !== 4) return to(3);
       if (f === 2 || f < 0) free = false;
     }
     return 2;
@@ -330,7 +332,7 @@ export function createWalkers(net, roads, rnd) {
       if (go > 0 && !back) {
         let hit = insideOf(w.x + w.tx * 0.62, w.y + w.ty * 0.62, w.z, 0.16);
         if (!hit && w.v > 1.7) hit = insideOf(w.x + w.tx * w.v * 0.65, w.y + w.ty * w.v * 0.65, w.z, 0.16);
-        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (w.blocked < 25) go = 0; hit.v.held = now; if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
+        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (w.blocked < (hit.v.halt ? 90 : 25)) go = 0; hit.v.held = now; if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
       }
       // from a bench or a platform first to the way itself
       if (w.q < 0.6 && w.i === 0 && !w.on) { aim(P, w); const off = Math.hypot(P.x - w.x, P.y - w.y); if (off > 0.75) { step1(w, P, off, dt); continue; } }
