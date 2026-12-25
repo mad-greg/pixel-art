@@ -367,7 +367,7 @@ export function createRoads(net, rnd) {
       if (obj.other && p.type === 'lane') for (const c of obj.other.cars) {
         const o = where(c, obj.other), f = p.o + obj.len - (c.S - o);         // their front, on our way
         if (o !== o) continue;
-        if ((c.L > 6 || v.L > 6) && v.kind !== 'bike' && f > S - v.L - 4 && f - S < 34 && v.latWish >= 0) v.latWish = Math.max(v.latWish, Math.min(0.42, obj.road.hw - obj.road.off - v.W / 2 + (c.L > 8 && v.L > 8 ? 0.35 : -0.1)));
+        if ((c.L > 6 || v.L > 6) && v.kind !== 'bike' && f + c.L > S - v.L - 1 && f - S < 34 && v.latWish >= 0) v.latWish = Math.max(v.latWish, Math.min(0.42, obj.road.hw - obj.road.off - v.W / 2 + (c.L > 8 && v.L > 8 ? 0.35 : -0.1)));
         if (c.lat > -0.5 || c.kind === 'bike') continue;
         if (obj.road.off + c.lat - c.W / 2 < v.W / 2 - obj.road.off + 0.25 && f > S) ease(v, 0, f - 4 - S, 2.2, 'passer');
       }
@@ -386,8 +386,10 @@ export function createRoads(net, rnd) {
       // junction ahead
       const n = path[i + 1];
       if (v.L > 8 && i === k && n && n.type === 'turn' && p.type === 'lane') {      // two long ones do not meet in a bend: the later one waits well before it
-        const q = bigAt.get(obj.to), dEnd = n.a - S;
-        if (q && q !== v && (Math.abs(n.obj.angle) > 0.35 || q.bigTurn) && !v.grants.includes(n.obj)) { if (v.still < 60) ease(v, 0, dEnd - 17, SOFT, 'long one first'); v.of = q; } else if (dEnd < 48 && !q) { bigAt.set(obj.to, v); v.bigNode = obj.to; v.bigStart = n.a; v.bigTurn = Math.abs(n.obj.angle) > 0.35; v.bigEnd = n.b + v.L; }
+        let q = bigAt.get(obj.to);
+        const dEnd = n.a - S;
+        if (q && q !== v && q.path[q.k].obj === obj && q.S - q.path[q.k].o < S - p.o) q = null;      // whoever is in front comes first
+        if (q && q !== v && (Math.abs(n.obj.angle) > 0.35 || q.bigTurn) && !v.grants.includes(n.obj)) { if (v.still < 60) ease(v, 0, dEnd - 17, SOFT, 'long one first'); v.of = q; } else if (dEnd < 48 && !q && v.still < 40) { bigAt.set(obj.to, v); v.bigNode = obj.to; v.bigStart = n.a; v.bigTurn = Math.abs(n.obj.angle) > 0.35; v.bigEnd = n.b + v.L; }
       }
       if (n && n.type === 'turn' && p.type === 'lane' && !v.grants.includes(n.obj) && n.a > S - 0.3) {
         const d = p.o + Math.max(obj.hold, S - p.o > obj.hold ? S - p.o : 0) - 0.4 - S, dEnd = n.a - S;
@@ -791,7 +793,7 @@ export function createRoads(net, rnd) {
       v.S0 = v.S; v.S += v.v * dt;
       v.lat0 = v.lat;
       const dl = v.latWish - v.lat, most = dt * Math.min(1.3, 0.25 + v.v * 0.35);
-      if (v.v > 0.2 && Math.abs(dl) > 0.004) { const m = Math.max(-most, Math.min(most, dl)); if (Math.abs(dl) < 0.03 || !((dl > 0 && somebodyBeside(v)) || bodyBeside(v, Math.sign(dl) * 0.18))) v.lat += m; }
+      if (v.v > 0.2 && Math.abs(dl) > 0.004) { const m = Math.max(-most, Math.min(most, dl)); if (Math.abs(dl) < 0.03 || !(somebodyBeside(v, Math.sign(dl)) || bodyBeside(v, Math.sign(dl) * 0.18))) v.lat += m; }
       v.still = v.v < 0.3 ? v.still + dt : 0;
       while (v.k < v.path.length - 1 && v.S >= v.path[v.k].b) { v.k++; }
       release(v);
@@ -810,13 +812,13 @@ export function createRoads(net, rnd) {
     }
   }
 
-  /** Is there a person right of the vehicle, within an arm's length? */
-  function somebodyBeside(v) {
+  /** Is there a person beside the vehicle, within an arm's length, on this side (1 right, -1 left)? */
+  function somebodyBeside(v, side) {
     for (const q of v.box2 || [v.box]) {
       people.near(q.x, q.y, q.l + 0.6, found);
       for (let i = 0; i < found.length; i++) {
-        const dx = found[i].x - q.x, dy = found[i].y - q.y, a = dx * q.ty - dy * q.tx;
-        if (Math.abs(dx * q.tx + dy * q.ty) < q.l + 0.6 && a > 0 && a < q.w + 0.55) return true;
+        const dx = found[i].x - q.x, dy = found[i].y - q.y, a = (dx * q.ty - dy * q.tx) * side;
+        if (Math.abs(dx * q.tx + dy * q.ty) < q.l + 0.6 && a > 0 && a < q.w + 0.55 && Math.abs(found[i].z - q.z) < 2.5) return true;
       }
     }
     return false;
