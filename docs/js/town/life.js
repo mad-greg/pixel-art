@@ -174,17 +174,18 @@ export function createLife(net, roads, walkers, rnd) {
   }
 
   const costOf = (ids) => { let c = 0; for (const k of ids) c += k < 0 ? net.turns[-1 - k].len : lane(k).len; return c; };
+  const dearOf = (ids) => { let c = 0; for (const k of ids) c += k < 0 ? net.turns[-1 - k].len : lane(k).len * (lane(k).road.hw < 2.6 && lane(k).road.rank < 6 ? 5 : 1); return c; };
   /** One way through several places in turn ({ road, s }), and out by the lane `last`: the pieces, and where on them each place lies. */
-  function wayVia(cur, marks, last = null) {
+  function wayVia(cur, marks, last = null, long = false) {
     const ids = [cur], where = [];
     for (const m of last ? [...marks, { last }] : marks) {
       let best = null, bl = 1e9;
       for (const l of m.last ? [m.last.id] : [m.road.id * 2, m.road.id * 2 + 1]) {
         if (!m.last && !lane(l).main) continue;
         for (const ti of lane(cur).turns) {
-          const rest = roads.route(net.turns[ti].dst, l);
+          const rest = roads.route(net.turns[ti].dst, l, long);
           if (!rest) continue;
-          const c = net.turns[ti].len + costOf(rest);
+          const c = net.turns[ti].len + (long ? dearOf(rest) : costOf(rest));
           if (c < bl) { bl = c; best = [-1 - ti, ...rest]; }
         }
       }
@@ -214,7 +215,7 @@ export function createLife(net, roads, walkers, rnd) {
     let last = null;
     for (const L of gates) if (d.streets.includes(L.road.name) && Math.hypot(points.x[L.to] - points.x[first.from], points.y[L.to] - points.y[first.from]) > 600) last = L;
     if (!last) last = pickOf(gates);
-    const w = wayVia(first.id, last.road.name === first.road.name && marks.every((m) => m.road.name === first.road.name) ? [] : marks, last);
+    const w = wayVia(first.id, last.road.name === first.road.name && marks.every((m) => m.road.name === first.road.name) ? [] : marks, last, d.kind !== 'car' && d.kind !== 'van');
     return w ? { path: roads.chain(w.ids, 0, -1), first } : null;
   }
   function onDutyNow(share = 0) {
@@ -290,7 +291,7 @@ export function createLife(net, roads, walkers, rnd) {
     const r = rnd(), kind = r < 0.8 ? 'car' : r < 0.88 ? 'van' : r < 0.93 ? 'truck' : 'bike';
     const big = kind === 'truck', a = pickLane(inLanes, rnd(), big ? 6 : kind === 'bike' ? 0 : 0), b = pickLane(outLanes, rnd(), big ? 6 : 0);
     if (b.road === a.road) return;
-    const ids = roads.route(a.id, b.id);
+    const ids = roads.route(a.id, b.id, big);
     if (!ids) return;
     const path = roads.chain(ids, 0, -1), h = hash(Math.floor(rnd() * 1e9));
     const make = () => { const v = roads.make(kind, { group: kind === 'bike' ? 'cyclists' : 'cars', colorIdx: paint(h), label: `Through traffic · ${a.road.name || 'Kilchberg'} → ${b.road.name || 'Zürich'}` }); v.v = kind === 'bike' ? 4.5 : 8; return roads.enter(v, path, 0.5, { type: 'gate' }); };
@@ -322,7 +323,7 @@ export function createLife(net, roads, walkers, rnd) {
           for (let k = 0; k < room.length; k += 2) places.push({ x: room[k], y: room[k + 1], taken: null });
           const x = places.length ? places[0].x : o.x, y = places.length ? places[0].y : o.y, tied = spots.find((q) => q.tag === `stop:${id}:${poi}`), n = tied ? tied.node : net.nearPoint(x, y, 40);
           if (n < 0) continue;
-          st = { key, poi, name: '', node: n, m, L, x, y, z: at(n).z, tx: o.tx, ty: o.ty, look: Math.atan2(o.tx, -o.ty), wait: [], places, near: places.length > 2 };
+          st = { key, poi, name: '', node: n, m, L, x, y, z: at(n).z, tx: o.tx, ty: o.ty, look: Math.atan2(o.tx, -o.ty), wait: [], places, near: places.length > 2, tight: places.length <= 2 || L.road.hw < 2.6 };
           stops.set(key, st);
         }
         const spec1 = (spec.stops || []).find((s) => s.poiId === poi);
@@ -397,8 +398,8 @@ export function createLife(net, roads, walkers, rnd) {
     w.from = `Bus stop ${st.name}`;
     const back = st.near ? 1.2 : 0;
     walkers.stay(w, q.x, q.y, st.z, null, 'stand', 0, () => {});
-    walkers.stay(w, q.x + q.ty * back, q.y - q.tx * back, st.z, null, 'stand', now + (st.near || !bus ? 2 + rnd() * 3 : 60), (p) => homeward(p, st.x, st.y));
-    if (!st.near && bus) { const S = bus.S; w.till = () => bus.state === 'gone' || bus.S - S > bus.L + 3; }      // no pavement here: the bus leaves first
+    walkers.stay(w, q.x + q.ty * back, q.y - q.tx * back, st.z, null, 'stand', now + (!st.tight || !bus ? 2 + rnd() * 3 : 60), (p) => homeward(p, st.x, st.y));
+    if (st.tight && bus) { const S = bus.S; w.till = () => bus.state === 'gone' || bus.S - S > bus.L + 3; }      // no pavement here: the bus leaves first
     return w;
   }
   function homeward(w, x, y) {

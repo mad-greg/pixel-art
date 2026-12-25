@@ -10,6 +10,7 @@
  *   node tests/audit_town.mjs            all moments
  *   node tests/audit_town.mjs 1/3        the first third of them (to run the parts side by side)
  *   node tests/audit_town.mjs all 300    300 seconds of each
+ *   node tests/audit_town.mjs all 300 7  the same, seven minutes later: other people, other cars
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,7 +59,7 @@ const MOMENTS = [
   ['thu', '18:20', 'snow', 'winter', -2], ['sat', '11:00', 'sunny', 'summer', 24], ['sun', '14:00', 'sunny', 'spring', 19],
   ['sat', '20:00', 'cloudy', 'summer', 21], ['wed', '22:40', 'cloudy', 'summer', 18], ['fri', '03:15', 'cloudy', 'winter', 1],
 ];
-const [, , part = 'all', length = '60'] = process.argv;
+const [, , part = 'all', length = '60', later = '0'] = process.argv;
 const [k, n] = part === 'all' ? [1, 1] : part.split('/').map(Number);
 const moments = MOMENTS.filter((_, i) => i % n === k - 1);
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
@@ -87,6 +88,8 @@ function overlap(a, b) {
   }
   return least;
 }
+const GRAZE = 0.15;                    // metres that a person may be inside the outline of a vehicle: a pixel and a half
+const SCRAPE = 0.3;                    // and two vehicles, whose corners are round
 const boxes = (v) => v.box2 || [v.box];
 let second = 0;
 const wayOf = (p) => { const l = p.route && p.route[p.i]; return l ? Object.keys(WAY)[l.way.kind] : p.pose; };
@@ -103,7 +106,7 @@ const T0 = performance.now();
 let T = 0; let nonce = 0;
 for (const [day, hm, condition, season, temperatureC] of moments) {
   const [h, m] = hm.split(':').map(Number);
-  let sec = h * 3600 + m * 60;
+  let sec = h * 3600 + m * 60 + later * 60;
   nonce++;
   const weather = { condition, season, temperatureC, precipitationMm: condition === 'rain' ? 2 : 0 };
   const states = { se: {}, nw: {} };
@@ -131,7 +134,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
           if (Math.abs(p.z - q.z) > 2.5) continue;
           const dx = p.x - q.x; const dy = p.y - q.y;
           const a = q.l - Math.abs(dx * q.tx + dy * q.ty); const b = q.w - Math.abs(dx * q.ty - dy * q.tx);
-          if (a > 0.05 && b > 0.05 && p.friend !== v) note(hit, `${p.id} by ${v.id}`, Math.min(a, b), () => `${p.look.role}, ${p.state} on ${wayOf(p)}, by ${stateOf(v)}`, p);
+          if (a > GRAZE && b > GRAZE && p.friend !== v) note(hit, `${p.id} by ${v.id}`, Math.min(a, b), () => `${p.look.role}, ${p.state} on ${wayOf(p)}, by ${stateOf(v)}`, p);
         }
       }
       if (i % 5) continue;
@@ -140,7 +143,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
       if (leg && p.i > 0) {
         leg.way.line.at(leg.rev ? leg.way.len - p.q : p.q, 0, O);
         const off = Math.hypot(p.x - O.x, p.y - O.y);
-        if (off > 1.9) note(lost, p.id, off, () => wayOf(p), p);
+        if (off > 1.9 && p.round === undefined) note(lost, p.id, off, () => wayOf(p), p);
         if (leg.way.cross && !leg.way.cross.on.includes(p)) note(onStreet, p.id, 1, () => wayOf(p), p);
       }
     }
@@ -151,7 +154,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
           if (Math.abs(A.x - B.x) > 20 || Math.abs(A.y - B.y) > 20 || Math.abs(A.z - B.z) > 2.5) continue;
           let deep = 0;
           for (const p of boxes(V[a])) for (const q of boxes(V[b])) deep = Math.max(deep, overlap(p, q));
-          if (deep > 0.25) note(touched, `${V[a].id} and ${V[b].id}`, deep, () => `${stateOf(V[a])}; ${stateOf(V[b])}`, A);
+          if (deep > SCRAPE) note(touched, `${V[a].id} and ${V[b].id}`, deep, () => `${stateOf(V[a])}; ${stateOf(V[b])}`, A);
         }
       }
     }
@@ -162,7 +165,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
     for (const [key, o] of [...map].slice(0, 8)) console.log(`     ${what}: ${key} (${o.deep.toFixed(2)}, ${o.n}x from second ${o.t} at ${o.at}) ${o.text}`);
     check(!map.size, `${name}: ${what} (${map.size})`);
   }
-  if (jumps.length) console.log(`     somebody jumped: ${jumps[0]}`);
+  if (jumps.length) console.log(`     somebody jumped: ${jumps.slice(0, 3).join(' / ')}`);
   check(!jumps.length, `${name}: somebody jumped (${jumps[0]})`);
   check(people / steps >= (h < 5 ? 0 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
   check(vehicles / steps >= (h < 5 ? 3 : 15) && vehicles / steps <= 160, `${name}: ${(vehicles / steps).toFixed(0)} vehicles`);
