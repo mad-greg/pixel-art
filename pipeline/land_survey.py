@@ -217,7 +217,10 @@ def main() -> None:
     beyond = [np.load(OUT / f"{nm}.npy", mmap_mode="r") > 0 for nm in ("street_walk", "path_sdf")]
     deck = draw(single, {"Brücke, Passerelle"})                       # what is surveyed there lies on the bridge, not below
     spare = (road & (yard == 0) & (park == 0) & (deck == 0) & beyond[0] & (beyond[1] | (walk > 0))).astype(np.uint8)
-    spare = cv2.morphologyEx(spare, cv2.MORPH_OPEN, disc(8))
+    lone = spare & draw(cover, {"Veloweg, Fussweg"})                  # narrow footpaths count where none is drawn beside them
+    for nm in ("street_walk", "path_sdf"):
+        lone &= (np.load(OUT / f"{nm}.npy", mmap_mode="r") > 1000).astype(np.uint8)
+    spare = cv2.morphologyEx(spare, cv2.MORPH_OPEN, disc(8)) | cv2.morphologyEx(lone, cv2.MORPH_OPEN, disc(4))
     lab, k = ndimage.label(spare)
     size = np.bincount(lab.ravel(), minlength=k + 1)
     size[0] = 0
