@@ -333,36 +333,35 @@ async function runTests(harness, test) {
       );
 
       const simInterp = await tab.evaluate(`(async () => {
-        const [{ createPedestrianSim }, { createTrafficSim }] = await Promise.all([
-          import('./js/sim/pedestrians.js'),
-          import('./js/sim/traffic.js'),
+        const version = new URL(document.querySelector('script[type="module"][src]').src).search;
+        const load = async (f) => { const r = await fetch('./data/' + f); if (!r.ok) throw new Error('Failed to fetch ' + f + ': ' + r.status); return r.json(); };
+        const [{ createTown }, { ZVV_KILCHBERG_ROUTES }, raw, people] = await Promise.all([
+          import('./js/town/town.js' + version),
+          import('./js/specs/zvv_kilchberg.js' + version),
+          load('kilchberg_town.json'),
+          load('kilchberg_citizens.json'),
         ]);
-        const animRes = await fetch('./data/kilchberg_animations.json');
-        if (!animRes.ok) throw new Error('Failed to fetch kilchberg_animations.json: ' + animRes.status);
-        const animData = await animRes.json();
 
         const masterW = ${masterW};
         const masterH = ${masterH};
         const t1 = ${simT1};
         const t2 = ${simT2};
 
-        const pedSim = createPedestrianSim(animData);
-        const trafficSim = createTrafficSim(animData);
-        trafficSim.setCrosswalkOverrideMode(true);
-
-        const pedStep1 = pedSim.updateToTime(t1, 'day', null);
-        trafficSim.setExternalPedestrianStats(pedStep1.stats);
-        trafficSim.updateToTime(t1, 'day', pedStep1.occupiedCrosswalks);
-        const peds1 = pedSim.getInspectablePedestrians(masterW, masterH);
-        const draw1 = trafficSim.getDrawableVehicles(masterW, masterH, 1.0);
-        const vehs1 = [...(draw1.cars || []), ...(draw1.buses || [])];
-
-        const pedStep2 = pedSim.updateToTime(t2, 'day', null);
-        trafficSim.setExternalPedestrianStats(pedStep2.stats);
-        trafficSim.updateToTime(t2, 'day', pedStep2.occupiedCrosswalks);
-        const peds2 = pedSim.getInspectablePedestrians(masterW, masterH);
-        const draw2 = trafficSim.getDrawableVehicles(masterW, masterH, 1.0);
-        const vehs2 = [...(draw2.cars || []), ...(draw2.buses || [])];
+        // the town by itself, without the page: what it hands out for drawing must move between two of its steps
+        const town = createTown(raw);
+        town.citizenSim.setCitizens(people.citizens);
+        town.trafficSim.setBusRouteSpecs(ZVV_KILCHBERG_ROUTES);
+        const at = (t) => town.update(t, { mode: 'day', weather: { condition: 'sunny', season: 'summer', temperatureC: 22 }, clock: { clockMode: 'deterministic', zurichSecOfDay: 51720 + t, dayOfWeek: 3, jumpNonce: 0 } });
+        const cam = { scale: 1, offsetX: 0, offsetY: 0, width: masterW, height: masterH };
+        const look = () => {
+          const d = town.trafficSim.getDrawableVehicles(masterW, masterH, 1.0);
+          const p = [...town.pedSim.getDrawablePedestrians(masterW, masterH, 1.0, cam, null), ...town.citizenSim.getDrawableCitizens(masterW, masterH, 1.0, cam, null)];
+          return [p.map((q) => ({ id: q.id, u: q.pos.u, v: q.pos.v })), [...d.cars, ...d.citizenCars, ...d.buses].map((v) => ({ id: v.id, pos: { wx: v.pos.wx, wy: v.pos.wy } }))];
+        };
+        at(t1);
+        const [peds1, vehs1] = look();
+        at(t2);
+        const [peds2, vehs2] = look();
 
         const p1Map = new Map(peds1.map((p) => [p.id, p]));
         let pedMoved = 0;
