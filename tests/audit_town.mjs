@@ -2,6 +2,7 @@
 /**
  * Lives through parts of several days in the town (docs/js/town/) without a browser and fails if
  *   - a person is touched by a vehicle, or two vehicles touch each other,
+ *   - people stand in each other's place,
  *   - somebody jumps, or a vehicle stands still for minutes without a reason,
  *   - somebody walks where no way, no door, no bench and no stop is, or steps onto a street that is not a crossing of theirs,
  *   - a car parks or drives off the streets and driveways,
@@ -114,7 +115,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   T += 10; town.update(T, info()); T += 0.1; town.update(T, info());
 
   const hit = new Map(); const touched = new Map(); const jumps = []; const stuck = new Map(); const lost = new Map(); const onStreet = new Map();
-  let people = 0; let vehicles = 0; let steps = 0; let cost = 0; let samples = 0;
+  let people = 0; let vehicles = 0; let steps = 0; let cost = 0; let samples = 0; let inOne = 0; let looks = 0;
   const last = new Map(); const O = {};
   for (let i = 0; i < Number(length) * 10; i++) {
     T += 0.1; sec += 0.1; second = i / 10;
@@ -147,6 +148,11 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
         if (leg.way.cross && !leg.way.cross.on.includes(p)) note(onStreet, p.id, 1, () => wayOf(p), p);
       }
     }
+    if (i % 20 === 0) {                                                    // people who stay somewhere do not stand in each other
+      const S = P.filter((p) => p.state === 'stay' && p.v < 0.05 && p.alpha > 0.5);
+      looks++;
+      for (let a = 0; a < S.length; a++) for (let b = a + 1; b < S.length; b++) if (Math.abs(S[a].x - S[b].x) < 0.15 && Math.abs(S[a].y - S[b].y) < 0.15 && Math.abs(S[a].z - S[b].z) < 1) inOne++;
+    }
     if (i % 3 === 0) {
       for (let a = 0; a < V.length; a++) {
         for (let b = a + 1; b < V.length; b++) {
@@ -160,7 +166,8 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
     }
   }
   const name = `${day} ${hm} ${condition}`;
-  console.log(`${name.padEnd(18)} vehicles ${(vehicles / steps).toFixed(0).padStart(3)}  people ${(people / steps).toFixed(0).padStart(3)}  step ${(cost / steps).toFixed(2)} ms  hit ${hit.size}  touching ${touched.size}  jumps ${jumps.length}  stuck ${stuck.size}  off the ways ${lost.size}`);
+  console.log(`${name.padEnd(18)} vehicles ${(vehicles / steps).toFixed(0).padStart(3)}  people ${(people / steps).toFixed(0).padStart(3)}  step ${(cost / steps).toFixed(2)} ms  hit ${hit.size}  touching ${touched.size}  jumps ${jumps.length}  stuck ${stuck.size}  off the ways ${lost.size}  in each other ${(inOne / looks).toFixed(2)}`);
+  check(inOne / looks < 1.5, `${name}: people stand in each other (${(inOne / looks).toFixed(1)} pairs at a time)`);
   for (const [what, map] of [['a person was touched by a vehicle', hit], ['two vehicles touched', touched], ['a vehicle is stuck', stuck], ['somebody left the ways', lost], ['somebody crosses without having looked', onStreet]]) {
     for (const [key, o] of [...map].slice(0, 8)) console.log(`     ${what}: ${key} (${o.deep.toFixed(2)}, ${o.n}x from second ${o.t} at ${o.at}) ${o.text}`);
     check(!map.size, `${name}: ${what} (${map.size})`);

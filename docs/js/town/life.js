@@ -212,9 +212,9 @@ export function createLife(net, roads, walkers, rnd) {
       for (const r of list) marks.push({ road: r, s: r.len / 2 });
     }
     if (n % 2) marks.reverse();
-    const near = d.streets.length ? inLanes.filter((L) => L.road.name === d.streets[0] && L.road.rank >= 5) : [];
+    const near = d.streets.length ? inLanes.filter((L) => L.road.name === d.streets[0] && L.road.rank >= 5 && L.road.hw > 2.6) : [];
     const first = near.length ? near[n % near.length] : pickLane(inLanes, part(hash(d.id, n)), 5);
-    for (const L of outLanes) if (L.road.rank >= 5 && L.road !== first.road) gates.push(L);
+    for (const L of outLanes) if (L.road.rank >= 5 && L.road.hw > 2.6 && L.road !== first.road) gates.push(L);
     let last = null;
     for (const L of gates) if (d.streets.includes(L.road.name) && Math.hypot(points.x[L.to] - points.x[first.from], points.y[L.to] - points.y[first.from]) > 600) last = L;
     if (!last) last = pickOf(gates);
@@ -286,7 +286,7 @@ export function createLife(net, roads, walkers, rnd) {
     return o;
   }
   /** The street that leaves the town nearest to a point. */
-  function gateNear(x, y, out) { let best = null, bd = 1e9; for (const L of out ? outLanes : inLanes) if (L.road.rank >= 5) { const n = out ? L.to : L.from, d = Math.hypot(points.x[n] - x, points.y[n] - y); if (d < bd) { bd = d; best = L; } } return best; }
+  function gateNear(x, y, out) { let best = null, bd = 1e9; for (const L of out ? outLanes : inLanes) if (L.road.rank >= 5 && L.road.hw > 2.6) { const n = out ? L.to : L.from, d = Math.hypot(points.x[n] - x, points.y[n] - y); if (d < bd) { bd = d; best = L; } } return best; }
 
   // ---- traffic that passes through ---------------------------------------------------------------------------------------------
   let nextThrough = 0, nextFast = 0;
@@ -390,7 +390,7 @@ export function createLife(net, roads, walkers, rnd) {
         const q = door(i + 1);
         st.boarding++;
         w.lines = null; w.stop = null;
-        walkers.stay(w, q.x, q.y, w.z, Math.atan2(q.tx, -q.ty), 'stand', now + 1.5 + Math.hypot(q.x - w.x, q.y - w.y) / 0.9, (p) => { st.boarding--; const e = p.aboard; walkers.fade(p, e); });
+        walkers.stay(w, q.x, q.y, w.z, Math.atan2(q.tx, -q.ty), 'stand', now + 1.5 + Math.hypot(q.x - w.x, q.y - w.y) / 0.9, (p) => { st.boarding--; const e = p.aboard; walkers.fade(p, e); }, true);
       });
       st.wait = st.wait.filter((w) => !w.gone && w.lines !== null);
     }
@@ -515,7 +515,11 @@ export function createLife(net, roads, walkers, rnd) {
       if (!off && commute && wasOff && (poi === 'poi_bahnhof' || (poi || '').startsWith('poi_bus_'))) { early = { t: s.startMin * 60, slot: i, mode: null, poi }; continue; }
       const via = off ? (/^sbb/.test(s.transport) ? 'train' : /^bus/.test(s.transport) ? 'bus' : s.transport === 'car' ? 'car' : 'train') : null;
       const at0 = act === 'home' || (commute && poi === home) ? 'home' : off ? `off:${via}` : `poi:${poi}`;
-      if (at0 === here && act !== 'evening_walk' && act !== 'dog_walk') { early = null; continue; }
+      if (at0 === here && act !== 'evening_walk' && act !== 'dog_walk') {
+        const L = legs[legs.length - 1];                               // the way there was a line of its own in the plan: this is what they came for
+        if (L && L.to === here && L.act.startsWith('commute_') && !L.there && act !== 'home') { L.there = act; L.end = s.endMin * 60; }
+        early = null; continue;
+      }
       const t = early ? early.t : s.startMin * 60;
       const jitter = (hash(me.h, i * 7 + dow) % 420) - 120;
       legs.push({ t: Math.max(30, Math.min(DAY - 60, t + jitter)), to: at0, from: here, via, mode: (early && early.mode) || s.transport, act, poi, line: s.transport, stop: early && early.poi, slot: i, end: s.endMin * 60, indoor: !!s.indoor });
@@ -534,7 +538,7 @@ export function createLife(net, roads, walkers, rnd) {
 
   const wet = () => env.wet > 0;
   /** Bad weather keeps people at home when nothing calls them. */
-  const staysIn = (me, leg) => LEISURE.has(leg.act) && leg.to !== 'home' && part(hash(me.h, leg.slot + 90)) > (env.wet > 1 ? 0.15 : env.wet ? 0.35 : env.cold ? 0.62 : 0.95);
+  const staysIn = (me, leg) => LEISURE.has(leg.there || leg.act) && leg.to !== 'home' && part(hash(me.h, leg.slot + 90)) > (env.wet > 1 ? 0.15 : env.wet ? 0.35 : env.cold ? 0.62 : 0.95);
 
   function drop(me) {
     if (me.walker && !me.walker.gone) { release(me.walker); walkers.remove(me.walker); }
@@ -634,14 +638,17 @@ export function createLife(net, roads, walkers, rnd) {
   /** Outdoors with time to spare: sit on a bench, look at the lake, stroll on. */
   function linger(me, w, leg, spot) {
     const until = Math.min(leg.end - sec, 5400);
-    me.place = leg.to; w.label = ACT[leg.act] || 'Out and about';
+    me.place = leg.to; w.label = ACT[leg.there || leg.act] || 'Out and about';
     if (me.late) { me.state = 'outdoor'; me.walker = w; w.state = 'stay'; next(me); return; }
     const roam = leg.act === 'dog_walk' || leg.act === 'evening_walk' || leg.act === 'promenade_walk';
     const p = at(w.node);
     if (until < 60 && !(me.leg + 1 < me.legs.length)) { homeAgain(me, w); return; }
     const s = spot && !spot.taken ? spot : null;
-    const hold = leg.act === 'dog_walk' ? 12 + 25 * rnd() : wet() ? 20 : s && (s.tag === 'bench' || s.tag === 'table') ? 180 + 420 * rnd() : 45 + 160 * rnd();
+    const chase = s && s.near.length && me.c.ageGroup === 'child' && !wet();          // children do not stand about: they run from place to place
+    if (chase) w.label = 'Playing with friends';
+    const hold = chase ? 1 + 6 * rnd() * rnd() : leg.act === 'dog_walk' ? 12 + 25 * rnd() : wet() ? 20 : s && (s.tag === 'bench' || s.tag === 'table') ? 180 + 420 * rnd() : 45 + 160 * rnd();
     const after = (q) => {
+      if (chase) { const g = freeSpot(s.near, q.x, q.y, 99); if (g && !g.taken) { linger(me, q, leg, g); q.rush = 2.1 + 0.9 * rnd(); return; } }
       if (!roam && s) { linger(me, q, leg, s); return; }
       const g = freeSpot(rnd() < 0.55 ? benches : spots, q.x, q.y, 420);
       if (g) go(q, g.node, (r) => linger(me, r, leg, g)); else linger(me, q, leg, null);

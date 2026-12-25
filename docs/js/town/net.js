@@ -212,7 +212,8 @@ export function createNet(raw) {
     const line = unpack(q, unit);
     return { id: i, road, s, door: name ? doorByName.get(name) || null : null, bay: !!bay, line, car: null, taken: false };
   });
-  const spots = raw.spots.map(([node, tag, x, y, look], i) => ({ id: i, node, tag, x, y, look, taken: null }));
+  const spots = raw.spots.map(([node, tag, x, y, look], i) => ({ id: i, node, tag, x, y, look, taken: null, near: [] }));
+  for (const [a, b] of raw.chase || []) { spots[a].near.push(spots[b]); spots[b].near.push(spots[a]); }
   const motorway = [];
   for (const q of raw.motorway) {
     const mid = unpack(q, unit);

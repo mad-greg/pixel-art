@@ -34,6 +34,8 @@ export class Patch {
   }
 }
 
+/** No point of a body is further than this from the places where it is entered in a Patch: whoever looks for bodies has to look this much further. */
+export const REACH = 4.3;
 const P0 = {}, P1 = {}, P2 = {};
 
 export function createRoads(net, rnd) {
@@ -240,7 +242,7 @@ export function createRoads(net, rnd) {
         for (let i = 0; i < (v.kind === 'bus_artic' ? 2 : 1); i++) {
           const a = i * JOINT, b = v.kind === 'bus_artic' && !i ? JOINT : v.L;
           stiff(v, S, v.lat, a, b, G);
-          hull.near(G.x, G.y, (b - a) / 2 + 2.5, found);
+          hull.near(G.x, G.y, (b - a) / 2 + REACH, found);
           for (let j = 0; j < found.length; j++) {
             const q = found[j];
             if (q.v === v || q.v.kind === 'bike' || Math.abs(q.z - G.z) > 2.5 || q.v.grants.includes(T) || q.tx * G.tx + q.ty * G.ty > 0.7 || (q.v.v > 2.5 && !(q.v.L > 8))) continue;
@@ -492,7 +494,7 @@ export function createRoads(net, rnd) {
         else if (clear > 0.06) { ease(v, 1.8, gap - 2.2); w.tight = now; } else { ease(v, v.passing === w && gap > 1.2 && clear > -1.2 ? 0.7 : 0, gap - 1.5, SOFT, 'person'); w.tight = now; v.of = w; }
       }
       if (sweeps.used.length && d >= 1.5) {                              // a bus or lorry needs the whole bend: wait before it
-        sweeps.near(P1.x, P1.y, 6, found);
+        sweeps.near(P1.x, P1.y, 1.8 + REACH, found);
         for (let i = 0; i < found.length; i++) {
           const g = found[i];
           if (g.v === v || g.tx * P1.tx + g.ty * P1.ty > 0.5 || (long && !(g.v.born < v.born || (g.v.born === v.born && g.v.id < v.id)))) continue;
@@ -513,7 +515,7 @@ export function createRoads(net, rnd) {
         }
       }
       if (long && !(v.force > now)) for (const g of v.ghosts) {
-        hull.near(g.x, g.y, 7, found);
+        hull.near(g.x, g.y, g.l + REACH, found);
         for (let i = 0; i < found.length; i++) {
           const q = found[i];
           if (q.v === v || q.tx * g.tx + q.ty * g.ty > 0.5 || q.v.kind === 'bike') continue;
@@ -534,7 +536,7 @@ export function createRoads(net, rnd) {
     const far = 1.4 + v.v * 0.7 + v.v * v.v / 5, piece = v.path[v.k], R = piece.obj.road;
     if (piece.type === 'lane' && v.L < 8 && v.S + far < piece.b && v.S - v.L > piece.a && Math.abs(v.lat) < 0.15 && v.latWish > -0.15 && R.hw > 2.6) return;      // simply along a street
     const n = v.kind === 'bus_artic' ? 2 : 1, B = v.box, r = v.L / 2 + far + 1;
-    hull.near(B.x, B.y, r + 2, found);
+    hull.near(B.x, B.y, r + REACH, found);
     others.length = 0;
     for (let i = 0; i < found.length; i++) {
       const q = found[i], c = q.tx * B.tx + q.ty * B.ty, dx = q.x - B.x, dy = q.y - B.y;
@@ -591,8 +593,9 @@ export function createRoads(net, rnd) {
     list.length = 0; way.length = 0;
     if (v.L < 8 && !(v.nudge > now)) return;
     const far = Math.min(24, 6 + v.v * 1.4 + v.v * v.v / 3.8), parts = v.kind === 'bus_artic' ? [[0, JOINT], [JOINT, v.L]] : [[0, v.L]];
-    for (let d = 3; d <= far && v.S + d < v.len; d += 3) {
+    for (let d = 1.5; d <= far && v.S + d < v.len; d += 1.5) {
       const bent = sag(v, v.S + d) >= 0.1;
+      if (d % 3 && !(bent && d < 9)) continue;                             // in a bend, and close by, the tail needs a closer look
       for (const [a, b] of parts) {
         const g = stiff(v, v.S + d, v.lat, a, b, { v, d });
         g.l = (b - a) / 2; g.w = v.W / 2;
@@ -656,7 +659,7 @@ export function createRoads(net, rnd) {
       const r = Math.min(o.line.len, v.r + d);
       o.line.at(r, 0, P1); o.line.at(Math.max(0, r - v.L), 0, P2);
       const n = Math.hypot(P2.x - P1.x, P2.y - P1.y) || 1, x = (P1.x + P2.x) / 2, y = (P1.y + P2.y) / 2, tx = (P2.x - P1.x) / n, ty = (P2.y - P1.y) / n, me = v.box;
-      hull.near(x, y, 5, found);
+      hull.near(x, y, v.L / 2 + REACH, found);
       for (const q of found) if (q.v !== v && Math.abs(q.z - P1.z) < 2.5 && touch(x, y, tx, ty, v.L / 2, v.W / 2, q, 0.1) && !(me && touch(me.x, me.y, me.tx, me.ty, me.l, me.w, q, 0.1))) cap = 0;
     }
     v.still = v.v < 0.1 && v.blocks ? v.still + dt : 0;
@@ -771,7 +774,7 @@ export function createRoads(net, rnd) {
   function bodyBeside(v, m) {
     for (const q of v.box2 || [v.box]) {
       const x = q.x + q.ty * m, y = q.y - q.tx * m;
-      hull.near(x, y, q.l + 2.5, found);
+      hull.near(x, y, q.l + REACH, found);
       for (let i = 0; i < found.length; i++) {
         const b = found[i];
         if (b.v !== v && Math.abs(b.z - q.z) < 2.5 && touch(x, y, q.tx, q.ty, q.l, q.w, b, 0.1) && !touch(q.x, q.y, q.tx, q.ty, q.l, q.w, b, -0.25)) return true;

@@ -1372,6 +1372,17 @@ def export(t, segs, nodes, turn_list, N, doors, spots, ways, buses, out_path):
     for i, d in enumerate(spots):
         if d["tag"].startswith("poi_"):
             places.setdefault(d["tag"], {}).setdefault("spots", []).append(i)
+    # between which places on a lawn one can run in a straight line
+    free = np.isin(t.kind, (tg.LAND, tg.PARK, tg.YARD, tg.PATH)) & (ndimage.distance_transform_edt(t.kind < tg.SOLID) * 0.5 > 0.7) & (t.carr > 2.0)
+    chase = []
+    for i, a in enumerate(spots):
+        for j, b in enumerate(spots[:i]):
+            d = math.hypot(a["e"] - b["e"], a["n"] - b["n"])
+            if a["tag"] == b["tag"] and a["tag"].startswith("poi_") and d < 13:
+                k = np.linspace(0, 1, int(d / 0.3) + 2)
+                if pick(free, a["e"] + (b["e"] - a["e"]) * k, a["n"] + (b["n"] - a["n"]) * k).all():
+                    chase.append([j, i])
+    print(f"[town] {len(chase)} straight runs between places on lawns")
     fast = [k for k, st in enumerate(t.strokes) if st.kind[0] in FAST]
     motorway = []
     core = np.vstack([resample(s["core"], 1.0) for s in segs])
@@ -1413,6 +1424,7 @@ def export(t, segs, nodes, turn_list, N, doors, spots, ways, buses, out_path):
         cross=cross,
         doors=[[new[d["node"]], d["name"]] for d in doors],
         spots=[[new[d["node"]], d["tag"], round(d["e"] - CENTER_E, 2), round(d["n"] - CENTER_N, 2), round(d["ang"], 2)] for d in spots],
+        chase=chase,
         places=places,
         drives=[[d["seg"], round(max(0.0, d["s"] - segs[d["seg"]]["trim"][0]), 1), d["door"] or "", int(d["bay"]), packed(d["pts"], 0.04)] for d in ways],
     )

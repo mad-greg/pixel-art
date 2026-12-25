@@ -221,13 +221,13 @@ export function createTown(raw) {
     const tx = p.tx0 + (p.tx - p.tx0) * f, ty = p.ty0 + (p.ty - p.ty0) * f;
     const pos = spotAt(x, y, z, tx, ty, 0, W, h, {});
     const kid = c ? c.ageGroup === 'child' : L.role === 'schoolkid', leg = me && me.legs[me.leg], still = p.state === 'stay' && p.v < 0.05;
-    const sitting = still && p.pose === 'sit';
+    const sitting = still && p.pose === 'sit', act = leg ? (me.place === leg.to && leg.there) || leg.act : null;
     const role = c ? (kid ? 'schoolkid' : 'village_walker') : L.role;
     const item = {
       type: c ? 'citizen' : 'pedestrian', id: p.id, pos, role, state: sitting ? 'sitting' : still ? (p.wait > 0 ? 'curb_wait' : p.train ? 'platform_wait' : p.lines !== undefined && p.lines !== null || p.aboard !== undefined && p.state === 'stay' ? 'queue_bus' : 'standing') : p.on ? 'crossing' : p.v < 0.05 ? 'curb_wait' : 'walking',
-      tripLabel: c ? c.name : null, originName: p.from || 'Kilchberg', destName: p.to || 'Kilchberg', activity: leg ? leg.act : L.role, activityLabel: p.label || (leg ? ACT[leg.act] : null) || 'Out and about',
+      tripLabel: c ? c.name : null, originName: p.from || 'Kilchberg', destName: p.to || 'Kilchberg', activity: act || L.role, activityLabel: p.label || (act ? ACT[act] : null) || 'Out and about',
       bounds: { ex: (L.hasDog || L.hasStroller || L.partnerCoat ? 7.5 : 4.5) * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
-      coatCol: L.coatCol, pantsCol: L.pantsCol, hairCol: L.hairCol, bagCol: L.bagCol, hatCol: L.hatCol || (isCold && L.h % 3 === 0 && L.role !== 'jogger' ? ['#334155', '#7f1d1d', '#1e3a5f', '#e2e8f0'][(L.h >>> 6) % 4] : null), bandCol: L.bandCol || null, vestCol: kid && leg && leg.act === 'commute_school' ? (L.h & 1 ? '#facc15' : '#fb923c') : null,
+      coatCol: L.coatCol, pantsCol: L.pantsCol, hairCol: L.hairCol, bagCol: L.bagCol, hatCol: L.hatCol || (isCold && L.h % 3 === 0 && L.role !== 'jogger' ? ['#334155', '#7f1d1d', '#1e3a5f', '#e2e8f0'][(L.h >>> 6) % 4] : null), bandCol: L.bandCol || null, vestCol: kid && act === 'commute_school' ? (L.h & 1 ? '#facc15' : '#fb923c') : null,
       hasDog: L.hasDog && !sitting, dogCol: L.dogCol, hasStroller: L.hasStroller, partnerCoat: L.partnerCoat, partnerHair: L.partnerHair, stridePhase: (p.walked - (1 - f) * p.v * DT) * (kid ? 5.6 : L.role === 'jogger' ? 2.9 : 4.6),
       umbrellaCol: (isRain || (isSnow && L.h % 3 === 0)) && L.role !== 'jogger' && !kid && L.h % 5 !== 0 ? UMBRELLAS[(L.h >>> 5) % 8] : null, scarfCol: isCold && L.h % 2 ? SCARVES[(L.h >>> 8) % 6] : null, alpha: (p.alpha0 + (p.alpha - p.alpha0) * f) * veil, sitting,
     };
@@ -304,7 +304,7 @@ export function createTown(raw) {
     const slot = (slots || [])[si] || null, out = me.state === 'offmap' ? 'offmap' : p || v ? 'outdoor' : 'indoor';
     let u, q;
     if (p) { project(p.x, p.y, p.z, Q); u = Q.u; q = Q.v; } else if (v) { roads.pose(v, w, Q); project(Q.x, Q.y, Q.z, Q); u = Q.u; q = Q.v; } else if (me.place && me.place !== 'home' && out === 'indoor') { project(me.x, me.y, me.z, Q); u = Q.u; q = Q.v; } else { const uv = (c.home && c.home.uv) || [0.5, 0.5]; [u, q] = uv; }
-    const act = out === 'outdoor' && leg ? leg.act : slot ? slot.activity : 'home';
+    const act = out === 'outdoor' && leg ? (me.place === leg.to && leg.there) || leg.act : slot ? slot.activity : 'home';
     return {
       id: c.id, name: c.name, age: c.age, ageGroup: c.ageGroup, archetype: c.archetype, role: c.role, householdId: c.householdId, home: c.home, workplace: c.workplace || null, mobility: c.mobility || null,
       status: out, state: p ? (p.state === 'stay' ? p.pose : 'walking') : v ? 'driving' : out, activity: act, activityLabel: (p && p.label) || (out === 'indoor' && (!me.place || me.place === 'home') ? ACT.home : ACT[act]) || 'Out and about',

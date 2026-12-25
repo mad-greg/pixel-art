@@ -52,7 +52,7 @@ const DEFAULT_TC_COURT0 = {
   ne: [0.17907, 0.33876],
   lat: [0.00074, 0.00126],
 };
-const TC_TERRACE_UV = [0.1724, 0.3618];                      // the lawn in front of the clubhouse, inside the fence
+const TC_TERRACE_UV = [0.1762, 0.3555];                      // the open lawn beside the clubhouse, inside the fence
 const TC_TERRACE_D16 = 33400;
 
 // Seebad Kilchberg Beach Volleyball court (clear of seebad.js pool/umbrellas/jetty).

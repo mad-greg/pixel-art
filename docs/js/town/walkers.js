@@ -3,7 +3,7 @@
  * crossing they look: they step onto the street only when everything that comes can still stop, and then the street is theirs.
  */
 import { WAY, roomAt } from './net.js?v=20.1';
-import { Patch } from './roads.js?v=20.1';
+import { Patch, REACH } from './roads.js?v=20.1';
 
 const FACTOR = [1, 1.25, 1, 1.15, 1.5, 1, 1, 1, 1.5, 1.3, 1.2];
 const PACE = [1, 1, 1, 0.55, 0.95, 1.08, 1.05, 1.15, 0.8, 0.9, 1];
@@ -14,7 +14,7 @@ export function createWalkers(net, roads, rnd) {
   const all = [];
   const near = [], bodies = [];
   const before = new Patch(5);         // where everybody was a step ago
-  let seq = 0;
+  let seq = 0, count = 0;
   let now = 0, tick = 0.1;
 
   // ---- finding the way ----------------------------------------------------------------------------------------------------
@@ -92,7 +92,7 @@ export function createWalkers(net, roads, rnd) {
   /** look: colours and role for drawing; plan: what to do at the end (called with the person). */
   function add(look, o = {}) {
     const w = {
-      id: o.id || `walk:${++seq}`, look, route: null, i: 0, q: 0, v: 0, pace: o.pace || 1.22 + 0.3 * rnd(), side: o.side === undefined ? 0.35 + 0.65 * rnd() : o.side, lat: 0,
+      id: o.id || `walk:${++seq}`, nr: ++count, look, route: null, i: 0, q: 0, v: 0, pace: o.pace || 1.22 + 0.3 * rnd(), side: o.side === undefined ? 0.35 + 0.65 * rnd() : o.side, lat: 0,
       x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, onRoad: false, gone: false, hidden: false,
       walked: 0, end: null, until: 0, pose: 'stand', fresh: true, alpha: 1, alpha0: 1, goal: 1, trip: null, legs: 0,
     };
@@ -112,10 +112,41 @@ export function createWalkers(net, roads, rnd) {
   }
 
   /** Stand, sit or lie at a place until a time. */
-  function stay(w, x, y, z, look, pose, until, end) {
+  /** Nobody stands in somebody else: if the place is taken, the next free one along the ways around it. */
+  function apart(w) {
+    const x = w.gx, y = w.gy;
+    let n = 0;
+    for (const o of all) if (o !== w && o.state === 'stay' && !o.gone && Math.abs(o.gx - x) < 7 && Math.abs(o.gy - y) < 7 && Math.abs(o.gz - w.gz) < 2) near[n++] = o;
+    near.length = n;
+    const held = (px, py) => { for (let i = 0; i < n; i++) if (Math.hypot(near[i].gx - px, near[i].gy - py) < 0.52) return true; return false; };
+    if (!n || !held(x, y)) return;
+    const others = near.slice(0, n);
+    let bd = 6.5, bx = x, by = y;
+    const looked = new Set();
+    for (const id of links[w.node] || []) for (const id2 of [id, ...links[ways[id].a], ...links[ways[id].b]]) {
+      const W = ways[id2];
+      if (looked.has(id2) || W.cross || W.kind === WAY.STEPS || W.kind === WAY.TUNNEL) continue;
+      looked.add(id2);
+      const beside = W.kind === WAY.EDGE || W.kind === WAY.PAVE;
+      for (let s = 0.4; s < Math.min(W.len, 40); s += 0.6) {
+        const most = beside ? roomAt(W, s) : ROOM[W.kind];
+        for (const l of beside ? [Math.min(most, 1.1), Math.min(most, 0.5)] : [-most, most]) {
+          W.line.at(s, l, P);
+          const d = Math.hypot(P.x - x, P.y - y);
+          if (d >= bd || others.some((o) => Math.hypot(o.gx - P.x, o.gy - P.y) < 0.52) || insideOf(P.x, P.y, w.gz, 0.3)) continue;
+          bd = d; bx = P.x; by = P.y;
+        }
+      }
+    }
+    w.gx = bx; w.gy = by;
+  }
+
+  /** Stands or sits at a place; `close`: exactly there, as at the door of a bus. */
+  function stay(w, x, y, z, look, pose, until, end, close = false) {
     leave(w);
     w.state = 'stay'; w.pose = pose; w.until = until; w.end = end || null; w.v = 0; w.route = null; w.onRoad = false; w.hidden = false; w.goal = 1;
-    w.gx = x; w.gy = y; w.gz = z;
+    w.gx = x; w.gy = y; w.gz = z; w.rush = 0;
+    if (pose === 'stand' && !close && until - now > 4) apart(w);
     w.gtx = look === null ? w.tx : Math.cos(look); w.gty = look === null ? w.ty : Math.sin(look);
     if (w.fresh) { w.x = x; w.y = y; w.z = z; w.tx = w.gtx; w.ty = w.gty; settle(w); }
     return w;
@@ -169,7 +200,7 @@ export function createWalkers(net, roads, rnd) {
     const p = w.route[i], W = p.way, s = p.rev ? W.len - q : q;
     W.line.at(s, aside ? (W.kind === WAY.EDGE || W.kind === WAY.PAVE ? roomAt(W, s) : 0) : p.rev ? -w.lat : w.lat, P);
     for (const grid of [roads.hull, roads.wide]) {
-      grid.near(P.x, P.y, 2.6, bodies);
+      grid.near(P.x, P.y, REACH, bodies);
       for (let j = 0; j < bodies.length; j++) {
         const b = bodies[j], dx = P.x - b.x, dy = P.y - b.y;
         if (b.v === w.friend || Math.abs(P.z - b.z) > 2.5 || (grid === roads.hull && b.v.L < 8 && !(b.v.nudge > now))) continue;
@@ -180,7 +211,7 @@ export function createWalkers(net, roads, rnd) {
   }
   /** What to do about a large vehicle: 0 nothing, 1 step aside and go on, 2 stand aside, 3 hurry on to a wider place, 4 back to a wider place. */
   function giveRoom(w) {
-    if (!roads.wide.near(w.x, w.y, 4, bodies).length && !roads.hull.near(w.x, w.y, 4, bodies).length) return 0;
+    if (!roads.wide.near(w.x, w.y, 2.3 + REACH, bodies).length && !roads.hull.near(w.x, w.y, 2.3 + REACH, bodies).length) return 0;
     let any = false;
     for (let d = 0; d < 3 && !any; d += 0.75) any = taken(w, d, false, 0.3) > 0;
     if (!any && now - w.aside > 0.35) return 0;
@@ -220,7 +251,7 @@ export function createWalkers(net, roads, rnd) {
 
   /** Where there is no way to go: a step to the side, out of the way of what comes. */
   function pushed(w, x0, y0, dt) {
-    for (const grid of [roads.wide, roads.hull]) for (let j = 0, l = grid.near(w.x, w.y, 2.6, bodies).length; j < l; j++) {
+    for (const grid of [roads.wide, roads.hull]) for (let j = 0, l = grid.near(w.x, w.y, REACH, bodies).length; j < l; j++) {
       const b = bodies[j], dx = w.x - b.x, dy = w.y - b.y, a = dx * b.ty - dy * b.tx;
       if (b.d > 10 || Math.abs(w.z - b.z) > 2.5 || Math.abs(dx * b.tx + dy * b.ty) > b.l + 0.15 || Math.abs(a) > b.w + 0.15) continue;
       const x = w.x + Math.sign(a) * b.ty * 0.8 * dt, y = w.y - Math.sign(a) * b.tx * 0.8 * dt;
@@ -246,13 +277,21 @@ export function createWalkers(net, roads, rnd) {
       const mine = ((rev ? c.way.len - n.h.sw : n.h.sw) + 1.6) / 1.4 + 1.2;
       if (d / Math.max(v.v, 2.5) < mine) return false;
     }
+    if (w.wait < 12) for (let s = 0.4; s < c.way.len; s += 1.2) {        // nor where a long vehicle is about to swing
+      c.way.line.at(s, 0, P2);
+      roads.wide.near(P2.x, P2.y, REACH, near);
+      for (const g of near) if (g.v.v > 0.2 && g.v !== w.friend && within(g, P2, 0.35)) return false;
+    }
     roads.hull.near(c.way.line.x[0], c.way.line.y[0], c.way.len + 4, near);
     for (const q of near) if (q.v.state === 'back' && q.v.v > 0.1 && Math.hypot(q.x - w.x, q.y - w.y) < c.way.len + 3) return false;
     return true;
   }
 
+  const P2 = {};
+  const within = (q, p, m) => Math.abs((p.x - q.x) * q.tx + (p.y - q.y) * q.ty) < q.l + m && Math.abs((p.x - q.x) * q.ty - (p.y - q.y) * q.tx) < q.w + m && Math.abs(p.z - q.z) < 2.5;
+
   function insideOf(x, y, z, m) {
-    roads.hull.near(x, y, 3.6, near);
+    roads.hull.near(x, y, REACH, near);
     for (let i = 0; i < near.length; i++) {
       const q = near[i], dx = x - q.x, dy = y - q.y;
       if (Math.abs(dx * q.tx + dy * q.ty) < q.l + m && Math.abs(dx * q.ty - dy * q.tx) < q.w + m && Math.abs(z - q.z) < 2.5) return q;
@@ -270,8 +309,8 @@ export function createWalkers(net, roads, rnd) {
       if (w.state === 'fade') { if (w.alpha <= 0.02) { remove(w); if (w.end) w.end(w); } continue; }
       if (w.state === 'stay') {
         if (now - w.tight < 1.2 && !w.friend && pushed(w, w.gx, w.gy, dt)) { w.v = 0; continue; }
-        const dx = w.gx - w.x, dy = w.gy - w.y, d = Math.hypot(dx, dy), m = Math.min(1, (0.9 * dt) / Math.max(d, 1e-6));
-        if (d > 0.02) { w.x += dx * m; w.y += dy * m; w.z += (w.gz - w.z) * m; w.walked += d * m; w.v = 0.6; } else w.v = 0;
+        const dx = w.gx - w.x, dy = w.gy - w.y, d = Math.hypot(dx, dy), u = w.rush || 0.9, m = Math.min(1, (u * dt) / Math.max(d, 1e-6));
+        if (d > 0.02) { w.x += dx * m; w.y += dy * m; w.z += (w.gz - w.z) * m; w.walked += d * m; w.v = u * 0.67; } else w.v = 0;
         const gx = d > 0.35 ? dx / d : w.gtx, gy = d > 0.35 ? dy / d : w.gty;
         w.tx += (gx - w.tx) * 0.25; w.ty += (gy - w.ty) * 0.25; const l = Math.hypot(w.tx, w.ty) || 1; w.tx /= l; w.ty /= l;
         if (now >= w.until || (w.till && w.till(w))) { const e = w.end; w.end = null; w.till = null; if (e) e(w); else fade(w); }
@@ -301,8 +340,9 @@ export function createWalkers(net, roads, rnd) {
         const o = near[j];
         if (o === w || o.gone || o.hidden !== w.hidden) continue;
         const dx = o.x0 - w.x, dy = o.y0 - w.y, f = dx * w.tx + dy * w.ty, a = dx * w.ty - dy * w.tx;
-        if (f < 0.05 || f > 1.7 || Math.abs(a) > 0.62) continue;
         const same = o.tx * w.tx + o.ty * w.ty;
+        if (Math.abs(f) < 0.4 && Math.abs(a) < 0.3 && o.state === 'walk' && same > 0.3 && o.v > 0.3 && (f > 0.05 || (f > -0.05 && o.nr < w.nr))) go = Math.min(go, o.v * 0.7);      // in step in the same place: one falls behind
+        if (f < 0.05 || f > 1.7 || Math.abs(a) > 0.62) continue;
         if (o.state === 'walk' && same > 0.3 && o.v > 0.3 && w.pace > o.pace + 0.7 && W.kind !== WAY.STEPS) { want += (a > 0 ? -0.6 : 0.6) * (p.rev ? -1 : 1); if (f < 0.7 && Math.abs(a) < 0.4) go = Math.max(o.v, go * 0.6); } else if (o.state === 'walk' && same > 0.3 && o.v > 0.3) { if (o.v < go && f < 1.1) go = Math.max(o.v * 0.96, 0.4); } else { want += a > 0 ? -0.45 : 0.45; if (f < 0.6 && !w.on) go *= 0.6; }
       }
       // on streets without a pavement: along the very edge, and aside when something comes
@@ -321,6 +361,7 @@ export function createWalkers(net, roads, rnd) {
         if (d) { w.tight = now; want = p.rev ? -most : most; if (w.next && d !== 1) { const c = w.next.on, j = c.indexOf(w); if (j >= 0) c.splice(j, 1); w.next = null; }
           if (d === 2) { go = 0; w.aside = now; } else if (d === 3) go = Math.max(go, 1.9); else if (d === 4) { back = true; go = 1.5; } else w.aside = now; }
       }
+      if (w.on && w.retreat > now) { back = true; go = 1.2; w.tight = now; }      // it waits for us and we for it: back to the kerb
       if (w.round !== undefined) { if (w.blocked > 0) want = w.round; else if (Math.abs(w.lat) < 0.8) w.round = undefined; }
       const dl = want - w.lat, ml = (now - w.tight < 1.5 ? 1.1 : 0.7) * dt;
       if (Math.abs(dl) > 0.01) {                                       // aside, but not into a vehicle
@@ -332,7 +373,7 @@ export function createWalkers(net, roads, rnd) {
       if (go > 0 && !back) {
         let hit = insideOf(w.x + w.tx * 0.62, w.y + w.ty * 0.62, w.z, 0.16);
         if (!hit && w.v > 1.7) hit = insideOf(w.x + w.tx * w.v * 0.65, w.y + w.ty * w.v * 0.65, w.z, 0.16);
-        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (w.blocked < (hit.v.halt ? 90 : 25)) go = 0; hit.v.held = now; if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
+        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (w.blocked < (hit.v.halt ? 90 : 25)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
       }
       // from a bench or a platform first to the way itself
       if (w.q < 0.6 && w.i === 0 && !w.on) { aim(P, w); const off = Math.hypot(P.x - w.x, P.y - w.y); if (off > 0.75) { step1(w, P, off, dt); continue; } }
@@ -342,7 +383,7 @@ export function createWalkers(net, roads, rnd) {
       w.walked += m;
       if (back) {
         w.q -= m;
-        if (w.q < 0) { if (w.i > 0 && !w.route[w.i - 1].way.cross) { w.i--; w.q += w.route[w.i].way.len; } else w.q = 0; }
+        if (w.q < 0) { if (w.i > 0 && !w.route[w.i - 1].way.cross) { w.i--; w.q += w.route[w.i].way.len; if (w.on) { leave(w); w.retreat = 0; } } else w.q = 0; }
         place(w, soft); w.back = true;
         continue;
       }
