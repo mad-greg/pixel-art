@@ -419,8 +419,8 @@ async function runTests(harness, test) {
 
   // ── T4.10: Warmup Crosswalk Non-Freeze Across ?t=22, 35, 48 ──
   await test('T4.10', 'Hardening: ZVV buses advance cleanly across cold ?t=22, 35, 48 loads without crosswalk warmup freeze', async () => {
-    const positions = [];
-    for (const tVal of [22, 35, 48]) {
+    // a bus may stand only while people get on and off at its stop, and then it has to leave again
+    const look = async (tVal) => {
       const tab = await harness.openTab(`/?mode=day&zoom=2&follow=bus&t=${tVal}`, {
         width: 1280,
         height: 800,
@@ -429,20 +429,33 @@ async function runTests(harness, test) {
       });
       try {
         await sleep(160);
-        const uv = await tab.evaluate('(() => ({ u: window.__dioramaDebug.u, v: window.__dioramaDebug.v }))()');
-        assert(Number.isFinite(uv.u) && Number.isFinite(uv.v), `Invalid bus follow UV at t=${tVal}: ${JSON.stringify(uv)}`);
-        positions.push({ tVal, ...uv });
+        const at = await tab.evaluate(`(() => {
+          const d = window.__dioramaDebug; const { town } = globalThis.__trafficDebug;
+          let atStop = false; let near = 0.004;
+          for (const list of Object.values(town.trafficSim.getDrawableVehicles(27971, 12293, 1))) {
+            if (Array.isArray(list)) for (const b of list) {
+              const far = b.pos && String(b.id).startsWith('bus:') ? Math.hypot(b.pos.wx / 27971 - d.u, b.pos.wy / 12293 - d.v) : 1;
+              if (far < near) { near = far; const body = town.roads.all.find((v) => v.id === b.id); atStop = !!(body && body.halt && body.v < 0.05); }
+            }
+          }
+          return { u: d.u, v: d.v, atStop };
+        })()`);
+        assert(Number.isFinite(at.u) && Number.isFinite(at.v), `Invalid bus follow UV at t=${tVal}: ${JSON.stringify(at)}`);
         assert(tab.exceptions.length === 0, `t=${tVal} exceptions: ${tab.exceptions.join('; ')}`);
+        return { tVal, ...at };
       } finally {
         await harness.closeTab(tab);
       }
+    };
+    const moved = (a, b) => Math.hypot(b.u - a.u, b.v - a.v) > 0.002;
+    const positions = [];
+    for (const tVal of [22, 35, 48]) positions.push(await look(tVal));
+    for (let i = 1; i < positions.length; i++) {
+      if (moved(positions[i - 1], positions[i])) continue;
+      assert(positions[i].atStop, `Followed ZVV bus stands between ?t=${positions[i - 1].tVal} and ${positions[i].tVal} without being at its stop: ${JSON.stringify(positions)}`);
+      const later = await look(positions[i].tVal + 11.5);
+      assert(moved(positions[i], later), `Followed ZVV bus does not leave its stop after ?t=${positions[i].tVal}: ${JSON.stringify([...positions, later])}`);
     }
-    const d1 = Math.hypot(positions[1].u - positions[0].u, positions[1].v - positions[0].v);
-    const d2 = Math.hypot(positions[2].u - positions[1].u, positions[2].v - positions[1].v);
-    assert(
-      d1 > 0.002 && d2 > 0.002,
-      `Followed ZVV bus appears frozen across ?t=22/35/48: d(22->35)=${d1.toFixed(5)}, d(35->48)=${d2.toFixed(5)}, pos=${JSON.stringify(positions)}`,
-    );
   });
 
   // ── T4.11: Follow: Train 2x Center Click & Human-Readable Road Inspector Titles ──
