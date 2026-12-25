@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
@@ -67,11 +68,49 @@ def _crossings(strokes) -> None:
     print(f"[streets] {len(kept)} zebra crossings")
 
 
+# houses dug deep into the hill, by a point on their roofs: the ground behind stands metres above the roof
+DUG_IN = ((2683747.0, 1242200.0), (2683325.0, 1242951.0))
+
+
+def _close_hill(dem: np.ndarray) -> tuple[np.ndarray, list]:
+    """The hill as if the dug-in houses were not there, so that levelling does not wash it into their footprints.
+
+    Also returns each footprint with the height below its roof, to be cut out again with an upright edge.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.linalg import spsolve
+
+    out, cuts = dem.copy(), []
+    for e, n in DUG_IN:
+        r0, c0 = int((N_MAX - n) * 2) - 80, int((e - E_MIN) * 2) - 80
+        z = dem[r0:r0 + 161, c0:c0 + 161]
+        lab, _ = ndimage.label(np.abs(z - z[80, 80]) < 0.12)
+        floor = ndimage.binary_opening(lab == lab[80, 80], iterations=2)
+        cuts.append((r0, c0, floor, float(z[80, 80])))
+        m = ndimage.binary_dilation(floor, iterations=6)
+        m[0] = m[-1] = m[:, 0] = m[:, -1] = False
+        ids = np.full(z.shape, -1)
+        ids[m] = np.arange(m.sum())
+        r, c = np.nonzero(m)
+        rows, cols, rhs = [], [], np.zeros(len(r))
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            j = ids[r + dr, c + dc]
+            rows.append(np.nonzero(j >= 0)[0])
+            cols.append(j[j >= 0])
+            rhs += np.where(j < 0, z[r + dr, c + dc], 0.0)
+        a = coo_matrix((-np.ones(sum(map(len, rows))), (np.concatenate(rows), np.concatenate(cols))), shape=(len(r),) * 2)
+        a.setdiag(4.0)
+        part = out[r0:r0 + 161, c0:c0 + 161]
+        part[m] = spsolve(a.tocsc(), rhs)
+        print(f"[streets] house dug {(part - z).max():.1f} m into the hill, {floor.sum() / 4:.0f} m2", flush=True)
+    return out, cuts
+
+
 def _terrain() -> str:
     from .smooth_ground import StreetData, flatten_streets_in_dem, level_pools
 
     der = RAW_CACHE_DIR / "scene_05m_derived"
-    dem = np.load(der / "dem.npy").astype(np.float32)
+    dem, cuts = _close_hill(np.load(der / "dem.npy").astype(np.float32))
     lake = np.load(RAW_CACHE_DIR / "scene_05m" / "lake_mask.npy") > 0
     if not (OUT / "yard_sdf.npy").exists():
         land_survey.main()
@@ -97,6 +136,19 @@ def _terrain() -> str:
         np.save(OUT / f"soft_{name}.npy", np.round(np.clip(soft, 0, 1) * 200).astype(np.uint8))
     np.save(OUT / "soft_house.npy", np.round(ndimage.gaussian_filter(roof, 1.0) * 200).astype(np.uint8))
     out = level_pools(out, np.load(OUT / "soft_pool.npy"), lake)
+    walls = np.load(OUT / "soft_wall.npy")
+    for r0, c0, floor, z in cuts:                                    # an upright cut, with a retaining wall all along it
+        part = out[r0:r0 + 161, c0:c0 + 161]
+        edge = ndimage.gaussian_filter(floor.astype(np.float32), 1.2)
+        above = ndimage.gaussian_filter(np.clip(part - z, 0.0, 3.0), 2.0)
+        a = np.clip((edge - 0.15) / 0.3, 0.0, 1.0)
+        part[:] = part * (1 - a) + np.minimum(part, z) * a
+        fine = [ndimage.zoom(v, 2, order=1, grid_mode=True, mode="nearest") for v in (edge, above)]
+        band = np.clip(0.42 + np.minimum(np.minimum((fine[0] - 0.05) * 2.0, (0.75 - fine[0]) * 2.0), (fine[1] - 0.6) * 0.8), 0.0, 1.0)
+        there = walls[r0 * 2:r0 * 2 + 322, c0 * 2:c0 * 2 + 322]
+        there[:] = np.maximum(there, np.round(band * (band > 0.2) * 200).astype(np.uint8))
+    np.save(OUT / "soft_wall.tmp.npy", walls)
+    os.replace(OUT / "soft_wall.tmp.npy", OUT / "soft_wall.npy")
     np.save(OUT / "dem_streets_05m.npy", out)
     gy, gx = np.gradient(ndimage.gaussian_filter(out, 1.4), 0.5)
     inv = 1.0 / np.sqrt(gx * gx + gy * gy + 1.0)
