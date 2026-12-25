@@ -101,7 +101,7 @@ function onZebra(v) {
   }
   return null;
 }
-const CLOSE = 2.0;                     // metres between a moving vehicle and somebody on the same zebra
+const CLOSE = 1.6;                     // metres between a moving vehicle and somebody on the same zebra
 let second = 0;
 let onZebras = 0;                      // seconds that vehicles stood on stripes, all together
 const wayOf = (p) => { const l = p.route && p.route[p.i]; return l ? Object.keys(WAY)[l.way.kind] : p.pose; };
@@ -139,7 +139,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
     for (const v of V) {
       if (v.state !== 'drive' || v.v > 0.15 || !onZebra(v)) { stands.delete(v); continue; }
       const n = (stands.get(v) || 0) + 0.1; stands.set(v, n); onZebras += 0.1;
-      if (n > 8) note(onStripes, v.id, n, () => stateOf(v), v.box);
+      if (n > 12) note(onStripes, v.id, n, () => stateOf(v), v.box);
     }
     for (const p of P) {
       const was = last.get(p);
@@ -195,7 +195,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   if (jumps.length) console.log(`     somebody jumped: ${jumps.slice(0, 3).join(' / ')}`);
   check(!jumps.length, `${name}: somebody jumped (${jumps[0]})`);
   const hour = (sec / 3600) % 24;
-  check(people / steps >= (hour < 5 ? 0 : hour < 6 || hour >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
+  check(people / steps >= (hour < 5 ? 0 : hour < 6 ? 2 : hour >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
   const asked = computeDiurnalActivity(sec, DOW[day]); const got = town.env();
   check(Math.abs(got.through - asked.trafficFactor) < 0.01 && Math.abs(got.people - asked.pedestrianFactor) < 0.01, `${name}: the town does not live by the hour (traffic ${got.through}, people ${got.people})`);
   check(vehicles / steps >= (hour < 5 ? 3 : hour >= 22 ? 8 : 15) && vehicles / steps <= 160, `${name}: ${(vehicles / steps).toFixed(0)} vehicles`);

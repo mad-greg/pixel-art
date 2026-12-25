@@ -496,8 +496,7 @@ export function createRoads(net, rnd) {
         } else ease(v, 0, S - p.o > obj.hold ? dEnd - 0.4 : d, SOFT, 'junction');
         if (i === k && obj.other && obj.road.hw < 3.3 && dEnd - 4.6 > v.v * v.v / 7) for (const t of obj.other.back) for (const h of turns[t].held) {
           if (h === v || h.kind === 'bike' || (obj.road.hw >= 2.6 && (h.L < 8 || Math.abs(turns[t].angle) < 0.35))) continue;
-          const keep = h.L > 8 && dEnd - 7.5 > v.v * v.v / 7 ? 7.5 : 4.6;
-          ease(v, 0, dEnd - keep, SOFT, 'room to turn in');
+          ease(v, 0, Math.max(v.v * v.v / 7, dEnd - (h.L > 8 ? 7.5 : 4.6)), SOFT, 'room to turn in');      // a little past that place already: stop there and creep no further
         }      // a narrow street: whoever turns in needs its mouth
         if (v.v < 0.6 && dEnd < room + 3) { if (!v.wait) v.wait = now; } else if (v.v > 1.5) v.wait = 0;
       }
@@ -552,7 +551,7 @@ export function createRoads(net, rnd) {
       const quick = Math.max(3.5, Math.min(v.v + 1, L.limit || 5)), need = (clear + 8) * quick / Math.max(1.2, quick - vo);
       if (p.type !== 'lane' || (!L.fast && S - p.o + need > L.len - 1 && !(v.passing === c && gap < 0.5))) { if (v.passing === c) v.passing = null; return false; }
       if (off + want - v.W / 2 > -0.1) { v.latWish = Math.min(v.latWish, want); return swung(); }
-      if (v.passing === c && gap < 1 && v.still < 4) c.passedAt = now;
+      if (v.passing === c && v.still < 4 && gap < (v.lat < -0.4 ? 3 + v.v * 1.8 : 1)) c.passedAt = now;      // it does not drive off now
       if (gap < 0.5 && gap > -v.L - w - 6 && v.lat < want + 0.9) v.passing = c;                        // beside it already
       if (v.passing === c && (gap < 0.5 || (v.lat < want + 0.6 && gap < v.v * v.v / 6))) { v.latWish = Math.min(v.latWish, want); return swung(); }      // beside it, or too late to stay behind: finish
       if (v.v - vo < -1 || L.fast || v.kind.startsWith('bus') || v.kind === 'truck') { if (v.passing === c) v.passing = null; return false; }
