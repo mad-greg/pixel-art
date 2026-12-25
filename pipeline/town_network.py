@@ -1227,6 +1227,19 @@ def packed(p, tol):
     return [int(v) for v in np.concatenate([q[0], d.ravel()])]
 
 
+def verge(ground, dem, p, most=1.4):
+    """Free room beside a way along a street, on the side away from it: where one steps when a bus comes."""
+    q = resample(p, 1.0) if length(p) > 1.5 else p
+    d = np.gradient(q[:, :2], axis=0) if len(q) > 1 else np.zeros((1, 2))
+    d /= np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-6)[:, None]
+    if np.any(q[:, 2] - pick(dem, q[:, 0], q[:, 1]) > 1.6):             # on a bridge
+        return 0.1
+    for off in np.arange(0.2, most + 0.35, 0.2):
+        if np.any(pick(ground, q[:, 0] + d[:, 1] * off, q[:, 1] - d[:, 0] * off) >= tg.SOLID):
+            return round(max(0.0, off - 0.35), 1)
+    return most
+
+
 def export(t, segs, nodes, turn_list, N, doors, spots, ways, out_path):
     at, E = knit(N)
     hold = np.zeros(len(at), bool)
@@ -1307,8 +1320,13 @@ def export(t, segs, nodes, turn_list, N, doors, spots, ways, out_path):
         for a, b in _runs(ins):
             if ins[a] and b - a > 400:
                 motorway.append(packed(L[a:b], 0.05))
+    from .config import IsometricCamera
+    from .export_animations import _load_anim_scene
+    from .pixel_shader import compute_full_canvas_geometry
+    cam, _, _, w_px, h_px, shift_x, shift_y, *_ = compute_full_canvas_geometry(_load_anim_scene(RAW_CACHE_DIR), IsometricCamera(mpp=0.11), None, True)
+    ground, dem = t.kind, t.dem
     out = dict(
-        version=1, unit=UNIT, origin=[CENTER_E, CENTER_N, 400.0],
+        version=1, picture=[round(float(shift_x), 2), round(float(shift_y), 2), int(w_px), int(h_px), 0.11], unit=UNIT, origin=[CENTER_E, CENTER_N, 400.0],
         streets=names,
         roads=[[s["a"], s["b"], round(s["hw"], 2), round(s["sw"], 2), s["rank"], round(s["off"], 2), names.index(street[i]) if i in street else -1, packed(s["core"], 0.04)]
                for i, s in enumerate(segs)],
@@ -1317,7 +1335,7 @@ def export(t, segs, nodes, turn_list, N, doors, spots, ways, out_path):
         motorway=motorway,
         buses=bus_lines(segs, turn_list),
         points=[int(v) for v in np.round((at[used] - [CENTER_E, CENTER_N, 400.0]) / UNIT).astype(int).ravel()],
-        ways=[[new[e[0]], new[e[1]], e[3], packed(e[2], 0.08)] for e in E],
+        ways=[[new[e[0]], new[e[1]], e[3], packed(e[2], 0.08)] + ([verge(ground, dem, e[2])] if e[3] in (PAVE, EDGEWAY) else []) for e in E],
         cross=cross,
         doors=[[new[d["node"]], d["name"]] for d in doors],
         spots=[[new[d["node"]], d["tag"], round(d["e"] - CENTER_E, 2), round(d["n"] - CENTER_N, 2), round(d["ang"], 2)] for d in spots],

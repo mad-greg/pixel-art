@@ -1,0 +1,255 @@
+/**
+ * Everybody on foot. People walk along the drawn pavements, paths, stairs and crossings from one real place to another. Before a
+ * crossing they look: they step onto the street only when everything that comes can still stop, and then the street is theirs.
+ */
+import { WAY } from './net.js?v=20.1';
+import { Patch } from './roads.js?v=20.1';
+
+const FACTOR = [1, 1.25, 1, 1.15, 1.5, 1, 1, 1, 1.5, 1.3, 1.2];
+const PACE = [1, 1, 1, 0.55, 0.95, 1.08, 1.05, 1.15, 0.8, 0.9, 1];
+const ROOM = [0.34, 0, 0.36, 0.25, 0.5, 0.75, 0.3, 0.2, 0, 0.1, 0];           // how far from the middle of the way one may walk
+
+export function createWalkers(net, roads, rnd) {
+  const { ways, links, points } = net;
+  const all = [];
+  const near = [];
+  const before = new Patch(5);         // where everybody was a step ago
+  let seq = 0;
+  let now = 0;
+
+  // ---- finding the way ----------------------------------------------------------------------------------------------------
+  const price = ways.map((w) => w.len * (w.kind === WAY.EDGE && w.rank >= 5 ? 2.4 : FACTOR[w.kind]) + (w.kind === WAY.ZEBRA ? 4 : w.kind === WAY.MOUTH ? 2 : w.kind === WAY.CROSS ? 14 + (w.cross && w.cross.rank >= 5 ? 45 : 0) : 0));
+  const N = points.n;
+  const cost = new Float64Array(N), came = new Int32Array(N), seen = new Int32Array(N);
+  let round = 0;
+  let hk = new Float64Array(1024), hv = new Int32Array(1024), hn = 0;
+  const push = (k, v) => {
+    if (hn === hk.length) { const a = new Float64Array(hn * 2), b = new Int32Array(hn * 2); a.set(hk); b.set(hv); hk = a; hv = b; }
+    let i = hn++;
+    while (i > 0) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; }
+    hk[i] = k; hv[i] = v;
+  };
+  const pop = () => {
+    const top = hv[0], k = hk[--hn], v = hv[hn];
+    let i = 0;
+    for (;;) { let c = 2 * i + 1; if (c >= hn) break; if (c + 1 < hn && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; }
+    hk[i] = k; hv[i] = v;
+    return top;
+  };
+
+  /** Search from b; with a >= 0 it stops there. came[n] is the way that leads from n towards b. */
+  function search(b, a) {
+    round++; hn = 0;
+    cost[b] = 0; came[b] = -1; seen[b] = round;
+    push(0, b);
+    const ax = a >= 0 ? points.x[a] : 0, ay = a >= 0 ? points.y[a] : 0;
+    const guess = (n) => (a >= 0 ? Math.hypot(points.x[n] - ax, points.y[n] - ay) : 0);
+    const done = search.done || (search.done = new Int32Array(N));
+    while (hn) {
+      const n = pop();
+      if (done[n] === round) continue;
+      done[n] = round;
+      if (n === a) return true;
+      const L = links[n];
+      for (let i = 0; i < L.length; i++) {
+        const w = ways[L[i]], m = w.a === n ? w.b : w.a, c = cost[n] + price[w.id];
+        if (seen[m] !== round || c < cost[m]) { seen[m] = round; cost[m] = c; came[m] = w.id; push(c + guess(m), m); }
+      }
+    }
+    return a < 0 || seen[a] === round;
+  }
+
+  const trees = new Map();
+  function tree(b) {
+    let t = trees.get(b);
+    if (!t) {
+      search(b, -1);
+      t = new Int32Array(N);
+      for (let i = 0; i < N; i++) t[i] = seen[i] === round ? came[i] : -2;
+      if (trees.size > 90) trees.delete(trees.keys().next().value);
+      trees.set(b, t);
+    }
+    return t;
+  }
+
+  /** Ways from a to b as [way, against its direction] pairs; `often` keeps the answers for busy places. */
+  function route(a, b, often = false) {
+    if (a === b) return [];
+    let next = came;
+    if (often || trees.has(b)) { next = tree(b); if (next[a] === -2) return null; } else if (!search(b, a)) return null;
+    const out = [];
+    for (let n = a, k = 0; n !== b && k < 4000; k++) { const w = ways[next[n]]; const rev = w.a !== n; out.push({ way: w, rev }); n = rev ? w.a : w.b; }
+    return out;
+  }
+
+  const lengthOf = (r) => { let l = 0; for (const p of r) l += p.way.len; return l; };
+
+  // ---- people -----------------------------------------------------------------------------------------------------------------
+  /** look: colours and role for drawing; plan: what to do at the end (called with the person). */
+  function add(look, o = {}) {
+    const w = {
+      id: o.id || `walk:${++seq}`, look, route: null, i: 0, q: 0, v: 0, pace: o.pace || 1.22 + 0.3 * rnd(), side: o.side === undefined ? 0.35 + 0.65 * rnd() : o.side, lat: 0,
+      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, wait: 0, blocked: 0, onRoad: false, gone: false, hidden: false,
+      walked: 0, end: null, until: 0, pose: 'stand', fresh: true, alpha: 1, alpha0: 1, goal: 1, trip: null, legs: 0,
+    };
+    all.push(w);
+    return w;
+  }
+
+  function walk(w, path, end, at = 0) {
+    leave(w);
+    w.route = path; w.i = 0; w.q = 0; w.end = end || null; w.state = 'walk'; w.wait = 0; w.blocked = 0; w.goal = 1;
+    while (at > 0 && w.i < path.length) { const l = path[w.i].way.len; if (at < l) { w.q = at; at = 0; } else { at -= l; w.i++; } }
+    if (w.i >= path.length) { w.i = Math.max(0, path.length - 1); w.q = path.length ? path[w.i].way.len : 0; }
+    // nobody begins in the middle of a street: go on to its other side
+    while (w.i < path.length - 1 && path[w.i].way.cross) { w.i++; w.q = 0; }
+    if (w.fresh && path.length) { place(w, 1); settle(w); }
+    return w;
+  }
+
+  /** Stand, sit or lie at a place until a time. */
+  function stay(w, x, y, z, look, pose, until, end) {
+    leave(w);
+    w.state = 'stay'; w.pose = pose; w.until = until; w.end = end || null; w.v = 0; w.route = null; w.onRoad = false; w.hidden = false; w.goal = 1;
+    w.gx = x; w.gy = y; w.gz = z;
+    w.gtx = look === null ? w.tx : Math.cos(look); w.gty = look === null ? w.ty : Math.sin(look);
+    if (w.fresh) { w.x = x; w.y = y; w.z = z; w.tx = w.gtx; w.ty = w.gty; settle(w); }
+    return w;
+  }
+
+  function settle(w) { w.x0 = w.x; w.y0 = w.y; w.z0 = w.z; w.tx0 = w.tx; w.ty0 = w.ty; w.fresh = false; }
+
+  function leave(w) {
+    if (w.on) { const i = w.on.on.indexOf(w); if (i >= 0) w.on.on.splice(i, 1); w.on = null; }
+    w.onRoad = false;
+  }
+
+  function remove(w) {
+    leave(w); w.gone = true;
+    const i = all.indexOf(w);
+    if (i >= 0) all.splice(i, 1);
+  }
+
+  const O = {};
+  /** Where the feet should be now; k = 1 jumps there, less than 1 goes there softly. */
+  function place(w, k) {
+    const p = w.route[w.i], W = p.way, s = p.rev ? W.len - w.q : w.q;
+    W.line.at(s, p.rev ? -w.lat : w.lat, O);
+    if (p.rev) { O.tx = -O.tx; O.ty = -O.ty; }
+    w.x += (O.x - w.x) * k; w.y += (O.y - w.y) * k; w.z += (O.z - w.z) * k;
+    const h = k === 1 ? 1 : 0.3;
+    w.tx += (O.tx - w.tx) * h; w.ty += (O.ty - w.ty) * h;
+    const l = Math.hypot(w.tx, w.ty) || 1; w.tx /= l; w.ty /= l;
+    w.hidden = W.kind === WAY.TUNNEL && w.q > 1.5 && W.len - w.q > 1.5;
+  }
+
+  /** May one step onto the street? Everything that comes must be able to stop, or be far enough away. */
+  function canGo(c, w, rev, dt) {
+    const right = c.kind !== WAY.CROSS || w.wait > 14;
+    if (right) c.wants = now;
+    for (let i = 0; i < c.near.length; i++) {
+      const n = c.near[i], v = n.v, d = n.d - v.v * dt;
+      if (v.state === 'gone') continue;
+      if (d <= -0.4) return false;
+      if (v.v < 0.3 && d > 0.2) continue;
+      const need = v.v * v.v / 4.0 + 0.45 * v.v + 1.2;
+      if (d < need) return false;
+      if (right) continue;
+      const mine = ((rev ? c.way.len - n.h.sw : n.h.sw) + 1.6) / 1.4 + 1.2;
+      if (d / Math.max(v.v, 2.5) < mine) return false;
+    }
+    roads.hull.near(c.way.line.x[0], c.way.line.y[0], c.way.len + 4, near);
+    for (const q of near) if (q.v.state === 'back' && q.v.v > 0.1 && Math.hypot(q.x - w.x, q.y - w.y) < c.way.len + 3) return false;
+    return true;
+  }
+
+  function insideOf(x, y, z, m) {
+    roads.hull.near(x, y, 3.6, near);
+    for (let i = 0; i < near.length; i++) {
+      const q = near[i], dx = x - q.x, dy = y - q.y;
+      if (Math.abs(dx * q.tx + dy * q.ty) < q.l + m && Math.abs(dx * q.ty - dy * q.tx) < q.w + m && Math.abs(z - q.z) < 2.5) return q;
+    }
+    return null;
+  }
+
+  function step(dt, t) {
+    now = t;
+    const soft = 1 - Math.exp(-dt * 6.5);
+    for (let i = all.length - 1; i >= 0; i--) {
+      const w = all[i];
+      w.x0 = w.x; w.y0 = w.y; w.z0 = w.z; w.tx0 = w.tx; w.ty0 = w.ty; w.alpha0 = w.alpha;
+      if (w.goal !== w.alpha) w.alpha = w.goal > w.alpha ? Math.min(w.goal, w.alpha + dt / 0.7) : Math.max(w.goal, w.alpha - dt / 0.5);
+      if (w.state === 'fade') { if (w.alpha <= 0.02) { remove(w); if (w.end) w.end(w); } continue; }
+      if (w.state === 'stay') {
+        const dx = w.gx - w.x, dy = w.gy - w.y, d = Math.hypot(dx, dy), m = Math.min(1, (0.9 * dt) / Math.max(d, 1e-6));
+        if (d > 0.02) { w.x += dx * m; w.y += dy * m; w.z += (w.gz - w.z) * m; w.walked += d * m; w.v = 0.6; } else w.v = 0;
+        const gx = d > 0.35 ? dx / d : w.gtx, gy = d > 0.35 ? dy / d : w.gty;
+        w.tx += (gx - w.tx) * 0.25; w.ty += (gy - w.ty) * 0.25; const l = Math.hypot(w.tx, w.ty) || 1; w.tx /= l; w.ty /= l;
+        if (now >= w.until || (w.till && w.till(w))) { const e = w.end; w.end = null; w.till = null; if (e) e(w); else fade(w); }
+        continue;
+      }
+      if (!w.route || !w.route.length) { const e = w.end; w.end = null; if (e) e(w); else fade(w); if (w.state === 'walk' && (!w.route || !w.route.length)) fade(w); continue; }
+      const p = w.route[w.i], W = p.way, rest = W.len - w.q, nx = w.route[w.i + 1];
+      let go = w.pace * PACE[W.kind];
+      if (w.on && rest > 0.3) go = Math.max(go, 1.35);
+      // before a street: look
+      if (nx && nx.way.cross && !nx.way.cross.on.includes(w) && rest < 1.6) {
+        if (canGo(nx.way.cross, w, nx.rev, dt)) {
+          if (rest < 0.55) { nx.way.cross.on.push(w); w.next = nx.way.cross; w.dir = nx.rev ? -1 : 1; w.qs = nx.rev ? nx.way.len : 0; w.wait = 0; } else go = Math.min(go, 1.0);
+        } else { go = rest < 0.45 ? 0 : Math.min(go, Math.max(0.25, rest - 0.3)); w.wait += dt; }
+      }
+      // others on the pavement
+      let want = ROOM[W.kind] * w.side;
+      before.near(w.x, w.y, 1.7, near);
+      for (let j = 0; j < near.length; j++) {
+        const o = near[j];
+        if (o === w || o.gone || o.hidden !== w.hidden) continue;
+        const dx = o.x0 - w.x, dy = o.y0 - w.y, f = dx * w.tx + dy * w.ty, a = dx * w.ty - dy * w.tx;
+        if (f < 0.05 || f > 1.7 || Math.abs(a) > 0.62) continue;
+        const same = o.tx * w.tx + o.ty * w.ty;
+        if (o.state === 'walk' && same > 0.3 && o.v > 0.3) { if (o.v < go && f < 1.1) go = Math.max(o.v * 0.96, 0.4); } else { want += a > 0 ? -0.45 : 0.45; if (f < 0.6 && !w.on) go *= 0.6; }
+      }
+      // on streets without a pavement: along the very edge, and aside when something comes
+      if (W.kind === WAY.EDGE) {
+        const out = Math.min(W.verge, now - w.tight < 1.5 ? 1.2 : now - w.car < 1.2 ? 0.75 : 0.3);
+        want = p.rev ? -out : out;
+      } else if (W.kind === WAY.PAVE && now - w.tight < 1) want = Math.min(W.verge, 0.7) * (p.rev ? -1 : 1);
+      else want = Math.max(-ROOM[W.kind] - 0.12, Math.min(ROOM[W.kind] + 0.12, want));
+      const dl = want - w.lat, ml = (now - w.tight < 1.5 ? 1.1 : 0.7) * dt;
+      w.lat += Math.max(-ml, Math.min(ml, dl));
+      // never into a vehicle
+      if (go > 0) {
+        const hit = insideOf(w.x + w.tx * 0.62, w.y + w.ty * 0.62, w.z, 0.16);
+        if (hit && hit.v !== w.friend && !insideOf(w.x, w.y, w.z, 0.02)) { w.blocked += dt; if (w.blocked < 25) go = 0; hit.v.held = now; } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
+      }
+      w.v = go < w.v ? Math.max(go, w.v - 4 * dt) : Math.min(go, w.v + 1.8 * dt);
+      if (go === 0 && w.v < 0.3) w.v = 0;
+      const m = w.v * dt;
+      w.q += m; w.walked += m;
+      while (w.q >= w.route[w.i].way.len) {
+        const at = w.route[w.i];
+        if (w.i + 1 >= w.route.length) { w.q = at.way.len; break; }
+        const n = w.route[w.i + 1];
+        if (n.way.cross && n.way.cross !== w.next && !n.way.cross.on.includes(w)) { w.q = at.way.len - 0.01; w.v = 0; break; }   // no leave to go: stay on this side
+        w.q -= at.way.len; w.i++;
+        if (w.on && w.on !== n.way.cross) leave(w);
+        if (n.way.cross) { w.on = n.way.cross; w.next = null; w.onRoad = true; }
+        if (n.rev !== at.rev || n.way.kind !== at.way.kind) w.lat = Math.max(-0.5, Math.min(0.5, w.lat));
+      }
+      if (w.on) { const c = w.route[w.i]; w.dir = c.rev ? -1 : 1; w.qs = c.rev ? c.way.len - w.q : w.q; }
+      place(w, soft);
+      if (w.i === w.route.length - 1 && w.q >= w.route[w.i].way.len - 0.02) {
+        const e = w.end; w.end = null; w.route = null; leave(w);
+        if (e) e(w); else fade(w);
+        if (!w.gone && w.state === 'walk' && !w.route) fade(w);
+      }
+    }
+    before.clear(); roads.people.clear();
+    for (const w of all) { before.put(w, w.x, w.y); if (!w.hidden) roads.people.put(w, w.x, w.y); }
+  }
+
+  /** In at a door, into a bus or a train. */
+  function fade(w, end) { leave(w); w.state = 'fade'; w.goal = 0; w.end = end || null; w.v = 0; }
+
+  return { all, add, walk, stay, fade, remove, route, tree, lengthOf, step, insideOf, get now() { return now; } };
+}
