@@ -49,7 +49,7 @@ shapes. No photograph is copied into the picture.
 
 ## Painting it yourself
 
-Python 3.11 or newer and the `cwebp` tool. Painting takes about three hours with three painters on four cores.
+Python 3.11 or newer and the `cwebp` tool. Painting takes a good two hours with three painters on four cores.
 
 ```bash
 pip install -r requirements.txt
