@@ -291,12 +291,12 @@ export function createMunicipalEventsPlugin() {
     // 4. Precompute FC Kilchberg weekend matchday touchline spectator slots (outside playing field & non-overlapping sports.js)
     const fanRng = mulberry32(hashString('kilchberg_fc_matchday_v15'));
     matchSpectatorSlots = [];
-    // North/west touchline (lv = -1.16, 10 cheering fans)
+    // North/west touchline (between the line and the sports hall, 10 cheering fans)
     for (let i = 0; i < 10; i++) {
       const lu = -0.82 + (i / 9) * 1.64 + (fanRng() - 0.5) * 0.05;
       matchSpectatorSlots.push({
         lu,
-        lv: -1.16 - (i % 2) * 0.06,
+        lv: -1.09 - (i % 2) * 0.03,
         coat: FAN_COATS[Math.floor(fanRng() * FAN_COATS.length)],
         pants: TOURIST_PANTS[Math.floor(fanRng() * TOURIST_PANTS.length)],
         hair: TOURIST_HAIRS[Math.floor(fanRng() * TOURIST_HAIRS.length)],
@@ -403,6 +403,13 @@ export function createMunicipalEventsPlugin() {
 
     init(ctx) {
       buildStaticCaches(ctx);
+      const town = townOf(ctx);
+      if (town) {
+        town.asked.duties = (c) => {
+          lastActiveEvents = evalActiveEvents(c.clock || null, c.weather || (c.shared && c.shared.weather) || null, eventOverride);
+          town.life.setDuties(dutiesOf(lastActiveEvents));
+        };
+      }
       const clockSnap = (ctx && (ctx.clock || ctx.clockSnap)) || null;
       const weatherSnap = (ctx && (ctx.weather || ctx.weatherSnap || (ctx.shared && ctx.shared.weather))) || null;
       lastActiveEvents = evalActiveEvents(clockSnap, weatherSnap, eventOverride);
@@ -433,7 +440,6 @@ export function createMunicipalEventsPlugin() {
       const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
       const town = townOf(ctx);
       if (town) {
-        town.life.setDuties(dutiesOf(lastActiveEvents));
         activeVehicles = town.trafficSim.getDrawableVehicles(worldW, worldH, ctx.wScale || 2.2727).duty.map((d) => ({
           id: d.id, kind: d.duty.look.kind, label: d.duty.look.label, roadId: d.roadId || d.duty.streets[0], ...d.pos, dwelling: d.dwelling, alpha: d.alpha, signals: d.signals,
         }));

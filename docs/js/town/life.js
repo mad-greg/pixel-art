@@ -197,9 +197,9 @@ export function createLife(net, roads, walkers, rnd) {
 
   // ---- vehicles with a task: refuse lorries, sweepers, ploughs, coaches -----------------------------------------------------------
   const duties = new Map();
-  let wantedDuties = [];
+  let wantedDuties = [], dutyKey = '';
   /** [{ id, kind, look, streets: [names], every, dwell, stopAt, guests }] as long as they should be under way. */
-  function setDuties(list) { wantedDuties = list; }
+  function setDuties(list) { wantedDuties = list; dutyKey = list.map((d) => d.id).join(); }
   function dutyWay(d, n) {
     const gates = [], marks = [];
     for (const name of d.streets) {
@@ -791,6 +791,26 @@ export function createLife(net, roads, walkers, rnd) {
     if (share > 0 && w.route && w.state === 'walk') { const path = w.route, end = w.end; w.fresh = true; walkers.walk(w, path, end, share * len); }
   }
 
+  // ---- the running group ------------------------------------------------------------------------------------------------------------
+  let runWanted = null, runners = [];
+  /** Who runs along the lake at this moment: [{ id, name, coat, pants, hair, band }], or null. */
+  function setRunners(list) { runWanted = list && list.length ? list : null; }
+  function runOut(share = 0) {
+    runners = runners.filter((w) => !w.gone);
+    if (!runWanted || runners.length || !places.poi_morfanlage || !places.poi_sulzergut) return;
+    const ends = [places.poi_morfanlage, places.poi_sulzergut].map((p) => spots[p.spots[0]].node);
+    const from = share && rnd() < 0.5 ? 1 : 0;
+    runWanted.forEach((r, i) => {
+      const w = walkers.add({ ...lookOf(hash(r.id), 'jogger'), coatCol: r.coat, pantsCol: r.pants, hairCol: r.hair, bandCol: r.band, name: r.name }, { pace: 2.75, side: (i % 2 ? 1 : -1) * 0.55 });
+      const lap = (to, at0) => (q) => { q.from = placeName(to ? 'poi_morfanlage' : 'poi_sulzergut'); q.to = placeName(to ? 'poi_sulzergut' : 'poi_morfanlage'); go(q, ends[to], (z) => { if (runWanted) lap(1 - to, 0)(z); else walkers.fade(z); }, at0, true); };
+      w.node = ends[from];
+      const len = walkers.lengthOf(walkers.route(ends[from], ends[1 - from], true) || []);
+      lap(1 - from, Math.max(0, share - (i * 2.9) / Math.max(1, len)))(w);
+      if (!share) { const path = w.route, end = w.end; if (path) { const p = at(ends[from]); walkers.stay(w, p.x + (i % 3) * 0.9, p.y + (i >> 1) * 0.8, p.z, null, 'stand', now + 2 + i * 1.1, (z) => walkers.walk(z, path, end)); } }
+      runners.push(w);
+    });
+  }
+
   // ---- parked cars --------------------------------------------------------------------------------------------------------------------------
   function park(seed) {
     for (const d of drives) {
@@ -902,6 +922,7 @@ export function createLife(net, roads, walkers, rnd) {
     post(1);
     yield;
     for (let i = 0; i < a.guests; i++) { if (i % 6 === 5) yield; guest(rnd()); }
+    runners = []; runOut(0.1 + 0.75 * rnd());
     // people who already wait for the next bus
     for (const st of stops.values()) { const n = Math.floor(rnd() * 2.6 * env.people); for (let i = 0; i < n; i++) { const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = st.node; w.from = st.name; w.to = 'Bus'; w.x = st.x; w.y = st.y; w.z = st.z; waitForBus(w, st, null, null); } }
     for (const name of ['se', 'nw']) { const n = Math.floor((2 + rnd() * 5) * env.people); for (let i = 0; i < n; i++) { const p = pickOf(plat[name]); if (p.taken) continue; const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'rail_commuter'), {}); w.node = p.node; p.taken = w; w.spot = p; w.train = name; w.from = 'Kilchberg'; w.to = name === 'nw' ? 'Zürich HB' : 'Horgen'; walkers.stay(w, p.x, p.y, p.z, p.look, 'stand', now + 1500, (r) => { release(r); homeward(r, r.x, r.y); }); } }
@@ -927,7 +948,7 @@ export function createLife(net, roads, walkers, rnd) {
     if (now >= nextThrough) { if (count('cars') - count('cars', 'a3_motorway') < a.cars) through(); nextThrough = now + (0.7 + 1.1 * rnd()) * 105 / Math.max(6, a.cars); }
     if (now >= nextFast) { if (count('cars', 'a3_motorway') < a.fast + 6) fast(); nextFast = now + (0.6 + 0.8 * rnd()) * 34 / Math.max(4, a.fast); }
     if ((slow = (slow + 1) % 4) === 0) {
-      post(); onDutyNow();
+      post(); onDutyNow(); runOut();
       for (const w of guests) if (w.gone) guests.delete(w);
       if (guests.size < a.guests) guest();
       if (rnd() < 0.10 * env.people) { const st = pickOf([...stops.values()]); if (st && st.wait.length < 6) { const d = someDoor(st.x, st.y, 420), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = d.node; w.from = d.name; w.to = `Bus stop ${st.name}`; go(w, st.node, (q) => waitForBus(q, st, null, null), 0, true); } }
@@ -945,7 +966,7 @@ export function createLife(net, roads, walkers, rnd) {
     if (!leg.to.startsWith('off')) { me.node = leg.to === 'home' ? me.door.node : goalOf(me, leg).node; me.x = points.x[me.node]; me.y = points.y[me.node]; me.z = points.z[me.node]; }
   }
 
-  return { setCitizens, setBuses, setPost, setDuties, duties, ownDrive, parkNear, carTrip, bikeTrip, gateNear, reset, placing, tick, get people() { return people; }, byId, stops, lines, get tours() { return tours; }, plat, guests, bays, get sec() { return sec; } };
+  return { setCitizens, setBuses, setPost, setDuties, duties, ownDrive, parkNear, carTrip, bikeTrip, gateNear, setRunners, get wants() { return `${dutyKey}|${runWanted ? runWanted.length : 0}`; }, get runners() { return runners; }, reset, placing, tick, get people() { return people; }, byId, stops, lines, get tours() { return tours; }, plat, guests, bays, get sec() { return sec; } };
 }
 
 export const ACT = {

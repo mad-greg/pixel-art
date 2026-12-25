@@ -31,6 +31,7 @@
  */
 
 import { hashCoords, hashString } from '../../sim/rng.js?v=20.1';
+import { townOf } from '../../town/town.js?v=20.1';
 import { shadeHex } from '../../render/vehicles.js?v=20.1';
 import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=20.1';
 
@@ -51,7 +52,7 @@ const DEFAULT_TC_COURT0 = {
   ne: [0.17907, 0.33876],
   lat: [0.00074, 0.00126],
 };
-const TC_TERRACE_UV = [0.1635, 0.3695];
+const TC_TERRACE_UV = [0.1724, 0.3618];                      // the lawn in front of the clubhouse, inside the fence
 const TC_TERRACE_D16 = 33400;
 
 // Seebad Kilchberg Beach Volleyball court (clear of seebad.js pool/umbrellas/jetty).
@@ -63,16 +64,6 @@ const BEACH_VOLLEY = {
   half_w: [0.00088, 0.00105],
   d16: 25620,
 };
-
-// Fallback lakeside promenade polyline if animData.network.footpaths is absent
-const FALLBACK_LAKE_POLY = [
-  [0.66160, 0.48922, 0, 32392],
-  [0.57943, 0.57290, 0, 29760],
-  [0.51092, 0.59312, 0, 29032],
-  [0.42198, 0.65275, 0, 27139],
-  [0.37813, 0.70421, 0, 25479],
-  [0.37207, 0.71187, 0, 25228],
-];
 
 // Team kits
 const FC_HOME_KIT = {
@@ -705,104 +696,6 @@ export function extractSportsRosters(inhabitants) {
 }
 
 // =============================================================================
-// 3. Lakefront Running Polyline Builder & Analytical Sampler
-// =============================================================================
-
-function buildLakefrontPolyline(animData) {
-  const fps = animData && animData.network && Array.isArray(animData.network.footpaths)
-    ? animData.network.footpaths
-    : null;
-
-  let rawPts = [];
-  if (fps && fps.length > 0) {
-    const byId = new Map();
-    for (let i = 0; i < fps.length; i++) {
-      if (fps[i] && fps[i].id && Array.isArray(fps[i].pts)) {
-        byId.set(fps[i].id, fps[i].pts);
-      }
-    }
-    const spec = [
-      { id: 'fp_pier_morfanlage', rev: true },
-      { id: 'fp_pier_bendlikon', rev: false },
-      { id: 'fp_bendlikon_lindt', rev: false },
-      { id: 'fp_bus_lindt_plaza', rev: true },
-      { id: 'fp_lindt_seebad', rev: false },
-      { id: 'fp_seebad_schooren', rev: false },
-    ];
-    for (let s = 0; s < spec.length; s++) {
-      const seg = byId.get(spec[s].id);
-      if (!seg || seg.length === 0) continue;
-      const ordered = spec[s].rev ? seg.slice().reverse() : seg;
-      for (let j = 0; j < ordered.length; j++) {
-        const pt = ordered[j];
-        if (!Array.isArray(pt) || pt.length < 2) continue;
-        if (!Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) continue;
-        const u = pt[0];
-        const v = pt[1];
-        // Avoid exact duplicate join points
-        if (rawPts.length > 0) {
-          const prev = rawPts[rawPts.length - 1];
-          if (Math.abs(prev[0] - u) < 1e-6 && Math.abs(prev[1] - v) < 1e-6) continue;
-        }
-        rawPts.push([
-          u,
-          v,
-          Number.isFinite(pt[2]) ? pt[2] : 0,
-          Number.isFinite(pt[3]) ? pt[3] : 28000,
-        ]);
-      }
-    }
-  }
-
-  if (rawPts.length < 2) {
-    rawPts = FALLBACK_LAKE_POLY.slice();
-  }
-
-  // Precompute cumulative normalized arc-length
-  const cumLen = new Float64Array(rawPts.length);
-  let total = 0;
-  for (let i = 1; i < rawPts.length; i++) {
-    const du = rawPts[i][0] - rawPts[i - 1][0];
-    const dv = rawPts[i][1] - rawPts[i - 1][1];
-    total += Math.hypot(du, dv);
-    cumLen[i] = total;
-  }
-  return { pts: rawPts, cumLen, totalLen: total > 1e-9 ? total : 1 };
-}
-
-function samplePolyline(poly, frac) {
-  const pts = poly.pts;
-  const n = pts.length;
-  if (n === 0) return { u: 0.5, v: 0.6, d16: 28000, du: 1, dv: 0 };
-  if (n === 1) return { u: pts[0][0], v: pts[0][1], d16: pts[0][3], du: 1, dv: 0 };
-
-  const f = clamp(frac, 0, 1);
-  const target = f * poly.totalLen;
-  // Binary search in cumLen
-  let lo = 0;
-  let hi = n - 1;
-  while (lo + 1 < hi) {
-    const mid = (lo + hi) >> 1;
-    if (poly.cumLen[mid] <= target) lo = mid;
-    else hi = mid;
-  }
-  const segLen = poly.cumLen[hi] - poly.cumLen[lo];
-  const t = segLen > 1e-9 ? (target - poly.cumLen[lo]) / segLen : 0;
-  const p0 = pts[lo];
-  const p1 = pts[hi];
-  const du = p1[0] - p0[0];
-  const dv = p1[1] - p0[1];
-  const norm = Math.hypot(du, dv) || 1;
-  return {
-    u: lerp(p0[0], p1[0], t),
-    v: lerp(p0[1], p1[1], t),
-    d16: Math.round(lerp(p0[3], p1[3], t)),
-    du: du / norm,
-    dv: dv / norm,
-  };
-}
-
-// =============================================================================
 // 4. Pure Analytical Sport Simulations (100% Rewind / Seek Invariant)
 // =============================================================================
 
@@ -1310,8 +1203,6 @@ function drawTeamBench(targetCtx, x0, y0, x1, y1, s, accentCol, mode) {
 export function createSportsTeamsPlugin() {
   let rosters = buildFallbackRosters();
   let unsubscribeSpecs = null;
-  let cachedLakePoly = null;
-  let boundAnimData = null;
   let cachedInspectables = [];
   let counts = { teamPlayers: 0, runningGroup: 0, beachVolleyball: 0 };
 
@@ -1334,15 +1225,6 @@ export function createSportsTeamsPlugin() {
       ? ctx.specs.getInhabitants()
       : null;
     rosters = extractSportsRosters(inh);
-  }
-
-  function ensurePoly(ctx) {
-    const animData = ctx && ctx.animData ? ctx.animData : null;
-    if (!cachedLakePoly || boundAnimData !== animData) {
-      cachedLakePoly = buildLakefrontPolyline(animData);
-      boundAnimData = animData;
-    }
-    return cachedLakePoly;
   }
 
   function getClockAndWeather(ctx) {
@@ -1518,7 +1400,14 @@ export function createSportsTeamsPlugin() {
       if (!ctx) return;
 
       rebuildRosters(ctx);
-      ensurePoly(ctx);
+      const town = townOf(ctx);
+      if (town) {
+        town.asked.runners = (c) => {
+          const { clockSnap, weatherSnap } = getClockAndWeather(c);
+          const on = evalSportsTeamsSchedule(clockSnap, weatherSnap).runningGroup.active;
+          town.life.setRunners(on ? rosters.runners.map((r, i) => { const kit = r.kit || RUNNER_KITS[i % RUNNER_KITS.length]; return { id: `lauftreff:${i}`, name: r.name, coat: kit.coat, pants: kit.pants, band: kit.band, hair: r.hair }; }) : null);
+        };
+      }
 
       if (ctx.specs && typeof ctx.specs.onChange === 'function') {
         unsubscribeSpecs = ctx.specs.onChange('inhabitants', () => {
@@ -1533,7 +1422,6 @@ export function createSportsTeamsPlugin() {
 
     update(_dt, ctx) {
       if (!ctx) return;
-      ensurePoly(ctx);
       // Upgrade automatically if citizens loaded without triggering onChange
       if (rosters.source === 'fallback' && ctx.specs && typeof ctx.specs.getInhabitants === 'function') {
         const inh = ctx.specs.getInhabitants();
@@ -1727,11 +1615,13 @@ export function createSportsTeamsPlugin() {
               drawables.push({
                 layer: 'ground_y',
                 sortY: mid.v * worldH - 2,
-                depthMasked: false,
+                depthMasked: true,
+                groundPlane: true,
+                extraVertPx: 1,
                 wx: mid.u * worldW,
                 wy: mid.v * worldH,
-                bounds: { ex: 18 * wScale, eyUp: 12 * wScale, eyDn: 8 * wScale },
-                d16: 0,
+                bounds: { ex: 26 * wScale, eyUp: 14 * wScale, eyDn: 12 * wScale },
+                d16: evalD16(mid.u, mid.v, DEFAULT_PITCH.fallbackD16),
                 draw(targetCtx) {
                   drawTeamBench(targetCtx, toX(b0.u), toY(b0.v), toX(b1.u), toY(b1.v), s, accentCol, mode);
                 },
@@ -1870,58 +1760,30 @@ export function createSportsTeamsPlugin() {
       // =======================================================================
       // 2. LAUFTREFF KILCHBERG — Lakeside Running Group
       // =======================================================================
+      // They run in the town (docs/js/town/) like everybody else: on the real paths, and they stop at the kerb when a car comes.
       if (sched.runningGroup.active) {
-        const poly = ensurePoly(ctx);
-        const LAP_PERIOD_SEC = 1080.0; // 18-minute out-and-back along lakefront
-        const RUNNER_LAG_SEC = 2.5;
-        const uLoopLeader = (((evalSec % LAP_PERIOD_SEC) + LAP_PERIOD_SEC) % LAP_PERIOD_SEC) / LAP_PERIOD_SEC;
-        const leaderFrac = uLoopLeader < 0.5 ? (uLoopLeader * 2.0) : (2.0 - uLoopLeader * 2.0);
-
         const runners = rosters.runners;
         counts.runningGroup = runners.length;
-
-        const leaderSample = samplePolyline(poly, leaderFrac);
-        inspectables.push({
-          id: 'sports_teams_lauftreff',
-          kind: 'sports_team',
-          title: `Lauftreff Kilchberg · ${sched.runningGroup.sessionLabel}`,
-          sub: `${runners.length} runners · ${sched.runningGroup.paceKmh.toFixed(1)} km/h pace`,
-          specs: [
-            ['Route', 'Lakefront Promenade (Morfanlage ↔ Schooren)'],
-            ['Pace', `${sched.runningGroup.paceKmh.toFixed(1)} km/h (${runners.length} runners)`],
-            ['Pace Leader', runners[0].name],
-            ['Group', runners.slice(1, 5).map((r) => r.name).join(', ')],
-          ],
-          u: leaderSample.u,
-          v: leaderSample.v,
-          wx: leaderSample.u * worldW,
-          wy: leaderSample.v * worldH,
-          radiusCss: 16,
-        });
-
-        for (let i = 0; i < runners.length; i++) {
-          const r = runners[i];
-          const runnerSec = evalSec - i * RUNNER_LAG_SEC;
-          const uLoopR = (((runnerSec % LAP_PERIOD_SEC) + LAP_PERIOD_SEC) % LAP_PERIOD_SEC) / LAP_PERIOD_SEC;
-          const rGoingForward = uLoopR < 0.5;
-          const rFrac = rGoingForward ? (uLoopR * 2.0) : (2.0 - uLoopR * 2.0);
-          const rDirSign = rGoingForward ? 1 : -1;
-          const sp = samplePolyline(poly, rFrac);
-          // 2-abreast pack offset perpendicular to path tangent
-          const lane = i === 0 ? 0 : ((i & 1) ? -1 : 1);
-          const lat = lane * 0.00018;
-          const ru = sp.u - sp.dv * lat;
-          const rv = sp.v + sp.du * lat;
-          const sx = toX(ru);
-          const sy = toY(rv);
-          if (!inView(sx, sy, 48)) continue;
-
-          const kit = r.kit || RUNNER_KITS[i % RUNNER_KITS.length];
-          pushCitizenSprite(ru, rv, sp.d16, 1.0, kit.coat, kit.pants, r.hair, evalSec * 9.5 + i * 0.9, {
-            isJogger: true,
-            sweatbandCol: kit.band,
-            facing: (sp.du * rDirSign >= 0) ? 1 : -1,
-            dimNight: isNight,
+        const town = townOf(ctx);
+        const leader = town && town.life.runners.find((w) => !w.gone);
+        if (leader) {
+          const at = town.spot(leader, worldW, worldH);
+          inspectables.push({
+            id: 'sports_teams_lauftreff',
+            kind: 'sports_team',
+            title: `Lauftreff Kilchberg · ${sched.runningGroup.sessionLabel}`,
+            sub: `${runners.length} runners · ${sched.runningGroup.paceKmh.toFixed(1)} km/h pace`,
+            specs: [
+              ['Route', 'Lakefront (Morfanlage ↔ Sulzergut)'],
+              ['Pace', `${sched.runningGroup.paceKmh.toFixed(1)} km/h (${runners.length} runners)`],
+              ['Pace Leader', runners[0].name],
+              ['Group', runners.slice(1, 5).map((r) => r.name).join(', ')],
+            ],
+            u: at.u,
+            v: at.v,
+            wx: at.wx,
+            wy: at.wy,
+            radiusCss: 16,
           });
         }
       }

@@ -2,7 +2,7 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading } from './net.js?v=20.1';
+import { createNet, project, heading, unproject } from './net.js?v=20.1';
 import { createRoads } from './roads.js?v=20.1';
 import { createWalkers } from './walkers.js?v=20.1';
 import { createLife, hash, ACT, UMBRELLAS, SCARVES } from './life.js?v=20.1';
@@ -77,7 +77,7 @@ export function createTown(raw) {
     if ('rails' in info) rails = info.rails;
     const c = weather && weather.condition;
     if (det()) {
-      const p = PRESET[mode] || PRESET.day, key = `${mode}|${c}|${(weather && weather.season) || ''}|${life.people.length}|${life.lines.length}|${life.tours.length}`;
+      const p = PRESET[mode] || PRESET.day, key = `${mode}|${c}|${(weather && weather.season) || ''}|${life.people.length}|${life.lines.length}|${life.tours.length}|${life.wants}`;
       if (ready && key === lastKey && lastT !== null && tSec === lastT) return;
       clockSec = clock && clock.zurichSecOfDay > 0 ? clock.zurichSecOfDay : p[0] + tSec;
       clockDay = clock && Number.isFinite(clock.dayOfWeek) ? clock.dayOfWeek : 3;
@@ -180,6 +180,19 @@ export function createTown(raw) {
   /** Where a car stands that is parked at d. */
   const standing = (d, W, h) => spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, { alpha: veil });
 
+  /** The nearest point of the paths to a place in the picture. */
+  function nodeAt(u, v) {
+    let z = 60, n = -1;
+    for (let i = 0; i < 6; i++) { unproject(u, v, z, Q); const k = net.nearPoint(Q.x, Q.y, 160); if (k < 0) return n; n = k; z = net.points.z[k]; }
+    return n;
+  }
+  /** A real way on foot between two places of the picture, as [u, v, 0, depth] every few metres. */
+  function trail(u0, v0, u1, v1) {
+    const a = nodeAt(u0, v0), b = nodeAt(u1, v1), path = a >= 0 && b >= 0 ? walkers.route(a, b) : null, out = [], o = {};
+    for (const p of path || []) for (let s = 0; s < p.way.len; s += 2) { p.way.line.at(p.rev ? p.way.len - s : s, 0, o); project(o.x, o.y, o.z, P); out.push([P.u, P.v, 0, P.d16]); }
+    return { pts: out, len: path ? walkers.lengthOf(path) : 0 };
+  }
+
   const stand = [];
   /** Cars at their driveways and in the parking places; they change only when somebody comes or goes. */
   function parkedCars(W, h) {
@@ -208,7 +221,7 @@ export function createTown(raw) {
       type: c ? 'citizen' : 'pedestrian', id: p.id, pos, role, state: sitting ? 'sitting' : still ? (p.wait > 0 ? 'curb_wait' : p.train ? 'platform_wait' : p.lines !== undefined && p.lines !== null || p.aboard !== undefined && p.state === 'stay' ? 'queue_bus' : 'standing') : p.on ? 'crossing' : p.v < 0.05 ? 'curb_wait' : 'walking',
       tripLabel: c ? c.name : null, originName: p.from || 'Kilchberg', destName: p.to || 'Kilchberg', activity: leg ? leg.act : L.role, activityLabel: p.label || (leg ? ACT[leg.act] : null) || 'Out and about',
       bounds: { ex: (L.hasDog || L.hasStroller || L.partnerCoat ? 7.5 : 4.5) * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
-      coatCol: L.coatCol, pantsCol: L.pantsCol, hairCol: L.hairCol, bagCol: L.bagCol, hatCol: L.hatCol || (isCold && L.h % 3 === 0 && L.role !== 'jogger' ? ['#334155', '#7f1d1d', '#1e3a5f', '#e2e8f0'][(L.h >>> 6) % 4] : null), vestCol: kid && leg && leg.act === 'commute_school' ? (L.h & 1 ? '#facc15' : '#fb923c') : null,
+      coatCol: L.coatCol, pantsCol: L.pantsCol, hairCol: L.hairCol, bagCol: L.bagCol, hatCol: L.hatCol || (isCold && L.h % 3 === 0 && L.role !== 'jogger' ? ['#334155', '#7f1d1d', '#1e3a5f', '#e2e8f0'][(L.h >>> 6) % 4] : null), bandCol: L.bandCol || null, vestCol: kid && leg && leg.act === 'commute_school' ? (L.h & 1 ? '#facc15' : '#fb923c') : null,
       hasDog: L.hasDog && !sitting, dogCol: L.dogCol, hasStroller: L.hasStroller, partnerCoat: L.partnerCoat, partnerHair: L.partnerHair, stridePhase: (p.walked - (1 - f) * p.v * DT) * (kid ? 5.6 : L.role === 'jogger' ? 2.9 : 4.6),
       umbrellaCol: (isRain || (isSnow && L.h % 3 === 0)) && L.role !== 'jogger' && !kid && L.h % 5 !== 0 ? UMBRELLAS[(L.h >>> 5) % 8] : null, scarfCol: isCold && L.h % 2 ? SCARVES[(L.h >>> 8) % 6] : null, alpha: (p.alpha0 + (p.alpha - p.alpha0) * f) * veil, sitting,
     };
@@ -341,7 +354,7 @@ export function createTown(raw) {
     getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null), select, sample, search, getRouter: () => null,
     hitTest(u, v, r = 0.012) { let best = null, bd = r * r; for (const me of active()) { const d = describe(me), e = (d.u - u) ** 2 + (d.v - v) ** 2; if (e <= bd) { bd = e; best = d; } } return best; },
   };
-  return { raw, net, roads, walkers, life, update, trafficSim, pedSim, citizenSim, env, setExtras(list) { extras = list || []; }, get time() { return time; }, get share() { return w; }, get ready() { return ready; }, get veil() { return veil; }, get epoch() { return epoch; }, where, stand: standing, stats, peopleStats };
+  return { raw, net, roads, walkers, life, update, trafficSim, pedSim, citizenSim, env, setExtras(list) { extras = list || []; }, get time() { return time; }, get share() { return w; }, get ready() { return ready; }, get veil() { return veil; }, get epoch() { return epoch; }, where, stand: standing, trail, asked: {}, spot: (p, W, h) => spotAt(p.x, p.y, p.z, p.tx, p.ty, 0, W, h, {}), stats, peopleStats };
 }
 
 /** The one town of a page, shared by everything that draws or asks. */
@@ -357,5 +370,6 @@ const rail = { se: {}, nw: {} };
 export function stepTown(town, ctx) {
   const specs = ctx.specs && typeof ctx.specs.getRailServices === 'function' ? ctx.specs.getRailServices() : null;
   if (ctx.shared.warming) return;                                      // on the way to a frozen moment
+  for (const ask of Object.values(town.asked)) ask(ctx);               // the scenes say who should be out now
   town.update(ctx.tSec, { mode: ctx.mode, clock: ctx.clock || null, weather: ctx.weather || null, rails: computeRailPlatformStates(specs, ctx.clock || null, rail) });
 }

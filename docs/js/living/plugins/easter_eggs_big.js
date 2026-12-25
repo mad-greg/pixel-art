@@ -22,6 +22,7 @@ import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=20.1';
 import { shadeHex } from '../../render/vehicles.js?v=20.1';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.1';
 import { samplePathAt } from '../../sim/schedule.js?v=20.1';
+import { townOf } from '../../town/town.js?v=20.1';
 
 const DAY_SEC = 86400;
 
@@ -71,8 +72,8 @@ const SNOWMAN_SCARVES = ['#dc2626', '#2563eb', '#16a34a', '#eab308'];
 
 // 3 Kilchberg schoolyards for recess snowball fights (centered strictly inside paved schoolyard courtyards)
 const SNOWBALL_SCHOOLYARDS = [
-  { id: 'dorfstrasse', name: 'Schulhaus Dorfstrasse', u: 0.4980, v: 0.4726 },
-  { id: 'brunnenmoos', name: 'Schulhaus Brunnenmoos', u: 0.3688, v: 0.3865 },
+  { id: 'dorfstrasse', name: 'Schulhaus Dorfstrasse', u: 0.4966, v: 0.4705 },
+  { id: 'brunnenmoos', name: 'Schulhaus Brunnenmoos', u: 0.3712, v: 0.3786 },
   { id: 'alte_landstrasse', name: 'Schulhaus Alte Landstrasse', u: 0.5492, v: 0.3668 },
 ];
 
@@ -112,7 +113,7 @@ const NORMAL_METEOR_SLOTS = [
 ];
 
 // Feature E: Thomas Mann's autumn dusk stroll (Alte Landstrasse -> Reformierte Kirche Kilchberg)
-const THOMAS_MANN_PATH = [
+let thomasMannPath = [
   [0.42001, 0.42580], // Alte Landstrasse (east of C.F. Meyer-Haus)
   [0.40004, 0.44031], // Alte Landstrasse
   [0.37797, 0.44463], // Alte Landstrasse near C.F. Meyer-Haus
@@ -124,7 +125,19 @@ const THOMAS_MANN_PATH = [
   [0.29732, 0.32408], // Reformierte Kirche Kilchberg overlook
 ];
 
-const THOMAS_MANN_CYCLE_SEC = 160;
+let thomasMannCycleSec = 160;
+let thomasMannTown = null;
+/** On the real pavements and paths between C. F. Meyer's house and the church, at an old gentleman's pace. */
+function layThomasMannPath(town) {
+  if (!town || town === thomasMannTown) return;
+  thomasMannTown = town;
+  const a = thomasMannPath[0];
+  const b = thomasMannPath[thomasMannPath.length - 1];
+  const way = town.trail(a[0], a[1], b[0], b[1]);
+  if (way.pts.length < 10) return;
+  thomasMannPath = way.pts;
+  thomasMannCycleSec = Math.round(way.len / 1.15 / 0.54);
+}
 
 // Feature F: 1. August barge candidates & palettes — 100% IDENTICAL to municipal_events.js
 const AUG1_FIREWORK_PALETTES = [
@@ -456,14 +469,14 @@ function buildSnowballArenas() {
 
 /** Where people stand to watch the fireworks: squares, quays and lawns with a view of the lake [place, u, v, metres]. */
 const WATCHER_SPOTS = [
-  ['Dorfplatz', 0.46297, 0.39848], ['Dorfplatz', 0.46215, 0.39936], ['Dorfplatz', 0.46195, 0.39816],
+  ['Dorfplatz', 0.46297, 0.39848], ['Dorfplatz', 0.46345, 0.39985], ['Dorfplatz', 0.46195, 0.39816],
   ['Dorfplatz', 0.46872, 0.39484], ['Dorfplatz', 0.46858, 0.39394], ['Dorfplatz', 0.45975, 0.40716],
   ['Dorfplatz', 0.46034, 0.40862], ['Dorfplatz', 0.46118, 0.40991],
-  ['Bendlikon', 0.57942, 0.57324], ['Bendlikon', 0.5802, 0.5738], ['Bendlikon', 0.57963, 0.57436], ['Bendlikon', 0.57884, 0.57185],
-  ['Lakefront', 0.59797, 0.55525], ['Lakefront', 0.59868, 0.55525], ['Lakefront', 0.61686, 0.5389],
-  ['Lakefront', 0.61673, 0.53812], ['Lakefront', 0.64081, 0.51874], ['Lakefront', 0.6417, 0.51847],
+  ['Bendlikon', 0.57942, 0.57324], ['Bendlikon', 0.57660, 0.57060], ['Bendlikon', 0.57715, 0.57190], ['Bendlikon', 0.57884, 0.57185],
+  ['Lakefront', 0.59800, 0.55130], ['Lakefront', 0.59868, 0.55290], ['Lakefront', 0.61686, 0.5389],
+  ['Lakefront', 0.61673, 0.53812], ['Lakefront', 0.63950, 0.51690], ['Lakefront', 0.64040, 0.51650],
   ['Navillepark', 0.45035, 0.65209], ['Navillepark', 0.45047, 0.65095], ['Navillepark', 0.45124, 0.6515],
-  ['Seebad', 0.39732, 0.70079], ['Seebad', 0.39648, 0.69982], ['Seebad', 0.39553, 0.70001],
+  ['Seebad', 0.39700, 0.70160], ['Seebad', 0.39648, 0.69982], ['Seebad', 0.39553, 0.70001],
 ];
 
 function buildWatcherSlots() {
@@ -517,7 +530,7 @@ function buildFireworkBarges(candidates, periods, palettes, prefix, depthMgr) {
 // =============================================================================
 
 function evalThomasMannPose(tSec, worldW, worldH) {
-  const prog = wrapPos(tSec, THOMAS_MANN_CYCLE_SEC) / THOMAS_MANN_CYCLE_SEC;
+  const prog = wrapPos(tSec, thomasMannCycleSec) / thomasMannCycleSec;
   if (prog >= 0.96) {
     return { visible: false, alpha: 0, phaseLabel: 'Vanished into autumn mist' };
   }
@@ -549,7 +562,7 @@ function evalThomasMannPose(tSec, worldW, worldH) {
     phaseLabel = 'Fading into twilight mist';
   }
 
-  const pos = samplePathAt(THOMAS_MANN_PATH, pathFrac, worldW, worldH, 2);
+  const pos = samplePathAt(thomasMannPath, pathFrac, worldW, worldH, 2);
   if (!pos) return { visible: false, alpha: 0, phaseLabel };
 
   const u = pos.wx / worldW;
@@ -828,6 +841,7 @@ export function createEasterEggsBigPlugin() {
       const activeWalkers = lastState.umbrellas ? gatherActiveWalkers(ctx) : [];
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
       const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
+      if (lastState.thomasMann) layThomasMannPath(townOf(ctx));
       const tmPose = lastState.thomasMann ? evalThomasMannPose(tSec, worldW, worldH) : null;
 
       counts = {

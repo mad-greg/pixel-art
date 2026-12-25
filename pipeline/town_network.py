@@ -891,6 +891,7 @@ def box_free(room, e, n, a, l=CAR_L, w=CAR_W, need=0.3):
 
 # metres east and north of the middle of the model
 ORIGIN = np.array([2683780.0, 1241890.0])
+NO_CARS = [(2684140.0, 1241412.0, 32.0)]                                # the visitors' square of the chocolate factory (east, north, metres)
 PLACES_BY_HAND = [("Lindenstrasse 26", (350.9, -739.6), (351.4, -743.6))]
 
 
@@ -971,7 +972,7 @@ def drives(t: Town, segs, names):
                 break
             rr, cc = win[0].start + i, win[1].start + j
             x, y = world(rr, cc)
-            if any(math.hypot(x - a, y - b) < 5.0 for a, b in used[-400:]):
+            if any(math.hypot(x - a, y - b) < 5.0 for a, b in used[-400:]) or any(math.hypot(x - a, y - b) < q for a, b, q in NO_CARS):
                 continue
             got = lay(rr, cc)
             if got is None:
@@ -1367,12 +1368,26 @@ def export(t, segs, nodes, turn_list, N, doors, spots, ways, buses, out_path):
             places.setdefault(d["tag"], {}).setdefault("spots", []).append(i)
     fast = [k for k, st in enumerate(t.strokes) if st.kind[0] in FAST]
     motorway = []
+    core = np.vstack([resample(s["core"], 1.0) for s in segs])
+    streets = cKDTree(core[:, :2])
     for k in fast:
         L = t.line("street", k)
         ins = pick(t.model, L[:, 0], L[:, 1])
         for a, b in _runs(ins):
+            first = last = None
             if ins[a] and b - a > 400:
-                motorway.append(packed(L[a:b], 0.05))
+                # a street that crosses at the same height near the edge of the model: the motorway ends before it
+                g, i = streets.query(L[a:b, :2])
+                w = along(L[a:b])
+                for j in np.nonzero((g < 11) & (np.abs(L[a:b, 2] - core[np.minimum(i, len(core) - 1), 2]) < 3))[0]:
+                    if w[j] < 60:
+                        a2 = a + int(np.searchsorted(w, w[j] + 8))
+                        first = max(first, a2) if first else a2
+                    elif w[-1] - w[j] < 60:
+                        b2 = a + int(np.searchsorted(w, w[j] - 8))
+                        last = min(last, b2) if last else b2
+                motorway.append(packed(L[first or a:last or b], 0.05))
+                print(f"[town] motorway: {length(L[a:b]):.0f} m, driven {length(L[first or a:last or b]):.0f} m")
     from .config import IsometricCamera
     from .export_animations import _load_anim_scene
     from .pixel_shader import compute_full_canvas_geometry

@@ -91,7 +91,7 @@ export function drawPerson(g, cam, item, wScale, mode, tSec = 0) {
   const calm = item.sitting || item.state === 'standing';
   const own = {
     ...base, coatCol: paint(item.coatCol), pantsCol: paint(item.pantsCol), hairCol: item.hairCol, phase: calm ? 0 : item.stridePhase, bagCol: paint(bag), hatCol: paint(hat), scarfCol: paint(scarf),
-    umbrellaCol: paint(item.umbrellaCol), sweatbandCol: isJogger ? '#f8fafc' : null, isJogger,
+    umbrellaCol: paint(item.umbrellaCol), sweatbandCol: isJogger ? item.bandCol || '#f8fafc' : null, isJogger,
   };
   const first = () => { drawMiniPersonV2(g, sx, sy, size, own); if (item.vestCol) { g.lineCap = 'round'; vest(g, sx, sy, p, item.vestCol, mode); } };
   if (item.partnerCoat) {

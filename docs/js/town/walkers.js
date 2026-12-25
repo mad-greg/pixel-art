@@ -228,7 +228,7 @@ export function createWalkers(net, roads, rnd) {
         const dx = o.x0 - w.x, dy = o.y0 - w.y, f = dx * w.tx + dy * w.ty, a = dx * w.ty - dy * w.tx;
         if (f < 0.05 || f > 1.7 || Math.abs(a) > 0.62) continue;
         const same = o.tx * w.tx + o.ty * w.ty;
-        if (o.state === 'walk' && same > 0.3 && o.v > 0.3) { if (o.v < go && f < 1.1) go = Math.max(o.v * 0.96, 0.4); } else { want += a > 0 ? -0.45 : 0.45; if (f < 0.6 && !w.on) go *= 0.6; }
+        if (o.state === 'walk' && same > 0.3 && o.v > 0.3 && w.pace > o.pace + 0.7 && W.kind !== WAY.STEPS) { want += (a > 0 ? -0.6 : 0.6) * (p.rev ? -1 : 1); if (f < 0.7 && Math.abs(a) < 0.4) go = Math.max(o.v, go * 0.6); } else if (o.state === 'walk' && same > 0.3 && o.v > 0.3) { if (o.v < go && f < 1.1) go = Math.max(o.v * 0.96, 0.4); } else { want += a > 0 ? -0.45 : 0.45; if (f < 0.6 && !w.on) go *= 0.6; }
       }
       // on streets without a pavement: along the very edge, and aside when something comes
       if (W.kind === WAY.EDGE) {
