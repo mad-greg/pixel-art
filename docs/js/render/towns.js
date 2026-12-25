@@ -66,8 +66,11 @@ function buildPalette(mode, look, lake) {
     road = mix(road, [86, 96, 110], wet * 0.55);
     roof = mix(roof, [150, 156, 166], wet * 0.3);
   }
-  const light = mode === 'night' ? (c, k = 1) => [c[0] * 0.17 * k + 2, c[1] * 0.24 * k + 3, c[2] * 0.40 * k + 6]
-    : (mode === 'sunset' ? (c, k = 1) => [c[0] * 0.94 * k, c[1] * 0.74 * k, c[2] * 0.66 * k + 8] : (c, k = 1) => [c[0] * k, c[1] * k, c[2] * k]);
+  // evening and night as measured in the pictures of the model: flat ground, what faces the low sun, what turns away from it
+  const times = (f) => (c, k = 1) => [c[0] * f[0] * k, c[1] * f[1] * k, c[2] * f[2] * k];
+  const light = times({ day: [1, 1, 1], sunset: [0.77, 0.69, 0.69], night: [0.23, 0.29, 0.49] }[mode]);
+  const sunny = times({ day: [1, 1, 1], sunset: [1.02, 0.86, 0.74], night: [0.23, 0.29, 0.49] }[mode]);
+  const shady = times({ day: [1, 1, 1], sunset: [0.66, 0.60, 0.72], night: [0.21, 0.27, 0.47] }[mode]);
   const crown = (c) => ({ base: css(light(c, 0.72)), body: css(light(c)), top: css(light(mix(c, [255, 250, 220], 0.14), mode === 'night' ? 1.1 : 1.04)) });
   return {
     mode,
@@ -76,7 +79,7 @@ function buildPalette(mode, look, lake) {
     shadow: mode === 'night' ? 'rgba(4,8,20,0.34)' : (mode === 'sunset' ? 'rgba(48,24,48,0.34)' : 'rgba(26,38,58,0.30)'),
     dark: mode === 'night' ? [2, 5, 14] : (mode === 'sunset' ? [44, 22, 44] : [24, 36, 52]),
     bright: mode === 'night' ? [70, 92, 130] : (mode === 'sunset' ? [255, 210, 160] : [255, 250, 226]),
-    roof: css(light(roof, 1.02)), roofLit: light(roof, 1.02), roofDim: light(roofDim), wallLit: light(wallLit), wallDim: light(wallDim),
+    roof: css(light(roof, 1.02)), roofLit: sunny(roof, mode === 'sunset' ? 0.92 : 1.02), roofDim: shady(roofDim), wallLit: sunny(wallLit), wallDim: shady(wallDim),
     crowns: leaves.map(crown), twigs: crown(twigs), leaf: clamp01(look.leaf), snow,
     trunk: css(light([96, 84, 72])),
     lake, backdrop: BACKDROP[mode], lamps: mode === 'night',
@@ -238,7 +241,7 @@ export function createTownPainter() {
       view: data.view,
       lake: shapes(data.lake), shore: shapes(data.shore), wood: shapes(data.wood), road: shapes(data.road), rail: shapes(data.rail),
       contour: shapes(data.contour), contour50: shapes(data.contour50),
-      things: readThings(data), lamps: readPoints(data.lamps), names: data.names, colours: data.lake_colours,
+      things: readThings(data), lamps: readPoints(data.lamps), names: data.names, colours: data.lake_colours, path: data.light_path,
       leaf: readOutline(data.outline.leaf), bare: readOutline(data.outline.bare || data.outline.leaf),
     };
     return true;
@@ -258,6 +261,26 @@ export function createTownPainter() {
     }
     g.putImageData(img, 0, 0);
     return c;
+  }
+
+  /** The path of light that the low sun or the moon lays on the lake; it runs on from the painted water (see lake_colours). */
+  function lightPath(g, mode, x0, y0, x1, y1) {
+    const path = world.path;
+    const sheen = path && path.sheen[mode];
+    if (!sheen) return;
+    const gx = 1 / path.size[0]; const gy = path.lean / path.size[1];
+    const l = path.width * 2.6 / (gx * gx + gy * gy);
+    const mx = path.mid[0] * path.size[0]; const my = path.mid[1] * path.size[1];
+    const fill = g.createLinearGradient(mx - gx * l, my - gy * l, mx + gx * l, my + gy * l);
+    for (let i = 0; i <= 24; i++) {
+      const s = (i / 12 - 1) * 2.6;
+      fill.addColorStop(i / 24, css(sheen.map((v) => v * Math.exp(-s * s))));
+    }
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    g.fillStyle = fill;
+    g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    g.restore();
   }
 
   function lakeColour(pal, t) {
@@ -372,6 +395,7 @@ export function createTownPainter() {
       g.save();
       g.clip();
       over(st.water);
+      lightPath(g, mode, box.x0, box.y0, box.x1, box.y1);
       g.restore();
       g.strokeStyle = pal.shore;
       g.lineWidth = px(0.9, 7);

@@ -81,6 +81,8 @@ M_DROP_SHADOW = 1
 M_CUTAWAY_EARTH = 2
 M_CUTAWAY_WATER = 3
 M_WATER_LAKE = 4
+# the low sun or the moon on the lake, in shares of the picture's width and height (the towns around go on with it)
+LIGHT_PATH = {"mid": [0.56, 0.62], "lean": 0.45, "width": 0.24, "sheen": {"sunset": [28.0, 14.0, 4.0], "night": [9.0, 12.0, 20.0]}}
 M_HARBOR_OBJ = 5
 M_GROUND = 6
 M_WALL = 7
@@ -3429,6 +3431,11 @@ def _sample_fine(a, ge, gn) -> np.ndarray:
     out = np.empty(fc.size, np.float32)
     bilinear(a, fr.ravel(), fc.ravel(), -1.0, out)
     return out.reshape(np.shape(ge))
+
+
+def light_path(x, y):
+    (mx, my), lean, width = LIGHT_PATH["mid"], LIGHT_PATH["lean"], LIGHT_PATH["width"]
+    return np.exp(-((((x - mx) + (y - my) * lean) / width) ** 2))
 
 
 def _shade_ground_exact(scene: SceneData, preset_key: str, ge: np.ndarray, gn: np.ndarray, gu: np.ndarray, winter: bool = False) -> dict:
@@ -10233,9 +10240,9 @@ def render_diorama(
             gy_w = wy_s + vy0
             gx_n = gx_w.astype(np.float32) / float(max(1, W_full))
             gy_n = gy_w.astype(np.float32) / float(max(1, H_full))
-            corridor = np.exp(-((((gx_n - 0.56) + (gy_n - 0.62) * 0.45) / 0.24) ** 2))
+            corridor = light_path(gx_n, gy_n)
             if preset_key in ("sunset", "night"):                    # the light of the low sun or the moon: short strokes, thrown loosely
-                sheen, glint = (([28.0, 14.0, 4.0], [104.0, 64.0, 24.0]) if preset_key == "sunset" else ([9.0, 12.0, 20.0], [44.0, 56.0, 78.0]))
+                sheen, glint = LIGHT_PATH["sheen"][preset_key], ([104.0, 64.0, 24.0] if preset_key == "sunset" else [44.0, 56.0, 78.0])
                 x_p, y_p = gx_w * (27971.0 / W_full), gy_w * (12294.0 / H_full)
                 c_y = np.floor(y_p / 5.0).astype(np.int64)
                 c_x = np.floor((x_p + 7.0 * (c_y % 3)) / 19.0).astype(np.int64)

@@ -31,6 +31,7 @@ from shapely.geometry import box, shape
 from shapely.ops import linemerge, unary_union
 
 from .config import DOCS_DIR, RAW_CACHE_DIR, IsometricCamera
+from .pixel_shader import LIGHT_PATH, light_path
 from .render_tiles import WORK
 
 DATA = Path(os.environ.get("KILCHBERG_DATA_DIR", DOCS_DIR / "data"))
@@ -282,9 +283,11 @@ def lake_colours(sheet: np.ndarray, cover: np.ndarray, preset: str) -> list | No
     if not path.exists():
         return None
     h = sheet.shape[0] // 3
-    pic = np.asarray(Image.open(path).convert("RGB"))[::2, ::2]
+    pic = np.asarray(Image.open(path).convert("RGB"))[::2, ::2].astype(np.float32)
     s = W / pic.shape[1]
     y, x = np.mgrid[0 : pic.shape[0], 0 : pic.shape[1]] * s
+    if preset in LIGHT_PATH["sheen"]:                                 # the path of light is laid on it separately
+        pic -= light_path(x / W, y / (pic.shape[0] * s))[..., None] * np.array(LIGHT_PATH["sheen"][preset], np.float32)
     code = np.asarray(Image.open(ASSETS / "kilchberg_surface.png"))
     water = ndi.minimum_filter(code == 9, 5)
     water = water[np.clip((y / 8).astype(int), 0, code.shape[0] - 1), np.clip((x / 8).astype(int), 0, code.shape[1] - 1)]
@@ -459,6 +462,7 @@ def main() -> None:
     names = [("RÜSCHLIKON", 2684560, 1240010), ("ADLISWIL", 2682080, 1240760), ("WOLLISHOFEN", 2682620, 1243930), ("ZÜRICHSEE", 2685350, 1241750)]
     out["names"] = [[t, *np.round(gr.project([e], [n])[0]).astype(int).tolist()] for t, e, n in names]
     sheet = relief(gr, layers, lake, cover)
+    out["light_path"] = {**LIGHT_PATH, "size": [W, H]}
     out["lake_colours"] = {k: v for k in ("day", "sunset", "night") if (v := lake_colours(sheet, cover, k))}
     DATA.mkdir(parents=True, exist_ok=True)
     path = DATA / "kilchberg_surroundings.json"
