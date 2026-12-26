@@ -123,12 +123,14 @@ export function createTrafficPlugin() {
       for (const b of veh.buses) {
         counts.buses++;
         const line = b.routeNum || '161';
-        const about = () => ({
-          kind: 'bus', radiusCss: 14, title: b.tripLabel || `ZVV Bus ${line}`,
-          sub: b.isDwelling ? 'Dwelling at bus stop (boarding & alighting)' : `In service along ${formatRoadName(b.roadId || b.id)}`,
-          specs: [['Line', `ZVV ${line}`], ['Status', b.isDwelling ? 'Stop Dwell' : (b.signals.braking ? 'Braking' : 'Cruising')],
-            ['Vehicle', b.type === 'bus_artic' ? 'Articulated 18 m' : 'Standard 12 m'], ['Speed', `${Math.round(b.signals.speedKmh)} km/h`]],
-        });
+        const about = () => {
+          const i = b.info(), late = i.lateSec === null ? '' : i.lateSec < 60 ? 'On time' : `${Math.round(i.lateSec / 60)} min late`;
+          return {
+            kind: 'bus', radiusCss: 14, title: i.tripLabel, sub: b.isDwelling ? (i.inService ? 'At the stop, people get on and off' : 'Waiting') : i.inService ? 'In service' : 'On the way from or to the depot',
+            specs: [['Line', `ZVV ${line}`], ...(i.destination ? [['To', i.destination]] : []), ...(late ? [['Timetable', late]] : []),
+              ['Vehicle', b.type === 'bus_artic' ? 'Articulated 18 m' : 'Standard 12 m'], ['Speed', `${Math.round(b.signals.speedKmh)} km/h`]],
+          };
+        };
         if (b.type === 'bus_artic') {
           put(b, 'bus', (g, c) => drawArticulatedBus(g, c, b.pRear, b.pMidRear, b.pMidFront, b.pFront, wScale, mode, tSec, b.speedRatio, b.isDwelling, b.signals), about, Math.max(b.pFront.wy, b.pRear.wy) - 1.5 * wScale);
         } else put(b, 'bus', (g, c) => drawBus(g, c, b.pos, wScale, mode, tSec, b.speedRatio, b.isDwelling, b.signals), about);

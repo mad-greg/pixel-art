@@ -2635,15 +2635,11 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
         ],
       });
     } else if (kind === 'bus') {
+      const target = livingEngine && livingEngine.getFollowTarget('bus', worldW, worldH), bus = target && target.bus;
       showInspector({
-        title: 'ZVV Bus 165 · Dorfstrasse Viaduct',
-        sub: 'Following live ZVV bus climbing Kilchberg village corridor',
-        specs: [
-          ['Line', 'ZVV Bus 165 / 161'],
-          ['Corridor', 'Dorfstrasse Horseshoe Viaduct'],
-          ['Route', 'Bürkliplatz ↔ Kilchberg Dorf'],
-          ['Camera', 'Follow: Bus'],
-        ],
+        title: bus ? bus.tripLabel : 'ZVV Bus',
+        sub: bus ? 'The camera follows this bus' : 'No bus is on its way in Kilchberg at the moment',
+        specs: [...(bus ? [['Line', `ZVV ${bus.line}`], ...(bus.destination ? [['To', bus.destination]] : [])] : []), ['Camera', 'Follow: Bus']],
       });
     }
   }

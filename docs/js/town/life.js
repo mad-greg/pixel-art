@@ -4,6 +4,7 @@
  */
 import { WAY } from './net.js?v=20.1';
 import { SIZES } from './roads.js?v=20.1';
+import { createBuses } from './buses.js?v=20.1';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];
@@ -309,69 +310,15 @@ export function createLife(net, roads, walkers, rnd) {
   }
 
   // ---- buses ----------------------------------------------------------------------------------------------------------------------
-  const stops = new Map();             // "poi|roadId" -> where people wait
-  const lines = [];
-  function setBuses(specs) {
-    lines.length = 0; stops.clear();
-    for (const spec of specs || []) {
-      const id = spec.corridorSegments && spec.corridorSegments[0] && spec.corridorSegments[0].roadId, b = net.buses[id];
-      if (!b) continue;
-      const ids = b.way.map((q, i) => (i % 2 ? -1 - q : q)), path = roads.chain(ids, 0, -1), list = [];
-      for (const [poi, i, m, , room] of b.stops) {
-        const L = lane(b.way[i]), key = `${poi}|${id}`;
-        let st = stops.get(key);
-        if (!st) {
-          const o = {}; L.line.at(m, L.road.hw - L.road.off + 0.9, o);
-          const places = [];                                            // where there is room to wait, the best places first
-          for (let k = 0; k < room.length; k += 2) places.push({ x: room[k], y: room[k + 1], taken: null });
-          const x = places.length ? places[0].x : o.x, y = places.length ? places[0].y : o.y, tied = spots.find((q) => q.tag === `stop:${id}:${poi}`), n = tied ? tied.node : net.nearPoint(x, y, 40);
-          if (n < 0) continue;
-          st = { key, poi, name: '', node: n, m, L, x, y, z: at(n).z, tx: o.tx, ty: o.ty, look: Math.atan2(o.tx, -o.ty), wait: [], places, near: places.length > 2, tight: places.length <= 2 || L.road.hw < 2.6 };
-          stops.set(key, st);
-        }
-        const spec1 = (spec.stops || []).find((s) => s.poiId === poi);
-        st.name = spec1 ? spec1.name : placeName(poi);
-        list.push({ st, S: path[i].o + st.m + 3.2, dwell: Math.max(7, (spec1 ? spec1.dwellSec : 5) * 1.6) });
-      }
-      list.sort((p, q) => p.S - q.S);
-      lines.push({ spec, id, path, list, len: path[path.length - 1].b, first: lane(b.way[0]), artic: spec.vehicleType === 'bus_artic', kind: spec.vehicleType === 'bus_artic' ? 'bus_artic' : 'bus', done: -1 });
-    }
-  }
-  /** Departures of a line on this day, in seconds of the day. */
-  function departures(line) {
-    const tt = line.spec.timetable || {}, out = [], key = `${day}`;
-    if (line.key === key) return line.times;
-    const sunday = day === 0, base = tt.minutesPastHour || [];
-    for (let h = Math.floor(tt.firstHour === undefined ? 6 : tt.firstHour); h < (tt.lastHour || 24); h++) {
-      const list = sunday ? base.filter((_, i) => i % 2 === 0) : base.slice();
-      if (!sunday && day !== 6 && ((h >= 6 && h < 9) || (h >= 16 && h < 19))) list.push(...(tt.peakExtraMinutes || []));
-      for (const m of list) if (h + m / 60 < (tt.lastHour || 24)) out.push((h * 60 + m) * 60);
-    }
-    line.key = key; line.times = out.sort((a, b) => a - b);
-    return line.times;
-  }
-  function sendBus(line, t0, ago = 0) {
-    const make = () => {
-      const v = roads.make(line.kind, { group: 'buses', id: `bus:${line.spec.id}:${t0}`, line, colorIdx: 0 });
-      v.v = 8;
-      v.halts = line.list.map((h) => ({ S: h.S, dwell: h.dwell, st: h.st, hold: () => h.st.boarding > 0 && now - h.st.since < 16 }));
-      return roads.enter(v, line.path, 0.5, { type: 'gate' });
-    };
-    if (ago <= 0) { arrive(make, line.first, 0.5); return; }
-    let S = 0, left = ago;                                              // where it is by now: driving and waiting
-    for (const h of line.list) { const d = (h.S - S) / 7.2; if (left < d) break; left -= d; S = h.S; if (left < h.dwell + 3) { left = 0; break; } left -= h.dwell + 3; }
-    S += left * 7.2;
-    if (S < line.len - 30) startAt(line.path, make, line.first, Math.max(0.01, S / line.len));
-  }
-  function runBuses(t1, t2) {
-    for (const line of lines) for (const t0 of departures(line)) if (t0 > t1 && t0 <= t2) sendBus(line, t0);
-  }
+  const buses = createBuses({ net, roads, at, spots, placeName, arrive }), { stops, lines } = buses;
+  const ZURICH = /^Zürich/;
   /** People get off and on while a bus stands at its stop. */
   function busStops() {
     for (const v of roads.all) {
-      if (!v.halt || !v.halt.st || v.halt.served) continue;
+      if (!v.halt || !v.halt.st) continue;
       const h = v.halt, st = h.st;
       if (v.look.group === 'duty') {
+        if (h.served) continue;
         h.served = true;
         for (let i = 0; i < h.coach; i++) {
           const q = roads.spot(v, v.S - (i % 2 ? 8.4 : 1.6), v.W / 2 + 0.6, {}), d = doorOf('poi_lindt_plaza', i), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'lindt_visitor'), {});
@@ -380,18 +327,23 @@ export function createLife(net, roads, walkers, rnd) {
         }
         continue;
       }
-      h.served = true; st.since = now; st.boarding = 0;
       const door = (k) => { const q = roads.spot(v, v.S - [2.0, 5.2, 8.6, 12.6][k % (v.kind === 'bus_artic' ? 4 : 3)], v.W / 2 + 0.5, {}); return q; };
       const line = v.look.line, load = env.people * (day === 0 ? 0.6 : 1);
-      const off = st.near ? Math.floor(rnd() * 3.6 * load) : 0;
-      for (let i = 0; i < off; i++) if (walkers.all.length < 260) stepOut(st, door(i), v);
-      st.wait.forEach((w, i) => {
-        if (w.gone || w.state !== 'stay' || (w.lines && !w.lines.includes(line.spec.line))) return;
+      if (!h.served) {
+        h.served = true; st.since = now; st.boarding = 0;
+        const off = st.near && !h.out ? Math.floor(rnd() * (h.on ? 3.6 : 5.5) * load) : 0;
+        for (let i = 0; i < off; i++) if (walkers.all.length < 260) stepOut(st, door(i), v);
+      }
+      if (!h.on || !st.wait.length) continue;                          // it ends here
+      let n = 0;
+      st.wait.forEach((w, i) => {                                       // also those who come while it waits for its time
+        if (w.gone || w.state !== 'stay' || (w.lines && !w.lines.includes(line.spec.line)) || (w.bound && !w.bound.test(h.to))) return;
         const q = door(i + 1);
-        st.boarding++;
+        st.boarding++; n++;
         w.lines = null; w.stop = null;
         walkers.stay(w, q.x, q.y, w.z, Math.atan2(q.tx, -q.ty), 'stand', now + 1.5 + Math.hypot(q.x - w.x, q.y - w.y) / 0.9, (p) => { st.boarding--; const e = p.aboard; walkers.fade(p, e); }, true);
       });
+      if (n) st.since = now;
       st.wait = st.wait.filter((w) => !w.gone && w.lines !== null);
     }
   }
@@ -414,13 +366,16 @@ export function createLife(net, roads, walkers, rnd) {
     for (let k = 0; k < 40; k++) { const d = pickOf(doors); if (Math.hypot(points.x[d.node] - x, points.y[d.node] - y) < far) return d; }
     return pickOf(doors);
   }
-  function waitForBus(w, st, wanted, aboard) {
+  /** `bound`: where the bus has to go, for a stop from which buses leave for both ends of the line. */
+  function waitForBus(w, st, wanted, aboard, bound = null) {
     const q = st.places.find((c) => !c.taken || c.taken.gone || c.taken.stop !== st) || pickOf(st.places) || st;
     if (q !== st) q.taken = w;
-    w.lines = wanted; w.aboard = aboard; w.stop = st;
+    w.lines = wanted; w.aboard = aboard; w.stop = st; w.bound = bound;
     st.wait.push(w);
     walkers.stay(w, q.x, q.y, st.z, st.look + (rnd() - 0.5) * 1.2, 'stand', now + 2100, (p) => { p.lines = null; p.stop = null; homeward(p, st.x, st.y); });
   }
+
+  const rider = (w, st, next) => { w.to = `Bus ${next.line} to ${next.to}`; waitForBus(w, st, [next.line], null, new RegExp(`^${next.to.replace(/[^\p{L}\p{N} ,]/gu, '.')}$`, 'u')); };
 
   // ---- trains ----------------------------------------------------------------------------------------------------------------------
   const plat = { se: [], nw: [] };     // places to wait, and how one gets to the train from there
@@ -659,15 +614,16 @@ export function createLife(net, roads, walkers, rnd) {
 
   function toBus(me, w, leg, ago) {
     if (ago > 1300) { walkers.remove(w); me.walker = null; me.state = 'offmap'; me.place = leg.to; return; }
-    const num = (/(\d{3})/.exec(leg.line || '') || [])[1];
-    let best = null, bd = 1e9;
-    for (const line of lines) {
-      if (num && line.spec.line !== num) continue;
-      for (const h of line.list) { const st = h.st, d = Math.hypot(st.x - me.x, st.y - me.y) + (st.poi === leg.stop ? -400 : 0); if (d < bd) { bd = d; best = st; } }
+    const num = (/(\d{3})/.exec(leg.line || '') || [])[1], far = /zurich/i.test(leg.poi || '');
+    let best = null, bd = 1e9, line = null;
+    for (const c of lines) for (const h of c.list) {                    // the stop of their line in the right direction, nearest to home or named in their plan
+      if ((num && c.spec.line !== num) || (far && !ZURICH.test(h.to))) continue;
+      const st = h.st, d = Math.hypot(st.x - me.x, st.y - me.y) + (st.poi === leg.stop ? -400 : 0);
+      if (d < bd) { bd = d; best = st; line = c.spec.line; }
     }
     if (!best) { walkers.fade(w, () => arrived(me)); return; }
-    w.to = `Bus stop ${best.name}`; w.label = 'Walking to the bus';
-    const len = go(w, best.node, (q) => { if (env.quick) walkers.fade(q, () => arrived(me)); else waitForBus(q, best, num ? [num] : null, () => arrived(me)); }, 0, true);
+    w.to = `Bus stop ${best.name}`; w.label = `Walking to bus ${line}`;
+    const len = go(w, best.node, (q) => { if (env.quick) walkers.fade(q, () => arrived(me)); else waitForBus(q, best, [line], () => arrived(me), far ? ZURICH : null); }, 0, true);
     if (ago > 0) skip(w, ago, len);
   }
 
@@ -701,7 +657,7 @@ export function createLife(net, roads, walkers, rnd) {
       me.platform = name; me.start = start; comers.push(me);
       return;
     }
-    const pool = []; for (const line of lines) if ((leg.line || '').includes(line.spec.line) || !/^bus/.test(leg.line || '')) for (const h of line.list) pool.push(h.st);
+    const pool = []; for (const line of lines) if ((leg.line || '').includes(line.spec.line) || !/^bus/.test(leg.line || '')) for (const h of line.list) if (!ZURICH.test(h.to)) pool.push(h.st);      // coming from Zürich
     let best = pool[0], bd = 1e9;
     const g = goalOf(me, leg), q = at(g.node);
     for (const st of pool) { const d = Math.hypot(st.x - q.x, st.y - q.y); if (d < bd) { bd = d; best = st; } }
@@ -925,18 +881,24 @@ export function createLife(net, roads, walkers, rnd) {
     cursor = 0; while (cursor < due.length && due[cursor][0] <= sec) cursor++;
     const a = aims();
     yield;
+    buses.begin(now, env.day * DAY + sec);
+    yield;
     for (let i = 0; i < a.fast; i++) fast(0.02 + 0.95 * rnd());
     for (let i = 0; i < a.cars; i++) { if (i % 8 === 7) yield; through(0.03 + 0.9 * rnd()); }
     yield;
     onDutyNow(1);
     yield;
-    for (const line of lines) for (const t0 of departures(line)) if (t0 <= sec && t0 > sec - 460) sendBus(line, t0, sec - t0);
     post(1);
     yield;
     for (let i = 0; i < a.guests; i++) { if (i % 6 === 5) yield; guest(rnd()); }
     runners = []; runOut(0.1 + 0.75 * rnd());
     // people who already wait for the next bus
-    for (const st of stops.values()) { const n = Math.floor(rnd() * 2.6 * env.people); for (let i = 0; i < n; i++) { const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = st.node; w.from = st.name; w.to = 'Bus'; w.x = st.x; w.y = st.y; w.z = st.z; waitForBus(w, st, null, null); } }
+    for (const st of stops.values()) {
+      const next = buses.departures(st, 2, 900);
+      if (!next.length) continue;
+      const n = Math.floor(rnd() * 3.4 * env.people * (1.1 - (next[0].at - buses.abs) / 900));
+      for (let i = 0; i < n; i++) { const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = st.node; w.from = st.name; w.x = st.x; w.y = st.y; w.z = st.z; rider(w, st, next[i % next.length]); }
+    }
     for (const name of ['se', 'nw']) { const n = Math.floor((2 + rnd() * 5) * env.people); for (let i = 0; i < n; i++) { const p = pickOf(plat[name]); if (p.taken) continue; const w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'rail_commuter'), {}); w.node = p.node; p.taken = w; w.spot = p; w.train = name; w.from = 'Kilchberg'; w.to = name === 'nw' ? 'Zürich HB' : 'Horgen'; walkers.stay(w, p.x, p.y, p.z, p.look, 'stand', now + 1500, (r) => { release(r); homeward(r, r.x, r.y); }); } }
     nextThrough = nextFast = now;
   }
@@ -948,7 +910,8 @@ export function createLife(net, roads, walkers, rnd) {
   function tick(time, secOfDay, dow, e) {
     const was = sec;
     now = time; env = e;
-    if (dow !== day) { for (const me of people) me.keep = me.leg; newDay(dow); sec = 0; runBuses(-1, secOfDay); } else runBuses(was, secOfDay);
+    if (dow !== day || (secOfDay < 3600 && was > 82800)) { for (const me of people) me.keep = me.leg; newDay(dow); }
+    buses.tick(now, env.day * DAY + secOfDay, env.quick);
     sec = secOfDay;
     while (cursor < due.length && due[cursor][0] <= sec) {
       const [, me, i] = due[cursor++];
@@ -963,7 +926,10 @@ export function createLife(net, roads, walkers, rnd) {
       post(); onDutyNow(); runOut();
       for (const w of guests) if (w.gone) guests.delete(w);
       if (guests.size < a.guests) guest();
-      if (rnd() < 0.10 * env.people) { const st = pickOf([...stops.values()]); if (st && st.wait.length < 6) { const d = someDoor(st.x, st.y, 420), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = d.node; w.from = d.name; w.to = `Bus stop ${st.name}`; go(w, st.node, (q) => waitForBus(q, st, null, null), 0, true); } }
+      if (rnd() < 0.16 * env.people) {                                  // somebody sets out for a bus that goes in a few minutes
+        const st = pickOf([...stops.values()]), next = st && st.wait.length < 6 && buses.departures(st, 3, 960).find((q) => q.at - buses.abs > 200);
+        if (next) { const d = someDoor(st.x, st.y, 420), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'bus_rider'), {}); w.node = d.node; w.from = d.name; w.to = `Bus stop ${st.name}`; go(w, st.node, (q) => rider(q, st, next), 0, true); }
+      }
       if (env.rails && rnd() < 0.16 * env.people) { const name = rnd() < 0.7 ? 'nw' : 'se', d = pickOf(doors), w = walkers.add(lookOf(hash(Math.floor(rnd() * 1e9)), 'rail_commuter'), {}); w.node = d.node; w.from = d.name; w.to = 'Station'; waitForTrain(w, name, null); }
     }
   }
@@ -978,7 +944,7 @@ export function createLife(net, roads, walkers, rnd) {
     if (!leg.to.startsWith('off')) { me.node = leg.to === 'home' ? me.door.node : goalOf(me, leg).node; me.x = points.x[me.node]; me.y = points.y[me.node]; me.z = points.z[me.node]; }
   }
 
-  return { setCitizens, setBuses, setPost, setDuties, duties, ownDrive, parkNear, carTrip, bikeTrip, gateNear, setRunners, get wants() { return `${dutyKey}|${runWanted ? runWanted.length : 0}`; }, get runners() { return runners; }, reset, placing, tick, get people() { return people; }, byId, stops, lines, get tours() { return tours; }, plat, guests, bays, get sec() { return sec; } };
+  return { setCitizens, setBuses: buses.set, buses, setPost, setDuties, duties, ownDrive, parkNear, carTrip, bikeTrip, gateNear, setRunners, get wants() { return `${dutyKey}|${runWanted ? runWanted.length : 0}`; }, get runners() { return runners; }, reset, placing, tick, get people() { return people; }, byId, stops, lines, get tours() { return tours; }, plat, guests, bays, get sec() { return sec; } };
 }
 
 export const ACT = {

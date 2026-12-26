@@ -6,6 +6,7 @@ import { createNet, project, heading, unproject, groundOf } from './net.js?v=20.
 import { createRoads, SIZES } from './roads.js?v=20.1';
 import { createWalkers } from './walkers.js?v=20.1';
 import { createLife, hash, ACT, UMBRELLAS, SCARVES } from './life.js?v=20.1';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=20.1';
 import { computeRailPlatformStates } from '../living/plugins/trains.js?v=20.1';
 
 const DT = 0.1;
@@ -15,13 +16,15 @@ const WARM = 20;                       // seconds the town runs before it is sho
 const seeded = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const PRESET = { day: [14.36 * 3600, 0.85, 0.95, 0.9, 0], sunset: [20.2 * 3600, 0.6, 0.62, 0.45, 0.55], night: [22.7 * 3600, 0.24, 0.2, 0, 1] };
 
+const hhmm = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
+
 export function createTown(raw) {
   const net = createNet(raw);
   let source = seeded(1);
   const rnd = () => source();
   const roads = createRoads(net, rnd), walkers = createWalkers(net, roads, rnd), life = createLife(net, roads, walkers, rnd);
   let time = 1000, acc = 0, steps = 0, lastT = null, w = 1;
-  let clockSec = 0, clockDay = 3, lastKey = '', nonce = null, ready = false, settleAt = 0, rushed = false;
+  let clockSec = 0, clockDay = 3, dayNo = 0, lastKey = '', nonce = null, ready = false, settleAt = 0, rushed = false;
   let weather = null, rails = null, clock = null, mode = 'day', frame = 0;
   let extras = [];                     // people of other scenes that vehicles must see
 
@@ -36,8 +39,14 @@ export function createTown(raw) {
     const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
     return {
       through: f.trafficFactor ?? 0.8, people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
-      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0,
+      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
     };
+  }
+  /** The calendar day of the clock; a weekday picked by hand is an ordinary one of that name. On public holidays the town keeps Sunday. */
+  function calendar(c) {
+    const dow = c && Number.isFinite(c.dayOfWeek) ? c.dayOfWeek : 3, n = c && c.year && c.dayOfMonth ? dayNumber(c.year, c.month, c.dayOfMonth) : NaN;
+    dayNo = weekdayOf(n) === dow ? n : dayNumber(2026, 6, 7 + dow);
+    return kindOfDay(dayNo) === 'su' ? 0 : dow;
   }
 
   function one(e, second, dt = DT) {
@@ -82,7 +91,7 @@ export function createTown(raw) {
       const p = PRESET[mode] || PRESET.day, key = `${mode}|${c}|${(weather && weather.season) || ''}|${life.people.length}|${life.lines.length}|${life.tours.length}|${life.wants}`;
       if (ready && key === lastKey && lastT !== null && tSec === lastT) return;
       clockSec = clock && clock.zurichSecOfDay > 0 ? clock.zurichSecOfDay : p[0] + tSec;
-      clockDay = clock && Number.isFinite(clock.dayOfWeek) ? clock.dayOfWeek : 3;
+      clockDay = calendar(clock);
       const was = lastT;
       lastT = tSec; job = null;
       if (!ready || key !== lastKey || tSec < was || tSec - was > 2.5) still(tSec); else run(tSec - was, clockSec - (tSec - was));
@@ -93,7 +102,7 @@ export function createTown(raw) {
     if (clock.clockMode === 'live' && clock.autoPreset && clock.effectivePreset && clock.effectivePreset !== clock.autoPreset) {
       if (!byHand || byHand.light !== clock.effectivePreset) byHand = { light: clock.effectivePreset, from: clock.zurichSecOfDay };
     } else byHand = null;
-    const sec = byHand ? (PRESET[byHand.light][0] + clock.zurichSecOfDay - byHand.from + 86400) % 86400 : clock.zurichSecOfDay, dow = clock.dayOfWeek, dt = lastT === null ? 0 : tSec - lastT, wall = info.patient ? 1e12 : performance.now();
+    const sec = byHand ? (PRESET[byHand.light][0] + clock.zurichSecOfDay - byHand.from + 86400) % 86400 : clock.zurichSecOfDay, dow = calendar(clock), dt = lastT === null ? 0 : tSec - lastT, wall = info.patient ? 1e12 : performance.now();
     if (lastKey === 'live' && dt === 0 && clock === seenClock && !info.patient) return;
     seenClock = clock;
     rushed = !!clock.isTimelapse;
@@ -133,6 +142,17 @@ export function createTown(raw) {
     return out;
   }
   const kmh = (v) => v.v * 3.6;
+  /** What the passengers of a bus are told. */
+  function busInfo(v) {
+    const { spec } = v.look.line, h = v.halts[0], open = life.buses.inService(v), late = life.buses.late(v), at = (t) => hhmm(((t % 86400) + 86400) % 86400), clock = life.buses.abs;
+    const to = (h && h.to) || (v.bus.last || {}).to || spec.name;
+    if (h && h.to) v.bus.last = { to: h.to };
+    const where = !h || !h.name ? '' : v.halt ? (h.on === false ? `terminus ${h.name}` : h.leave - clock > 45 ? `waits at ${h.name}, leaves ${at(h.leave)}` : `at ${h.name}`) : `next stop ${h.name}${h.due ? ` ${at(h.due)}` : ''}`;
+    return {
+      inService: open, destination: open ? to : '', lateSec: open ? late : null, nextStop: h && !v.halt ? h.name : (v.halts[1] && v.halts[1].name) || '', currentStop: v.halt && h ? h.name : null,
+      tripLabel: open ? `ZVV Bus ${spec.line} to ${to}${where ? ` · ${where}` : ''}` : `ZVV Bus ${spec.line} · not in service`,
+    };
+  }
   const signals = (v) => ({ speedKmh: kmh(v), speedRatio: Math.min(1, v.v / 13.4), braking: v.a < -0.7 || (v.v < 0.3 && v.state === 'drive'), blinker: v.blinker === 'hazard' ? 'hazard' : v.blinker, reversing: v.state === 'back' || !!v.reverse, isDeliveryStop: !!(v.halt && v.halt.pass), overtaking: v.lat < -0.9, isDwelling: false });
   let drawn = null, drawnKey = '';
 
@@ -150,7 +170,7 @@ export function createTown(raw) {
       if (L.group === 'buses') {
         const line = L.line, next = v.halts[0];
         item.type = v.kind; item.routeNum = line.spec.line; item.roadId = line.id; item.isDwelling = !!v.halt; item.speedRatio = item.signals.speedRatio;
-        item.tripLabel = `ZVV Bus ${line.spec.line} · ${v.halt ? `at ${v.halt.st.name}` : next ? `next stop ${next.st.name}` : line.spec.name.split('·').pop().trim()}`;
+item.info = () => busInfo(v);
         if (v.kind === 'bus_artic') {
           const e = (q, m) => spotAt(q.x + q.tx * m, q.y + q.ty * m, q.z + q.tz * m, q.tx, q.ty, q.tz, W, h, {});
           const J = roads.JOINT;
@@ -351,16 +371,28 @@ export function createTown(raw) {
   const pos = (v) => { roads.pose(v, w, Q); project(Q.x, Q.y, Q.z, P); return P; };
   let statsAt = -1, vStats = null;
   const stats = () => { if (statsAt !== frame || !vStats) { statsAt = frame; vStats = vehicleStats(); } return vStats; };
-  const hhmm = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
 
+  let followed = null;
   const trafficSim = {
     updateToTime(t, m, _occupied, _live, c) { update(t, { mode: m, ...(c !== undefined ? { clock: c } : {}) }); return trafficSim.getTransitSnapshot(); },
     getTransitSnapshot: () => ({ tSec: lastT, mode, get stats() { return stats(); }, get buses() { return trafficSim.getBusTelemetry(); } }),
     getDrawableVehicles, bodyOf, getStats: () => ({ ...stats() }),
-    getBusTelemetry: () => roads.all.filter((v) => v.look.group === 'buses').map((v) => { const p = pos(v), l = v.look.line, next = v.halts[v.halt ? 1 : 0]; return { id: v.id, specId: l.spec.id, lineId: l.spec.line, line: l.spec.line, direction: l.spec.direction, roadId: l.id, vehicleType: l.artic ? 'bus_artic' : 'bus_rigid', scheduledDepartureHHMM: hhmm(+v.id.split(':').pop()), nextStop: next ? next.st.name : l.spec.name.split('·').pop().trim(), currentStop: v.halt ? v.halt.st.name : null, frac: +(v.S / v.len).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, speedKmh: Math.round(kmh(v)), active: true }; }),
+    getBusTelemetry: () => roads.all.filter((v) => v.look.group === 'buses').map((v) => {
+      const p = pos(v), l = v.look.line, i = busInfo(v);
+      return { id: v.id, specId: l.spec.id, lineId: l.spec.line, line: l.spec.line, direction: i.destination, roadId: l.id, vehicleType: l.artic ? 'bus_artic' : 'bus_rigid', scheduledDepartureHHMM: hhmm(v.bus.J.key % 86400), inService: i.inService, lateSec: i.lateSec,
+        nextStop: i.nextStop || i.destination, currentStop: i.currentStop, frac: +(Math.min(1, v.S / v.len)).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, speedKmh: Math.round(kmh(v)), active: true };
+    }),
+    getDepartures: (poi, most = 6) => { const out = []; for (const st of life.stops.values()) if (st.poi === poi) out.push(...life.buses.departures(st, most)); return out.sort((a, b) => a.at - b.at).slice(0, most).map((q) => ({ line: q.line, to: q.to, time: hhmm(q.at % 86400) })); },
     getPostalTelemetry: () => roads.all.filter((v) => v.look.tour).map((v) => { const p = pos(v), s = v.look.tour.spec, next = v.halts[v.halt ? 1 : 0]; return { id: v.id, sector: s.sector, vehicleType: s.vehicleType, kind: s.vehicleType, roadId: v.path[v.k].obj.road ? v.path[v.k].obj.road.name : '', currentStop: v.halt ? v.halt.name : '', nextStop: next ? next.name : 'Post Kilchberg', frac: +(v.S / v.len).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, active: true }; }),
     getTransitTrafficTelemetry() { const s = stats(), by = { car: 0, van: 0, truck: 0 }; for (const v of roads.all) if (by[v.kind] !== undefined && v.look.group === 'cars') by[v.kind]++; const f = env().through; return { a3Count: s.a3Count, seestrasseCount: s.seestrasseCount, totalTransit: s.a3Count + s.seestrasseCount, byClass: by, volumeFactor: f, a3VolumeFactor: f, seestrasseVolumeFactor: f }; },
-    getFollowTarget(kind, W, h) { const v = roads.all.find((q) => (kind === 'postal' ? q.look.tour : q.look.group === 'buses') && q.alpha > 0.5); if (!v) return null; const p = pos(v); return { wx: p.u * W, wy: p.v * h, id: v.id }; },
+    getFollowTarget(kind, W, h) {
+      const list = roads.all.filter((q) => (kind === 'postal' ? q.look.tour : q.look.group === 'buses') && q.alpha > 0.5);
+      const v = kind === 'postal' ? list[0] : list.find((q) => q.id === followed) || list.find((q) => life.buses.inService(q) && !q.halt) || list[0];      // the same bus until it has left the town
+      if (!v) return null;
+      if (kind !== 'postal') followed = v.id;
+      const p = pos(v);
+      return { wx: p.u * W, wy: p.v * h, id: v.id, bus: kind === 'postal' ? null : { ...busInfo(v), line: v.look.line.spec.line } };
+    },
     getActiveVehiclePositions: () => roads.all.filter((v) => !v.look.corridor).map((v) => { const p = pos(v); return { id: v.id, u: p.u, v: p.v, kind: v.kind, speedMps: v.v }; }),
     setBusRouteSpecs(s) { life.setBuses(s); ready = false; }, setPostalSpecs(s) { life.setPost(s); ready = false; },
     setWeatherCondition() {}, setExternalVehicles() {}, setExternalPedestrians() {}, setExternalPedestrianStats() {}, setCrosswalkOverrideMode() {}, syncCitizenVehicles() {}, getSpatialGrid: () => null,

@@ -504,7 +504,10 @@ def build_weekday_routine(
 
     # 2. External ZVV Bus Commuters (90)
     if archetype == "bus_commuter":
-        line = "bus_161" if idx_in_group % 2 == 0 else "bus_165"
+        # to Bürkliplatz: the 165 along the lake, the 161 along the Alte Landstrasse
+        if nearest_bus_poi == "poi_bus_schulhaus_dorf":
+            nearest_bus_poi = "poi_bus_schwelle"
+        line = "bus_165" if nearest_bus_poi in ("poi_bus_paradies", "poi_bus_bendlikon", "poi_bus_lindt", "poi_bus_schooren") else "bus_161"
         offmap_poi = f"zurich_buerkliplatz_via_{line.split('_')[1]}"
         dep_min = rng.randint(415, 520)
         walk_m = rng.randint(8, 15)
