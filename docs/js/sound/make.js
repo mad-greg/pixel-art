@@ -26,8 +26,38 @@ const partials = (sec, list, noisy = 0, seed = 5) => {
   return y;
 };
 
+/**
+ * A Zürich S-Bahn pulls away, seen in the spectrum of a real departure and drawn here from its shapes: the converter slides from 1.25 up to 2 kHz and
+ * holds that tone while the train gathers speed; below it the gears hum, first at 120 Hz, and glide up without a step; the rush of the wheels swells.
+ */
+function motors(sec = 14) {
+  const n = RATE * sec, y = new Float32Array(n), air = noise(n, 1100, 5200, 71), roll = noise(n, 180, 950, 72), r = seeded(73), ph = new Float64Array(14);
+  const ease = (t, a, b) => { const x = Math.max(0, Math.min(1, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
+  let rough = 0, wob = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE, x = Math.min(1, t / 1.5), conv = 1250 + 750 * x ** 1.35, turn = 7.5 * Math.max(0, t - 1.2);      // Hz of the converter; and of the motors
+    rough += ((r() * 2 - 1) - rough) * 0.02; wob += ((r() * 2 - 1) - wob) * 0.01;
+    const c = ease(t, -0.3, 0.7) * (1 - ease(t, 5, 10.5)), side = ease(t, 1.4, 5) * (1 - ease(t, 7, 11)), g = ease(t, 3, 6) * (1 - ease(t, 10, 13)), g2 = ease(t, 7, 10) * (1 - 0.6 * ease(t, 11, 14));
+    const low = 120 + 280 * ease(t, 3, 12) * 0.96, tones = [
+      [conv, 0.4 * c * (0.45 + 0.55 * ease(t, 0, 3))], [conv - turn, 0.2 * side], [conv + turn, 0.2 * side], [2 * conv, 0.22 * c], [2 * conv + turn, 0.07 * side], [2 * conv - turn, 0.07 * side],
+      [3060 + 1.8 * turn, 0.05 * side], [3060 - 1.8 * turn, 0.05 * side], [2150 + 85 * (t - 1.5), 0.07 * ease(t, 1.6, 3) * (1 - ease(t, 6, 8))],
+      [low, 1.0 * g], [low * 1.5, 0.42 * g], [520 + 30 * Math.max(0, t - 7), 0.17 * g2], [2 * low, 0.12 * g], [1480 + 260 * Math.max(0, t - 4.2), 0.05 * ease(t, 4, 4.6) * (1 - ease(t, 5.2, 6))]];
+    let v = 0; for (let k = 0; k < 14; k++) { ph[k] += (6.2832 * tones[k][0] * (1 + (k < 9 ? 0.36 : 0.05) * wob)) / RATE; v += tones[k][1] * Math.sin(ph[k]); }
+    y[i] = (0.42 * v * (1 + 2.4 * rough) + air[i] * (0.09 + 0.8 * ease(t, 0.5, 6)) * (1 - 0.55 * ease(t, 8, 14)) + roll[i] * 0.85 * ease(t, 4, 11)) * 0.5 * Math.min(1, t * 12) * (1 - ease(t, 11.5, sec));
+  }
+  return y;
+}
+
 const MADE = {
   leaves: () => [[swell(noise(RATE * 8, 1400, 7000, 11), [1, 2, 3, 5, 7, 11], 1.15, 3)], 1],
+  // the town from high above: many streets, far away, none of them to be told apart
+  hum: () => { const low = noise(RATE * 16, 70, 330, 51), mid = swell(noise(RATE * 16, 260, 1100, 52), [1, 2, 3, 5, 8], 0.5, 53); for (let i = 0; i < low.length; i++) low[i] = low[i] * 0.8 + mid[i] * 0.34; return [[swell(low, [1, 2, 3], 0.18, 54)], 1]; },
+  // the motors of a modern railcar: a soft whine that climbs with the speed (the mixer turns it up and down)
+  emu: () => { const n = RATE * 4, y = noise(n, 500, 1500, 61); for (let i = 0; i < n; i++) { const t = i / RATE, w = 1 + 0.12 * Math.sin(6.2832 * 0.5 * t); let v = 0; for (const [f, a] of [[400, 0.34], [402.25, 0.2], [600, 0.2], [760, 0.24], [762.5, 0.12], [2000, 0.05]]) v += a * Math.sin(6.2832 * f * t); y[i] = y[i] * 0.32 + 0.16 * v * w; } return [[y], 1]; },
+  // pulling away; and the same backwards, as long as the braking takes, when it comes in
+  depart: () => { const up = motors(), n = RATE * 10, down = new Float32Array(n); for (let i = 0; i < n; i++) down[i] = up[n - 1 - i] * Math.min(1, i / RATE); return [[up, down]]; },
+  // the doors are about to shut
+  door_beep: () => { const n = Math.floor(RATE * 2.1), y = new Float32Array(n); for (let k = 0; k < 8; k++) { const a = Math.floor(k * 0.25 * RATE), m = Math.floor(0.12 * RATE); for (let i = 0; i < m; i++) { const t = i / RATE, w = Math.min(1, i / 120, (m - i) / 240); y[a + i] = w * (0.3 * Math.sin(6.2832 * 1960 * t) + 0.08 * Math.sin(6.2832 * 3920 * t)); } } return [[y]]; },
   wind: () => [[swell(noise(RATE * 12, 90, 520, 23), [1, 2, 3, 5], 0.9, 8)], 1],
   plop: () => [[partials(0.22, [[420, 0.5, 26, 2600]], 0.2), partials(0.2, [[520, 0.45, 30, 3300]], 0.2, 9)]],
   ball: () => [[partials(0.22, [[118, 0.7, 26, -160], [240, 0.25, 48]], 0.5), partials(0.2, [[136, 0.6, 30, -160], [300, 0.2, 55]], 0.5, 7)]],
@@ -40,14 +70,22 @@ const MADE = {
 };
 export const canMake = (name) => name in MADE;
 
-/** One buffer with all variants behind one another: { buffer, at, loop }, like the recordings. */
-export function make(ctx, name) {
-  const [parts, loop] = MADE[name](), gap = 0.06 * RATE, at = [];
-  if (loop) { const b = ctx.createBuffer(1, parts[0].length, RATE); b.copyToChannel(parts[0], 0); return { buffer: b, at: [[0, parts[0].length / RATE]], loop: 1 }; }
-  let n = 0; for (const p of parts) { at.push([n / RATE, p.length / RATE]); n += p.length + gap; }
-  const b = ctx.createBuffer(1, n, RATE); n = 0;
-  for (const p of parts) { b.copyToChannel(p, 0, n); n += p.length + gap; }
-  return { buffer: b, at, loop: 0 };
+/** How loud it is, roughly as the ear weighs it: what lies below 500 Hz counts less. Calls by their loudest fifth of a second. */
+function loud(y, loop) {
+  const a = Math.exp((-2 * Math.PI * 480) / RATE), w = Math.floor(RATE / 20), e = []; let l = 0;
+  for (let i = 0; i + w <= y.length; i += w) { let q = 0; for (let j = i; j < i + w; j++) { l = l * a + y[j] * (1 - a); q += (y[j] - l) ** 2; } e.push(q / w); }
+  const top = loop ? e : e.sort((p, q) => q - p).slice(0, 4);
+  return 10 * Math.log10(top.reduce((p, q) => p + q, 0) / Math.max(1, top.length) + 1e-9);
+}
+
+/** Computes a sound: { parts, db, loop }. Takes some milliseconds, so it is done in a worker (maker.js). */
+export function render(name) { const [parts, loop] = MADE[name](); return { parts, loop: loop || 0, db: parts.map((p) => loud(p, !!loop)) }; }
+
+/** One buffer with all variants behind one another: { buffer, at, db, loop }, like the recordings. */
+export function build(ctx, { parts, db, loop }) {
+  const gap = loop ? 0 : Math.floor(0.06 * RATE), at = [], b = ctx.createBuffer(1, parts.reduce((n, p) => n + p.length + gap, 0), RATE);
+  let n = 0; for (const p of parts) { b.copyToChannel(p, 0, n); at.push([n / RATE, p.length / RATE]); n += p.length + gap; }
+  return { buffer: b, at, db, loop };
 }
 
 /** The echo of houses and hillside: dense, soft, darker the later it comes. */

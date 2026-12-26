@@ -1,5 +1,5 @@
 /** The store of sounds: small files that are fetched when something near the view needs them, and forgotten when nobody has for a while. */
-import { canMake, make } from './make.js?v=22.0';
+import { build, canMake, render } from './make.js?v=22.1';
 
 const RATE = 32000;                                                    // none of the recordings holds more; decoded at this rate they take less memory
 
@@ -10,6 +10,14 @@ export function createBank(ctx, { base = 'assets/sound/', ver = '', room = 48e6 
   function decode(data) {
     if (decoder === undefined) { try { decoder = new OfflineAudioContext(1, 1, RATE); } catch { decoder = null; } }      // a very old Safari wants 44100
     return (decoder || ctx).decodeAudioData(data.slice(0)).catch(() => ctx.decodeAudioData(data));
+  }
+  let maker = null;
+  const made = (name, r) => { const it = items.get(name); if (it) Object.assign(it, build(ctx, r), { state: 'here', made: true }); };
+  function compute(name) {
+    if (maker === null) {
+      try { maker = new Worker(new URL('./maker.js?v=22.1', import.meta.url), { type: 'module' }); maker.onmessage = ({ data }) => made(data.name, data); maker.onerror = () => { maker = false; for (const i of items.values()) if (i.state === 'asked' && canMake(i.name)) made(i.name, render(i.name)); }; } catch { maker = false; }
+    }
+    if (maker) maker.postMessage(name); else made(name, render(name));
   }
   function start() {
     if (!asked) asked = fetch(`${base}index.json?v=${ver}`).then((r) => (r.ok ? r.json() : null)).then((d) => { index = d ? d.sounds || d : {}; next(); }).catch(() => { asked = null; });
@@ -22,7 +30,7 @@ export function createBank(ctx, { base = 'assets/sound/', ver = '', room = 48e6 
       busy++;
       fetch(`${base}${it.name}.mp3?v=${ver}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
         .then((d) => { bytes += d.byteLength; return decode(d); })
-        .then((b) => { it.buffer = b; it.at = index[it.name].at; it.loop = index[it.name].loop || 0; it.state = 'here'; loaded++; })
+        .then((b) => { it.buffer = b; it.at = index[it.name].at; it.db = index[it.name].db; it.loop = index[it.name].loop || 0; it.state = 'here'; loaded++; })
         .catch(() => { it.state = 'failed'; it.again = ctx.currentTime + 20; })
         .finally(() => { busy--; next(); });
     }
@@ -32,7 +40,7 @@ export function createBank(ctx, { base = 'assets/sound/', ver = '', room = 48e6 
     let it = items.get(name);
     if (!it) {
       items.set(name, it = { name, state: 'asked', used: 0 });
-      if (canMake(name)) { Object.assign(it, make(ctx, name), { state: 'here', made: true }); } else { start(); queue.push(it); next(); }
+      if (canMake(name)) compute(name); else { start(); queue.push(it); next(); }
     } else if (it.state === 'failed' && ctx.currentTime > it.again) { it.state = 'asked'; queue.push(it); next(); }
     it.used = ctx.currentTime;
     return it.state === 'here' ? it : null;

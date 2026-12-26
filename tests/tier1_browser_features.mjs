@@ -208,11 +208,13 @@ async function runTests(harness, test) {
       const requiredChannels = ['lake_waves', 'birds', 'crickets', 'traffic', 'town_traffic', 'train', 'bells'];
       const missing = requiredChannels.filter((ch) => !Number.isFinite(readGainValue(gains, ch)));
       assert(missing.length === 0, `audioGains missing finite numeric channels: ${missing.join(', ')}`);
-      // outside the view a sound is dimmed in proportion to its distance from the edge, until it is gone
-      const row = await audioTab.evaluate(`import('./js/sound/ear.js').then(({ earOf, hear, W_M }) => { const e = earOf(0.45, 0.45, 0.55, 0.55); return [-100, 0, 40, 80, 120, 2000].map((d) => hear(e, 0.55 + d / W_M, 0.5, 260).gain); })`);
-      const [inside, edge, a, b, c, gone] = row;
-      assert(inside === edge && edge > 0.3, `Sounds inside the view must have full strength: ${row}`);
-      assert(Math.abs((edge - a) - (a - b)) < 1e-6 && Math.abs((a - b) - (b - c)) < 1e-6 && a < edge, `Dimming is not proportional to the distance: ${row}`);
+      // outside the view the strength in decibels falls with the distance from the edge, at least 10 dB within a fifth of the picture; loud things carry farther
+      const [car, bell, order] = await audioTab.evaluate(`Promise.all([import('./js/sound/ear.js'), import('./js/sound/kinds.js')]).then(([{ earOf, hear, W_M }, { KINDS, strength }]) => { const e = earOf(0.45, 0.45, 0.58, 0.58), at = (dB) => [-0.065 * W_M, 0, 40, 80, 120, 2000].map((d) => hear(e, 0.58 + d / W_M, 0.515, dB).gain); return [at(68), at(90), ['steps', 'robin', 'car_tyre', 's_bahn', 'train_roll', 'bell'].map((k) => strength(KINDS[k][1]))]; })`);
+      const [middle, edge, a, b, c, gone] = car, drop = (p, q) => 20 * Math.log10(p / q);
+      assert(middle > edge && edge > middle * 0.5, `The middle of the view must be heard best, its edge still well: ${car}`);
+      assert(drop(edge, b) > 10 && drop(edge, a) > 4 && Math.abs(drop(edge, a) / drop(edge, b) - 0.5) < 0.08 && c < b, `Dimming does not follow the distance: ${car}`);
+      assert(bell[3] / bell[1] > (b / edge) * 1.5, `A bell must carry farther than a car: ${bell}`);
+      assert(order.every((v, i) => !i || v > order[i - 1] * 1.2), `Loudness does not follow nature: ${order}`);
       assert(gone === 0, `A sound far away is still heard: ${gone}`);
     });
 

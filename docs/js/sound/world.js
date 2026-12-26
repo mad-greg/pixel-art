@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.0';
-import { hashString } from '../sim/rng.js?v=22.0';
-import { KIND } from '../nature/land.js?v=22.0';
-import { project } from '../town/net.js?v=22.0';
-import { H_M, W_M } from './ear.js?v=22.0';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.1';
+import { hashString } from '../sim/rng.js?v=22.1';
+import { KIND } from '../nature/land.js?v=22.1';
+import { project } from '../town/net.js?v=22.1';
+import { H_M, W_M } from './ear.js?v=22.1';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -59,14 +59,20 @@ export function createWorld() {
 
       if (f.what === 'train') {
         const id = `train:${f.id}`, r = f.ratio, muffled = f.hidden ? 0.3 : 1, gone = p && Math.abs(p.mid - f.mid) > 0.2;
-        loop(id, 'train_roll', f.u, f.v, (f.express ? 1 : 0.85) * muffled * Math.pow(r, 0.7), (f.express ? 0.72 : 0.62) + 0.34 * r, true, { variant: f.express ? 0 : 1 });
+        if (f.express) loop(id, 'train_roll', f.u, f.v, muffled * Math.pow(r, 1.3), 0.74 + 0.28 * r, true);
+        else {                                                         // an S-Bahn: a soft rush, and its motors, which one hears when it pulls away or slows down
+          loop(id, 's_bahn', f.u, f.v, muffled * Math.pow(r, 1.4), 0.78 + 0.22 * r, true);
+          loop(`${id}:motor`, 'emu', f.u, f.v, r > 0.02 ? muffled * Math.min(1, r * 6) * (0.5 + 0.5 * Math.min(1, r)) : 0, 0.3 + 0.8 * r, true);
+        }
         if (!p || gone) continue;
         const coming = f.mid < f.stop && r > 0;
-        if (coming && r < 0.985) loop(id, 'train_brake', f.u, f.v, muffled * Math.pow(1 - r, 0.6) * Math.min(1, r * 9), 0.86 + 0.2 * r, true);
+        if (coming && r < 0.4) loop(id, 'train_brake', f.u, f.v, muffled * (1 - r / 0.4) * Math.min(1, r * 14), 0.9 + 0.2 * r, true);      // the last metres
         if (f.stops && coming && p.toGo > 330 && f.toGo <= 330) shot('station', 'station_chime', f.su, f.sv, 1, { exact: true });
         if (f.dwelling && !p.dwelling) { shot(id, 'train_air', f.u, f.v, 0.9); after(1.1, id, 'train_door', f.u, f.v, 0.9); }
-        if (f.dwelling && p.dwell < 0.86 && f.dwell >= 0.86) shot(id, 'train_door', f.u, f.v, 1);
-        if (!f.dwelling && p.dwelling) shot(id, 'train_start', f.u, f.v, 1, { follow: id, exact: true });
+        if (f.dwelling && p.dwell < 0.78 && f.dwell >= 0.78) shot(id, 'door_beep', f.u, f.v, 1, { exact: true });
+        if (f.dwelling && p.dwell < 0.88 && f.dwell >= 0.88) shot(id, 'train_door', f.u, f.v, 1);
+        if (!f.express && !f.dwelling && p.dwelling) shot(id, 'depart', f.u, f.v, 1, { exact: true, variant: 0, follow: id });
+        if (!f.express && coming && f.stops && p.ratio > 0.985 && r <= 0.985) shot(id, 'depart', f.u, f.v, 0.8, { exact: true, variant: 1, follow: id });
       } else if (f.what === 'boat') {
         const id = `boat:${f.id}`, r = f.ratio;
         if (f.kind === 'zsg_steamer') {
@@ -107,7 +113,7 @@ export function createWorld() {
       if (v.kind === 'bike') { loop(id, 'bike_wheel', u, q, clamp(r * 1.6, 0, 1) * a, 0.7 + r * 0.7, true); if (p && push < -1.2 && fast > 1.5) nowAndThen(`${id}:bell`, 40, () => shot(id, 'bike_bell', u, q, 0.9)); return; }
       const heavy = v.kind === 'truck' ? 1.35 : v.kind === 'van' ? 1.1 : 1, highway = item.corridor === 'a3_motorway';
       if (v.kind === 'moped') { loop(id, 'car_tyre', u, q, 0.2 * r * a, 1.2, true); if (!item.sector) loop(id, 'moto', u, q, (0.35 + 0.5 * r) * a, 0.72 + 0.5 * r, true); return; }
-      loop(id, tyre, u, q, (highway ? 0.75 : 1) * heavy * Math.pow(r, 1.15) * a, clamp(0.72 + 0.3 * r, 0.7, 1.35) / Math.sqrt(heavy), true, highway ? { group: 'traffic' } : null);
+      loop(id, tyre, u, q, (highway ? 0.75 : 1) * heavy * Math.pow(r, 1.5) * a, clamp(0.72 + 0.3 * r, 0.7, 1.35) / Math.sqrt(heavy), true, highway ? { group: 'traffic' } : null);
       if (bus) {
         loop(id, 'bus_engine', u, q, (0.42 + 0.3 * r + 0.45 * Math.max(0, push)) * a, 0.78 + 0.3 * r + 0.1 * Math.max(0, push), true);
         if (p && v.halt && !p.halt) { shot(id, 'bus_air', u, q, 0.9); after(0.9, id, 'bus_door', u, q, 1); } else if (p && !v.halt && p.halt) { shot(id, 'bus_door', u, q, 0.9); after(1.0, id, 'bus_air', u, q, 0.5); }
@@ -153,10 +159,18 @@ export function createWorld() {
     if (dry && dow > 0 && dow < 6 && (season === 'spring' || season === 'autumn') && ((hour > 7.5 && hour < 11.8) || (hour > 13 && hour < 17)) && HARBOURS.length) nowAndThen('yard', 7, () => { for (let i = 0; i < 4; i++) after(i * 0.62, 'yard', 'hammer', HARBOURS[0].u, HARBOURS[0].v, 0.7); });
 
     // ---- weather: all around
-    const rain = wet ? clamp(0.35 + (w.precipMm || w.precipitationMm || 2) / 7, 0.4, 1) : 0, up = clamp(wide / 2200, 0, 1), all2 = { wide: true, flat: true, u: cx, v: cy };
+    const rain = wet ? clamp(0.35 + (w.precipMm || w.precipitationMm || 2) / 7, 0.4, 1) : 0, up = clamp(wide / 2200, 0, 1), aloft = view[4] || 0, all2 = { wide: true, flat: true, u: cx, v: cy };
     loop('sky:rain', 'rain', cx, cy, rain * (1 - 0.45 * up), 1, false, all2);
     loop('sky:drip', 'rain_drip', cx, cy, rain * (1 - up) * 0.8, 1, false, all2);
     loop('sky:wind', 'wind', cx, cy, Math.pow(wind / 48, 1.25) * gusts * (0.8 + 0.5 * up) + 0.05 + 0.1 * up, 0.85 + wind / 160, false, all2);
+    // high above, the single sounds melt into the hum of the town: streets first, below them voices and water, by the hour of the day
+    const busy = hour >= 6.5 && hour < 20 ? (dow === 0 ? 0.7 : 1) : hour >= 5.5 && hour < 23 ? 0.6 : 0.32, hush = snow > 0.35 ? 0.65 : 1;
+    if (aloft > 0) {
+      loop('sky:hum', 'hum', cx, cy, aloft * busy * hush, 1, false, all2);
+      loop('sky:roads', 'motorway', cx, cy, aloft * busy * hush, 0.82, false, { ...all2, loud: 54, cut: 950, group: 'hum' });
+      loop('sky:lake', 'shore', cx, cy, aloft, 0.8, false, { ...all2, loud: 47, cut: 1100, group: 'hum' });
+      if (hour > 7 && hour < 21.5 && !wet) loop('sky:voices', 'people', cx, cy, aloft * busy, 0.9, false, { ...all2, loud: season === 'winter' ? 42 : 47, cut: 1300, group: 'hum' });
+    }
     if (w.wmoCode >= 95 || (wet && season === 'summer' && (w.precipMm || 0) > 6)) nowAndThen('sky:thunder', 26, () => out.push({ id: 'sky', sound: 'thunder', shot: true, level: 0.5 + 0.5 * part(now), ...all2, pan: part(now * 3) * 1.2 - 0.6 }));
 
     // ---- bells: strokes of the clock, and ringing

@@ -3,12 +3,13 @@
  *
  * Browsers allow sound only after a click, a touch or a key. Until then nothing is fetched and nothing computed.
  */
-import { createBank } from './bank.js?v=22.0';
-import { GROUPS } from './kinds.js?v=22.0';
-import { createMixer } from './mixer.js?v=22.0';
-import { createWorld } from './world.js?v=22.0';
+import { createBank } from './bank.js?v=22.1';
+import { earOf } from './ear.js?v=22.1';
+import { GROUPS } from './kinds.js?v=22.1';
+import { createMixer } from './mixer.js?v=22.1';
+import { createWorld } from './world.js?v=22.1';
 
-const BEAT = 90, LOUD = 1.7;
+const BEAT = 90, LOUD = 2;
 
 export function createAudioEngine({ assetVer = '', defaultEnabled = true, getCamera, getWorldSize, getScene, getFacts } = {}) {
   let on = !!defaultEnabled, pending = false, tried = false, heard = false, waiting = false, bound = false;
@@ -83,6 +84,7 @@ export function createAudioEngine({ assetVer = '', defaultEnabled = true, getCam
     const t0 = performance.now(); last = now;
     const W = size.width * cam.scale, H = size.height * cam.scale, c = (x) => Math.max(0, Math.min(1, x));
     const view = [c(-cam.offsetX / W), c(-cam.offsetY / H), c((cam.width - cam.offsetX) / W), c((cam.height - cam.offsetY) / H)];
+    view.push(earOf(...view).aloft);
     const { sources, still, jumped } = world.listen(scene, getFacts(), view, now);
     if (jumped) mixer.endCalls();
     mixer.update(view, sources, { still, now, dt });

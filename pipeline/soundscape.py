@@ -38,7 +38,8 @@ PAD, GAP = 0.1, 0.12
 # name: sources, then: seconds of the loop / number of shots, band in Hz, sample rate and kbit/s of the file
 LOOPS = {
     # rails
-    "train_roll": dict(src=[336332, 380685], sec=7, flat=1, band=(60, 9000), sr=32000, kb=40),
+    "train_roll": dict(src=[336332], sec=7, flat=1, band=(60, 9000), sr=32000, kb=40),
+    "s_bahn": dict(src=[380681], sec=9, flat=1, band=(170, 7000), sr=22050, kb=40),
     "train_brake": dict(src=[23641], sec=4.5, flat=1, band=(250, 9000), sr=32000, kb=40),
     # road
     "car_tyre": dict(src=[425381, 425527], sec=6, flat=1, band=(90, 7000), sr=22050, kb=32),
@@ -66,7 +67,6 @@ LOOPS = {
     "children": dict(src=[190894], sec=14, band=(250, 9000), sr=32000, kb=48),
 }
 SHOTS = {
-    "train_start": dict(src=[218178], n=1, ends=3, sec=(8, 9), band=(60, 8000), sr=22050, kb=40),
     "train_air": dict(src=[388568, 140036], n=2, sec=(1.2, 3.2), band=(200, 14000), sr=32000, kb=48),
     "train_door": dict(src=[341328, 232442], n=2, ends=0.4, sec=(1, 5), band=(120, 9000), sr=32000, kb=48),
     "station_chime": dict(src=[381178], n=1, whole=1, sec=(1, 4), band=(80, 12000), sr=32000, kb=56),
@@ -193,6 +193,8 @@ def one_loop(cid, o):
         if cost < best:
             best, at = cost, a
     y = x[at:at + n + c].copy()
+    e = level(y, 0.006)                                             # a single knock must not stick out of a loop that is heard again and again
+    y /= np.maximum(1, e / (o.get("knock", 4) * np.median(e)))
     k = np.linspace(0, np.pi / 2, c)
     y[:c] = y[:c] * np.sin(k) + y[n:n + c] * np.cos(k)
     return y[:n]
@@ -261,6 +263,21 @@ def write(name, y, o):
     return f.stat().st_size
 
 
+def loudness(name, m):
+    """The A-weighted level of every part in dB below full scale; calls by their loudest fifth of a second. The mixer evens the recordings out with it."""
+    f1, f2, f3, f4 = 20.598997, 107.65265, 737.86223, 12194.217
+    p = 2 * np.pi
+    den = np.polymul(np.polymul([1, 2 * p * f4, (p * f4) ** 2], [1, 2 * p * f1, (p * f1) ** 2]), np.polymul([1, p * f3], [1, p * f2]))
+    b, a = signal.bilinear([(p * f4) ** 2 * 10 ** (1.9997 / 20), 0, 0, 0, 0], den, SR)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(OUT / f"{name}.mp3"), "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    x, w, out = signal.lfilter(b, a, np.frombuffer(raw, np.float32).astype(np.float64)), SR // 20, []
+    for s, n in m["at"]:
+        q = x[int(s * SR):int((s + n) * SR)]
+        e = np.array([np.mean(q[i:i + w] ** 2) for i in range(0, max(1, len(q) - w), w)])
+        out.append(round(float(10 * np.log10((e if m.get("loop") else np.sort(e)[-4:]).mean() + 1e-12)), 1))
+    return out
+
+
 def main(only=()):
     OUT.mkdir(parents=True, exist_ok=True)
     f, u = OUT / "index.json", CACHE / "used.json"
@@ -306,6 +323,8 @@ def main(only=()):
         used[name] = sorted({c for _, c, _, _ in found})
         sure = [h for *_, h in found if h is not None]
         print(f"{name:17s} {len(found)} of {o['n']} {sum(m[1] for m in marks):5.1f} s {size / 1024:5.0f} KB" + (f"  BirdNET {min(sure):.2f}–{max(sure):.2f}" if sure else ""))
+    for name in index:
+        index[name]["db"] = loudness(name, index[name])
     u.write_text(json.dumps(used))
     f.write_text(json.dumps(index, separators=(",", ":")) + "\n")
     credits(used)

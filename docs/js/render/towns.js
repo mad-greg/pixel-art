@@ -315,7 +315,7 @@ export function createTownPainter() {
 
   /** A tree as a small picture: ball crown in three tones, or bare twigs. */
   function sprite(st, r, tint) {
-    const key = r * 4 + tint;
+    const key = r * 8 + tint;                                          // r comes in halves, tint is 0 to 2: no two trees share a key
     let s = st.sprites.get(key);
     if (s) return s;
     const { pal } = st;

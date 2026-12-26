@@ -5,7 +5,6 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | Sound | Recording | By | Licence |
 |---|---|---|---|
 | train_roll | [Train Passing, Right to Left, A.wav](https://freesound.org/s/336332/) | InspectorJ | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| train_roll | [S-Bahn Train passing close 1](https://freesound.org/s/380685/) | simgo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | train_brake | [train_breaking_outside.WAV](https://freesound.org/s/23641/) | Anton | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | car_tyre | [audi a4 allroad 20TFSI exterior passby 70kmph following mono NTG3.wav](https://freesound.org/s/425381/) | Soundholder | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | car_tyre | [cars in motion Random Car Passby 2 Slow Mono Follow.wav](https://freesound.org/s/425527/) | Soundholder | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
@@ -30,7 +29,6 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | bumblebee | [humlor i trädgården](https://freesound.org/s/401194/) | straget | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people | [People  02.wav](https://freesound.org/s/244947/) | VKProduktion | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | children | [children1.mp3](https://freesound.org/s/190894/) | yacou | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| train_start | [S-Bahn Driving Away](https://freesound.org/s/218178/) | qubodup | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | train_air | [Depressurization of the brakes of a train.mp3](https://freesound.org/s/140036/) | Oscar de Ávila | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | train_door | [train door open 2a (no beeping)](https://freesound.org/s/341328/) | Yoyodaman234 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | station_chime | [Switzerland Station Chime -SBB.wav](https://freesound.org/s/381178/) | klankbeeld | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
@@ -128,3 +126,4 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | buzzard | [Common Buzzards.wav](https://freesound.org/s/69504/) | Benboncan | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | fieldfare | [bird_4.wav](https://freesound.org/s/431746/) | 0b111 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fieldfare | [bird_2.wav](https://freesound.org/s/431748/) | 0b111 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| s_bahn | [S-Bahn Train passing close 2](https://freesound.org/s/380681/) | simgo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

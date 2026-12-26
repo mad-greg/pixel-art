@@ -5,18 +5,17 @@
  * A source is { id, sound, u, v, level, rate, loop | shot, wide }; `shot` plays once, `wide` fills the whole room (rain, wind). The mixer works on any
  * audio context, also on one that only computes: that is how the mix is measured.
  */
-import { earOf, hear } from './ear.js?v=22.0';
-import { KINDS } from './kinds.js?v=22.0';
-import { echo } from './make.js?v=22.0';
+import { earOf, hear } from './ear.js?v=22.1';
+import { KINDS, strength } from './kinds.js?v=22.1';
+import { echo } from './make.js?v=22.1';
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
-const LATE = { station_chime: 2, ship_horn: 3, bell: 1.2, train_start: 1.5, train_door: 1.5, thunder: 4, cheer: 2 };      // seconds these may wait for their file
+const LATE = { depart: 1, station_chime: 2, ship_horn: 3, bell: 1.2, train_door: 1.5, thunder: 4, cheer: 2 };      // seconds these may wait for their file
 
 export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
-  const out = ctx.createGain(), stop = ctx.createDynamicsCompressor(), end = ctx.createGain(), sum = ctx.createGain(), press = ctx.createDynamicsCompressor(), wet = room ? ctx.createConvolver() : null;
-  press.threshold.value = -15; press.knee.value = 12; press.ratio.value = 4; press.attack.value = 0.006; press.release.value = 0.22;
-  sum.gain.value = 1; sum.connect(press); press.connect(out); out.connect(stop); stop.connect(end);      // the last one only catches what would be too loud
-  stop.threshold.value = -5; stop.knee.value = 2; stop.ratio.value = 20; stop.attack.value = 0.002; stop.release.value = 0.12; end.gain.value = 0.82;
+  const out = ctx.createGain(), stop = ctx.createDynamicsCompressor(), end = ctx.createGain(), sum = ctx.createGain(), wet = room ? ctx.createConvolver() : null;
+  sum.gain.value = 1; sum.connect(out); out.connect(stop); stop.connect(end);      // nothing evens out the loudness; the limiter only catches what would distort
+  stop.threshold.value = -4; stop.knee.value = 2; stop.ratio.value = 20; stop.attack.value = 0.002; stop.release.value = 0.12; end.gain.value = 0.78;
   if (wet) { wet.buffer = echo(ctx); wet.connect(sum); }
   const loops = new Map(), shots = [], waiting = [], pos = new Map(), told = {}, calls = {}, o = {};
   let ear = null, serial = 0;
@@ -29,47 +28,49 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
     src.connect(low); low.connect(gain);
     if (pan) { gain.connect(pan); pan.connect(sum); } else gain.connect(sum);
     if (send) { gain.connect(send); send.connect(wet); }
-    const v = { src, low, gain, pan, send, sound, id, from, len, ended: false };
+    const db = it.db ? it.db[variant % it.at.length] : -20;
+    const v = { fix: 10 ** (-db / 20), src, low, gain, pan, send, sound, id, from, len, ended: false };
     src.onended = () => { v.ended = true; for (const n of [src, low, gain, pan, send]) if (n) n.disconnect(); };
     return v;
   }
   /** Moves a voice to what is heard now; `t`: how quickly. */
   function set(v, h, g, rate, now, t) {
     if (t) {
-      v.gain.gain.setTargetAtTime(g, now, t); v.low.frequency.setTargetAtTime(h.cut, now, t); v.src.playbackRate.setTargetAtTime(rate, now, t);
+      v.gain.gain.setTargetAtTime(g * v.fix, now, t); v.low.frequency.setTargetAtTime(h.cut, now, t); v.src.playbackRate.setTargetAtTime(rate, now, t);
       if (v.pan) v.pan.pan.setTargetAtTime(h.pan, now, t); if (v.send) v.send.gain.setTargetAtTime(h.room, now, t);
     } else {
-      v.gain.gain.setValueAtTime(g, now); v.low.frequency.setValueAtTime(h.cut, now); v.src.playbackRate.setValueAtTime(rate, now);
+      v.gain.gain.setValueAtTime(g * v.fix, now); v.low.frequency.setValueAtTime(h.cut, now); v.src.playbackRate.setValueAtTime(rate, now);
       if (v.pan) v.pan.pan.setValueAtTime(h.pan, now); if (v.send) v.send.gain.setValueAtTime(h.room, now);
     }
     v.g = g;
   }
   const quiet = (v, now, t = 0.12) => { v.gain.gain.cancelScheduledValues(now); v.gain.gain.setTargetAtTime(0, now, t); try { v.src.stop(now + t * 6); } catch { /* has ended */ } };
 
-  const listen = (s, k) => { if (s.wide) { hear(ear, (ear.x0 + ear.x1) / 2 / (27971 * 0.11), ear.y / ((12293 * 0.11) / 0.5), k[2], o); o.pan = s.pan || 0; o.room = 0; o.cut = s.cut || 17000; o.gain = s.flat ? 1 : o.gain; } else hear(ear, s.u, s.v, k[2], o); return o; };
+  const listen = (s, k) => { if (s.wide) { hear(ear, (ear.x0 + ear.x1) / 2 / (27971 * 0.11), ear.y / ((12293 * 0.11) / 0.5), s.loud || k[1], o); o.pan = s.pan || 0; o.room = 0; o.cut = s.cut || 17000; o.gain = s.flat ? 1 : o.gain; } else hear(ear, s.u, s.v, s.loud || k[1], o); return o; };
+  const power = (s, k) => strength(s.loud || k[1]);
 
   /**
    * The next moment. `view`: [u0, v0, u1, v1]; `still`: the scene stands still, so what lives by moving is silent.
    */
   function update(view, sources, { still = false, trim = null, now = ctx.currentTime, dt = 0.09 } = {}) {
     const was = ear ? [ear.x, ear.y, ear.w] : null;
-    ear = earOf(...view, ear || {});
+    ear = earOf(view[0], view[1], view[2], view[3], ear || {});
     const steady = was && Math.abs(was[0] - ear.x) + Math.abs(was[1] - ear.y) < 0.4 && Math.abs(was[2] - ear.w) < 0.4;
     for (const k of Object.keys(calls)) calls[k] *= Math.exp(-dt / (k === 'lake_waves' ? 0.4 : 2.5));      // single calls are reported for a moment, loops as they are
     for (const k of Object.keys(told)) told[k] = 0;
     const want = [];
     for (const s of sources) {
       const k = KINDS[s.sound]; if (!k || (still && s.moves)) continue;
-      const h = listen(s, k), vol = trim ? trim(k[0]) : 1, heard = h.gain * (s.level === undefined ? 1 : s.level), g = heard * k[1] * vol;
-      if (!s.shot || s.told !== undefined) { const t = s.group || k[0]; if (heard * k[1] > (told[t] || 0)) told[t] = Math.min(1, heard * k[1]); }
+      const h = listen(s, k), vol = trim ? trim(k[0]) : 1, heard = h.gain * (s.level === undefined ? 1 : s.level) * power(s, k), g = heard * vol;
+      if (!s.shot || s.told !== undefined) { const t = s.group || k[0]; if (heard > (told[t] || 0)) told[t] = Math.min(1, heard); }
       if (s.told) continue;                                            // only says how much of it there is just now
       let rate = s.rate || 1;
       if (!s.wide && s.moves) {                                         // what comes nearer sounds higher
         const id = `${s.sound}|${s.id}`, p = pos.get(id);
         if (p && steady && dt > 0 && now - p.at < 0.6) { const c = Math.max(-34, Math.min(34, (h.way - p.way) / Math.max(0.02, now - p.at))); p.c += (c - p.c) * 0.35; rate *= 343 / (343 + p.c * 1.5); p.way = h.way; p.at = now; } else pos.set(id, { way: h.way, at: now, c: 0 });
       }
-      if (s.shot) { if (g > 0.006) { waiting.push({ s, at: now }); bank.get(s.sound); } continue; }
-      if (g < 0.004) continue;
+      if (s.shot) { if (g > 0.0018) { waiting.push({ s, at: now }); bank.get(s.sound); } continue; }
+      if (g < 0.0016) continue;
       want.push({ key: `${s.sound}|${s.id}`, s, g, rate, h: { ...h } });
     }
 
@@ -78,9 +79,9 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
     want.sort((a, b) => b.rank - a.rank);
     const taken = {}, keep = new Set(); let n = 0;
     for (const w of want) {
-      const m = KINDS[w.s.sound][3];
+      const m = KINDS[w.s.sound][2];
       taken[w.s.sound] = (taken[w.s.sound] || 0) + 1;
-      if (taken[w.s.sound] > m || n >= most) { if (w.g > 0.02) { const first = want.find((q) => q.s.sound === w.s.sound); first.more = (first.more || 0) + w.g * w.g; } continue; }
+      if (taken[w.s.sound] > m || n >= most) { if (w.g > 0.003) { const first = want.find((q) => q.s.sound === w.s.sound); first.more = (first.more || 0) + w.g * w.g; } continue; }
       n++; keep.add(w.key); w.on = true;
     }
     for (const w of want) {
@@ -105,7 +106,7 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
       if (v.ended || now > v.until) { shots.splice(i, 1); continue; }
       const src = v.follow && sources.find((s) => s.id === v.follow && !s.told);
       const at = src || v.at, k = KINDS[v.sound], h = listen(at, k);
-      set(v, h, h.gain * k[1] * v.level * (trim ? trim(k[0]) : 1), v.rate, now, 0.1);
+      set(v, h, h.gain * power(at, k) * v.level * (trim ? trim(k[0]) : 1), v.rate, now, 0.1);
     }
     for (let i = waiting.length - 1; i >= 0; i--) {
       const { s, at } = waiting[i], k = KINDS[s.sound], it = bank.get(s.sound), late = now - at > (LATE[s.sound] || 0.25);
@@ -113,20 +114,20 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
       waiting.splice(i, 1);
       if (!it || late) continue;
       const same = shots.filter((v) => v.sound === s.sound && !v.ended);
-      if (same.some((v) => now - v.since < (s.sound === 'bell' ? 0 : 0.05)) || (same.length >= k[3] && s.sound !== 'bell') || shots.length > most) continue;
-      const level = s.level === undefined ? 1 : s.level, h = listen(s, k), g = h.gain * k[1] * level * (trim ? trim(k[0]) : 1);
-      if (g < 0.005) continue;
-      const turn = hash(`${s.id}|${serial++}`), rate = (s.rate || 1) * (s.exact ? 1 : 0.965 + 0.07 * turn), v = voice(it, s.sound, s.id, rate, Math.floor(turn * 9973));
-      v.at = { u: s.u, v: s.v, wide: s.wide, pan: s.pan, flat: s.flat }; v.level = level; v.rate = rate; v.since = now; v.follow = s.follow || null; v.until = now + v.len / rate + 0.1;
+      if (same.some((v) => now - v.since < (s.sound === 'bell' ? 0 : 0.05)) || (same.length >= k[2] && s.sound !== 'bell') || shots.length > most) continue;
+      const level = s.level === undefined ? 1 : s.level, h = listen(s, k), g = h.gain * power(s, k) * level * (trim ? trim(k[0]) : 1);
+      if (g < 0.0016) continue;
+      const turn = hash(`${s.id}|${serial++}`), rate = (s.rate || 1) * (s.exact ? 1 : 0.965 + 0.07 * turn), v = voice(it, s.sound, s.id, rate, s.variant === undefined ? Math.floor(turn * 9973) : s.variant);
+      v.at = { u: s.u, v: s.v, wide: s.wide, pan: s.pan, flat: s.flat, loud: s.loud }; v.level = level; v.rate = rate; v.since = now; v.follow = s.follow || null; v.until = now + v.len / rate + 0.1;
       set(v, h, g, rate, now, 0);
       v.src.start(now, v.from, v.len);
       shots.push(v);
-      calls[k[0]] = Math.min(1, Math.max(calls[k[0]] || 0, h.gain * level * k[1]));
+      calls[k[0]] = Math.min(1, Math.max(calls[k[0]] || 0, h.gain * level * power(s, k)));
     }
     for (const k of Object.keys(calls)) told[k] = Math.max(told[k] || 0, calls[k]);
     if (pos.size > 900) for (const [id, p] of pos) if (now - p.at > 3) pos.delete(id);
   }
   function endCalls(now = ctx.currentTime) { for (const v of shots) quiet(v, now, 0.08); shots.length = 0; waiting.length = 0; for (const k of Object.keys(calls)) delete calls[k]; }
   function silence(now = ctx.currentTime) { for (const v of loops.values()) quiet(v, now, 0.05); loops.clear(); for (const v of shots) quiet(v, now, 0.05); shots.length = 0; waiting.length = 0; }
-  return { update, silence, endCalls, out, end, told, get loops() { return loops; }, get shots() { return shots; }, get voices() { return loops.size + shots.length; }, get ear() { return ear; }, press };
+  return { update, silence, endCalls, out, end, told, get loops() { return loops; }, get shots() { return shots; }, get voices() { return loops.size + shots.length; }, get ear() { return ear; } };
 }
