@@ -208,6 +208,9 @@ export function createNet(raw) {
   for (const l of [...lanes, ...turns]) l.cross.sort((a, b) => a.s - b.s);
   const doors = raw.doors.map(([node, name], i) => ({ id: i, node, name }));
   const doorByName = new Map(doors.map((d) => [d.name, d]));
+  const homes = new Map(Object.entries(raw.homes || {}).map(([part, list]) => [part, list.flatMap(([n, k]) => new Array(k).fill(n))]));
+  /** '~Horn/7': a place on the street in that part of Kilchberg, among the houses; the same number is always the same place. Nobody's address. */
+  const homeNode = (place) => { const [part, k] = place.slice(1).split('/'), l = homes.get(part) || homes.get('Schwelle'); return l && l.length ? l[(Math.imul(Number(k) || 0, 2654435761) >>> 0) % l.length] : -1; };
   const drives = raw.drives.map(([road, s, name, bay, q], i) => {
     const line = unpack(q, unit);
     return { id: i, road, s, door: name ? doorByName.get(name) || null : null, bay: !!bay, line, car: null, taken: false };
@@ -250,7 +253,7 @@ export function createNet(raw) {
     return best;
   };
   for (const w of ways) if (w.kind === WAY.EDGE) { w.line.at(w.len / 2, 0, o); const r = nearRoad(o.x, o.y, 9); w.rank = r ? r.road.rank : 3; }
-  return { raw, unit, nearRoad, nearPoint, streets: raw.streets, roads, lanes, turns, byNode, gates, points, links, ways, crossings, doors, doorByName, drives, spots, places: raw.places, buses: raw.buses, motorway };
+  return { raw, unit, nearRoad, nearPoint, streets: raw.streets, roads, lanes, turns, byNode, gates, points, links, ways, crossings, doors, doorByName, homes, homeNode, drives, spots, places: raw.places, buses: raw.buses, motorway };
 }
 
 let picture = null;

@@ -1216,17 +1216,6 @@ button.brand-badge:focus-visible {
 .lc-facts dd { flex: 1; }
 .lc-now + .lc-facts,
 .lc-legend + .lc-facts { margin-top: 12px; }
-.lc-link {
-  margin-top: 10px;
-  padding: 0 0 2px;
-  background: none;
-  border: 0;
-  border-bottom: 1px solid var(--border-warm);
-  font: inherit;
-  font-size: 13px;
-  color: var(--accent-gold);
-  cursor: pointer;
-}
 .lc-none,
 .lc-note {
   margin-top: 8px;
@@ -1293,23 +1282,6 @@ button.brand-badge:focus-visible {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.lc-search input {
-  width: 100%;
-  height: 36px;
-  margin-bottom: 12px;
-  padding: 0 10px;
-  background: #111826;
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  font: inherit;
-  font-size: 13.5px;
-  color: var(--text-primary);
-}
-.lc-search input::placeholder { color: #94a3b8; }
-.lc-search input:focus-visible {
-  border-color: var(--accent-gold);
-  outline: none;
-}
 .lc-foot {
   display: flex;
   align-items: center;
@@ -1363,7 +1335,6 @@ button.brand-badge:focus-visible {
     height: 40px;
     flex-basis: 40px;
   }
-  .lc-search input { font-size: 16px; }
   body.card-open .zoom-dock,
   body.card-open .data-attribution {
     display: none;

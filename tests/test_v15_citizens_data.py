@@ -31,7 +31,7 @@ INTERACTIVE_PATH = DATA_DIR / "kilchberg_interactive.json"
 ANIMATIONS_PATH = DATA_DIR / "kilchberg_animations.json"
 GENERATOR_PATH = PIPELINE_DIR / "generate_citizens.py"
 FIGURES_PATH = PIPELINE_DIR / "data" / "population_kilchberg.json"
-DWELLINGS_PATH = PIPELINE_DIR / "data" / "dwellings_kilchberg.json"
+TOWN_PATH = DATA_DIR / "kilchberg_town.json"
 POSTAL_SPEC_PATH = JS_DIR / "specs" / "postal_kilchberg.js"
 
 MAX_DOCS_BYTES = 600 * 1024 * 1024  # GitHub Pages allows 1 GB
@@ -171,16 +171,36 @@ class TestV15CitizensData(unittest.TestCase):
                 f"Essential Kilchberg place '{label}' not found in {PLACES_PATH}",
             )
 
-    @test_meta("T1.V15.03", "Every household lives in a real flat: a house of the picture, an address of the register, no more households than flats")
-    def test_03_homes_are_real_flats(self) -> None:
+    @test_meta("T1.V15.03", "Nobody has an address: a household only belongs to a part of Kilchberg, and comes and goes on the street there")
+    def test_03_nobody_has_an_address(self) -> None:
         buildings = _load_json(INTERACTIVE_PATH)["buildings"]
         self.assertGreater(len(buildings), 1000, "kilchberg_interactive.json buildings table unexpectedly small")
-        addresses = {a for b in buildings for a in [b["addr"], *b.get("also", [])] if a}
-        flats = _load_json(DWELLINGS_PATH)["flats"]
-        lived = collections.Counter(h["addr"] for h in self.households if h["kind"] != "care")
-        self.assertEqual([a for a in lived if a not in addresses], [], "homes in houses that are not in the picture")
-        self.assertEqual([a for a, n in lived.items() if n > len(flats.get(a, []))], [], "more households than flats")
-        self.assertGreater(len(lived), 600, "the households are crowded into too few houses")
+        for h in self.households:
+            self.assertEqual(set(h), {"id", "kind", "neighborhood", "cars", "bikes", "dog", "members"}, h["id"])
+        told = set("id name sex age does job school grade pass church likes household town".split())
+        for c in self.people + self.workers:
+            self.assertLessEqual(set(c), told, c["id"])
+        # the only addresses in the file are places of work and learning that are open to the public or known to everybody
+        public = {"Seestrasse 204", "Stockenstrasse 124", "Brunnenmoosstrasse 15", "Böndlerstrasse 29", "Stockenstrasse 75", "Alte Landstrasse 166.1", "Alte Landstrasse 98", "Alte Landstrasse 140", "Seestrasse 30", "Bahnhofstrasse 15"}
+        text = json.dumps([self.households, self.people, self.workers], ensure_ascii=False)
+        words = set(re.findall(r'"@?([^"]+? \d+[a-z]?(?:\.\d+)?)"', text))
+        self.assertLessEqual(words, public, "an address in the file of the residents")
+        streets = {a for b in buildings for a in [b["addr"], *b.get("also", [])] if a} - public
+        self.assertEqual([a for a in streets if f'"{a}"' in text or f"@{a}\"" in text], [])
+
+        town = _load_json(TOWN_PATH)
+        parts = {p: sum(k for _, k in spots) for p, spots in town["homes"].items()}
+        lived = collections.Counter(h["neighborhood"] for h in self.households)
+        self.assertEqual(set(lived), set(parts))
+        for part, flats in parts.items():
+            self.assertGreaterEqual(lived[part], 40, f"{part} is so small that one could guess who is meant")
+            self.near(f"share of {part}", lived[part] / len(self.households), flats / sum(parts.values()), 0.02)
+        front = {n for n, _ in town["doors"]}
+        public_ways = {n for a, b, kind, *_ in town["ways"] if kind != 8 for n in (a, b)}
+        spots = [n for spots in town["homes"].values() for n, _ in spots]
+        self.assertGreater(len(set(spots)), 1000, "people come and go at too few places")
+        self.assertEqual([n for n in spots if n not in public_ways], [], "somebody comes out of a private front path")
+        self.assertLess(len([n for n in spots if n in front]), 20, "people come out of front doors")
 
     @test_meta("T1.V15.04", "Ages and sexes as in the official population statistics")
     def test_04_ages_and_sexes(self) -> None:
@@ -207,7 +227,7 @@ class TestV15CitizensData(unittest.TestCase):
         real = self.real["commuters"]
         jobs = [c["job"] for c in self.people if c.get("job")]
         self.near("employed residents", len(jobs), real["employedResidents"] / self.scale, 5)
-        here = re.compile(r"^(@|poi_|rounds|home)")
+        here = re.compile(r"^(@|~|poi_|rounds|home)")
         towns = collections.Counter("Kilchberg" if here.match(j["at"]) else j["at"] for j in jobs)
         for town, n in real["workIn"].items():
             if n > 40:

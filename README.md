@@ -20,9 +20,9 @@ shapes. No photograph is copied into the picture.
 - **Day, sunset and night**, each painted in leaf, with bare trees and under snow. The days in between are put together
   in the browser, tree by tree.
 - **Boats** lie at the berths and buoys where the aerial photographs show them.
-- **2,000 residents** lead lives of their own, one for every 4.8 real ones. Ages, families, flats, jobs and ways to work follow
+- **2,000 residents** lead lives of their own, one for every 4.8 real ones. Ages, families, jobs and ways to work follow
   the official statistics: most of them work outside Kilchberg, in Zürich above all, and take the real S-Bahn and buses. School holidays,
-  Sundays and seasons change what they do. Tap somebody, a house or a bus to see whose day it is. All of them are invented.
+  Sundays and seasons change what they do. Tap somebody or a bus to see what their day is like. All of them are invented, and none of them has an address.
 - **Rain, snow, fog and clouds** belong to the model: each drop falls onto its own spot on the ground.
 
 | | |
@@ -51,7 +51,7 @@ shapes. No photograph is copied into the picture.
 | Courses and stops of the bus lines | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL |
 | Bus departures | Swiss public timetable through [transport.opendata.ch](https://transport.opendata.ch/) |
 | Residents by age, households, cars | [Statistical office of the canton of Zurich](https://www.zh.ch/de/politik-staat/statistik-daten.html) |
-| Commuters, jobs, ways to work, flats | Federal Statistical Office: commuter matrix 2020, STATENT 2024, Mikrozensus Mobilität 2021, building register |
+| Commuters, jobs, ways to work, number of flats | Federal Statistical Office: commuter matrix 2020, STATENT 2024, Mikrozensus Mobilität 2021, building register |
 | Weather and snow depth | [Open-Meteo](https://open-meteo.com/) |
 
 ## Painting it yourself
@@ -77,6 +77,7 @@ python -m pipeline.harbour_boats                    # boats at their berths
 python -m pipeline.town_ground                      # what lies where
 python -m pipeline.town_network                     # ways of people and vehicles
 python -m pipeline.house_numbers                    # addresses of the building register
+python -m pipeline.quarters                         # the parts of the town residents belong to
 python -m pipeline.generate_citizens                # the 2,000 residents
 
 export KILCHBERG_TILES_DIR=/path/to/masters

@@ -21,8 +21,10 @@ const NEAR = { Schwelle: 'schwelle', 'Mönchhof': 'moenchhof', Stocken: 'stocken
 const WHO = { small: 'Small child', kindergarten: 'Goes to kindergarten', primary: 'Pupil', secondary: 'Pupil', apprentice: 'Apprentice', student: 'Student', retired: 'Retired', home: 'Not in paid work', seeking: 'Looking for work' };
 const KIND = { small: 'kindergarten_kid', kindergarten: 'kindergarten_kid', primary: 'primarschule', secondary: 'sekundarschule', apprentice: 'apprentice', student: 'student', retired: 'retiree', home: 'parent_at_home', seeking: 'parent_at_home' };
 
-/** 'Zürich', 'poi_coop_kilchberg', '@Seestrasse 204' or 'rounds': is it in Kilchberg? */
-export const isHere = (at) => /^(@|poi_|rounds|home)/.test(at || '');
+/** 'Zürich', 'poi_coop_kilchberg', '@Seestrasse 204', '~Horn/7' (somewhere in Horn) or 'rounds': is it in Kilchberg? */
+export const isHere = (at) => /^(@|~|poi_|rounds|home)/.test(at || '');
+/** Nobody has a house or an address. A household belongs to a part of Kilchberg, and comes and goes at another place of it every day. */
+export const homeOf = (h, n) => `~${h.neighborhood || 'Schwelle'}/${hash(h.id, n) % 99991}`;
 
 /** What somebody is, in a few words. */
 export function roleOf(c) {
@@ -31,7 +33,7 @@ export function roleOf(c) {
   if (c.does === 'secondary') return c.school.kind === 'gymnasium' ? 'Pupil at a gymnasium in Zürich' : c.school.kind === 'secondary' ? 'Pupil at the secondary school in Rüschlikon' : `Pupil at the international school in ${c.school.at}`;
   if (c.does === 'student') return `Student in ${c.school.at}`;
   if (c.does === 'home' && c.family && c.family.people.some((q) => q.age < 16)) return 'At home with the children';
-  if (!j) return c.age > 85 && c.family && c.family.kind === 'care' ? 'Lives in the Alterszentrum Hochweid' : WHO[c.does] || 'Resident';
+  if (!j) return c.age > 85 && c.family && c.family.kind === 'care' ? 'Lives in the old people\'s home' : WHO[c.does] || 'Resident';
   return isHere(j.at) || j.at === 'elsewhere' ? j.title : `${j.title} in ${j.at}`;
 }
 
@@ -69,7 +71,7 @@ export function openResidents(data) {
     const family = households[p.household], c = dress({ ...p }, family.id), quarter = NEAR[family.neighborhood];
     c.family = family; family.people.push(c);
     c.householdId = family.id;
-    c.home = { addr: family.addr, neighborhood: family.neighborhood, uv: family.uv, poiId: quarter ? `poi_res_${quarter}` : 'poi_res_schwelle' };
+    c.home = { neighborhood: family.neighborhood, poiId: quarter ? `poi_res_${quarter}` : 'poi_res_schwelle' };
     if (family.dog) c.appearance.dog = DOGS[hash(family.id, 3) % 5];
     c.mobility = { hasCar: family.cars > 0 && c.age >= 18, hasBike: family.bikes > 0, transitPass: c.pass || null };
     c.role = roleOf(c);
@@ -81,7 +83,7 @@ export function openResidents(data) {
   const workers = (data.workers || []).map((p) => {
     const c = dress({ ...p });
     c.role = c.job.title; c.outside = true; c.archetype = 'worker_from_outside';
-    c.home = { addr: null, neighborhood: c.town === 'elsewhere' ? 'another town' : c.town, uv: null, poiId: null };
+    c.home = { neighborhood: c.town === 'elsewhere' ? 'another town' : c.town, poiId: null };
     return c;
   });
   const opened = { citizens, workers, households, scale: data.scale ? data.scale.oneFor : 1, note: data.note || '' };

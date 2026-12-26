@@ -8,7 +8,6 @@ import { dayInfo } from './calendar.js?v=21.0';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };
-const FLOORS = ['ground floor', '1st floor', '2nd floor', '3rd floor'];
 const LIKES = { run: 'running', gym: 'the gym', museum: 'museums', friends: 'seeing friends', ski: 'skiing', yoga: 'yoga', garden: 'the garden', walk: 'long walks', football: 'football', tennis: 'tennis', lake: 'swimming in the lake', swim: 'swimming', hike: 'hiking', bike: 'cycling', sail: 'sailing', choir: 'singing in the choir', cards: 'playing cards', music: 'music', dance: 'dancing', scouts: 'the scouts', theatre: 'the theatre', reading: 'reading', cooking: 'cooking', cinema: 'the cinema', church: 'the church', games: 'games', dining: 'eating out' };
 const list = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -28,7 +27,7 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     const to = leg.to;
     if (to === 'home') return '';
     if (isOff(to)) return to === 'off:holidays' ? '' : townName(to.slice(4));
-    return to[0] === '@' ? to.slice(1) : placeName(to);
+    return placeName(to);
   }
   /** What somebody on foot is about: "At the post office" while they are still walking reads "On the way to the post office". */
   const AHEAD = { shop_coop: 'to Coop', bakery: 'to the bakery', visit_work: 'to a customer', friends: 'to friends', relatives: 'to relatives', tennis: 'to tennis', football: 'to football', swim: 'to the indoor pool', yoga: 'to a yoga class', dance: 'to a dance class', music: 'to a music lesson', scouts: 'to the scouts', choir: 'to choir practice', cards: 'to a game of cards', sailing: 'to the boat', visit: 'to a visit', city: 'to the city', city_evening: 'to an evening in the city', dining: 'to a meal', holidays: 'on holiday', commute_home: 'home', home: 'home', asleep: 'home', ill: 'home', bring: 'with the children', fetch: 'to fetch the children' };
@@ -109,47 +108,46 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     if (!me) return null;
     const c = me.c, h = c.family, n = now(me), where = uvOf(me), first = c.name.split(' ')[0], facts = [];
     if (h) {
-      const flat = h.kind === 'care' ? '' : `, ${FLOORS[h.floor] || `${h.floor}th floor`}${h.rooms < 10 ? `, ${h.rooms} room${h.rooms === 1 ? '' : 's'}` : ''}`;
-      facts.push(['Home', `${h.addr}${flat}`]);
-      if (c.job) facts.push(['Work', `${c.job.title}, ${c.job.at === 'home' ? 'at home' : c.job.at === 'rounds' ? 'from house to house' : c.job.at[0] === '@' ? c.job.at.slice(1) : isHere(c.job.at) ? placeName(c.job.at) : townName(c.job.at)}${c.job.load && c.job.load < 100 ? `, ${c.job.load} %` : ''}`]);
-      else if (c.school && c.school.at) facts.push([c.does === 'small' ? 'Nursery' : 'School', isHere(c.school.at) ? (c.school.at[0] === '@' ? c.school.at.slice(1) : placeName(c.school.at)) : townName(c.school.at)]);
+      facts.push(['Lives in', h.kind === 'care' ? 'An old people\'s home' : h.neighborhood]);
+      if (c.job) facts.push(['Work', `${c.job.title}, ${c.job.at === 'home' ? 'at home' : c.job.at === 'rounds' ? 'from house to house' : isHere(c.job.at) ? placeName(c.job.at) : townName(c.job.at)}${c.job.load && c.job.load < 100 ? `, ${c.job.load} %` : ''}`]);
+      else if (c.school && c.school.at) facts.push([c.does === 'small' ? 'Nursery' : 'School', isHere(c.school.at) ? placeName(c.school.at) : townName(c.school.at)]);
       const has = [...(h.cars ? [h.cars > 1 ? `${h.cars} cars` : 'a car'] : []), ...(h.bikes ? [h.bikes > 1 ? `${h.bikes} bicycles` : 'a bicycle'] : []), ...(h.dog ? ['a dog'] : [])];
       if (has.length) facts.push([h.people.length > 1 ? 'They have' : 'Has', list(has)]);
       if (c.pass) facts.push(['Travelcard', { ga: 'GA, all of Switzerland', regional: 'ZVV, the Zürich region', half: 'Half-fare card' }[c.pass]]);
       const likes = c.likes.map((l) => LIKES[l]).filter(Boolean).slice(0, 4);
       if (likes.length) facts.push(['Likes', list(likes)]);
-    } else if (c.outside) facts.push(['Lives in', cap(townName(c.town))], ['Works at', c.job.at === 'rounds' ? 'house to house' : c.job.at[0] === '@' ? c.job.at.slice(1) : placeName(c.job.at)]);
+    } else if (c.outside) facts.push(['Lives in', cap(townName(c.town))], ['Works at', c.job.at === 'rounds' ? 'house to house' : placeName(c.job.at)]);
     else if (c.visitor) facts.push(['Comes from', cap(townName(c.town))]);
     return {
-      kind: 'person', id: c.id, title: c.visitor ? c.role : c.name, first, sub: c.visitor ? 'Here for the day' : `${c.age} · ${c.outside ? c.job.title : c.role}`, now: n.text, state: n.state, facts, plan: plan(me), note: me.note, look: c.appearance, age: c.age, inTown: !isOff(me.place) || me.state === 'driving' || live(me.walker) || !!me.ride,
+      kind: 'person', id: c.id, title: c.visitor ? c.role : c.name, first, sub: c.visitor ? 'Here for the day' : `${c.age} · ${c.outside ? c.job.title : c.role}`, now: n.text, state: n.state, facts, plan: plan(me), note: me.note, look: c.appearance, age: c.age, seen: where.off !== true, inTown: !isOff(me.place) || me.state === 'driving' || live(me.walker) || !!me.ride,
       family: h && h.kind !== 'care' ? h.people.filter((q) => q.id !== c.id).sort((a, b) => b.age - a.age).map((q) => { const m = folk.byId.get(q.id); return { id: q.id, name: q.name, age: q.age, rel: relation(c, q), now: m ? now(m).text : '' }; }) : [],
-      house: h ? h.addr : null, u: where.u, v: where.v,
+      invented: !!h, u: where.u, v: where.v,
     };
   }
 
   // ---- a house ------------------------------------------------------------------------------------------------------------------------------------------------
-  let homes = null, homesOf = null, shops = null;
-  function indexHomes() {
-    if (homesOf === folk.pop) return;
-    homesOf = folk.pop; homes = new Map(); shops = new Map();
-    for (const h of folk.pop.households) { if (!homes.has(h.addr)) homes.set(h.addr, []); homes.get(h.addr).push(h); }
-    for (const [poi, p] of Object.entries(net.places)) if (!poi.startsWith('poi_res_')) for (const k of (p.doors || []).slice(0, 2)) { const name = net.doors[k] && net.doors[k].name; if (name) { if (!shops.has(name)) shops.set(name, []); shops.get(name).push(poi); } }
+  let shops = null;
+  /** What is known by a name at an address: Coop, a school, the factory. */
+  function places() {
+    shops = new Map();
+    const add = (name, poi) => { if (!name) return; if (!shops.has(name)) shops.set(name, []); shops.get(name).push(poi); };
+    for (const [poi, p] of Object.entries(net.places)) if (!poi.startsWith('poi_res_')) for (const k of (p.doors || []).slice(0, 2)) add(net.doors[k] && net.doors[k].name, poi);
+    for (const d of net.doors) if (placeName(`@${d.name}`) !== 'Kilchberg') add(d.name, `@${d.name}`);
   }
+  /** A house is only a house: nobody of this Kilchberg lives in it. Of a public place one hears how many people are there, never who. */
   function house(addr, more = {}) {
-    indexHomes();
-    const all = [addr, ...(more.also || [])], flats = all.flatMap((a) => homes.get(a) || []), pois = [...new Set(all.flatMap((a) => shops.get(a) || []))], at = new Set([`@${addr}`, ...all.map((a) => `@${a}`), ...pois]), crew = [], guests = [];
-    for (const me of folk.all) {
-      const j = me.c.job, lives = me.c.family && all.includes(me.c.family.addr), works = j && !lives && at.has(j.at), here = me.state === 'indoor' && at.has(me.place);
-      if (works) crew.push({ id: me.c.id, name: me.c.name, title: j.title, here });
-      else if (here && !lives) guests.push({ id: me.c.id, name: me.c.visitor ? me.c.role : me.c.name, now: now(me).text });
+    if (!shops) places();
+    const all = [addr, ...(more.also || [])], pois = [...new Set(all.flatMap((a) => shops.get(a) || []))], at = new Set(pois), facts = [];
+    let crew = 0, busy = 0, guests = 0;
+    if (pois.length) for (const me of folk.all) {
+      const j = me.c.job, here = me.state === 'indoor' && at.has(me.place);
+      if (j && at.has(j.at)) { crew++; if (here) busy++; } else if (here) guests++;
     }
-    crew.sort((a, b) => (b.here ? 1 : 0) - (a.here ? 1 : 0));
-    const people = flats.reduce((s, h) => s + h.people.length, 0), inside = flats.reduce((s, h) => s + h.people.filter((c) => { const m = folk.byId.get(c.id); return m && m.place === 'home' && !live(m.walker) && m.state === 'indoor'; }).length, 0);
+    if (crew) facts.push(['Work here', `${crew}, ${busy || 'none'} of them now`]);
+    if (guests) facts.push(['Others inside', String(guests)]);
     return {
-      kind: 'house', id: addr, title: pois.length ? placeName(pois[0]) : addr || 'House', sub: [pois.length ? addr : '', all.length > 1 ? `also ${list(all.slice(1, 4).map((a) => a.replace(/^.* /, '')))}${all.length > 4 ? ' and others' : ''}` : '', more.nb || (flats[0] && flats[0].neighborhood) || ''].filter(Boolean).join(' · '),
-      now: people ? `${inside ? (inside === people ? (people === 1 ? 'Somebody is' : 'Everybody is') : `${inside} of ${people} are`) : 'Nobody is'} at home` : crew.length ? `${crew.filter((q) => q.here).length || 'Nobody'} at work here now${guests.length ? `, ${guests.length} ${guests.length === 1 ? 'guest' : 'guests'}` : ''}` : guests.length ? `${guests.length} ${guests.length === 1 ? 'person' : 'people'} inside` : '',
-      flats: flats.map((h) => ({ what: kindOf(h), door: all.length > 1 ? h.addr : '', floor: FLOORS[h.floor] || `${h.floor}th floor`, rooms: h.rooms, people: h.people.map((c) => { const m = folk.byId.get(c.id); return { id: c.id, name: c.name, age: c.age, now: m ? now(m).text : '' }; }) })),
-      crew, guests, empty: !people && !crew.length && !guests.length, facts: more.facts || [],
+      kind: 'house', id: addr, title: pois.length ? placeName(pois[0]) : addr || 'House', sub: [pois.length ? addr : '', all.length > 1 ? `also ${list(all.slice(1, 4).map((a) => a.replace(/^.* /, '')))}${all.length > 4 ? ' and others' : ''}` : '', more.nb || ''].filter(Boolean).join(' · '),
+      now: !pois.length ? '' : busy + guests ? `${busy + guests} ${busy + guests === 1 ? 'person' : 'people'} inside right now` : 'Nobody inside right now', plain: !pois.length, facts: [...facts, ...(more.facts || [])],
     };
   }
 
@@ -196,14 +194,6 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     return { kind: 'town', id: 'town', title: 'Kilchberg now', sub: `${WEEKDAYS[D.dow]}, ${D.d} ${MONTHS[D.m]}${label ? ` · ${label}` : ''}`, total, here, scale: folk.pop.scale || 1, parts, sec, course: course(), facts };
   }
 
-  function find(q, most = 12) {
-    const s = String(q || '').trim().toLowerCase(), out = [];
-    if (!s) return out;
-    const score = (c) => { const n = c.name.toLowerCase(); return n.startsWith(s) ? 0 : n.split(' ').some((x) => x.startsWith(s)) ? 1 : n.includes(s) ? 2 : c.home && c.home.addr && c.home.addr.toLowerCase().includes(s) ? 3 : (c.role || '').toLowerCase().includes(s) ? 4 : 9; };
-    for (const me of folk.all) { if (me.c.visitor) continue; const k = score(me.c); if (k < 9) out.push([k, me]); }
-    out.sort((a, b) => a[0] - b[0] || (a[1].c.name < b[1].c.name ? -1 : 1));
-    return out.slice(0, most).map(([, me]) => ({ id: me.c.id, name: me.c.name, age: me.c.age, sub: me.c.outside ? `${me.c.job.title}, from ${townName(me.c.town)}` : me.c.role, now: now(me).text }));
-  }
   /** Who sits in a bus. */
   function aboard(v) {
     if (!v) return [];
@@ -216,5 +206,5 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     return out;
   }
 
-  return { now, person, house, town, find, aboard, plan, isHome: (addr) => { indexHomes(); return homes.has(addr) || shops.has(addr); } };
+  return { now, person, house, town, aboard, plan };
 }

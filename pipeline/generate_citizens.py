@@ -2,8 +2,9 @@
 
 Kilchberg has 9,528 residents. The diorama has 2,000 of them, so everything about them is divided by the same 4.764: how many people there are of every
 age, how many work in Zürich, in Zug or here, how many come in from Horgen or Adliswil, how many cars there are, how many children go to school.
-The figures are official (data/population_kilchberg.json); the people are not: every name, family, job and habit is invented. They live in households, in
-flats of the size and at the addresses of the real building register, and nothing here says anything about who lives there in truth.
+The figures are official (data/population_kilchberg.json); the people are not: every name, family, job and habit is invented. They live in households of the
+real sizes. To keep the parts of the commune as big as they are, every household draws a flat of the building register, but only the part is kept
+(quarters.py): nobody has an address, and the file has none.
 
 What somebody does on a certain day is not written here. It follows from who they are, in docs/js/town/days.js.
 """
@@ -17,6 +18,7 @@ import re
 from pathlib import Path
 
 from .config import DOCS_DIR
+from .quarters import houses
 from .resident_names import Names
 
 HERE = Path(__file__).resolve().parent / "data"
@@ -99,6 +101,7 @@ HERE_JOBS = [
     ("site", 48, "early", "Bricklayer|Scaffolder|Crane operator|Site manager|Roofer|Excavator driver"),
     ("home", 33, "home", "Translator|Freelance designer|Coach|Independent consultant|Potter|Piano teacher|Freelance journalist|Osteopath|Childminder"),
 ]
+HERE_AT = ("poi_", "@", "~", "rounds")                                  # what begins like this is in Kilchberg
 SITES = ["Dorfstrasse 143", "Seestrasse 148", "Böndlerstrasse 46", "Grütstrasse 55", "Stockenstrasse 153", "Schützenmattstrasse 14"]
 
 
@@ -261,11 +264,7 @@ def main():
         household("flat share" if young else "couple", [p, q])
 
     # ---- flats: as many of the register as there are households, where they are, and of the sizes they have --------------------------------------
-    doors = {}
-    for b in json.loads((DOCS_DIR / "data" / "kilchberg_interactive.json").read_text(encoding="utf-8"))["buildings"]:
-        for a in [b["addr"], *b.get("also", [])]:
-            if a and (a not in doors or b["h"] > doors[a]["h"]):
-                doors[a] = b
+    doors = houses()
     everywhere = [(a, *f) for a, fs in sorted(W["flats"].items()) if a != CARE_HOME and a not in NOT_HERE and a in doors for f in fs]
     step = len(everywhere) / (len(households) - len(old))
     start = rng.random() * step
@@ -283,7 +282,14 @@ def main():
     for h in households:
         h.setdefault("flat", (CARE_HOME, 1, 28, rng.randrange(1, 4)))
         h["rich"] = h["flat"][2] / 60 + rng.random()
-    households.sort(key=lambda h: (h["flat"][0], h["flat"][3], h["flat"][2]))
+
+    # ---- only the part of Kilchberg stays: from here on nobody has an address --------------------------------------------------------------------
+    station = doors["Bahnhofstrasse 1"] if "Bahnhofstrasse 1" in doors else {"e": 2683990, "n": 1242050}
+    for h in households:
+        a, h["rooms"], *_ = h.pop("flat")
+        b = doors.get(a, station)
+        h["part"], h["toStation"] = b.get("part", "Schwelle"), ((b["e"] - station["e"]) ** 2 + (b["n"] - station["n"]) ** 2) ** 0.5
+    rng.shuffle(households)
 
     # ---- names ---------------------------------------------------------------------------------------------------------------------------------
     for h in households:
@@ -411,31 +417,24 @@ def main():
     for i, n in shares({i: j[1] for i, j in enumerate(HERE_JOBS)}, come_in + len(here)).items():
         place, _, way, titles = HERE_JOBS[i]
         posts += [(place, way, t) for t in (titles.split("|") * (n // len(titles.split("|")) + 1))[:n]]
-    trades = [a for a in W["trades"] if not a.startswith(("Stockenstrasse 124", "Schokoladen", "Seestrasse 204", "Alte Landstrasse 70"))]
+    offices = lambda list_: [f'~{doors[a]["part"]}/{i + 1}' for i, a in enumerate(list_) if a in doors]      # "~Horn/7": somewhere in Horn, those with the same number together
+    trades = offices(a for a in W["trades"] if not a.startswith(("Stockenstrasse 124", "Schokoladen", "Seestrasse 204", "Alte Landstrasse 70")))
+    sites = offices(SITES[:3])
 
-    def place_of(place, own):
-        if place == "trades":
-            return "@" + rng.choice(trades)
-        if place == "site":
-            return "@" + rng.choice(SITES[:3])
-        return "@" + own if place == "home" else place
+    def place_of(place):
+        return rng.choice(trades) if place == "trades" else rng.choice(sites) if place == "site" else place
 
     rng.shuffle(posts)
     homely = [q for q in posts if q[0] == "home"]
     others = [q for q in posts if q[0] != "home"]
     for i, p in enumerate(here):
         place, way, title = homely.pop() if homely and p["does"] != "apprentice" else others.pop(0)
-        set_job(p, title, way, place_of(place, p["home"]["flat"][0]), load_of(p))
+        set_job(p, title, way, place_of(place), load_of(p))
         if p["does"] == "apprentice":
             p["job"]["school"] = rng.choice(["1", "2", "3", "4", "5"])
     others += homely
 
     # ---- how they get there ---------------------------------------------------------------------------------------------------------------------------
-    station = doors["Bahnhofstrasse 1"] if "Bahnhofstrasse 1" in doors else {"e": 2683990, "n": 1242050}
-    for h in households:
-        b = doors[h["flat"][0]] if h["flat"][0] in doors else station
-        h["xy"], h["uv"], h["nb"] = (b["e"], b["n"]), [b["u"], b["v"]], b["nb"]
-        h["toStation"] = ((b["e"] - station["e"]) ** 2 + (b["n"] - station["n"]) ** 2) ** 0.5
     cars = round(F["cars"]["passengerCars2018"] * k)
     for h in households:
         h["cars"] = 0
@@ -456,11 +455,11 @@ def main():
     target = F["commuteModes"]
     for p in sorted(workers, key=lambda p: rng.random()):
         j, h, town = p["job"], p["home"], p["job"]["at"]
-        if town == "@" + h["flat"][0]:
+        if town == "home":
             j["by"] = "none"
             continue
         near = max(0.25, 1.6 - h["toStation"] / 700)
-        if town.startswith(("poi_", "@", "rounds")):
+        if town.startswith(HERE_AT):
             w = dict(walk=70, bike=14, car=10 if j["way"] == "rounds" else 5, bus=4)
         elif town == "Zürich":
             w = dict(train=30 * near, bus=22 * (1.7 - near * 0.5), car=33, bike=13)
@@ -482,7 +481,7 @@ def main():
     for h in households:                                                 # not more drivers than cars
         drivers = [p for p in h["members"] if p["job"] and p["job"]["by"] == "car"]
         for p in drivers[h["cars"]:]:
-            p["job"]["by"] = "walk" if p["job"]["at"].startswith(("poi_", "@", "rounds")) else "bus" if p["job"]["at"] in ("Adliswil", "Rüschlikon") else "train"
+            p["job"]["by"] = "walk" if p["job"]["at"].startswith(HERE_AT) else "bus" if p["job"]["at"] in ("Adliswil", "Rüschlikon") else "train"
 
     # ---- what they like, what they own -------------------------------------------------------------------------------------------------------------------
     LIKES = dict(run=(0.13, 14, 68), swim=(0.12, 6, 90), tennis=(0.07, 9, 78), football=(0.05, 7, 44), gym=(0.16, 17, 75), choir=(0.03, 30, 88), cards=(0.05, 58, 95), yoga=(0.08, 24, 75), bike=(0.13, 14, 74),
@@ -498,7 +497,7 @@ def main():
     for h in households:
         a = [p["age"] for p in h["members"]]
         h["bikes"] = 0 if h["kind"] == "care" or min(a) > 84 else int(rng.random() < 0.68) * sum(1 for x in a if 5 <= x <= 82)
-        h["dog"] = h["kind"] != "care" and max(a) >= 26 and min(max(a), 90) < 87 and rng.random() < (0.13 if h["flat"][1] >= 4 else 0.07)
+        h["dog"] = h["kind"] != "care" and max(a) >= 26 and min(max(a), 90) < 87 and rng.random() < (0.13 if h["rooms"] >= 4 else 0.07)
         for p in h["members"]:
             if p["job"] and p["job"].get("by") == "bike":
                 h["bikes"] = max(h["bikes"], 1)
@@ -514,7 +513,7 @@ def main():
         fam = names.family(origin)
         p = One(sex=sex, age=age, family=fam, first=names.first(sex, age, YEAR, fam, origin), does="work", job={})
         load = rng.choices([100, 80, 60, 40], [62, 18, 14, 6])[0]
-        set_job(p, title, way, place_of(place, "Dorfstrasse 80"), load, 0.4 if way == "office" and place != "poi_gemeindehaus" else 0)
+        set_job(p, title, way, place_of(place), load, 0.4 if way == "office" and place != "poi_gemeindehaus" else 0)
         j = p["job"]
         if town in ("Adliswil",):
             w = dict(bus=34, car=46, bike=16, walk=4)
@@ -552,14 +551,13 @@ def main():
 
     citizens, homes = [], []
     for n, h in enumerate(households):
-        a, rooms, area, floor = h["flat"]
-        homes.append(dict(id=f"hh_{n + 1:04d}", kind=h["kind"], addr=a, neighborhood=h["nb"], uv=h["uv"], rooms=rooms, floor=floor, cars=h["cars"], bikes=h["bikes"], dog=bool(h["dog"]), members=[]))
+        homes.append(dict(id=f"hh_{n + 1:04d}", kind=h["kind"], neighborhood=h["part"], cars=h["cars"], bikes=h["bikes"], dog=bool(h["dog"]), members=[]))
         for p in h["members"]:
             citizens.append(dict(person(p, len(citizens) + 1, "cit"), household=n))
             homes[-1]["members"].append(len(citizens) - 1)
     data = dict(
         schemaVersion="2.0.0", municipality="Kilchberg ZH", seed=SEED,
-        note="All of these people are invented. Their ages, households, places of work and ways to work follow official statistics; their names and lives are made up, and nothing here says who really lives at an address.",
+        note="All of these people are invented. Their ages, households, places of work and ways to work follow official statistics; their names and lives are made up. Nobody has an address: a household only belongs to a part of the commune.",
         scale=dict(residents=TOTAL, inReality=real, oneFor=round(real / TOTAL, 3)),
         sources=["Statistisches Amt Kanton Zürich: residents by age, sex and nationality 2025", "BFS: commuter matrix 2020, STATENT 2024, Regionalporträts 2019, Mikrozensus Mobilität und Verkehr 2021, building and dwelling register",
                  "Schule Kilchberg: school year 2026/27"],

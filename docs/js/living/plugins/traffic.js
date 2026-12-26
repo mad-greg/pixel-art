@@ -177,10 +177,8 @@ export function createTrafficPlugin() {
       }
 
       for (const c of veh.parked) {
-        if (c.own) continue;                                           // drawn by whoever it belongs to
-        put(c, 'car', (g, cm) => drawCar(g, cm, c.pos, c.colorIdx, wScale, mode, tSec, c.signals), c.citizenId ? () => ({
-          kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 9, title: `${c.name}'s car`, sub: 'Parked', specs: [['Owner', c.name], ['Status', 'Parked']],
-        }) : null, c.pos.wy, `${c.id}:${c.colorIdx}:${mode}:${overcast ? 1 : 0}`);
+        if (c.own) continue;                                           // drawn by whoever it belongs to; whose car stands in a driveway is not told
+        put(c, 'car', (g, cm) => drawCar(g, cm, c.pos, c.colorIdx, wScale, mode, tSec, c.signals), null, c.pos.wy, `${c.id}:${c.colorIdx}:${mode}:${overcast ? 1 : 0}`);
       }
 
       cachedInspectables = inspectables;

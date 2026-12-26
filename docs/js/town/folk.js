@@ -5,7 +5,7 @@
  * street, a missed bus, bad weather - they carry on with their day from where they are.
  */
 import { createDays, townOfName } from './days.js?v=21.0';
-import { hash, openResidents } from './residents.js?v=21.0';
+import { hash, homeOf, openResidents } from './residents.js?v=21.0';
 import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=21.0';
 
 const DAY = 86400;
@@ -38,17 +38,21 @@ export function createFolk(K) {
   // ---- where something is -----------------------------------------------------------------------------------------------------------------------
   function doorAt(place, h = 0) {
     if (place[0] === '@') return net.doorByName.get(place.slice(1)) || null;
+    if (place[0] === '~') return null;
     const p = places[place];
     return p && p.doors && p.doors.length ? doors[p.doors[h % Math.min(2, p.doors.length)]] : null;
   }
   function nodeAt(place, h = 0) {
+    if (place[0] === '~') return net.homeNode(place);
     const d = doorAt(place, h);
     if (d) return d.node;
     const p = places[place];
     return p && p.spots && p.spots.length ? spots[p.spots[0]].node : -1;
   }
+  /** Where somebody comes out on the street and goes in again today; -1 for those who live in another town. */
+  const homeAt = (me, n = today) => (me.house ? net.homeNode(homeOf(me.house, n || 0)) : -1);
   const where = (place) => { const n = nodeAt(place); return n < 0 ? null : { x: points.x[n], y: points.y[n] }; };
-  const nameOf = (me, place) => (place === 'home' ? (me.door ? me.c.home.addr : me.c.home.neighborhood) : place[0] === '@' ? place.slice(1) : isOff(place) ? (place === 'off:holidays' ? 'their holidays' : place === 'off:mountains' ? 'the mountains' : place === 'off:elsewhere' ? 'another town' : place.slice(4)) : placeName(place));
+  const nameOf = (me, place) => (place === 'home' ? me.c.home.neighborhood || 'Kilchberg' : isOff(place) ? (place === 'off:holidays' ? 'their holidays' : place === 'off:mountains' ? 'the mountains' : place === 'off:elsewhere' ? 'another town' : place.slice(4)) : placeName(place));
 
   // ---- the streets and paths out of the town -----------------------------------------------------------------------------------------------------
   const GATES = { in: { n: [], s: [], w: [] }, out: { n: [], s: [], w: [] } }, edges = { n: [], s: [], w: [] };
@@ -78,40 +82,50 @@ export function createFolk(K) {
   const nearest = (list, x, y, far, ok) => { let b = null, bd = far; for (const d of list) { const e = Math.hypot(d.x - x, d.y - y); if (e < bd && ok(d)) { bd = e; b = d; } } return b; };
   const newCar = (id, me) => { const car = { id, at: null, hide: false, gone: false, by: null, home: null, look: { group: 'citizenCars', id: `citizen-car-${id}`, me, colorIdx: paint(hash(id) >>> 3), label: '' } }; car.look.carOf = car; cars.push(car); return car; };
 
-  /** Every car gets its place: the driveway of its own house, one next door, or the garage under the house. */
+  const lots = new Map();
+  /** Every car gets its place: a driveway in its part of Kilchberg, or a garage there. */
   function assignParking() {
     cars.length = 0;
     for (const d of drives) { d.owner = null; d.garage = false; d.ghost = null; d.coming = []; if (!d.own) { d.car = null; d.taken = false; } }
-    const real = drives.filter((d) => !d.bay && !d.own), ofDoor = (n) => real.filter((d) => d.name === n);
+    const real = drives.filter((d) => !d.bay && !d.own);
     const drivers = new Map(), pin = (x, y, far) => { const d = nearest(real, x, y, far, (q) => !q.owner && !q.garage); if (d) d.garage = true; return d; };
-    for (const c of [...pop.workers, ...pop.citizens]) if (c.job && c.job.by === 'car' && /^(@|poi_)/.test(c.job.at)) drivers.set(c.job.at, (drivers.get(c.job.at) || 0) + 1);
+    for (const c of [...pop.workers, ...pop.citizens]) if (c.job && c.job.by === 'car' && /^(@|~|poi_)/.test(c.job.at)) drivers.set(c.job.at, (drivers.get(c.job.at) || 0) + 1);
     for (const p of ['poi_lindt_plaza', 'poi_bahnhof', 'poi_coop_kilchberg', 'poi_kirche', 'poi_seebad', 'poi_hallenbad_hochweid']) drivers.set(p, (drivers.get(p) || 0) + 9);
     for (const [place, n] of drivers) { const q = n >= 3 && where(place); if (q && !nearest(real, q.x, q.y, 90, (d) => d.garage)) pin(q.x, q.y, 220); }
-    const at0 = new Map();
-    for (const h of pop.households) if (h.cars) { if (!at0.has(h.addr)) at0.set(h.addr, []); for (let k = 0; k < h.cars; k++) at0.get(h.addr).push([h, k]); }
-    const search = [];
-    for (const [addr, list] of at0) {
-      const own = ofDoor(addr).filter((d) => !d.owner), p = where(`@${addr}`);
-      if (list.length > own.length && list.length >= 3 && p) {           // a block of flats: the ramp to the cars below
-        const ramp = own.find((d) => d.garage) || own[0] || nearest(real, p.x, p.y, 110, (d) => d.garage || !d.owner);
-        if (ramp) { ramp.garage = true; for (const q of list) q.push(own.find((d) => !d.garage && !d.owner && (d.owner = q)) || ramp); }
-      }
-      for (const q of list) if (!q[2]) { const d = own.find((x) => !x.owner && !x.garage); if (d) { d.owner = q; q.push(d); } else search.push([q, p]); }
-    }
-    for (const [q, p] of search) { const d = p && (nearest(real, p.x, p.y, 95, (x) => !x.owner && !x.garage) || nearest(real, p.x, p.y, 400, (x) => x.garage)); if (d) { if (!d.garage) d.owner = q; q.push(d); } }
+    // the cars of a part of Kilchberg share the driveways and garages there
+    const near = new Map(), crowd = {}, parts = [...net.homes.keys()];
+    for (const part of parts) { const seen = new Map(); for (const n of net.homes.get(part)) seen.set(n, (seen.get(n) || 0) + 1); for (const [n, k] of seen) near.set(n, [part, k]); }
+    lots.clear();
+    for (const part of parts) lots.set(part, { open: [], ramps: [], fleet: [] });
+    for (const d of real) { let b = null, bd = 1e9; for (const [n, q] of near) { const e = Math.hypot(points.x[n] - d.x, points.y[n] - d.y); if (e < bd) { bd = e; b = q; } } if (b) { crowd[d.id] = b[1]; lots.get(b[0]).open.push(d); } }
     fleets.clear();
-    for (const h of pop.households) fleets.set(h.id, []);
-    for (const list of at0.values()) for (const [h, k, d] of list) if (d) {
-      const driver = h.people.filter((c) => c.age > 17)[k % Math.max(1, h.people.filter((c) => c.age > 17).length)] || h.people[0], car = newCar(`${h.id}_${k}`, byId.get(driver.id));
-      car.home = { d, hide: d.garage }; fleets.get(h.id)[k] = car;
-      if (!d.garage) d.owner = car;
+    for (const h of pop.households) {
+      const grown = h.people.filter((c) => c.age > 17), list = [];
+      for (let k = 0; k < h.cars; k++) { const car = newCar(`${h.id}_${k}`, byId.get((grown[k % Math.max(1, grown.length)] || h.people[0]).id)); car.part = lots.has(h.neighborhood) ? h.neighborhood : 'Schwelle'; list.push(car); lots.get(car.part).fleet.push(car); }
+      fleets.set(h.id, list);
+    }
+    for (const q of lots.values()) {                                   // where many live in a few houses, most cars stand below: some ramps for them
+      q.open.sort((a, b) => crowd[b.id] - crowd[a.id] || a.id - b.id);
+      for (const d of q.open.slice(0, Math.ceil(q.fleet.length / 25))) d.garage = true;
+      q.ramps = q.open.filter((d) => d.garage); q.open = q.open.filter((d) => !d.garage);
+      q.fleet.sort((a, b) => hash(a.id, 9) - hash(b.id, 9)).forEach((car, k) => { car.out = k < q.open.length * 0.9; });
+      for (const car of q.fleet) car.home = homeLot(car);
     }
   }
-  /** Somebody else needs this driveway: its car stands in the next garage from now on. */
-  function moveOut(d) { const car = d.owner; if (!car || !car.home) return; const g = nearest(drives, d.x, d.y, 600, (q) => q.garage); d.owner = null; if (!g) return; const here = car.at === d; car.home = { d: g, hide: true }; if (here) { take(car); put(car, car.home); } }
+  /** A car has no fixed place either: for every night it gets another driveway of its part of Kilchberg, or a garage there. */
+  function homeLot(car) {
+    const q = lots.get(car.part), k = hash(car.id, today || 0);
+    if (car.out) for (let i = 0; i < q.open.length; i++) { const d = q.open[(k + i) % q.open.length]; if (!d.owner && !d.own && !d.garage && !d.car && !d.taken) { d.owner = car; return { d, hide: false }; } }
+    const ramps = q.ramps.filter((d) => d.garage);
+    return { d: ramps[k % ramps.length] || nearest(drives, q.open[0].x, q.open[0].y, 1e9, (d) => d.garage), hide: true };
+  }
+  /** It leaves home: the driveway is for anybody again, and another one is kept for its return. */
+  function gone(car, d) { const old = car.home; if (!old || old.d !== d) return; car.home = homeLot(car); if (old.d.owner === car) old.d.owner = null; }
+  /** Somebody else needs this driveway: its car stands somewhere else from now on. */
+  function moveOut(d) { const car = d.owner; if (!car || !car.home) return; const here = car.at === d; if (here) { take(car); put(car, car.home); } else gone(car, d); }
   /** A car stands at a place, or is somewhere below in the garage. */
-  function put(car, lot) { car.at = lot.d; car.hide = lot.hide; car.gone = false; if (!lot.hide) { lot.d.car = car.look; lot.d.taken = false; } }
-  function take(car) { if (car.at && !car.hide && car.at.car === car.look) { car.at.car = null; car.at.taken = false; } car.at = null; }
+  function put(car, lot) { if (car.at && car.at !== lot.d) take(car); car.at = lot.d; car.hide = lot.hide; car.gone = false; if (!lot.hide) { lot.d.car = car.look; lot.d.taken = false; } }
+  function take(car) { const d = car.at; if (d && !car.hide && d.car === car.look) { d.car = null; d.taken = false; } car.at = null; if (d) gone(car, d); }
   /** Where to leave the car near a place in the town. */
   function lotNear(x, y, long = false) {
     const g = nearest(drives, x, y, 420, (d) => d.garage);
@@ -123,10 +137,11 @@ export function createFolk(K) {
   // ---- who there is ----------------------------------------------------------------------------------------------------------------------------------------
   const NEW = { state: 'indoor', place: 'home', leg: -1, late: false, walker: null, vehicle: null, ride: null, with: null, car: null, x: 0, y: 0, z: 0 };
   function human(c, i) {
-    const h = hash(c.id), door = c.outside || c.visitor ? null : (c.home && net.doorByName.get(c.home.addr)) || doors[h % doors.length], a = c.appearance || {};
-    const me = { ...NEW, c, i, h, door, legs: [], flock: [], node: door ? door.node : -1, pace: (1.2 + 0.3 * part(h >>> 2)) * (c.age > 78 ? 0.68 : c.age > 68 ? 0.85 : c.age < 6 ? 0.74 : c.age < 10 ? 0.88 : 1) };
+    const h = hash(c.id), house = c.outside || c.visitor ? null : c.family || { id: c.id, neighborhood: c.home && c.home.neighborhood }, a = c.appearance || {};
+    const me = { ...NEW, c, i, h, house, legs: [], flock: [], node: -1, pace: (1.2 + 0.3 * part(h >>> 2)) * (c.age > 78 ? 0.68 : c.age > 68 ? 0.85 : c.age < 6 ? 0.74 : c.age < 10 ? 0.88 : 1) };
     me.look = { role: 'citizen', h, coatCol: a.coat, pantsCol: a.pants, hairCol: a.hair, bagCol: a.bag || null, hatCol: a.hat || null, hasDog: false, dogCol: a.dog || '#9c6b3b', hasStroller: false, partnerCoat: null, partnerHair: null, me, age: c.age };
     me.wears = { coat: a.coat, bag: a.bag || null };
+    me.node = homeAt(me);
     return me;
   }
   /** What residents.js opened, or just a list of people. */
@@ -215,7 +230,7 @@ export function createFolk(K) {
   /** The exact minute somebody sets out: so that they catch the train or the bus that brings them there in time. */
   function fit(me, leg, n, pace) {
     leg.at = leg.t; leg.ride = null; leg.hop = null; leg.pace = pace;
-    const from = leg.from === 'home' ? (me.door ? me.door.node : -1) : isOff(leg.from) ? -1 : nodeAt(leg.from, hash(me.h, leg.slot - 1)), to = isOff(leg.to) ? -1 : leg.to === 'home' ? (me.door ? me.door.node : -1) : nodeAt(leg.to, hash(me.h, leg.slot));
+    const from = leg.from === 'home' ? homeAt(me, n) : isOff(leg.from) ? -1 : nodeAt(leg.from, hash(me.h, leg.slot - 1)), to = isOff(leg.to) ? -1 : leg.to === 'home' ? homeAt(me, n) : nodeAt(leg.to, hash(me.h, leg.slot));
     const slack = 70 + (hash(leg.group || me.c.id, leg.slot + n) % 130);
     if (from >= 0 && to < 0 && (leg.by === 'train' || leg.by === 'bus')) {
       const town = leg.to.slice(4), side = townOfName(town)[3] === 's' ? 's' : 'n';
@@ -288,8 +303,13 @@ export function createFolk(K) {
       const p = d.from && d.from.get(me.c.id), start = p ? p.from : me.guest ? me.start : 'home';
       me.note = p ? p.note : null; me.start = start; me.desk = p && p.atDesk ? p.B.filter((b) => b.act === 'home_office').map((b) => [b.s, b.e]) : null;
       if (fresh || (!busy(me) && me.state !== 'outdoor' && me.place !== start)) settle(me, start);
+      else if (me.place === 'home' && me.state === 'indoor' && me.house) stand(me, homeAt(me));
     }
-    if (fresh) for (const list of fleets.values()) for (const car of list) if (car) { car.by = null; put(car, car.home); }
+    if (fresh) {                                                       // everybody and every car starts at home
+      const all = [...fleets.values()].flat();
+      for (const car of all) { if (car.at && !car.hide && car.at.car === car.look) { car.at.car = null; car.at.taken = false; } car.at = null; car.by = null; if (car.home.d.owner === car) car.home.d.owner = null; }
+      for (const car of all) { car.home = homeLot(car); put(car, car.home); }
+    }
     if (fresh) {
       for (const car of cars) if (!car.home) { car.gone = true; car.at = null; car.by = null; }
       for (const me of residents) if (isOff(me.start) && me.legs[0] && me.legs[0].by === 'car') { const car = carOf(me, me.legs[0]); if (car) { take(car); car.gone = true; car.by = me; me.car = car; } }
@@ -298,7 +318,7 @@ export function createFolk(K) {
   }
   const settle = (me, place) => {
     me.place = place; me.walker = null; me.vehicle = null; me.ride = null; me.with = null; me.flock.length = 0; me.state = isOff(place) ? 'offmap' : 'indoor';
-    if (!isOff(place)) { const n = place === 'home' ? (me.door ? me.door.node : -1) : nodeAt(place, me.h); if (n >= 0) stand(me, n); }
+    if (!isOff(place)) { const n = place === 'home' ? homeAt(me) : nodeAt(place, me.h); if (n >= 0) stand(me, n); }
   };
   const stand = (me, n) => { me.node = n; me.x = points.x[n]; me.y = points.y[n]; me.z = points.z[n]; };
 
@@ -355,7 +375,7 @@ export function createFolk(K) {
   }
   function settleAt(me, place) {
     me.place = place; me.state = isOff(place) ? 'offmap' : 'indoor';
-    if (place === 'home' && me.door) stand(me, me.door.node); else if (!isOff(place)) { const n = nodeAt(place, hash(me.h, me.leg)); stand(me, n >= 0 ? n : me.node); }
+    if (place === 'home' && me.house) stand(me, homeAt(me)); else if (!isOff(place)) { const n = nodeAt(place, hash(me.h, me.leg)); stand(me, n >= 0 ? n : me.node); }
   }
   /** What should have begun meanwhile begins now; what is over by now is left out. */
   function carryOn(me) {
@@ -377,6 +397,7 @@ export function createFolk(K) {
     if (joined(me, leg)) return;
     if (isOff(me.place)) { if (isOff(leg.to)) settleAt(me, leg.to); else comeBack(me, leg, ago); return; }
     let w = live(me.walker) ? me.walker : null;
+    if (!w && leg.by !== 'car' && !(ago > 0) && carThere(me.node)) { later(2.5, () => { if (me.now === leg && !busy(me) && !isOff(me.place)) depart(me, i, 0); }); return; }
     if (w) { w.end = null; release(w); w.state = 'walk'; w.pace = leg.pace || me.pace; w.from = nameOf(me, me.place); dress(me, leg); mate(me, w, leg); }
     if (leg.by === 'car' && drive(me, leg, w, ago)) return;
     if (isOff(leg.to)) { leave(me, leg, w, ago); return; }
@@ -384,6 +405,15 @@ export function createFolk(K) {
     w = w || person(me, me.node, nameOf(me, me.place), leg);
     if (leg.hop && me.hopped !== leg && !(ago > 0 && T.sec > leg.hop.arr)) { byBus(me, leg, w, ago); return; }
     footTo(me, leg, w, ago);
+  }
+
+  const passing = [];
+  /** A vehicle is right there: one waits a moment before one steps out. */
+  function carThere(n) {
+    if (n < 0) return false;
+    const x = points.x[n], y = points.y[n], z = points.z[n];
+    roads.hull.near(x, y, 9, passing);
+    return passing.some((q) => { const dx = x - q.x, dy = y - q.y; return Math.abs(q.z - z) < 2.5 && Math.abs(dx * q.tx + dy * q.ty) < q.l + 1.6 && Math.abs(dx * q.ty - dy * q.tx) < q.w + 0.7; });
   }
 
   /** Moves somebody who set out some time ago further along the way. */
@@ -395,7 +425,7 @@ export function createFolk(K) {
   }
 
   function goalOf(me, leg) {
-    if (leg.to === 'home') return { node: me.door ? me.door.node : me.node, indoor: true, name: me.c.home.addr };
+    if (leg.to === 'home') return { node: me.house ? homeAt(me) : me.node, indoor: true, name: nameOf(me, 'home') };
     const h = hash(me.h, leg.slot), p = places[leg.to], name = nameOf(me, leg.to);
     if (leg.open && p && p.spots && p.spots.length) { const s = freeSpot(p.spots.map((k) => spots[k]), me.x, me.y, 1e9); if (s) return { node: s.node, spot: s, name }; }
     const n = nodeAt(leg.to, h);
@@ -423,7 +453,7 @@ export function createFolk(K) {
     const until = Math.min(leg.end - T.sec, 9000), wet = T.env.wet > 0;
     w.label = ACT[leg.act] || 'Out and about'; w.mate = null;
     if (me.late || me.next > me.leg) { me.state = 'outdoor'; me.walker = w; w.state = 'stay'; carryOn(me); return; }
-    if (until < -900 && me.leg + 1 >= me.legs.length) { go(w, me.door ? me.door.node : w.node, (q) => walkers.fade(q, () => { settleAt(me, 'home'); me.walker = null; carryOn(me); })); return; }
+    if (until < -900 && me.leg + 1 >= me.legs.length) { go(w, me.house ? homeAt(me) : w.node, (q) => walkers.fade(q, () => { settleAt(me, 'home'); me.walker = null; carryOn(me); })); return; }
     const p = at(w.node), s = spot && !spot.taken ? spot : null, chase = leg.act === 'play' && s && s.near.length && me.c.age > 2 && me.c.age < 13 && !wet;      // children run from place to place
     if (chase) w.label = 'Playing with friends';
     const seat = s && (s.tag === 'bench' || s.tag === 'table');
@@ -569,7 +599,7 @@ export function createFolk(K) {
     const node = footOf(lot.d), all = [me, ...me.flock.splice(0)];
     if (leg.to === 'home') { me.car = null; car.by = null; }
     for (const q of all) q.with = null;
-    const atHome = leg.to === 'home' && lot === car.home && (lot.hide || Math.hypot(lot.d.x - points.x[me.door.node], lot.d.y - points.y[me.door.node]) < 26);
+    const atHome = leg.to === 'home' && lot === car.home;
     for (const q of all) {
       const l = q === me ? leg : q.legs[q.leg] || leg;
       if (atHome || node < 0) { settleAt(q, l.to); q.walker = null; carryOn(q); continue; }
@@ -589,7 +619,7 @@ export function createFolk(K) {
     me.car = car; car.by = me; nameCar(car, me, leg);
     if (ago > 170) { if (w) walkers.remove(w); me.walker = null; take(car); if (off) { car.gone = true; me.vehicle = null; arrived(me); } else { put(car, lot); outOfCar(me, car, leg, lot, ago - 170); } return true; }
     const foot = footOf(car.at), set = (p) => { if (p) walkers.remove(p); me.walker = null; me.vehicle = { state: 'waiting' }; me.state = 'driving'; pull(me, car, leg, lot, 0); };
-    if (foot >= 0 && Math.hypot(points.x[foot] - me.x, points.y[foot] - me.y) > (me.place === 'home' ? 30 : 12) && walkers.far(me.node, foot) < 700) {      // first to where it stands
+    if (foot >= 0 && me.place !== 'home' && Math.hypot(points.x[foot] - me.x, points.y[foot] - me.y) > 12 && walkers.far(me.node, foot) < 700) {      // first to where it stands
       const p = w || person(me, me.node, nameOf(me, me.place), leg);
       p.label = 'Walking to the car'; p.to = 'Car'; p.busy = true;
       go(p, foot, (r) => walkers.fade(r, () => set(null)));
@@ -617,7 +647,7 @@ export function createFolk(K) {
       const v = K.driveOff(d, car.look, lot ? null : out.id, lot ? lot.d : null, end);
       if (!v) { d.taken = false; if (n > 3) give(); else again(); return; }
       if (lot && lot.hide) { lot.d.taken = false; lot.d.coming.push(v); }
-      car.at = null; me.vehicle = v;
+      car.at = null; me.vehicle = v; gone(car, d);
       if (!lot) v.left = () => { car.gone = true; me.vehicle = null; arrived(me); };
     };
     if (car.hide) { d.taken = true; d.ghost = { look: car.look, from: T.now, dir: 1 }; later(1.5, () => { d.ghost = null; d.taken = false; start(); }); } else start();

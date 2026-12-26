@@ -33,6 +33,7 @@ fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─�
 | `pixel_shader.py` | Puts it all together: rasteriser, materials, light, outlines |
 | `bus_timetable.py` | Lines, stops and departures of the buses for the browser (`docs/js/specs/zvv_kilchberg.js`) |
 | `town_ground.py`, `town_network.py` | What lies where, every half metre; from it the ways of people and the lanes of vehicles (`docs/data/kilchberg_town.json`) |
+| `quarters.py` | Nine parts of Kilchberg, and the places on the street there where residents come and go (`homes` in the same file) |
 | `surroundings.py` | The neighbouring towns as plain shapes, the outline of the model, the colour of the lake |
 | `render_tiles.py` | `paint` (several processes side by side, resumable), `finish` (overviews, depth, manifests), `publish` (into `docs/`) |
 
@@ -78,7 +79,7 @@ drawn, decides ten times a second and is drawn smoothly in between.
 |---|---|
 | `net.js` | Reads the ways and lanes, turns metres into places on the picture |
 | `roads.js` | Everything on wheels: gaps, right of way, zebra crossings, room for turning lorries, parking, passing cyclists |
-| `walkers.js` | Everybody on foot: the way from door to door, looking before crossing, stepping around each other and around vehicles |
+| `walkers.js` | Everybody on foot: the way from place to place, looking before crossing, stepping around each other and around vehicles |
 | `buses.js` | Every bus of the public timetable on its real course: weekday, Saturday, Sunday and public holiday, night; waiting at the end of the line, making up for delays |
 | `residents.js` | Opens `docs/data/kilchberg_citizens.json`: 2,000 residents in 922 households, and 647 people who come in to work |
 | `calendar.js` | What kind of day it is: public holidays, school holidays and lessons in Kilchberg, dawn and dusk |
@@ -95,7 +96,14 @@ which kind of household, who works where, who comes in, cars, pupils, visitors o
 are the real ones. The figures and their sources stand in `pipeline/data/population_kilchberg.json` (made by `python -m pipeline.population_figures`),
 the flats of the building register in `dwellings_kilchberg.json`. `python -m pipeline.generate_citizens` makes the residents from them.
 
-**All residents are invented.** Names, jobs and lives are drawn by lot from the statistics; nothing says who really lives at an address.
+**All residents are invented, and none of them has an address.** Names, jobs and lives are drawn by lot from the statistics. A real house must never
+look as if one knew who lives in it, so these rules hold, and `T1.V15.03` and `T2.V15.09` check them:
+
+- `kilchberg_citizens.json` names only the part of Kilchberg a household belongs to, one of nine with at least 40 households each.
+- Residents appear and disappear on the public way, never at a front door, and every day at another place of their part (`homeOf()` in `residents.js`,
+  `homes` in `kilchberg_town.json`). Cars spend every night in another driveway or garage. Offices are only `~Horn/7`: somewhere in Horn.
+- The card of a house tells about the house. For shops, schools and other public places it also says how many people are inside, never who.
+- Whoever is at home is not shown on the map. A parked car says nothing about its owner. There is no search for people.
 
 | | in reality | here |
 |---|---|---|

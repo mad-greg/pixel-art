@@ -568,8 +568,8 @@ async function runTests(harness, test) {
     }
   });
 
-  // ── T2.V15.09: Citizen Search, Inspector & Follow (F12) ──
-  await test('T2.V15.09', 'Citizen search, sample, select/inspector & follow responsiveness', async () => {
+  // ── T2.V15.09: Citizen Inspector & Follow (F12) ──
+  await test('T2.V15.09', 'Citizen sample, select/inspector & follow; nobody can be searched for, nobody has an address', async () => {
     const tab = await harness.openTab('/?mode=day', {
       width: 1280,
       height: 800,
@@ -585,32 +585,42 @@ async function runTests(harness, test) {
       const probe = await tab.evaluate(`(() => {
         const cz = window.__dioramaDebug && window.__dioramaDebug.citizens;
         if (!cz) return { ok: false, reason: 'citizens debug API missing' };
-        if (typeof cz.search !== 'function') return { ok: false, reason: 'citizens.search missing' };
         if (typeof cz.sample !== 'function') return { ok: false, reason: 'citizens.sample missing' };
         if (typeof cz.select !== 'function') return { ok: false, reason: 'citizens.select missing' };
 
-        let hits = cz.search('a');
-        if (!Array.isArray(hits) || hits.length === 0) hits = cz.search('');
-        if (!Array.isArray(hits) || hits.length === 0) {
-          return { ok: false, reason: 'citizens.search returned empty results' };
+        // the residents are invented: nothing here may look like a register of people
+        document.getElementById('btn-town').click();
+        const card = document.querySelector('.lc-main').closest('[role=dialog]');
+        if (cz.search || card.querySelector('input')) return { ok: false, reason: 'people can be searched for' };
+
+        // nor say where somebody lives: no card of a person names an address, no card of a house names a person
+        const T = window.__trafficDebug.town, S = T.story, address = /(strasse|weg|gasse|platz|rain|halde|steig|hof)\\s?\\d/i;
+        for (const me of T.life.people) {
+          const d = S.person(me.c.id), text = JSON.stringify([d.facts, d.now, d.plan, d.sub]);
+          if (address.test(text)) return { ok: false, reason: 'an address on the card of a person: ' + text.slice(0, 300) };
+          if (me.state === 'indoor' && /^(home|~)/.test(me.place) && d.seen) return { ok: false, reason: 'shown in a house: ' + me.c.id };
         }
-        const first = hits[0];
+        const names = new Set(T.life.people.map((me) => me.c.name));
+        for (const door of T.net.doors) {
+          const h = S.house(door.name), text = JSON.stringify(h);
+          if (h.flats || h.crew || h.guests || [...text.matchAll(/[A-Z][a-zäöüé]+ [A-Z][a-zäöüé]+/g)].some((m) => names.has(m[0]))) return { ok: false, reason: 'people on the card of a house: ' + text.slice(0, 300) };
+        }
+
+        const first = cz.sample();
         const id = first && (first.id ?? first.citizenId);
-        if (!id) return { ok: false, reason: 'search hit missing id' };
+        if (!id) return { ok: false, reason: 'sample without an id' };
 
         const sampled = cz.sample(id);
         cz.select(id);
         return {
           ok: true,
-          hitCount: hits.length,
           selectedId: id,
           sampledId: sampled && (sampled.id ?? sampled.citizenId),
           hasSampledData: Boolean(sampled && typeof sampled === 'object'),
         };
       })()`);
 
-      assert(probe && probe.ok, `Citizen search/sample/select failed: ${JSON.stringify(probe)}`);
-      assert(probe.hitCount >= 1, `Expected >=1 citizen search hit, got ${probe.hitCount}`);
+      assert(probe && probe.ok, `Citizen sample/select failed: ${JSON.stringify(probe)}`);
       assert(probe.hasSampledData && probe.sampledId === probe.selectedId, `citizens.sample(${probe.selectedId}) mismatch: ${JSON.stringify(probe)}`);
 
       await sleep(260);

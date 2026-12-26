@@ -27,8 +27,12 @@ const NAMES = {
   poi_seebad: 'Seebad', poi_sanatorium: 'Sanatorium', poi_kirche: 'Reformed church', poi_st_elisabeth: 'St. Elisabeth', poi_gemeindehaus: 'Gemeindehaus', poi_schulhaus_dorf: 'Schulhaus Dorf',
   poi_schulhaus_brunnenmoos: 'Schulhaus Brunnenmoos', poi_schulhaus_alte_landstr: 'Schulhaus Alte Landstrasse', poi_campus_kilchberg: 'Campus Kilchberg', poi_morfanlage: 'Morfanlage',
   poi_navillepark: 'Navillepark', poi_sulzergut: 'Sulzergut', poi_bendlikon_pier: 'Bendlikon pier', poi_fountain_kirche: 'Church square', poi_fountain_cf_meyer: 'Village fountain', poi_fountain_bahnhof: 'Station square',
+  '@Seestrasse 204': 'Chocolate factory', '@Stockenstrasse 124': 'Old people\'s home', '@Stockenstrasse 122a': 'Garden of the old people\'s home', '@Brunnenmoosstrasse 15': 'Kindergarten Brunnenmoos', '@Böndlerstrasse 29': 'Nursery in Böndler',
+  '@Stockenstrasse 75': 'Nursery in Stocken', '@Alte Landstrasse 166.1': 'Works yard', '@Alte Landstrasse 98': 'Village restaurant', '@Alte Landstrasse 140': 'Pizzeria', '@Seestrasse 30': 'Lakeside restaurant',
+  '@Bahnhofstrasse 15': 'Station restaurant', '@Hochweidstrasse 13': 'Sports hall Hochweid',
 };
-export const placeName = (poi) => NAMES[poi] || (poi && poi.startsWith('poi_res_') ? poi.slice(8).replace(/(^|_)(\w)/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase()) : 'Kilchberg');
+/** A place in words. '~Horn/7' is only "Horn": where in that part of Kilchberg is nobody's business. */
+export const placeName = (poi) => NAMES[poi] || (poi && poi[0] === '~' ? poi.slice(1).split('/')[0] : '') || (poi && poi.startsWith('poi_res_') ? poi.slice(8).replace(/(^|_)(\w)/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase()) : 'Kilchberg');
 
 export { hash };
 const part = (h) => (h % 100003) / 100003;
@@ -61,17 +65,6 @@ export function createLife(net, roads, walkers, rnd) {
   const pickLane = (list, r, only = 0) => { let s = 0; for (const L of list) if (L.road.rank >= only) s += weight(L); s *= r; for (const L of list) if (L.road.rank >= only) { s -= weight(L); if (s < 0) return L; } return list[0]; };
 
   const doorOf = (poi, h) => { const p = places[poi]; if (p && p.doors && p.doors.length) return doors[p.doors[h % Math.min(2, p.doors.length)]]; return null; };
-  const quarter = new Map();           // doors around a place, for people who live or work near it
-  function doorNear(poi, h) {
-    let list = quarter.get(poi);
-    if (!list) {
-      const p = places[poi], c = p && p.doors ? at(doors[p.doors[0]].node) : { x: 0, y: 0 };
-      list = doors.filter((d) => Math.hypot(points.x[d.node] - c.x, points.y[d.node] - c.y) < 170);
-      if (!list.length) list = doors;
-      quarter.set(poi, list);
-    }
-    return list[h % list.length];
-  }
   const freeSpot = (list, x, y, far) => { let best = null, bd = far; for (const s of list) { if (s.taken) continue; const d = Math.hypot(s.x - x, s.y - y) * (0.6 + 0.8 * rnd()); if (d < bd) { bd = d; best = s; } } return best; };
 
   // ---- on foot -------------------------------------------------------------------------------------------------------------

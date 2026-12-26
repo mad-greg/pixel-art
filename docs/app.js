@@ -1026,7 +1026,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=21.0';
     if (selectedEntity && showAnimations) {
       const liveList = livingEngine._inspectables || [];
       let live = liveList.find((e) => e.id === selectedEntity.id) || selectedEntity;
-      if (selectedEntity.who || selectedEntity.citizenId) { const T = theTown(), d = T && T.citizenSim.getCitizenById(selectedEntity.who || selectedEntity.citizenId); live = d && d.status !== 'offmap' ? { wx: d.u * worldW, wy: d.v * worldH } : null; }
+      if (selectedEntity.who || selectedEntity.citizenId) { const T = theTown(), d = T && T.citizenSim.getCitizenById(selectedEntity.who || selectedEntity.citizenId); live = d && d.seen ? { wx: d.u * worldW, wy: d.v * worldH } : null; }
       if (!live || !Number.isFinite(live.wx) || !Number.isFinite(live.wy)) return;
       const sx = Math.round(offsetX + live.wx * scale);
       const sy = Math.round(offsetY + live.wy * scale);
@@ -1399,10 +1399,10 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=21.0';
     if (!T) return;
     if (typeof followTarget === 'string') setFollowMode(null);
     selectedBuilding = null; selectedEntity = null;
-    if (kind === 'house') { const b = meta && meta.buildings.find((q) => q.addr === id || (q.also && q.also.includes(id))); if (b) { selectedBuilding = b; glideTo(b.u, b.v); } return; }
     if (kind === 'bus') { const v = busById(id), p = v && T.trafficSim.getBusTelemetry().find((q) => q.id === id); if (p) glideTo(p.u, p.v); return; }
     const d = T.citizenSim.getCitizenById(id);
-    if (d && d.status !== 'offmap') { selectedEntity = { id: `cit:${id}`, who: id }; glideTo(d.u, d.v); }
+    if (d) selectedEntity = { id: `cit:${id}`, who: id };
+    if (d && d.seen) glideTo(d.u, d.v);
   }
   /** The building under the finger: the picture knows how far away every point of it is, so the place in space is known. */
   function buildingAt(u, v) {

@@ -31,6 +31,7 @@ const pop = openResidents(JSON.parse(file));
 const spot = (n) => ({ x: net.points.x[n], y: net.points.y[n] });
 const where = (p) => {
   if (p.startsWith('@')) { const d = net.doorByName.get(p.slice(1)); return d ? spot(d.node) : null; }
+  if (p[0] === '~') { const n = net.homeNode(p); return n < 0 ? null : spot(n); }
   const q = net.places[p];
   return !q ? null : spot(q.doors ? net.doors[q.doors[0]].node : net.spots[q.spots[0]].node);
 };

@@ -241,7 +241,7 @@ item.info = () => busInfo(v);
       if (!c) continue;
       let q = d.item;
       if (!q || q.of !== c || q.W !== W) {
-        q = d.item = { of: c, W, on: [d.x, d.y, d.z, d.tx, d.ty, 0, ...SIZES.car], id: `parked:${d.id}`, colorIdx: c.colorIdx || 0, name: c.me ? c.me.c.name : d.name, own: c.group === 'own' ? c : null, citizenId: c.me ? c.me.c.id : null, bay: d.bay, pos: spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, {}), signals: { parked: true, isDwelling: true, speedRatio: 0, blinker: 'none', braking: false } };
+        q = d.item = { of: c, W, on: [d.x, d.y, d.z, d.tx, d.ty, 0, ...SIZES.car], id: `parked:${d.id}`, colorIdx: c.colorIdx || 0, own: c.group === 'own' ? c : null, bay: d.bay, pos: spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, {}), signals: { parked: true, isDwelling: true, speedRatio: 0, blinker: 'none', braking: false } };
         if (d.turned === undefined) d.turned = false;
       }
       if (a < 1) { stand.push({ ...q, id: `garage:${d.id}`, alpha: a }); continue; }
@@ -265,7 +265,7 @@ item.info = () => busInfo(v);
       hasDog: L.hasDog && !sitting, dogCol: L.dogCol, hasStroller: L.hasStroller, partnerCoat: L.partnerCoat, partnerHair: L.partnerHair, stridePhase: (p.walked - (1 - f) * p.v * DT) * (kid ? 5.6 : L.role === 'jogger' ? 2.9 : 4.6),
       umbrellaCol: (isRain || (isSnow && L.h % 3 === 0)) && L.role !== 'jogger' && !kid && L.h % 5 !== 0 ? UMBRELLAS[(L.h >>> 5) % 8] : null, scarfCol: isCold && L.h % 2 ? SCARVES[(L.h >>> 8) % 6] : null, alpha: (p.alpha0 + (p.alpha - p.alpha0) * f) * veil, sitting,
     };
-    if (c) { item.citizenId = item.inhabitantId = c.id; item.inhabitantName = c.name; item.inhabitantRole = c.role || c.archetype || 'Kilchberg'; item.homeLabel = c.home ? `${c.home.addr || ''} (${c.home.neighborhood || 'Kilchberg'})`.trim() : 'Kilchberg'; }
+    if (c) { item.citizenId = item.inhabitantId = c.id; item.inhabitantName = c.name; item.inhabitantRole = c.role || c.archetype || 'Kilchberg'; item.homeLabel = (c.home && c.home.neighborhood) || 'Kilchberg'; }
     return item;
   }
 
@@ -330,17 +330,18 @@ item.info = () => busInfo(v);
 
   // ---- residents ------------------------------------------------------------------------------------------------------------------------
   let chosen = null;
-  /** Where somebody is in the picture; those who sit in a vehicle or go with somebody are where that is. */
+  /** Where somebody is in the picture; those who sit in a vehicle or go with somebody are where that is. `off`: nowhere to be seen. Whoever is at home, or in
+   *  another private house, is only somewhere in that part of Kilchberg; no house of the picture is theirs. */
   function uvOf(me) {
     if (me.with) return uvOf(me.with);
     const p = me.walker && !me.walker.gone ? me.walker : null, v = me.ride && me.ride.box ? me.ride : me.vehicle && me.vehicle.box ? me.vehicle : null;
     if (p) { project(p.x, p.y, p.z, Q); return { u: Q.u, v: Q.v }; }
     if (v) { roads.pose(v, w, Q); project(Q.x, Q.y, Q.z, Q); return { u: Q.u, v: Q.v }; }
-    if (me.place !== 'home' && me.state === 'indoor') { project(me.x, me.y, me.z, Q); return { u: Q.u, v: Q.v }; }
-    const uv = me.c.home && me.c.home.uv;
-    if (uv && me.place === 'home') return { u: uv[0], v: uv[1] };
-    if (uv) return { u: uv[0], v: uv[1], off: true };
-    return { u: 0.5, v: 0.5, off: true };
+    if (me.state === 'indoor' && /^[@p]/.test(me.place)) { project(me.x, me.y, me.z, Q); return { u: Q.u, v: Q.v }; }
+    const n = me.c.home && me.c.home.poiId ? life.folk.nodeAt(me.c.home.poiId) : -1;
+    if (n < 0) return { u: 0.5, v: 0.5, off: true };
+    project(net.points.x[n], net.points.y[n], net.points.z[n], Q);
+    return { u: Q.u, v: Q.v, off: true };
   }
   const story = createStory({ folk: life.folk, life, net, clock: () => ({ sec: clockSec, n: dayNo }), placeName, ACT, uvOf });
   function describe(me) {
@@ -348,12 +349,11 @@ item.info = () => busInfo(v);
     const c = me.c, leg = me.legs[me.leg] || me.now, n = story.now(me), at = uvOf(me), v = me.vehicle && me.vehicle.box ? me.vehicle : null, out = n.part === 'off' ? 'offmap' : n.state === 'home' || n.state === 'inside' ? 'indoor' : 'outdoor';
     return {
       id: c.id, name: c.name, age: c.age, ageGroup: c.ageGroup, archetype: c.archetype, role: c.role, householdId: c.householdId, home: c.home, workplace: c.workplace || null, mobility: c.mobility || null,
-      status: out, state: n.state, activity: leg ? leg.act : 'home', activityLabel: n.text, transport: v ? (v.kind === 'bike' ? 'bike' : 'car') : me.ride ? 'bus' : leg ? leg.by : 'walk', destination: me.walker && !me.walker.gone ? me.walker.to : null, u: at.u, v: at.v, schedule: story.plan(me),
+      status: out, state: n.state, activity: leg ? leg.act : 'home', activityLabel: n.text, transport: v ? (v.kind === 'bike' ? 'bike' : 'car') : me.ride ? 'bus' : leg ? leg.by : 'walk', destination: me.walker && !me.walker.gone ? me.walker.to : null, u: at.u, v: at.v, seen: !at.off, schedule: story.plan(me),
     };
   }
   const active = () => life.people.filter((me) => (me.walker && !me.walker.gone && !me.walker.hidden) || (me.vehicle && me.vehicle.box && me.vehicle.state !== 'gone') || !!me.ride);
   const sample = (id) => { if (id != null) return describe(life.byId.get(String(id))); const a = active(); return describe(a[0] || life.people[0]); };
-  const search = (q) => story.find(q, 25).map((r) => describe(life.byId.get(r.id)));
   const select = (id) => { chosen = id == null || !life.byId.has(String(id)) ? null : String(id); return chosen ? sample(chosen) : null; };
 
   function citizenTelemetry() {
@@ -364,7 +364,7 @@ item.info = () => busInfo(v);
       if (v) { outdoor++; by[v.kind === 'bike' ? 'bike' : 'car']++; } else if (p) { outdoor++; if (p.train) by.train++; else if (p.lines) by.bus++; else by.walk++; } else if (me.ride) { outdoor++; by.bus++; } else if (me.state === 'with') outdoor++; else if (me.state === 'offmap' || me.waits) offmap++;
     }
     const total = life.people.length, folk = life.folk;
-    return { total, activeOutdoor: outdoor, indoor: total - outdoor - offmap, offmap, idleSkipped: total - outdoor, evaluatedPerFrame: outdoor, byMode: by, commutersIn: folk.staff.filter((me) => me.state !== 'offmap').length, visitors: folk.visitors.filter((me) => me.state !== 'offmap').length, sample, search, select };
+    return { total, activeOutdoor: outdoor, indoor: total - outdoor - offmap, offmap, idleSkipped: total - outdoor, evaluatedPerFrame: outdoor, byMode: by, commutersIn: folk.staff.filter((me) => me.state !== 'offmap').length, visitors: folk.visitors.filter((me) => me.state !== 'offmap').length, sample, select };
   }
 
   // ---- what the rest of the app knows as its three simulations ------------------------------------------------------------------------------
@@ -405,7 +405,7 @@ item.info = () => busInfo(v);
   };
   const citizenSim = {
     setCitizens(what) { life.setPeople(what); ready = false; }, update() {}, getTelemetry: citizenTelemetry, getDrawableCitizens: (W, h, wScale, cam, depthMgr) => drawablePeople(W, h, wScale, cam, depthMgr, true),
-    getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null), select, sample, search, getRouter: () => null,
+    getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null), select, sample, getRouter: () => null,
     hitTest(u, v, r = 0.012) { let best = null, bd = r * r; for (const me of active()) { const d = describe(me), e = (d.u - u) ** 2 + (d.v - v) ** 2; if (e <= bd) { bd = e; best = d; } } return best; },
   };
   /** Whoever asks for numbers while the town is still being laid out gets the finished town. */

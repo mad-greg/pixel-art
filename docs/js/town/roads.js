@@ -863,7 +863,7 @@ export function createRoads(net, rnd) {
     if (v.home) {                      // it did not work: back to the house, later again
       const B = v.box;
       people.near(B.x, B.y, v.L / 2 + 2.5, found);
-      const near = found.some((w) => { const dx = w.x - B.x, dy = w.y - B.y, f = dx * B.tx + dy * B.ty; if (w.gone || f < -v.L / 2 - 0.3 || f > v.L / 2 + 1.6 || Math.abs(dx * B.ty - dy * B.tx) > v.W / 2 + 0.6) return false; w.car = now; return true; });
+      const near = found.some((w) => { const dx = w.x - B.x, dy = w.y - B.y, f = dx * B.tx + dy * B.ty; if (w.gone || f < -v.L / 2 - 0.3 || f > v.L / 2 + 1.6 || Math.abs(dx * B.ty - dy * B.tx) > v.W / 2 + (f > 0 ? 0.6 : 0.08)) return false; w.car = now; return true; });
       const m = near ? 0 : Math.min(1.1 * dt, v.r - door);
       v.r0 = v.r; v.r -= Math.max(0, m); v.v = 0; v.still = 0; v.blinker = 'hazard';
       if (v.r <= door + 0.01) { v.home = false; v.later = now + 15; unblock(v); }
@@ -897,6 +897,11 @@ export function createRoads(net, rnd) {
       const n = Math.hypot(P2.x - P1.x, P2.y - P1.y) || 1, x = (P1.x + P2.x) / 2, y = (P1.y + P2.y) / 2, tx = (P2.x - P1.x) / n, ty = (P2.y - P1.y) / n, me = v.box;
       hull.near(x, y, v.L / 2 + REACH, found);
       for (const q of found) if (q.v !== v && Math.abs(q.z - P1.z) < 2.5 && touch(x, y, tx, ty, v.L / 2, v.W / 2, q, 0.1) && !(me && depth(x, y, tx, ty, v.L / 2, v.W / 2, q) < depth(me.x, me.y, me.tx, me.ty, me.l, me.w, q) + 0.01)) { cap = 0; who = q.v; }
+      if (me && Math.abs(tx * me.ty - ty * me.tx) > 0.02) {              // it turns: its sides must not sweep over somebody who stands beside it
+        people.near(x, y, v.L / 2 + 1, found);
+        const inside = (w, bx, by, ux, uy) => Math.min(v.L / 2 + 0.25 - Math.abs((w.x - bx) * ux + (w.y - by) * uy), v.W / 2 + 0.25 - Math.abs((w.x - bx) * uy - (w.y - by) * ux));
+        for (const w of found) if (!w.gone && Math.abs(w.z - P1.z) < 2.5) { const deep = inside(w, x, y, tx, ty); if (deep > 0 && deep > inside(w, me.x, me.y, me.tx, me.ty)) { cap = 0; w.car = now; if (v.still > 5 && w.v < 0.1) v.home = true; } }
+      }
     }
     if (v.still > 8 && who && who.state === 'drive') rescue.makeRoom(who, 4.2);
     if (v.still > 25) v.home = true;

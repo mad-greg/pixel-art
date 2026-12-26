@@ -50,7 +50,6 @@ function createEmptyCitizensTelemetry() {
     evaluatedPerFrame: 0,
     byMode: { walk: 0, bike: 0, car: 0, bus: 0, train: 0, postal: 0, sports: 0 },
     sample: () => null,
-    search: () => [],
     select: () => null,
   };
 }
