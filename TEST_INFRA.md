@@ -21,7 +21,11 @@ tests/
 ├── capture_landmarks.mjs                  # Single-landmark PNG capture helper
 ├── capture_season_weather_matrix.mjs      # [v16 NEW] 180-combo visual matrix + Pillow 4x5 contact sheets
 ├── tier1_assets_data.py                   # Tier 1: Asset & data schema integrity (24 tests)
-├── test_v15_citizens_data.py              # Tier 1: v15 citizen/route data checks (12 tests)
+├── test_v15_citizens_data.py              # Tier 1: the residents against the official figures (12 tests)
+├── audit_days.mjs                        # The plans of everybody on 24 dates, or on every day of a year
+├── audit_town.mjs                        # Parts of days lived through without a browser
+├── audit_buses.mjs                       # Every departure against the timetable
+├── stress_town.mjs                       # The town with things put in its way
 ├── tier1_browser_features.mjs             # Tier 1: Core browser feature checks (17 tests)
 ├── tier2_quality_bounds.py                # Tier 2: Render/tile quality bounds (20 tests)
 ├── tier2_lettering.py                     # Tier 2: Pixel-art lettering checks (7 tests)

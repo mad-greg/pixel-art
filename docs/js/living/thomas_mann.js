@@ -3,10 +3,10 @@
  * gentleman with a hat and a cane leaves that house in time to be at the church at sunset, looks over the lake while it gets dark, and is
  * gone with the mist. He is a guest from another time: nobody of the town meets him, and he is not one of the residents.
  */
-import { blitGlow, drawMiniPersonV2, drawSpot } from './draw.js?v=20.2';
-import { shadeHex } from '../render/vehicles.js?v=20.2';
-import { dayInfo } from '../town/calendar.js?v=20.2';
-import { dayNumber } from '../town/buses.js?v=20.2';
+import { blitGlow, drawMiniPersonV2, drawSpot } from './draw.js?v=21.0';
+import { shadeHex } from '../render/vehicles.js?v=21.0';
+import { dayInfo } from '../town/calendar.js?v=21.0';
+import { dayNumber } from '../town/buses.js?v=21.0';
 
 // his front door, and a bend in the churchyard with the church behind and the lake below
 const HOME = [0.77302, 0.27397], CHURCH = [0.27779, 0.34261];

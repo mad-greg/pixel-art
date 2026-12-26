@@ -438,8 +438,8 @@ async function runTests(harness, test) {
     }
   });
 
-  // ── T2.V15.07: 1000-Citizen Multi-Modal Execution & Zero-Cost Idle Telemetry (F8, F10) ──
-  await test('T2.V15.07', '1000 citizens multi-modal execution: bounded outdoor culling, zero-cost idle skipping, exact conservation & off-peak activity', async () => {
+  // ── T2.V15.07: 2000-Citizen Multi-Modal Execution & Zero-Cost Idle Telemetry (F8, F10) ──
+  await test('T2.V15.07', '2000 citizens multi-modal execution: bounded outdoor culling, zero-cost idle skipping, exact conservation & off-peak activity', async () => {
     const tab = await harness.openTab('/?mode=day', {
       width: 1280,
       height: 800,
@@ -467,8 +467,8 @@ async function runTests(harness, test) {
         const cz = dbg.citizens;
         assert(cz && typeof cz === 'object', `${h}:${m} window.__dioramaDebug.citizens missing`);
         assert(
-          typeof cz.total === 'number' && cz.total >= 1000,
-          `${h}:${m} expected citizens.total >= 1000, got ${cz.total}`,
+          typeof cz.total === 'number' && cz.total >= 2000,
+          `${h}:${m} expected citizens.total >= 2000, got ${cz.total}`,
         );
         assert(
           typeof cz.activeOutdoor === 'number' &&
@@ -548,7 +548,7 @@ async function runTests(harness, test) {
       assert(tueMorning.clock.isWeekend === false, 'Tuesday must have isWeekend === false');
       assert(sunMorning.clock.isWeekend === true && sunMorning.clock.isSunday === true, 'Sunday must have isWeekend === true and isSunday === true');
 
-      assert(tueMorning.citizens.total >= 1000 && tueAfternoon.citizens.total >= 1000 && sunMorning.citizens.total >= 1000, 'Citizen population must remain >= 1000');
+      assert(tueMorning.citizens.total >= 2000 && tueAfternoon.citizens.total >= 2000 && sunMorning.citizens.total >= 2000, 'Citizen population must remain >= 2000');
 
       const sigTueM = JSON.stringify([tueMorning.citizens.activeOutdoor, tueMorning.citizens.indoor, tueMorning.citizens.offmap, tueMorning.citizens.byMode]);
       const sigTueA = JSON.stringify([tueAfternoon.citizens.activeOutdoor, tueAfternoon.citizens.indoor, tueAfternoon.citizens.offmap, tueAfternoon.citizens.byMode]);
@@ -841,7 +841,7 @@ async function runTests(harness, test) {
       assert(winterDbg.weather?.season === 'winter', `Expected winter season, got ${winterDbg.weather?.season}`);
       assert(winterDbg.weather?.condition === 'snow', `Expected snow condition, got ${winterDbg.weather?.condition}`);
       assert(winterDbg.surroundings?.enabled === true, 'Surroundings must remain enabled in winter/snow');
-      assert(winterDbg.citizens?.total >= 1000, 'Citizens must remain loaded (>=1000) in winter/snow');
+      assert(winterDbg.citizens?.total >= 2000, 'Citizens must remain loaded (>=2000) in winter/snow');
       assert(winterDbg.railTelemetry?.trackInterleaveViolations === 0, 'Zero track interleave violations in winter/snow');
       assert(
         !winterDbg.simStats || winterDbg.simStats.pedVehicleOverlapCount === 0,
@@ -858,7 +858,7 @@ async function runTests(harness, test) {
       assert(summerDbg.weather?.season === 'summer', `Expected summer season, got ${summerDbg.weather?.season}`);
       assert(summerDbg.weather?.condition === 'sunny', `Expected sunny condition, got ${summerDbg.weather?.condition}`);
       assert(summerDbg.clock?.isWeekend === true, 'Saturday 15:00 must have clock.isWeekend === true');
-      assert(summerDbg.citizens?.total >= 1000, 'Citizens must remain >=1000 in summer Saturday');
+      assert(summerDbg.citizens?.total >= 2000, 'Citizens must remain >=2000 in summer Saturday');
       assert(
         !summerDbg.simStats || summerDbg.simStats.pedVehicleOverlapCount === 0,
         `Zero ped-vehicle overlaps required in summer Saturday, got ${summerDbg.simStats?.pedVehicleOverlapCount}`,
@@ -887,14 +887,14 @@ async function runTests(harness, test) {
     });
     try {
       await waitForTilesReady(tab);
-      // Rush hour weekday 08:15 with full 1000-citizen + transit + postal + surroundings load
+      // Rush hour weekday 08:15 with full 2000-citizen + transit + postal + surroundings load
       await setClock(tab, { mode: 'manual', dayOfWeek: 2, hour: 8, minute: 15, speed: 1 });
       await sleep(900);
 
       const dbg = await tab.getDebug();
       assert(dbg && typeof dbg === 'object', 'window.__dioramaDebug missing');
       const cz = dbg.citizens;
-      assert(cz && cz.total >= 1000, `Expected >=1000 citizens, got ${cz?.total}`);
+      assert(cz && cz.total >= 2000, `Expected >=2000 citizens, got ${cz?.total}`);
       assert(
         cz.activeOutdoor + cz.indoor + cz.offmap === cz.total,
         `Population conservation violated at 08:15: ${cz.activeOutdoor} + ${cz.indoor} + ${cz.offmap} !== ${cz.total}`,

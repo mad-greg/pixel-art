@@ -1,5 +1,5 @@
 /** What kind of day it is in Kilchberg: weekday, public holiday, lessons or school holidays, season, daylight. Days are counted since 1970. */
-import { dayNumber, easter, isHoliday, weekdayOf } from './buses.js?v=20.2';
+import { dayNumber, easter, isHoliday, weekdayOf } from './buses.js?v=21.0';
 
 const dateOf = (n) => { const d = new Date(n * 864e5); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()]; };
 const monday = (n) => n - ((weekdayOf(n) + 6) % 7);

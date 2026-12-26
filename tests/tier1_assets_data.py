@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import json
 import math
 import re
 import sys
@@ -459,19 +460,23 @@ class TestTier1FA2GeospatialData(unittest.TestCase):
         self.assertLessEqual(abs(u - BADWEG_UV[0]), 0.015, f"bendlikon_pier u={u:.5f} off from Badweg 1.1")
         self.assertLessEqual(abs(v - BADWEG_UV[1]), 0.015, f"bendlikon_pier v={v:.5f} off from Badweg 1.1")
 
-    @test_meta("T1.FA2.03", ">=1850 buildings with 100% addr + Lindt #1443 & Badweg #4")
+    @test_meta("T1.FA2.03", ">=1850 buildings with their address of the register (tanks, walls and sheds have none) + Lindt #1443 & Badweg #4")
     def test_03_buildings_catalog(self) -> None:
         data = load_interactive_json()
         bldgs = data.get("buildings", [])
         self.assertGreaterEqual(len(bldgs), 1850, f"Expected >=1850 buildings, got {len(bldgs)}")
 
         empty_addr = [b.get("id") for b in bldgs if not str(b.get("addr", "")).strip()]
-        self.assertEqual(len(empty_addr), 0, f"{len(empty_addr)} buildings have empty addr")
+        self.assertLessEqual(len(empty_addr), 25, f"{len(empty_addr)} buildings have empty addr")
+        doors = {d[1] for d in json.loads((REPO_ROOT / "docs" / "data" / "kilchberg_town.json").read_text(encoding="utf-8"))["doors"]}
+        numbered = [b for b in bldgs if re.search(r" \d", b.get("addr") or "")]
+        known = [b for b in numbered if b["addr"] in doors]
+        self.assertGreater(len(known) / len(numbered), 0.97, "addresses that are not in the building register")
 
         by_id = {b["id"]: b for b in bldgs}
         self.assertIn(LINDT_HOC_ID, by_id, f"Lindt HoC building id={LINDT_HOC_ID} missing")
         lindt = by_id[LINDT_HOC_ID]
-        self.assertIn("Schoorenstrasse", lindt["addr"], f"Unexpected Lindt addr: {lindt['addr']}")
+        self.assertIn("Schokoladenplatz 1", lindt["addr"], f"Unexpected Lindt addr: {lindt['addr']}")
 
         self.assertIn(BADWEG_PIER_ID, by_id, f"Bendlikon Pier building id={BADWEG_PIER_ID} missing")
         badweg = by_id[BADWEG_PIER_ID]

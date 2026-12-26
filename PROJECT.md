@@ -80,14 +80,39 @@ drawn, decides ten times a second and is drawn smoothly in between.
 | `roads.js` | Everything on wheels: gaps, right of way, zebra crossings, room for turning lorries, parking, passing cyclists |
 | `walkers.js` | Everybody on foot: the way from door to door, looking before crossing, stepping around each other and around vehicles |
 | `buses.js` | Every bus of the public timetable on its real course: weekday, Saturday, Sunday and public holiday, night; waiting at the end of the line, making up for delays |
-| `life.js` | Who goes where and when: plans of a thousand residents, visitors, passengers of buses and trains, post, through traffic |
+| `residents.js` | Opens `docs/data/kilchberg_citizens.json`: 2,000 residents in 922 households, and 647 people who come in to work |
+| `calendar.js` | What kind of day it is: public holidays, school holidays and lessons in Kilchberg, dawn and dusk |
+| `days.js` | The day of every household on any date: work, school, nursery, shopping, sport, visits, holidays; who takes the car, who minds the children |
+| `folk.js` | Carries the plans out: people walk, drive, wait for their bus or train, are away, come back |
+| `life.js` | What a town needs besides: post, refuse, coaches, through traffic, passengers |
+| `story.js` | Puts it into words for the cards in `docs/js/ui/card.js`: a person, a house, a bus, the whole town |
 | `town.js` | Keeps all of it in step with the clock and the weather, and hands it to the painters |
+
+### One scale
+
+Kilchberg has 9,528 residents (2025), the diorama 2,000. Everything that counts people is smaller by the same factor of 4.764: who lives in
+which kind of household, who works where, who comes in, cars, pupils, visitors of the museum, through traffic. Timetables, distances and speeds
+are the real ones. The figures and their sources stand in `pipeline/data/population_kilchberg.json` (made by `python -m pipeline.population_figures`),
+the flats of the building register in `dwellings_kilchberg.json`. `python -m pipeline.generate_citizens` makes the residents from them.
+
+**All residents are invented.** Names, jobs and lives are drawn by lot from the statistics; nothing says who really lives at an address.
+
+| | in reality | here |
+|---|---|---|
+| Residents | 9,528 | 2,000 |
+| Employed residents | 4,582 | 962 |
+| of them in Zürich / in Kilchberg | 2,588 / 673 | 543 / 141 |
+| People who come in to work | 3,082 | 647 |
+| Cars | 4,478 | 940 |
 
 With `?t=` the town is computed afresh for stretches of 12 seconds after a run-up of 20, so the same `t` shows the same town.
 
 `node tests/audit_town.mjs` runs the town without a browser at twelve moments of the week. It fails when a vehicle touches a
 person or another vehicle, when somebody leaves the ways, jumps, or stands for more than 90 seconds without a reason.
 `node tests/audit_town.mjs 2/4 300 20` runs a quarter of the moments for 300 seconds, 20 minutes later than usual.
+
+`node tests/audit_days.mjs` reads the plans of everybody on 24 dates (`1/4 2027`: a quarter of all days of a year). It fails when a small child
+is alone, a shop is visited while it is shut, a place does not exist, or the town as a whole does not live as the statistics say.
 
 `node tests/audit_buses.mjs` compares every departure in nine stretches of different days with the timetable (`2/6`: the second of
 six parts). Courses, stops and times stand in `pipeline/data/bus_lines_kilchberg.json`; for a new timetable, put the new minutes there,

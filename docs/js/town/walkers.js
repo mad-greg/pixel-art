@@ -2,8 +2,8 @@
  * Everybody on foot. People walk along the drawn pavements, paths, stairs and crossings from one real place to another. Before a
  * crossing they look: they step onto the street only when everything that comes can still stop, and then the street is theirs.
  */
-import { WAY, roomAt } from './net.js?v=20.2';
-import { Patch, REACH } from './roads.js?v=20.2';
+import { WAY, roomAt } from './net.js?v=21.0';
+import { Patch, REACH } from './roads.js?v=21.0';
 
 const FACTOR = [1, 1.25, 1, 1.15, 1.5, 1, 1, 1, 1.5, 1.3, 1.2];
 const PACE = [1, 1, 1, 0.55, 0.95, 1.08, 1.05, 1.15, 0.8, 0.9, 1];

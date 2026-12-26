@@ -10,7 +10,7 @@ import {
   blitGlow,
   drawSwissClockDial,
   drawSwissOrMuniFlag,
-} from '../draw.js?v=20.2';
+} from '../draw.js?v=21.0';
 
 export function createLandmarksPlugin() {
   let cachedInspectables = [];

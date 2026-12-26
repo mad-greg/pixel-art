@@ -1,18 +1,18 @@
-import { createAudioEngine } from './js/audio.js?v=20.2';
-import { createCameraController } from './js/camera.js?v=20.2';
-import { createTileManager } from './js/tiles.js?v=20.2';
-import { createDepthManager } from './js/render/depth.js?v=20.2';
-import { evalBellState } from './js/sim/schedule.js?v=20.2';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=20.2';
-import { createWeatherService } from './js/living/weather.js?v=20.2';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=20.2';
-import { createGround } from './js/render/ground.js?v=20.2';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=20.2';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=20.2';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=20.2';
-import { createCard } from './js/ui/card.js?v=20.2';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=20.2';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
+import { createAudioEngine } from './js/audio.js?v=21.0';
+import { createCameraController } from './js/camera.js?v=21.0';
+import { createTileManager } from './js/tiles.js?v=21.0';
+import { createDepthManager } from './js/render/depth.js?v=21.0';
+import { evalBellState } from './js/sim/schedule.js?v=21.0';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=21.0';
+import { createWeatherService } from './js/living/weather.js?v=21.0';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=21.0';
+import { createGround } from './js/render/ground.js?v=21.0';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=21.0';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=21.0';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=21.0';
+import { createCard } from './js/ui/card.js?v=21.0';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=21.0';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=21.0';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -165,7 +165,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '20.2';
+  const ASSET_VER = '21.0';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -3480,7 +3480,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
       scheduleIdleOtherModePreload();
     });
 
-    // Stage 3: 2.14 MB citizens JSON hot-loaded independently
+    // Stage 3: the residents (0.8 MB), loaded on their own
     stage3CitizensP.then((loadedCitizens) => {
       if (loadedCitizens) {
         specRegistry.loadCitizensJson(loadedCitizens, { replace: true });

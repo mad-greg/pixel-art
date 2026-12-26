@@ -145,12 +145,12 @@ async function runTests(harness, test) {
       const sim = dbg?.simStats;
       assert(sim && typeof sim === 'object', 'window.__dioramaDebug.simStats missing (v8.0 Contract #3)');
       assert(
-        sim.vehicles >= 40 && sim.vehicles <= 160,
-        `Daytime simStats.vehicles=${sim.vehicles} outside realistic [40, 160] range`,
+        sim.vehicles >= 20 && sim.vehicles <= 90, // a fifth of the real traffic, like the 2,000 residents
+        `Daytime simStats.vehicles=${sim.vehicles} outside realistic [20, 90] range`,
       );
       assert(
-        sim.pedestrians >= 40 && sim.pedestrians <= 220,
-        `Daytime simStats.pedestrians=${sim.pedestrians} outside realistic [40, 220] range`,
+        sim.pedestrians >= 40 && sim.pedestrians <= 440, // 2,000 residents instead of 1,000
+        `Daytime simStats.pedestrians=${sim.pedestrians} outside realistic [40, 440] range`,
       );
       assert(sim.activeTrips >= 10, `Expected simStats.activeTrips >= 10, got ${sim.activeTrips}`);
       assert(sim.brakingCount >= 0 && sim.brakingCount <= sim.vehicles, `brakingCount=${sim.brakingCount} out of [0, ${sim.vehicles}]`);

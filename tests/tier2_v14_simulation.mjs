@@ -186,9 +186,10 @@ async function runTests(harness, test) {
         assert(dbg && dbg.simStats && typeof dbg.simStats === 'object', `t=${t}: window.__dioramaDebug.simStats missing`);
         const s = dbg.simStats;
 
+        // traffic is at the scale of the 2,000 residents, a fifth of the real one
         assert(
-          typeof s.vehicles === 'number' && s.vehicles >= 40,
-          `t=${t}: Expected active daytime traffic (vehicles >= 40), got ${s.vehicles}`,
+          typeof s.vehicles === 'number' && s.vehicles >= 20,
+          `t=${t}: Expected active daytime traffic (vehicles >= 20), got ${s.vehicles}`,
         );
         assert(
           typeof s.overlapCount === 'number' && s.overlapCount === 0,

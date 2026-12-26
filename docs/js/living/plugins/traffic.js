@@ -5,9 +5,9 @@
  * that town in step with the picture and draws its vehicles.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=20.2';
-import { formatRoadName } from '../../sim/schedule.js?v=20.2';
-import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=20.2';
+import { townOf, stepTown } from '../../town/town.js?v=21.0';
+import { formatRoadName } from '../../sim/schedule.js?v=21.0';
+import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=21.0';
 
 /** How far a vehicle reaches around its place in the picture (metres-ish units of wScale): half length, sides, above, below, metres to look above the ground. */
 const REACH = {

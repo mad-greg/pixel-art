@@ -2,9 +2,9 @@
  * What there is to tell about somebody, about a house or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
-import { townOfName } from './days.js?v=20.2';
-import { isHere } from './residents.js?v=20.2';
-import { dayInfo } from './calendar.js?v=20.2';
+import { townOfName } from './days.js?v=21.0';
+import { isHere } from './residents.js?v=21.0';
+import { dayInfo } from './calendar.js?v=21.0';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };
@@ -195,7 +195,7 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
 
   function find(q, most = 12) {
     const s = String(q || '').trim().toLowerCase(), out = [];
-    if (s.length < 2) return out;
+    if (!s) return out;
     const score = (c) => { const n = c.name.toLowerCase(); return n.startsWith(s) ? 0 : n.split(' ').some((x) => x.startsWith(s)) ? 1 : n.includes(s) ? 2 : c.home && c.home.addr && c.home.addr.toLowerCase().includes(s) ? 3 : (c.role || '').toLowerCase().includes(s) ? 4 : 9; };
     for (const me of folk.all) { if (me.c.visitor) continue; const k = score(me.c); if (k < 9) out.push([k, me]); }
     out.sort((a, b) => a[0] - b[0] || (a[1].c.name < b[1].c.name ? -1 : 1));

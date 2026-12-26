@@ -56,7 +56,8 @@ function habits(c) {
 export function openResidents(data) {
   if (!data || Array.isArray(data) || !Array.isArray(data.households)) return { citizens: Array.isArray(data) ? data : (data && data.citizens) || [], workers: [], households: [], scale: 1, note: '' };
   if (data.opened) return data.opened;
-  const households = data.households.map((h) => ({ ...h, people: [] }));
+  // the people stay out of copies and JSON: each of them knows the household in turn
+  const households = data.households.map((h) => Object.defineProperty({ ...h }, 'people', { value: [] }));
   const dress = (c, fam) => {
     const h = hash(c.id), f = hash(fam || c.id, 7), kid = c.age < 13, grey = c.age > 66 || (c.age > 52 && h % 5 < 2);
     c.ageGroup = c.age < 13 ? 'child' : c.age < 20 ? 'teen' : c.age < 65 ? 'adult' : 'senior';

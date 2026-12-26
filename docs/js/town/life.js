@@ -4,12 +4,12 @@
  *
  * Everything is at one scale: 2,000 of 9,528 residents, so also one of 4.76 of those who come from outside and of the cars that pass. Timetables are the real ones.
  */
-import { WAY } from './net.js?v=20.2';
-import { SIZES } from './roads.js?v=20.2';
-import { createBuses } from './buses.js?v=20.2';
-import { createFolk } from './folk.js?v=20.2';
-import { hash } from './residents.js?v=20.2';
-import { dayInfo } from './calendar.js?v=20.2';
+import { WAY } from './net.js?v=21.0';
+import { SIZES } from './roads.js?v=21.0';
+import { createBuses } from './buses.js?v=21.0';
+import { createFolk } from './folk.js?v=21.0';
+import { hash } from './residents.js?v=21.0';
+import { dayInfo } from './calendar.js?v=21.0';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];

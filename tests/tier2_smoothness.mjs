@@ -335,8 +335,9 @@ async function runTests(harness, test) {
       const simInterp = await tab.evaluate(`(async () => {
         const version = new URL(document.querySelector('script[type="module"][src]').src).search;
         const load = async (f) => { const r = await fetch('./data/' + f); if (!r.ok) throw new Error('Failed to fetch ' + f + ': ' + r.status); return r.json(); };
-        const [{ createTown }, { ZVV_KILCHBERG_ROUTES }, raw, people] = await Promise.all([
+        const [{ createTown }, { openResidents }, { ZVV_KILCHBERG_ROUTES }, raw, people] = await Promise.all([
           import('./js/town/town.js' + version),
+          import('./js/town/residents.js' + version),
           import('./js/specs/zvv_kilchberg.js' + version),
           load('kilchberg_town.json'),
           load('kilchberg_citizens.json'),
@@ -349,7 +350,7 @@ async function runTests(harness, test) {
 
         // the town by itself, without the page: what it hands out for drawing must move between two of its steps
         const town = createTown(raw);
-        town.citizenSim.setCitizens(people.citizens);
+        town.citizenSim.setCitizens(openResidents(people));
         town.trafficSim.setBusRouteSpecs(ZVV_KILCHBERG_ROUTES);
         const at = (t) => town.update(t, { mode: 'day', weather: { condition: 'sunny', season: 'summer', temperatureC: 22 }, clock: { clockMode: 'deterministic', zurichSecOfDay: 51720 + t, dayOfWeek: 3, jumpNonce: 0 } });
         const cam = { scale: 1, offsetX: 0, offsetY: 0, width: masterW, height: masterH };

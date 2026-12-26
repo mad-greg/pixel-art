@@ -26,12 +26,12 @@
  * Emits spatial audio signals for `sound` worker: birds, waterfowl (with species), swifts, cattle.
  */
 
-import { createRng } from '../../sim/rng.js?v=20.2';
-import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=20.2';
-import { cormorant, cow, drawDabbler, drawFish, drawFowl, drawParts, heron } from '../../render/animals.js?v=20.2';
-import { drawSplash } from '../../render/bathers.js?v=20.2';
-import { drawBird } from '../../render/birds.js?v=20.2';
-import { drawWaterRipples } from '../draw.js?v=20.2';
+import { createRng } from '../../sim/rng.js?v=21.0';
+import { metersToUv, uvToMeters } from '../../sim/spatial.js?v=21.0';
+import { cormorant, cow, drawDabbler, drawFish, drawFowl, drawParts, heron } from '../../render/animals.js?v=21.0';
+import { drawSplash } from '../../render/bathers.js?v=21.0';
+import { drawBird } from '../../render/birds.js?v=21.0';
+import { drawWaterRipples } from '../draw.js?v=21.0';
 
 // Calibrated realistic mute swan cruising speed (0.65–0.85 m/s) — 3–4 trailing cygnets in May–Jul
 const SWAN_LOOPS = [

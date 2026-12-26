@@ -2,8 +2,8 @@
  * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a house with those who live there, a bus with
  * its passengers, or the whole town at this moment. The words come from js/town/story.js; here they are only laid out.
  */
-import { drawPerson } from '../living/people.js?v=20.2';
-import { PARTS, clockOf } from '../town/story.js?v=20.2';
+import { drawPerson } from '../living/people.js?v=21.0';
+import { PARTS, clockOf } from '../town/story.js?v=21.0';
 
 const COLOURS = { off: '#3987e5', busy: '#c98500', out: '#199e70', home: '#3a475e' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
