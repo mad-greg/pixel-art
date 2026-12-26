@@ -221,8 +221,12 @@ export function createNaturePlugin() {
     return list;
   }
 
+  const SINGERS = new Set(['blackbird', 'robin', 'great_tit', 'blue_tit', 'chaffinch', 'goldfinch', 'sparrow', 'wren', 'redstart', 'collared_dove', 'wood_pigeon', 'jackdaw', 'pigeon']);
+  const inView = (ctx, q) => q.u > ctx.visU0 && q.u < ctx.visU1 && q.v > ctx.visV0 && q.v < ctx.visV1;
+
   /** Every call comes from the animal that makes it; meadows chirp and woods rustle where they are. */
-  const bells = new Map();
+  const bells = new Map(), HUSH = [2.4, 3.2, 5, 7];                   // seconds a village in daylight may be without a bird, by season
+  let sung = -99, turn = 0;
   function getAudioSignals(ctx) {
     if (!ready || !wild) return [];
     const out = [], now = wild.time, e = wild.env;
@@ -231,6 +235,13 @@ export function createNaturePlugin() {
       if (now - v.at > 1) continue;
       project(v.x, v.y, v.z, Q);
       out.push({ id: v.id, sound: v.sound, shot: true, u: Q.u, v: Q.v, level: v.level });
+      if (SINGERS.has(v.sound) && inView(ctx, Q)) sung = now;
+    }
+    if (now < sung) sung = now;                                        // another hour was chosen
+    if (e.light > 0.45 && !e.wet && now - sung > HUSH[e.season]) {      // it is never quite still where birds live: one of those in view sings
+      const here = wild.all.filter((b) => b.sp && b.sp.song && b.sp.song[e.season] > 0.1 && !b.sp.night && SINGERS.has(b.sp.sounds[0]) && b.alpha > 0.5 && (project(b.x, b.y, b.z, Q), inView(ctx, Q)));
+      sung = now;
+      if (here.length) { const b = here[(turn++ * 7 + Math.floor(now)) % here.length]; project(b.x, b.y, b.z, Q); out.push({ id: b.id, sound: b.sp.sounds[0], shot: true, u: Q.u, v: Q.v, level: 0.75 }); }
     }
     unproject((ctx.visU0 + ctx.visU1) / 2, (ctx.visV0 + ctx.visV1) / 2, 60, Q);
     const x = Q.x, y = Q.y, bed = (kinds, n, apart, sound, level, more = {}) => { if (level > 0.02) for (const p of land.placesNear(kinds, x, y, n, apart)) { project(p.x, p.y, p.z, Q); out.push({ id: `${sound}:${p.id}`, sound, u: Q.u, v: Q.v, level: level * (0.6 + 0.4 * p.share), ...more }); } };
