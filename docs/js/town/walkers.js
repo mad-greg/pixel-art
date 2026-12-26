@@ -93,7 +93,7 @@ export function createWalkers(net, roads, rnd) {
   function add(look, o = {}) {
     const w = {
       id: o.id || `walk:${++seq}`, nr: ++count, look, route: null, i: 0, q: 0, v: 0, pace: o.pace || 1.22 + 0.3 * rnd(), side: o.side === undefined ? 0.35 + 0.65 * rnd() : o.side, lat: 0,
-      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, pinned: 0, forced: -9, came: -9, atHalt: -9, letGo: -9, kept: 0, keptAt: -9, onRoad: false, gone: false, hidden: false,
+      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, pinned: 0, forced: -9, came: -9, atHalt: -9, letGo: -9, hitAt: -9, kept: 0, keptAt: -9, onRoad: false, gone: false, hidden: false,
       walked: 0, end: null, until: 0, pose: 'stand', fresh: true, alpha: 1, alpha0: 1, goal: 1, trip: null, legs: 0,
     };
     all.push(w);
@@ -407,7 +407,7 @@ export function createWalkers(net, roads, rnd) {
       if (go > 0 && !back) {
         let hit = into(w, w.x + w.tx * 0.62, w.y + w.ty * 0.62, 0.16);
         if (!hit && w.v > 1.7) hit = into(w, w.x + w.tx * w.v * 0.65, w.y + w.ty * w.v * 0.65, 0.16);
-        if (hit && hit.v !== w.friend) { w.blocked += dt; if (hit.v.halt) w.atHalt = now; if (w.blocked < (now - w.atHalt < 6 || hit.v.still > 5 ? 90 : 25) || hit.v.v > 0.05 || turnBack(w)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = Math.max(0, w.blocked - dt);
+        if (hit && hit.v !== w.friend) { w.blocked += dt; w.hitAt = now; if (hit.v.halt) w.atHalt = now; if (w.blocked < (now - w.atHalt < 6 || hit.v.still > 5 ? 90 : 25) || hit.v.v > 0.05 || turnBack(w)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = now - w.hitAt > 7 ? 0 : Math.max(0, w.blocked - dt);      // past it: back to the side
       }
       if (now - w.keptAt < 0.15) go = 0;
       // from the side to the edge of a street: not while something drives along there

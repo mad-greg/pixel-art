@@ -77,7 +77,7 @@ for (const [day, hm, condition, season, temperatureC, factor] of MOMENTS.filter(
     T += 0.1; sec += 0.1;
     const t0 = performance.now(); town.update(T, info()); cost += performance.now() - t0;
     const V = town.roads.all.filter((v) => v.box); vehicles += V.length;
-    for (const [v, until] of broken) if (until <= T || v.state !== 'drive') { if (v.halt && v.halt.trouble) v.halt.done = -1; broken.delete(v); }
+    for (const [v, until] of broken) if (until <= T || v.state !== 'drive') { if (v.halt && v.halt.trouble) v.halt.done = -1; else v.halts = v.halts.filter((x) => !x.trouble); broken.delete(v); }
     if (i % 300 === 150) {                                               // one breaks down, on an open stretch of street
       const list = V.filter((v) => v.state === 'drive' && v.L < 7 && v.kind !== 'bike' && v.kind !== 'moped' && !v.halt && !v.halts.length && v.path[v.k].type === 'lane' && !v.path[v.k].obj.fast && v.S - v.path[v.k].a > 8 && v.path[v.k].b - v.S > 3 && !(v.path[v.k].obj.cross || []).some((x) => Math.abs(v.path[v.k].o + x.s - v.S + 2) < 7));
       if (list.length) { const v = list[Math.floor(rnd() * list.length)]; v.halts.unshift({ S: Math.min(v.path[v.k].b - 1, v.S + 0.8 + v.v * v.v / 4.5), dwell: 1e12, pass: true, trouble: true });      // it rolls to a stop, at once but not out of nothing

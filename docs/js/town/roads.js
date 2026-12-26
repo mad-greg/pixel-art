@@ -327,7 +327,7 @@ export function createRoads(net, rnd) {
         if (end - sum < v.L + 1.8) return no(v, 'full', last);
       }
     }
-    for (const b of room.blocks) if (b.by !== v && b.s0 < v.L + 1.8 && b.by.state === 'drive') return no(v, 'kept free', b.by);      // somebody turns in right behind the junction
+    for (const b of room.blocks) if (b.by !== v && b.s0 < v.L + 1.8) return no(v, 'kept free', b.by);      // somebody turns in right behind the junction
     if (place > v.L + 2 && v.patience < 45) {      // a zebra right behind the junction: only with room behind it, for all who are on their way there
       let end = 1e9, who = null, sum = 0;
       for (const c of room.cars) if (c !== v) { const e = Math.min(restsAt(c) - where(c, room), staysIn(c, room) ? room.len - 0.4 : 1e9) - c.L; if (e < end) { end = e; who = c; } }
@@ -636,9 +636,16 @@ export function createRoads(net, rnd) {
         const dx = w.x - P1.x, dy = w.y - P1.y, along = dx * P1.tx + dy * P1.ty;
         if (along < -1.5 || along >= 1.5) continue;
         const lat = dx * P1.ty - dy * P1.tx, gap = d + along - 0.3;
-        if (gap < -0.2) continue;
+        if (gap < -0.2) {                                                // beside the front or behind it; right at the bumper it counts
+          if (gap > -0.75 && v.v < 1.5 && !w.friend && Math.abs(lat - v.lat) < v.W / 2 + 0.05) { ease(v, 0, 0, SOFT, 'person'); v.of = w; w.tight = now; }
+          continue;
+        }
         w.car = now;                                                   // somebody comes: step aside
         const aside = now - w.aside < 0.35, clear = Math.abs(lat - v.lat) - half - (aside ? 0 : 0.25);
+        if (clear > 0.35 && !w.on && gap > 0.5 && w.v > 0.5) {           // walks towards our way and will be there when we are
+          const side = (w.tx * P1.ty - w.ty * P1.tx) * w.v, t = gap / Math.max(v.v, 2);
+          if (side * lat < -0.4 && t < 2.5 && clear - Math.abs(side) * t < 0.3) { ease(v, 1.5, gap - 1.8, SOFT, 'person'); if (v.why === 'person') v.of = w; }
+        }
         if (clear > 1.0) continue;
         if (w.on && gap < 4 && clear < 0.8) { ease(v, 0, gap - 1.2, SOFT, 'person'); if (v.why === 'person') v.of = w; w.tight = now; continue; }      // on the way across, right before the bumper
         if ((aside || w.v < 0.1) && exact) { w.tight = now; ease(v, 1.8, gap - 2.2); continue; }        // stands aside: the real outline decides, below
@@ -755,10 +762,11 @@ export function createRoads(net, rnd) {
       return hit;
     };
     const d0 = v.closeUp > now ? 0.6 : 1.2;                             // the first step that is looked at
+    const open = (l) => { for (let d = 0.6; d <= far + 0.01; d += d < 1.2 ? 0.6 : 1.3) if (at(d, sideways(v.lat, l, d))) return false; return true; };
     for (let d = d0; d <= far + 0.01; d += 1.3) {
       const q = at(d, v.lat);
       if (!q) continue;
-      if (v.L < 7) for (const l of ROUND) if (!at(d, sideways(v.lat, l, d)) && !at(d * 0.5, sideways(v.lat, l, d * 0.5))) { v.latWish = v.round = l; if (v.still > 1 || Math.abs(l - v.lat) > 0.4) { ease(v, 1.2, 0, SOFT, 'round'); v.guarded = 1.2; } return; }
+      if (v.L < 7) for (const l of ROUND) if (open(l)) { v.latWish = v.round = l; if (v.still > 1 || Math.abs(l - v.lat) > 0.4) { ease(v, 1.2, 0, SOFT, 'round'); v.guarded = 1.2; } return; }
       ease(v, 0, d - d0 - 0.05, 3, 'touch'); v.of = q.v; v.guarded = d <= d0 ? 0 : cap;
       if (v.still > (v.L > 8 ? 9 : 5)) v.force = now + 6;
       return;
@@ -877,7 +885,7 @@ export function createRoads(net, rnd) {
       o.line.at(r, 0, P1); o.line.at(Math.max(0, r - v.L), 0, P2);
       const n = Math.hypot(P2.x - P1.x, P2.y - P1.y) || 1, x = (P1.x + P2.x) / 2, y = (P1.y + P2.y) / 2, tx = (P2.x - P1.x) / n, ty = (P2.y - P1.y) / n, me = v.box;
       hull.near(x, y, v.L / 2 + REACH, found);
-      for (const q of found) if (q.v !== v && Math.abs(q.z - P1.z) < 2.5 && touch(x, y, tx, ty, v.L / 2, v.W / 2, q, 0.1) && !(me && touch(me.x, me.y, me.tx, me.ty, me.l, me.w, q, 0.1))) { cap = 0; who = q.v; }
+      for (const q of found) if (q.v !== v && Math.abs(q.z - P1.z) < 2.5 && touch(x, y, tx, ty, v.L / 2, v.W / 2, q, 0.1) && !(me && depth(x, y, tx, ty, v.L / 2, v.W / 2, q) < depth(me.x, me.y, me.tx, me.ty, me.l, me.w, q) + 0.01)) { cap = 0; who = q.v; }
     }
     if (v.still > 8 && who && who.state === 'drive') rescue.makeRoom(who, 4.2);
     if (v.still > 25) v.home = true;

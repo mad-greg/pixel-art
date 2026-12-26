@@ -60,17 +60,22 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
   function makeRoom(v, want, deep = 0, out = 0) {
     if (v.reverse) return true;
     if (v.halt) return false;
-    if (v.yields > now || v.rescued > now - 12) return false;
-    if (!out && !deep) out = Math.max(outOfJunction(v), outOfPassing(v));
-    if (out) want = Math.ceil(out / 0.6) * 0.6;
+    if (deep) v.yields = Math.max(v.yields || 0, now + 4);             // asked by those in front: do not roll forward again before they are out
+    else if (v.yields > now || v.rescued > now - 12) return false;
+    if (!out) out = Math.max(outOfJunction(v), outOfPassing(v));
+    if (out) want = Math.ceil(Math.max(out, deep ? want : 0) / 0.6) * 0.6;
     const [room, who, why] = roomBehind(v, want);
     v.noRoom = why && `${why} ${who ? who.id : ''} ${room.toFixed(1)} of ${want.toFixed(1)}`;
     if (room >= (out ? out - 0.05 : Math.min(want, 1.8))) {             // out of a junction: all the way or not at all
       v.reverse = { behind: out && v.lat < -0.8 ? v.passing : null, to: v.S - room, until: now + 5 + want * 1.3 + (out ? 20 : 0), far: out > 0 }; v.rescued = now; counts.back++;
       giveUp(v);
+      if (room < want - 0.3) askBehind(v, who, want - room + 0.8, deep);
       return true;
     }
-    return !!who && deep < 6 && who.state === 'drive' && who !== v && !who.halt && who.still > 2 && follows(who, v) && makeRoom(who, want - room + 0.8, deep + 1);
+    return askBehind(v, who, want - room + 0.8, deep);
+  }
+  function askBehind(v, who, want, deep) {
+    return !!who && deep < 10 && who.state === 'drive' && who !== v && !who.halt && who.still > 2 && follows(who, v) && makeRoom(who, want, deep + 1);
   }
 
   /** The leave to go through junctions that are still ahead. */
