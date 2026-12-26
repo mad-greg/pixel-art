@@ -64,6 +64,7 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
     else if (v.yields > now || v.rescued > now - 12) return false;
     if (!out) out = Math.max(outOfJunction(v), outOfPassing(v));
     if (out) want = Math.ceil(Math.max(out, deep ? want : 0) / 0.6) * 0.6;
+    want = offZebra(v, want, out);
     const [room, who, why] = roomBehind(v, want);
     v.noRoom = why && `${why} ${who ? who.id : ''} ${room.toFixed(1)} of ${want.toFixed(1)}`;
     if (room >= (out ? out - 0.05 : Math.min(want, 1.8))) {             // out of a junction: all the way or not at all
@@ -76,6 +77,19 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
   }
   function askBehind(v, who, want, deep) {
     return !!who && deep < 10 && who.state === 'drive' && who !== v && !who.halt && who.still > 2 && follows(who, v) && makeRoom(who, want, deep + 1);
+  }
+
+  /** Nobody backs up to a standstill on the stripes: a little further, or not quite as far. */
+  function offZebra(v, want, out) {
+    const on = (d) => {
+      const S = v.S - d;
+      for (let i = v.k; i >= 0 && v.path[i].b > S - v.L - 1; i--) for (const h of v.path[i].obj.cross || []) { const s = v.path[i].o + h.s; if (h.zebra && s > S - v.L - 1.75 && s < S + 1.75) return true; }
+      return false;
+    };
+    if (!on(want)) return want;
+    for (let d = want + 0.6; d < want + v.L + 3.6; d += 0.6) if (!on(d)) { if (roomBehind(v, d)[0] > d - 0.3) return d; break; }
+    if (!out) for (let d = want - 0.6; d > 1.7; d -= 0.6) if (!on(d)) return d;
+    return want;
   }
 
   /** The leave to go through junctions that are still ahead. */
@@ -160,7 +174,8 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
         continue;
       }
       const out = new Map(ring.map((c) => [c, Math.max(outOfJunction(c), outOfPassing(c))]));
-      ring.sort((a, b) => (out.get(b) > 0) - (out.get(a) > 0) || (a.L > LONG) - (b.L > LONG) || (a.rescued > now - 25) - (b.rescued > now - 25) || b.still - a.still);
+      const cost = (c) => (out.get(c) > 0 ? out.get(c) * 0.4 : 5) * (c.L > LONG ? 4 : 1) + (c.rescued > now - 30 ? 40 : 0);      // a car out of a junction first, a bus last; then somebody else
+      ring.sort((a, b) => cost(a) - cost(b) || b.still - a.still);
       for (const c of ring) if (makeRoom(c, c.L > LONG ? 6 : 4.2, 0, out.get(c))) break;
     }
   }

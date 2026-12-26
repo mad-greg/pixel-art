@@ -198,7 +198,7 @@ export function createNet(raw) {
     const c = { id: wi, way, kind: way.kind, on: [], near: [], wants: -1, hits: [], rank: 3 };
     for (const [ref, s, sw] of hits) {
       const L = ref >= 0 ? lanes[ref] : turns[-1 - ref];
-      const h = { cross: c, lane: L, turn: ref < 0, s, sw, stop: way.kind === WAY.ZEBRA ? Math.max(2.35, Math.min(2.95, s - 3.6)) : 1.35 };
+      const h = { cross: c, lane: L, turn: ref < 0, zebra: way.kind === WAY.ZEBRA, s, sw, stop: way.kind === WAY.ZEBRA ? Math.max(2.35, Math.min(2.95, s - 3.6)) : 1.35 };
       c.hits.push(h); L.cross.push(h);
       c.rank = Math.max(c.rank, ref >= 0 ? L.road.rank : lanes[L.src].road.rank);
     }
