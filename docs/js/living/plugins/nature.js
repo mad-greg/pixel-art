@@ -2,14 +2,14 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=21.1';
-import { createWild } from '../../nature/wild.js?v=21.1';
-import { heading, project, unproject } from '../../town/net.js?v=21.1';
-import { stepTown, townOf } from '../../town/town.js?v=21.1';
-import { cat, cow, deer, drawDabbler, drawFowl, drawParts, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=21.1';
-import { drawSplash } from '../../render/bathers.js?v=21.1';
-import { drawBird } from '../../render/birds.js?v=21.1';
-import { drawWaterRipples } from '../draw.js?v=21.1';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=22.0';
+import { createWild } from '../../nature/wild.js?v=22.0';
+import { heading, project, unproject } from '../../town/net.js?v=22.0';
+import { stepTown, townOf } from '../../town/town.js?v=22.0';
+import { cat, cow, deer, drawDabbler, drawFowl, drawParts, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=22.0';
+import { drawSplash } from '../../render/bathers.js?v=22.0';
+import { drawBird } from '../../render/birds.js?v=22.0';
+import { drawWaterRipples } from '../draw.js?v=22.0';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const WARM = 20, STRETCH = 12;                                         // seconds: as the town does it for frozen moments
@@ -134,7 +134,7 @@ export function createNaturePlugin() {
     if (!ready || !wild || veil <= 0) return [];
     const { worldW, worldH, s, mode, isNight, isSunset, wScale, depthMgr, tSec } = ctx, out = [], env = wild.env, swarm = [];
     const k = 4 * s, dpr = cam && cam.dpr > 0 ? cam.dpr : 1, zoom = cam && cam.scale > 0 ? cam.scale / dpr : 1, looking = !(cam && cam.moving) && zoom >= 0.35;
-    const kb = Math.max(k, 4.6 * dpr), ks = Math.max(k, 6.4 * dpr);      // birds stay large enough to be seen; small ones a little more so
+    const seen = (much, least) => Math.min(k * 2.4, Math.max(k * much, least * dpr)), kb = seen(1.55, 6), ks = seen(1.9, 8), kw = seen(1.3, 5);      // birds stay large enough to be seen; small ones a little more so
     const wet = (u, v) => !depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v);
     const behind = (wx, wy, d) => !!(depthMgr && depthMgr.isOccludedAt && depthMgr.isOccludedAt(wx, wy, d, worldW, worldH));
     const mu = (30 * s) / Math.max(1e-6, worldW * (cam ? cam.scale : 1)), mv = (30 * s) / Math.max(1e-6, worldH * (cam ? cam.scale : 1));
@@ -172,7 +172,7 @@ export function createNaturePlugin() {
         else {
           const kind = b.chick ? (b.key === 'swan' ? 'cygnet' : 'duckling') : b.key === 'swan' ? 'swan' : b.key === 'mallard' ? (b.slot ? 'hen' : 'drake') : b.key === 'tufted' ? (b.no % 2 ? 'tuftedHen' : 'tuftedDrake') : b.key;
           const o = { wake, dip: b.key === 'swan' && b.down, sleep: b.st === 'rest' && b.key !== 'grebe', ruff: env.season <= 1, nod: b.st === 'swim' && b.key === 'coot' ? Math.sin(tSec * 9 + b.no) * 0.02 : b.st === 'preen' ? Math.sin(tSec * 5 + b.no) * 0.03 - 0.05 : 0 };
-          put('water', (g) => drawFowl(g, kind, sx, sy + bob, dx, dy, (b.key === 'swan' ? k : k > 2 ? kb : k) * (b.chick && env.season === 1 ? 1.25 : 1), mode, o));
+          put('water', (g) => drawFowl(g, kind, sx, sy + bob, dx, dy, (k > 2 ? (b.key === 'swan' ? kw : kb) : k) * (b.chick && env.season === 1 ? 1.25 : 1), mode, o));
         }
         if (!b.chick) card(b.key === 'swan' ? 11 : 9);
         continue;

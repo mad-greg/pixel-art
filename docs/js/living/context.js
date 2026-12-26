@@ -3,11 +3,11 @@
  * Shared across all LivingEngine plugins during init, update, draw, and audio ticks.
  */
 
-import { hashString, mulberry32 } from '../sim/rng.js?v=21.1';
-import { evalBellState, getWindVector, setBellClock } from '../sim/schedule.js?v=21.1';
-import { createSpatialGrid } from '../sim/spatial.js?v=21.1';
-import { createDefaultKilchbergRegistry } from '../specs/registry.js?v=21.1';
-import { getLivingDiurnalProfile } from './diurnal.js?v=21.1';
+import { hashString, mulberry32 } from '../sim/rng.js?v=22.0';
+import { evalBellState, getWindVector, setBellClock } from '../sim/schedule.js?v=22.0';
+import { createSpatialGrid } from '../sim/spatial.js?v=22.0';
+import { createDefaultKilchbergRegistry } from '../specs/registry.js?v=22.0';
+import { getLivingDiurnalProfile } from './diurnal.js?v=22.0';
 
 const DEFAULT_CAM = {
   scale: 1,

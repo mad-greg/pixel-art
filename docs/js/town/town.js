@@ -2,13 +2,13 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=21.1';
-import { createRoads, SIZES } from './roads.js?v=21.1';
-import { createWalkers } from './walkers.js?v=21.1';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=21.1';
-import { createStory } from './story.js?v=21.1';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=21.1';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=21.1';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=22.0';
+import { createRoads, SIZES } from './roads.js?v=22.0';
+import { createWalkers } from './walkers.js?v=22.0';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=22.0';
+import { createStory } from './story.js?v=22.0';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=22.0';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=22.0';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together

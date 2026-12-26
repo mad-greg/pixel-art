@@ -1,5 +1,5 @@
 /** The store of sounds: small files that are fetched when something near the view needs them, and forgotten when nobody has for a while. */
-import { canMake, make } from './make.js?v=21.1';
+import { canMake, make } from './make.js?v=22.0';
 
 const RATE = 32000;                                                    // none of the recordings holds more; decoded at this rate they take less memory
 

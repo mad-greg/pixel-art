@@ -4,15 +4,15 @@
  * `n`: how many by season [spring, summer, autumn, winter]. `song`: how readily they sing by season (0..1), `call` likewise.
  * `shy`: metres at which a person, a dog or a cat makes them leave. Speeds in metres per second.
  */
-import { KIND } from './land.js?v=21.1';
+import { KIND } from './land.js?v=22.0';
 
 const { SHORE, BAY, LAKE, LAWN, MEADOW, WOOD } = KIND;
 
 /** On the water. `up`: how they feed; `family`: young ones that follow in spring and summer. */
 export const WATER = {
-  swan: { n: [10, 10, 12, 14], name: 'Mute swan', de: 'Höckerschwan', latin: 'Cygnus olor', v: 0.62, home: [SHORE, BAY], group: 2, family: [0, 5], feed: 'neck', shy: 0, size: 0.8, fly: 'swan', bold: 0.8 },
-  mallard: { n: [34, 34, 40, 46], name: 'Mallard', de: 'Stockente', latin: 'Anas platyrhynchos', v: 0.55, home: [SHORE, BAY], group: 2, family: [1, 7], feed: 'dabble', shy: 0, size: 0.4, fly: 'duck', call: 'duck', bold: 1 },
-  coot: { n: [14, 14, 22, 34], name: 'Eurasian coot', de: 'Blässhuhn', latin: 'Fulica atra', v: 0.5, home: [SHORE, BAY], group: 3, family: [0, 3], feed: 'dive', under: 6, shy: 3, size: 0.35, call: 'coot', bold: 0.5 },
+  swan: { n: [14, 14, 17, 20], name: 'Mute swan', de: 'Höckerschwan', latin: 'Cygnus olor', v: 0.62, home: [SHORE, BAY], group: 2, family: [0, 5], feed: 'neck', shy: 0, size: 0.8, fly: 'swan', bold: 0.8 },
+  mallard: { n: [54, 54, 64, 74], name: 'Mallard', de: 'Stockente', latin: 'Anas platyrhynchos', v: 0.55, home: [SHORE, BAY], group: 2, family: [1, 7], feed: 'dabble', shy: 0, size: 0.4, fly: 'duck', call: 'duck', bold: 1 },
+  coot: { n: [24, 24, 37, 58], name: 'Eurasian coot', de: 'Blässhuhn', latin: 'Fulica atra', v: 0.5, home: [SHORE, BAY], group: 3, family: [0, 3], feed: 'dive', under: 6, shy: 3, size: 0.35, call: 'coot', bold: 0.5 },
   tufted: { n: [0, 0, 14, 36], name: 'Tufted duck', de: 'Reiherente', latin: 'Aythya fuligula', v: 0.5, home: [BAY, LAKE], group: 9, feed: 'dive', under: 13, shy: 8, size: 0.35, fly: 'duck' },
   grebe: { n: [10, 10, 10, 12], name: 'Great crested grebe', de: 'Haubentaucher', latin: 'Podiceps cristatus', v: 0.7, home: [BAY, LAKE], group: 2, family: [1, 2], feed: 'dive', under: 22, shy: 10, size: 0.4 },
 };
@@ -42,7 +42,7 @@ export const LAND = {
 
 /** Birds that spend the day in the air. */
 export const SKY = {
-  gull: { n: [18, 16, 26, 40], name: 'Black-headed gull', de: 'Lachmöwe', latin: 'Chroicocephalus ridibundus', wing: 'gull', v: 7.5, group: 1, call: 'gull', gap: [6, 18] },
+  gull: { n: [25, 22, 36, 56], name: 'Black-headed gull', de: 'Lachmöwe', latin: 'Chroicocephalus ridibundus', wing: 'gull', v: 7.5, group: 1, call: 'gull', gap: [6, 18] },
   big_gull: { n: [5, 5, 7, 8], name: 'Yellow-legged gull', de: 'Mittelmeermöwe', latin: 'Larus michahellis', wing: 'gull', v: 8.5, big: 1.4, group: 1, call: 'gull_big', gap: [12, 34] },
   kite: { n: [4, 4, 3, 3], name: 'Red kite', de: 'Rotmilan', latin: 'Milvus milvus', wing: 'kite', v: 7.2, soar: [35, 90], group: 1 },
   buzzard: { n: [3, 3, 3, 3], name: 'Buzzard', de: 'Mäusebussard', latin: 'Buteo buteo', wing: 'buzzard', v: 7, soar: [45, 110], group: 1, call: 'buzzard', gap: [11, 32] },
