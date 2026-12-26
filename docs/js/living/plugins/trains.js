@@ -598,6 +598,7 @@ export function createTrainsPlugin() {
               bounds: trainBounds,
               d16: u.midD16,
               extraVertPx: 7.5,
+              body: hasDepth ? depthMgr.bodyBetween(u.pRear, u.pFront, 2.9, 4.2, worldW, 1.14) : null,
               draw(targetCtx, drawCam) {
                 drawCarriage(
                   targetCtx,

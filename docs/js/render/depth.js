@@ -259,6 +259,97 @@ export function createDepthManager() {
 
   let hiddenCells = null;                                               // kept between calls
 
+  /** The body of something long between two points { wx, wy, d16 } of its middle line, `wide` and `high` metres; for the masks. Their depths
+   *  are those of a point `raised` metres nearer than the ground. */
+  function bodyBetween(a, b, wide, high, worldW, raised = 0) {
+    const dc = cachedDepthConstants;
+    const k = ((animData && animData.canvas_width) ? animData.canvas_width : 28024) / Math.max(1, worldW);
+    const m = dc.mppMaster * k;                                         // metres per pixel of this world, across; along the ground upwards it is twice that
+    const ax = (b.wx - a.wx) * m; const ay = (b.wy - a.wy) * m * 2;
+    const l = Math.hypot(ax, ay) || 1;
+    const ox = (-ay / l) * (wide / 2) / m; const oy = (ax / l) * (wide / 2) / (2 * m);
+    const od = oy * k * dc.depthSlopeGround;
+    const da = a.d16 + raised * dc.u16PerM; const db = b.d16 + raised * dc.u16PerM;
+    const q = new Float64Array([a.wx - ox, a.wy - oy, da + od, b.wx - ox, b.wy - oy, db + od, b.wx + ox, b.wy + oy, db - od, a.wx + ox, a.wy + oy, da - od]);
+    return { high: high * 9.13, parts: [{ q }] };
+  }
+
+  const foot = new Float64Array(4);
+  /** Where the ground of a body lies in the column x: its nearest and its farthest point, each with its depth. */
+  function under(q, x) {
+    let yb = -Infinity; let db = 0; let yt = Infinity; let dt = 0;
+    for (let i = 0; i < 12; i += 3) {
+      const j = i === 9 ? 0 : i + 3;
+      const x0 = q[i]; const x1 = q[j];
+      if ((x < x0 && x < x1) || (x > x0 && x > x1)) continue;
+      for (let e = 0; e < 2; e++) {                                     // an edge that runs up the picture has both its ends in the column
+        const flat = Math.abs(x1 - x0) < 1e-6;
+        const f = flat ? e : (x - x0) / (x1 - x0);
+        const y = q[i + 1] + (q[j + 1] - q[i + 1]) * f; const d = q[i + 2] + (q[j + 2] - q[i + 2]) * f;
+        if (y > yb) { yb = y; db = d; }
+        if (y < yt) { yt = y; dt = d; }
+        if (!flat) break;
+      }
+    }
+    foot[0] = yb; foot[1] = db; foot[2] = yt; foot[3] = dt;
+  }
+
+  /**
+   * Which cells of the depth picture stand in front of a body, given by the ground it covers (`body.parts`, corners [x, y, depth] of each stiff
+   * part) and its height. A pixel of a wall is as far away as the foot of the wall below it, a pixel of the roof as far as the ground under it:
+   * so the front of a bus that drives downhill past a wall is not mistaken for something lying behind the wall.
+   * Gives back the hidden cells as [first column, last, first row, last], and whether anything is left to be seen.
+   */
+  const found = { x0: 0, x1: -1, y0: 0, y1: -1, clear: false };
+  function hideBody(hidden, body, gx0, gy0, gw, gh, cellW, cellH, slopeGround, slopeVert, worldPerMaster) {
+    const high = body.high * worldPerMaster;
+    found.x0 = gw; found.x1 = -1; found.y0 = gh; found.y1 = -1; found.clear = false;
+    for (let i = 0; i < gw; i++) {
+      const dx = gx0 + i;
+      const x = (dx + 0.5) * cellW;
+      const inside = dx >= 0 && dx < depthW;
+      let ready = false;
+      for (let j = 0; j < gh; j++) {
+        const dy = gy0 + j;
+        const at = dy * depthW + dx;
+        let hides = 0;
+        if (inside && dy >= 0 && dy < depthH && occMask[at]) {
+          if (!ready) {
+            ready = true;
+            for (const p of body.parts) {
+              const q = p.q; let lo = Infinity; let hi = -Infinity;
+              for (let k = 0; k < 12; k += 3) { if (q[k] < lo) lo = q[k]; if (q[k] > hi) hi = q[k]; }
+              const c = x < lo ? lo : x > hi ? hi : x;
+              under(q, c);
+              p.off = Math.abs(x - c); p.yb = foot[0]; p.db = foot[1]; p.yt = foot[2]; p.dt = foot[3];
+            }
+          }
+          const y = (dy + 0.5) * cellH;
+          let depth = 0; let far = Infinity;
+          for (const p of body.parts) {
+            const up = p.yb - y;
+            let d; let off = p.off;
+            if (up <= 0) { d = p.db + up * slopeGround; off -= up; } else if (up <= high) d = p.db - up * slopeVert; else {
+              const f = y + high;                                       // the ground below this piece of the roof
+              if (f >= p.yt) d = p.db + ((p.dt - p.db) * (p.yb - f)) / Math.max(1e-6, p.yb - p.yt); else { d = p.dt; off += p.yt - f; }
+              d -= high * slopeVert;
+            }
+            if (off < far - 1e-9 || (off <= far && d < depth)) { far = off; depth = d; }
+          }
+          hides = depth > depthU16[at] ? 1 : 0;
+        }
+        hidden[j * gw + i] = hides;
+        if (hides) {
+          if (i < found.x0) found.x0 = i;
+          if (i > found.x1) found.x1 = i;
+          if (j < found.y0) found.y0 = j;
+          if (j > found.y1) found.y1 = j;
+        } else found.clear = true;
+      }
+    }
+    return found;
+  }
+
   // Finished pictures of things that stand still and always look the same (parked cars), so that their mask is made once.
   const stills = new Map();
   let picture = 0;
@@ -273,7 +364,7 @@ export function createDepthManager() {
   }
 
 
-  function drawDepthMasked(ctx, cam, wx, wy, boundsOrPadW, vehD16, worldW, worldH, drawFn, extraVertPx = 4.0, groundPlane = false, still = null) {
+  function drawDepthMasked(ctx, cam, wx, wy, boundsOrPadW, vehD16, worldW, worldH, drawFn, extraVertPx = 4.0, groundPlane = false, still = null, body = null) {
     let ex, eyUp, eyDn;
     if (typeof boundsOrPadW === 'object' && boundsOrPadW !== null) {
       ex = boundsOrPadW.ex;
@@ -370,7 +461,7 @@ export function createDepthManager() {
       return;
     }
 
-    {
+    if (!body) {
       let anyFrontOcc = false;
       let anyClear = (rawDx0 < 0 || rawDx1 >= depthW || rawDy0 < 0 || rawDy1 >= depthH);
       const invDepthHWorld = worldH / depthH;
@@ -423,6 +514,22 @@ export function createDepthManager() {
       return;
     }
 
+    // Which cells of the depth picture stand in front, then a smooth outline between their middles.
+    const gx0 = Math.floor((cx0 - offsetX) * invWorldScaleX - 0.5);
+    const gy0 = Math.floor((cy0 - offsetY) * invWorldScaleY - 0.5);
+    const gw = Math.floor((cx1 - offsetX) * invWorldScaleX - 0.5) - gx0 + 3;
+    const gh = Math.floor((cy1 - offsetY) * invWorldScaleY - 0.5) - gy0 + 3;
+    if (!hiddenCells || hiddenCells.length < gw * gh) hiddenCells = new Uint8Array(Math.max(4096, gw * gh * 2));
+    const hidden = hiddenCells;
+    const cellH = worldH / depthH;
+    let hx0 = gw; let hx1 = -1; let hy0 = gh; let hy1 = -1;              // the cells that hide something
+    if (body) {
+      const f = hideBody(hidden, body, gx0, gy0, gw, gh, worldW / depthW, cellH, depthSlopeGround * wScaleInv, depthSlopeVert * wScaleInv, 1 / wScaleInv);
+      if (f.x1 < 0) { depthFrameStats.direct++; drawFn(ctx); return; }
+      if (!f.clear) { depthFrameStats.fullCull++; return; }
+      hx0 = f.x0; hx1 = f.x1; hy0 = f.y0; hy1 = f.y1;
+    }
+
     depthFrameStats.partial++;
     const MAX_SCRATCH = 2048;
     const worldDensityCap = scale > 1.0 ? (1.0 / scale) : 1.0;
@@ -433,16 +540,7 @@ export function createDepthManager() {
     const sCanvas = slot.canvas;
     const sCtx = slot.ctx;
 
-    // Which cells of the depth picture stand in front, then a smooth outline between their middles.
-    const gx0 = Math.floor((cx0 - offsetX) * invWorldScaleX - 0.5);
-    const gy0 = Math.floor((cy0 - offsetY) * invWorldScaleY - 0.5);
-    const gw = Math.floor((cx1 - offsetX) * invWorldScaleX - 0.5) - gx0 + 3;
-    const gh = Math.floor((cy1 - offsetY) * invWorldScaleY - 0.5) - gy0 + 3;
-    if (!hiddenCells || hiddenCells.length < gw * gh) hiddenCells = new Uint8Array(Math.max(4096, gw * gh * 2));
-    const hidden = hiddenCells;
-    const cellH = worldH / depthH;
-    let hx0 = gw; let hx1 = -1; let hy0 = gh; let hy1 = -1;              // the cells that hide something
-    for (let j = 0; j < gh; j++) {
+    if (!body) for (let j = 0; j < gh; j++) {
       const dy = gy0 + j;
       const rowD16 = evalRowD16(((dy + 0.5) * cellH - wy) * wScaleInv);
       const rowOff = dy * depthW;
@@ -631,6 +729,7 @@ export function createDepthManager() {
     getDepthConstants,
     evalWalkerD16,
     isOccludedAt,
+    bodyBetween,
     resetDepthStats,
     getDepthStats,
     drawDepthMasked,

@@ -270,6 +270,23 @@ export function project(x, y, z, out) {
   return out;
 }
 
+const NEAR = 0.45;                                    // metres by which a body counts as nearer than it is: the cells of the depth picture are coarse
+/**
+ * The ground a stiff body stands on, as four corners [x, y, depth] in a world of W x H: `l` long and `w` wide around (x, y, z), climbing tz per
+ * metre. The masks need all of it: a long bus on a climbing bend is neither level nor all in one place.
+ */
+export function groundOf(x, y, z, tx, ty, tz, l, w, W, H, out = new Float64Array(12)) {
+  const p = picture;
+  for (let i = 0; i < 4; i++) {
+    const a = (i === 0 || i === 3 ? -l : l) / 2, b = (i < 2 ? -w : w) / 2;
+    const d = (x + tx * a + ty * b) * DX + (y + ty * a - tx * b) * DY, r = (x + tx * a + ty * b) * RX + (y + ty * a - tx * b) * RY, dz = (z + tz * a - PIC.Z0) * PIC.Z_EX;
+    out[i * 3] = ((r / p.mpp + p.sx) / p.w) * W;
+    out[i * 3 + 1] = ((-(SP * d + CP * dz) / p.mpp + p.sy) / p.h) * H;
+    out[i * 3 + 2] = ((CP * d - SP * dz - NEAR + 2400) / 4800) * 65535;
+  }
+  return out;
+}
+
 /** Direction on the ground (climbing tz per metre) as a direction in the picture (unit length). */
 export function heading(tx, ty, out, tz = 0) {
   const a = tx * RX + ty * RY, b = -SP * (tx * DX + ty * DY) - CP * PIC.Z_EX * tz, l = Math.hypot(a, b) || 1;

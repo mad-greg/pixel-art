@@ -115,7 +115,7 @@ export function createTrafficPlugin() {
         const lit = item.signals && item.signals.parked ? 0 : (isNight ? r.glow : (isSunset ? r.glow * 0.85 : 0));
         const tx = Math.abs(p.tx) * r.long; const ty = Math.abs(p.ty) * r.long;
         drawables.push({
-          layer: 'ground_y', sortY, depthMasked: true, wx: p.wx, wy: p.wy, d16: p.d16, extraVertPx: r.high, draw: paint, still: a > 0.99 ? still : null,
+          layer: 'ground_y', sortY, depthMasked: true, wx: p.wx, wy: p.wy, d16: p.d16, extraVertPx: r.high, draw: paint, still: a > 0.99 ? still : null, body: hasDepth && item.on ? sim.bodyOf(item, worldW, worldH) : null,
           bounds: { ex: (tx + r.side + 3 + lit) * wScale, eyUp: (ty + r.up + lit * 0.55) * wScale, eyDn: (ty + r.down + 1 + lit * 0.55) * wScale },
         });
       };

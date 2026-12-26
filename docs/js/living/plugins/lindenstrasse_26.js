@@ -964,6 +964,7 @@ export function createLindenstrasse26Plugin() {
                 },
                 d16: p.d16,
                 extraVertPx: 3.0,
+                body: town && p.on ? town.trafficSim.bodyOf(p, lastWorldW, lastWorldH) : null,
                 draw(targetCtx, drawCam) {
                   const was = targetCtx.globalAlpha;
                   targetCtx.globalAlpha = was * p.alpha;

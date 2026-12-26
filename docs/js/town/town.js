@@ -2,8 +2,8 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading, unproject } from './net.js?v=20.1';
-import { createRoads } from './roads.js?v=20.1';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=20.1';
+import { createRoads, SIZES } from './roads.js?v=20.1';
 import { createWalkers } from './walkers.js?v=20.1';
 import { createLife, hash, ACT, UMBRELLAS, SCARVES } from './life.js?v=20.1';
 import { computeRailPlatformStates } from '../living/plugins/trains.js?v=20.1';
@@ -146,7 +146,7 @@ export function createTown(raw) {
       if (shown <= 0.03) continue;
       roads.pose(v, w, Q);
       const L = v.look, pos = spotAt(Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, W, h, {});
-      const item = { id: v.id, pos, colorIdx: L.colorIdx || 0, alpha: shown, signals: signals(v), tripLabel: L.label || null };
+      const item = { id: v.id, of: v, pos, on: [Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, v.L, v.W], colorIdx: L.colorIdx || 0, alpha: shown, signals: signals(v), tripLabel: L.label || null };
       if (L.group === 'buses') {
         const line = L.line, next = v.halts[0];
         item.type = v.kind; item.routeNum = line.spec.line; item.roadId = line.id; item.isDwelling = !!v.halt; item.speedRatio = item.signals.speedRatio;
@@ -154,8 +154,8 @@ export function createTown(raw) {
         if (v.kind === 'bus_artic') {
           const e = (q, m) => spotAt(q.x + q.tx * m, q.y + q.ty * m, q.z + q.tz * m, q.tx, q.ty, q.tz, W, h, {});
           const J = roads.JOINT;
-          roads.part(v, w, 0, J, Q); item.pFront = e(Q, J / 2); item.pMidFront = e(Q, -J / 2);
-          roads.part(v, w, J, v.L, Q); item.pMidRear = e(Q, (v.L - J) / 2); item.pRear = e(Q, -(v.L - J) / 2);
+          roads.part(v, w, 0, J, Q); item.on = [Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, J, v.W]; item.pFront = e(Q, J / 2); item.pMidFront = e(Q, -J / 2);
+          roads.part(v, w, J, v.L, Q); item.on.push(Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, v.L - J, v.W); item.pMidRear = e(Q, (v.L - J) / 2); item.pRear = e(Q, -(v.L - J) / 2);
         }
         out.buses.push(item);
       } else if (L.group === 'postalVans' || L.group === 'postalScooters') {
@@ -181,10 +181,22 @@ export function createTown(raw) {
     return out;
   }
 
+  const TALL = { car: 1.5, van: 2.3, truck: 3.3, bus: 3.1, bus_artic: 3.1, bike: 1.7, moped: 1.7 };
+  /** The ground a vehicle covers and how high it is, for the masks: what stands in front of it hides it, what stands behind does not. */
+  function bodyOf(item, W, h) {
+    if (item.body) return item.body;
+    const v = item.of, n = item.on.length / 8;
+    let b = v.body;
+    if (!b || b.parts.length !== n) b = v.body = { high: (TALL[v.kind] || 1.5) * 9.13, parts: Array.from({ length: n }, () => ({ q: new Float64Array(12) })) };
+    for (let i = 0; i < n; i++) { const o = item.on; let k = i * 8; groundOf(o[k++], o[k++], o[k++], o[k++], o[k++], o[k++], o[k++], o[k++], W, h, b.parts[i].q); }
+    if (item.bay !== undefined) item.body = b;                         // parked: stays as it is
+    return b;
+  }
+
   /** Where a vehicle is in the picture at this moment. */
-  function where(v, W, h) { roads.pose(v, w, Q); return spotAt(Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, W, h, { alpha: v.alpha * veil }); }
+  function where(v, W, h) { roads.pose(v, w, Q); const on = [Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, v.L, v.W]; return spotAt(Q.x, Q.y, Q.z, Q.tx, Q.ty, Q.tz, W, h, { alpha: v.alpha * veil, of: v, on }); }
   /** Where a car stands that is parked at d. */
-  const standing = (d, W, h) => spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, { alpha: veil });
+  const standing = (d, W, h) => spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, { alpha: veil, of: d, on: [d.x, d.y, d.z, d.tx, d.ty, 0, ...SIZES.car] });
 
   /** The nearest point of the paths to a place in the picture. */
   function nodeAt(u, v) {
@@ -208,7 +220,7 @@ export function createTown(raw) {
       if (!c) continue;
       let q = d.item;
       if (!q || q.of !== c || q.W !== W) {
-        q = d.item = { of: c, W, id: `parked:${d.id}`, colorIdx: c.colorIdx || 0, name: c.me ? c.me.c.name : d.name, own: c.group === 'own' ? c : null, citizenId: c.me ? c.me.c.id : null, bay: d.bay, pos: spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, {}), signals: { parked: true, isDwelling: true, speedRatio: 0, blinker: 'none', braking: false } };
+        q = d.item = { of: c, W, on: [d.x, d.y, d.z, d.tx, d.ty, 0, ...SIZES.car], id: `parked:${d.id}`, colorIdx: c.colorIdx || 0, name: c.me ? c.me.c.name : d.name, own: c.group === 'own' ? c : null, citizenId: c.me ? c.me.c.id : null, bay: d.bay, pos: spotAt(d.x, d.y, d.z, d.tx, d.ty, 0, W, h, {}), signals: { parked: true, isDwelling: true, speedRatio: 0, blinker: 'none', braking: false } };
         if (d.turned === undefined) d.turned = false;
       }
       stand.push(q);
@@ -344,7 +356,7 @@ export function createTown(raw) {
   const trafficSim = {
     updateToTime(t, m, _occupied, _live, c) { update(t, { mode: m, ...(c !== undefined ? { clock: c } : {}) }); return trafficSim.getTransitSnapshot(); },
     getTransitSnapshot: () => ({ tSec: lastT, mode, get stats() { return stats(); }, get buses() { return trafficSim.getBusTelemetry(); } }),
-    getDrawableVehicles, getStats: () => ({ ...stats() }),
+    getDrawableVehicles, bodyOf, getStats: () => ({ ...stats() }),
     getBusTelemetry: () => roads.all.filter((v) => v.look.group === 'buses').map((v) => { const p = pos(v), l = v.look.line, next = v.halts[v.halt ? 1 : 0]; return { id: v.id, specId: l.spec.id, lineId: l.spec.line, line: l.spec.line, direction: l.spec.direction, roadId: l.id, vehicleType: l.artic ? 'bus_artic' : 'bus_rigid', scheduledDepartureHHMM: hhmm(+v.id.split(':').pop()), nextStop: next ? next.st.name : l.spec.name.split('·').pop().trim(), currentStop: v.halt ? v.halt.st.name : null, frac: +(v.S / v.len).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, speedKmh: Math.round(kmh(v)), active: true }; }),
     getPostalTelemetry: () => roads.all.filter((v) => v.look.tour).map((v) => { const p = pos(v), s = v.look.tour.spec, next = v.halts[v.halt ? 1 : 0]; return { id: v.id, sector: s.sector, vehicleType: s.vehicleType, kind: s.vehicleType, roadId: v.path[v.k].obj.road ? v.path[v.k].obj.road.name : '', currentStop: v.halt ? v.halt.name : '', nextStop: next ? next.name : 'Post Kilchberg', frac: +(v.S / v.len).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, active: true }; }),
     getTransitTrafficTelemetry() { const s = stats(), by = { car: 0, van: 0, truck: 0 }; for (const v of roads.all) if (by[v.kind] !== undefined && v.look.group === 'cars') by[v.kind]++; const f = env().through; return { a3Count: s.a3Count, seestrasseCount: s.seestrasseCount, totalTransit: s.a3Count + s.seestrasseCount, byClass: by, volumeFactor: f, a3VolumeFactor: f, seestrasseVolumeFactor: f }; },
