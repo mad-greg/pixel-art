@@ -8,11 +8,13 @@
 #                                            its own steps: eyes whips povbuf povpaint povsound povmux
 #   PY=.venv/bin/python ./make.sh sail       the intro again with a sailing skiff in place of the motorboat (after intro)
 #   PY=.venv/bin/python ./make.sh solo       and once more with nobody to be seen on the skiff (after intro)
-#   PY=.venv/bin/python ./make.sh yacht      the cut to use: a classic sloop with two cream sails instead of the skiff (after intro)
+#   PY=.venv/bin/python ./make.sh yacht      a classic sloop with two cream sails instead of the skiff (after intro)
+#   PY=.venv/bin/python SONG=song.mp3 ./make.sh tennis    the cut to use now: a rally by the lake instead of the chocolate maker, all flights over the diorama filmed anew, with a song (after yacht)
+#   PY=.venv/bin/python SONG=song.mp3 ./make.sh song      the sloop cut with a song of 144 beats a minute in place of the chip tune (after yacht)
 set -euo pipefail
 cd "$(dirname "$0")/src"
-PY=${PY:-python3}; case "$PY" in /*) ;; */*) PY="$OLDPWD/$PY" ;; esac
-export RIDE_BUILD="${RIDE_BUILD:-$(cd .. && pwd)/build}"; B=$RIDE_BUILD; SPP=${SPP:-4}; mkdir -p "$B/geo" "$B/data"
+case "${SONG:-/}" in /*) ;; *) SONG="$OLDPWD/$SONG" ;; esac; PY=${PY:-python3}; case "$PY" in /*) ;; */*) PY="$OLDPWD/$PY" ;; esac
+export RIDE_BUILD="${RIDE_BUILD:-$(cd .. && pwd)/build}"; B=$RIDE_BUILD; export RIDE_SCENE=${RIDE_SCENE:-choc}; SPP=${SPP:-4}; mkdir -p "$B/geo" "$B/data"
 
 data()  { $PY fetch.py; }
 world() { $PY rasters.py; for g in town plants far props rail; do $PY geo_$g.py; done; $PY ride.py; $PY bake_sky.py; $PY lut.py; }
@@ -47,5 +49,13 @@ other() ( k=$1; export RIDE_BOAT=$k; iso="$B/i$k"; g="$B/gpov_$k"; out="$B/pov${
 sail()     { other sail; }
 solo()     { other solo; }
 yacht()    { $PY geo_yacht.py; other yacht; }
+song()     { export RIDE_BOAT=yacht; $PY pov_audio.py place; $PY pov_song.py "$SONG" ../kilchberg_intro_yacht.mp4 ../kilchberg_intro_song.mp4 ${SONGOPT:-}; }
+
+# the sloop cut with a rally on a clay court; the whip pans before and after it go to the court of the diorama and follow the ball out over the lake
+tennis() ( export RIDE_BOAT=yacht RIDE_SCENE=tennis; iso="$B/idio"; g="$B/gpov_yacht"; out="$B/povtennispng"; mkdir -p "$iso" "$out"; $PY geo_tennis.py; $PY pov.py; $PY pov_path.py; RIDE_PATH=povyacht_path.json RIDE_ISO=idio node px_dio.js
+         $PY pov_scene.py "$g" 920 1019 1
+         for i in $(seq 80 459) $(seq 600 699) $(seq 720 899) $(seq 920 1099); do f=$(printf 'v%04d.png' "$i"); [ -e "$out/$f" ] || cp "$B/povyachtpng/$f" "$out/$f"; done
+         $PY pov_film.py "$g" "$iso" "$out"; $PY pov_audio.py place; encode "$out/v%04d.png" "$B/povyacht_audio.wav" ../kilchberg_intro_tennis.mp4 "${POVCRF:-20}"
+         [ ! -f "$SONG" ] || { $PY pov_song.py "$SONG" ../kilchberg_intro_tennis.mp4 "$B/song.mp4" ${SONGOPT:-}; mv "$B/song.mp4" ../kilchberg_intro_tennis.mp4; } )
 
 for s in ${@:-data world film post sound mux}; do echo "== $s"; $s; done

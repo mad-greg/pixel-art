@@ -5,7 +5,7 @@
  * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
  */
 
-import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=20.1';
+import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=20.2';
 
 const HEADINGS = 128;
 const DARK = [44, 47, 56];

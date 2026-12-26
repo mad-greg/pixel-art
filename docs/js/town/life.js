@@ -2,9 +2,9 @@
  * What moves the town: the plans of the thousand residents, neighbours and visitors, the bus timetable, the trains, the post and
  * the traffic that only passes through. Everything here decides who goes where and when; roads.js and walkers.js carry it out.
  */
-import { WAY } from './net.js?v=20.1';
-import { SIZES } from './roads.js?v=20.1';
-import { createBuses } from './buses.js?v=20.1';
+import { WAY } from './net.js?v=20.2';
+import { SIZES } from './roads.js?v=20.2';
+import { createBuses } from './buses.js?v=20.2';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];

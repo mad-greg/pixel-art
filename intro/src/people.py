@@ -43,15 +43,15 @@ def head(m, at, skin, hair, style='short', h=.006, look=0., smile=1., M=np.eye(3
     m.turned(q, M, at)
 
 
-def hand(m, w, D, N, side, curl=(20, 25, 15), thumb=((.6, .75, -.2), (.85, .45, -.25), (.95, .2, -.2)), spread=1., skin=TONES[0], s=1., h=.0024, nails=True):
+def hand(m, w, D, N, side, curl=(20, 25, 15), thumb=((.6, .75, -.2), (.85, .45, -.25), (.95, .2, -.2)), spread=1., skin=TONES[0], s=1., h=.0024, nails=True, web=None):
     """w: the wrist, D: along the back of the hand, N: out of the back of the hand, side 1 = left hand. curl: bend of the three joints in degrees, one triple or one for each finger."""
     D, N = unit(np.asarray(D, float)), np.asarray(N, float); N = unit(N - D * (N @ D)); B = np.cross(D, N) * side; w = np.asarray(w, float); q = lambda a, b, c: w + s * (D * a + B * b + N * c); curl = [curl] * 4 if np.ndim(curl) == 1 else curl; dark = mix(skin, (150, 70, 56), .42); nail = mix(skin, (255, 226, 218), .75)
     K = [(.088, .030, .002), (.092, .0095, .004), (.088, -.0105, .003), (.079, -.0290, -.001)]; Ln = [(.042, .026, .021), (.046, .030, .022), (.043, .028, .021), (.033, .021, .019)]
-    m.body([(q(0, .013, 0), q(.074, .024, .0), .0175 * s, .0150 * s), (q(0, 0, 0), q(.078, .004, .002), .0185 * s, .0150 * s), (q(0, -.012, 0), q(.070, -.018, .0), .0170 * s, .0140 * s), (q(.02, .022, -.008), q(.05, .030, -.008), .016 * s, .013 * s)], h, .008 * s, skin, 1.)
-    def finger(P, r, Nn):
+    m.body([(q(0, .013, 0), q(.074, .024, .0), .0175 * s, .0150 * s), (q(0, 0, 0), q(.078, .004, .002), .0185 * s, .0150 * s), (q(0, -.012, 0), q(.070, -.018, .0), .0170 * s, .0140 * s), (q(.02, .022, -.008), q(.05, .030, -.008), .016 * s, .013 * s)] + ([(q(*a), q(*b), .0125 * s, .0095 * s) for a, b in web] if web else []), h, .008 * s, skin, 1.)
+    def finger(P, r, Nn, root=0.):
         ax = unit(P[1] - P[0]); lat = np.cross(Nn, ax)
         def shade(v, c):
-            t = np.clip(((v - P[0]) @ ax) / np.linalg.norm(P[1] - P[0]), 0, 1); o = np.abs((v - P[0] - ((v - P[0]) @ ax)[:, None] * ax) @ lat); k = (o > r[0] * .74) | (np.minimum(*[np.linalg.norm(v - p, axis=1) for p in P[1:3]]) < r[1] * 1.10) & (((v - P[1]) @ Nn) > r[1] * .5) & (np.minimum(*[np.abs((v - p) @ ax) for p in P[1:3]]) < .0016 * s); return np.where(k[:, None], dark, c)
+            t = np.clip(((v - P[0]) @ ax) / np.linalg.norm(P[1] - P[0]), 0, 1); o = np.abs((v - P[0] - ((v - P[0]) @ ax)[:, None] * ax) @ lat); k = (o > r[0] * .74) & (((v - P[0]) @ ax) > root) | (np.minimum(*[np.linalg.norm(v - p, axis=1) for p in P[1:3]]) < r[1] * 1.10) & (((v - P[1]) @ Nn) > r[1] * .5) & (np.minimum(*[np.abs((v - p) @ ax) for p in P[1:3]]) < .0016 * s); return np.where(k[:, None], dark, c)
         m.body(chain(P, r), h * .85, .003 * s, skin, 1., shade)
         if nails: d = unit(P[-1] - P[-2]); n = unit(Nn - d * (Nn @ d)); lt = np.cross(n, d); m.body([(P[-1] - d * .006 * s + n * r[-1] * .66 + lt * b, P[-1] + d * .004 * s + n * r[-1] * .58 + lt * b, .0040 * s, .0038 * s) for b in (-.0022 * s, .0022 * s)], h * .6, .002 * s, nail, 1.)
     for i in range(4):
@@ -60,7 +60,7 @@ def hand(m, w, D, N, side, curl=(20, 25, 15), thumb=((.6, .75, -.2), (.85, .45, 
         nn = N * np.cos(a) + D * np.sin(a); finger([P[1], *P[2:]], np.array([.0112, .0100, .0092, .0080]) * s * (.90 if i == 3 else 1), nn)
     P = [q(.020, .022, -.004)]
     for d, l in zip(thumb, (.044, .034, .028)): P.append(P[-1] + (D * d[0] + B * d[1] + N * d[2]) / np.linalg.norm(d) * l * s)
-    d = unit(P[-1] - P[-2]); finger(P, np.array([.0165, .0135, .0118, .0092]) * s, unit(N - d * (N @ d) + B * .3)); return m
+    d = unit(P[-1] - P[-2]); finger(P, np.array([.0165, .0135, .0118, .0092]) * s, unit(N - d * (N @ d) + B * .3), .09 if web else 0.); return m
 def forearm(m, w, e, skin, s=1., h=.005):
     """Bare arm from the wrist to the elbow, thickest a third of the way down."""
     w, e = np.asarray(w, float), np.asarray(e, float); m.body(chain([w, w + (e - w) * .25, w + (e - w) * .68, e], np.array([.0265, .0300, .0430, .0400]) * s), h, .01, skin, 1.)

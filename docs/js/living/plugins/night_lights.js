@@ -10,8 +10,8 @@
  * towns around have (js/render/towns.js); it goes as one comes closer.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=20.1';
-import { eachWindow, townLights } from '../town_lights.js?v=20.1';
+import { hashCoords } from '../../sim/rng.js?v=20.2';
+import { eachWindow, townLights } from '../town_lights.js?v=20.2';
 
 const LATEST = { winter: 16.6, spring: 19.2, summer: 20.8, autumn: 18.2 }; // about when the first lights come on
 const PRESET_HOUR = { night: 21.25, sunset: 19.6 };

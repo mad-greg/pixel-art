@@ -2,9 +2,9 @@
  * People in the picture, drawn as shapes: alone or in twos, with umbrella, dog or pram, walking, waiting or sitting on a bench.
  */
 
-import { hashString } from '../sim/rng.js?v=20.1';
-import { shadeHex } from '../render/vehicles.js?v=20.1';
-import { drawMiniPersonV2 } from './draw.js?v=20.1';
+import { hashString } from '../sim/rng.js?v=20.2';
+import { shadeHex } from '../render/vehicles.js?v=20.2';
+import { drawMiniPersonV2 } from './draw.js?v=20.2';
 
 const HATS = ['#475569', '#78350f', '#1e293b', '#92400e'];
 const EVENING_SCARVES = ['#dc2626', '#f59e0b', '#e2e8f0', '#0284c7'];

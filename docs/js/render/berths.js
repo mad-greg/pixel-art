@@ -4,8 +4,8 @@
  * sails stowed, an open motorboat. Painted once per kind, colour, heading and light.
  */
 
-import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=20.1';
-import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=20.1';
+import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=20.2';
+import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=20.2';
 
 const L = 6.4;                                                         // the model; boats are painted in five sizes of it
 const SIZES = [0.78, 0.92, 1.06, 1.24, 1.46];

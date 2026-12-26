@@ -409,7 +409,7 @@ export async function runComposeJob(job) {
 
 /** Hands compose jobs to a small pool of workers, most urgent first. */
 export function createComposer(opts = {}) {
-  const assetVer = opts.assetVer || '20.1';
+  const assetVer = opts.assetVer || '20.2';
   const wanted = opts.workers != null ? opts.workers : 2;
   const pool = [];
   const waiting = [];

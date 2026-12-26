@@ -7,6 +7,7 @@ import px_gbuf as G
 import scene as SC
 from scene import *
 from geo_alte import CARS, BAYS, LAMPS
+from geo_tennis import limb
 
 RIG = {str(k): i for i, k in enumerate(TR['rig'])}; SHOT = TR['shot']; NAMES = [str(q) for q in TR['names']]
 
@@ -44,11 +45,16 @@ def rigs():
     P['shop'] = [part('shop', 'choc', 'shell', 'inside', smooth=False), part('shop', 'choc', 'furn', 'inside', smooth=False), part('shop', 'choc', 'sweets', 'choco')]; P['shop'][0].visible_shadow = False
     P['cha'] = [part('cha', 'choc', k, 'inside') for k in ('cha', 'chd')]; P['pour'] = [part('pour', 'choc', 'stream', 'choco')]; P['pvr'] = [part('pvr', 'choc', k, 'inside') for k in ('pvr', 'bag')]; P['pvl'] = [part('pvl', 'choc', 'pvl', 'inside'), part('pvl', 'choc', 'gift', 'choco')]; P['tray'] = [part('tray', 'choc', 'tray', 'inside', smooth=False), part('tray', 'choc', 'traysweets', 'choco')]
     P.update({k: [part(k, 'choc', k, 'inside')] for k in ('chb', 'chh', 'kid', 'dad')}); P.update({k: [part(k, 'choc', 'swirl', 'choco')] for k in RIG if k[:2] == 'sw'})
+    P['court'] = [part('court', 'tennis', 'clay', 'clay', smooth=False), part('court', 'tennis', 'court', 'toon', smooth=False), part('court', 'tennis', 'watch', 'toon'), part('court', 'tennis', 'net', 'string', smooth=False)]; P['tball'] = [part('tball', 'tennis', 'ball', 'felt')]          # tennis: the court, the server (tb), the arms of the one who returns (ta) and the shadow of the rest of them (sa)
+    P.update({k: [part(k, 'tennis', limb(k), 'toon')] for k in RIG if k[:3] == 'tb_'}); P.update({k: [part(k, 'tennis', limb(k), 'toon')] for k in RIG if k[:3] == 'ta_'}); P.update({k: [part(k, 'tennis', limb(k), 'string', smooth=False)] for k in ('tb_rks', 'ta_rks')}); P.update({k: [part(k, 'tennis', limb(k), 'toon')] for k in RIG if k[:3] == 'sa_'})
+    for k in P:
+        if k[:3] == 'sa_': P[k][0].visible_camera = False
     P['cyc'] = [part('cyc', 'alte', 'cyc', 'toon')]; P['cyb'], P['cyc_'] = [part('cyb', 'alte', 'cyb', 'toon')], [part('cyc_', 'alte', 'cyc_', 'toon')]
     for k in 'lr': P['cyt_' + k], P['cys_' + k] = [part('cyt_' + k, 'alte', 'cyt', 'toon')], [part('cys_' + k, 'alte', 'cys', 'toon')]
     for i in range(6): k = 'cab' if i in (0, 5) else 'coach'; P[f's8{i}'] = [part(f's8{i}', 'props', k + '_body', 'train'), part(f's8{i}', 'props', k + '_glass', 'trainglass', smooth=False)] + ([part(f's8{i}', 'alte', 'front', 'toon', smooth=False)] if k == 'cab' else [])
     for rig, kind, body in (('mx5', 'mx5', 'soulred'), ('hatch', 'hatch', 'c_silver')): P[rig] = [part(rig, 'props', f'{kind}_{a}', b, (.38, .39, .40) if b == 'c_silver' else (.5, .5, .5)) for a, b in (('body', body), ('dark', 'cardark'), ('glass', 'carglass'), ('chrome', 'carchrome'))]
     P['ship'] = [part('ship', 'props', 'ship_' + a, 'ship' + a, c, smooth=False) for a, c in (('white', (.8, .8, .78)), ('glass', (.02, .03, .03)), ('red', (.55, .02, .015)))] + [wake('ship', 20., 85, 3.5, 16.)]
+    P.update({f'z{q}_{k}': [part(f'z{q}_{k}', 'pov', ('arm' if k == 'l' else 'armr') + q, 'toon')] for k in 'lr' for q in ('half', 'open')})       # the jumper's hands as they open
     for k in [k for k in P if k not in RIG]: [bpy.data.objects.remove(o, do_unlink=True) for o in P.pop(k)]
     f = np.arange(NF)
     for k, i in RIG.items():
@@ -102,6 +108,10 @@ def clear():
     A = npz('alte'); t = cKDTree(A['P'])                    # nor on Alte Landstrasse, and the view stays open
     for k in ('trees', 'shrubs'): a = SC.RS[k]; d, i = t.query(a[:, :2]); r = ((a[:, :2] - A['P'][i]) * A['N'][i]).sum(1); s = A['S'][i]; SC.RS[k] = a[~((s > 42) & (s < 398) & (d < 40) & (((r > (-10.5 if k == 'trees' else -6.5)) & (r < 4.3)) | ((np.abs(s - 121.5) < 3.4) & (np.abs(r - 6.6) < 4.2)) | ((s > 60) & (s < 185) & (r < 0) & (d < 14))))]
 
+    if 'ten' in NAMES:                                      # the lawn round the court, and the view from it over the lake to the Alps
+        from geo_tennis import AT, AX, AY, HX, HY
+        for k in ('trees', 'shrubs'): a = SC.RS[k]; d = a[:, :2] - AT; u, v = d @ AX, d @ AY; r = a[:, 4] if k == 'trees' else 1.; w = np.degrees(np.arctan2(v + 2.4, u + 12.6)); SC.RS[k] = a[~((np.abs(u) < HX + 1.2 + r) & (np.abs(v) < HY + 1. + r) | (u > 8) & (np.hypot(u, v) < 150) & (w > -20) & (w < 42) | (u > 60) & (np.hypot(u, v) < 420) & (w > -7) & (w < 42))]
+
 
 def unpier():
     """One pier of the viaduct was set on the track itself; no train could pass."""
@@ -119,6 +129,8 @@ class Pov:
         for r, ps in s.parts.items():
             for o in ps: o.hide_render = not TR['rig_on'][RIG[r]][i] or (k == 'leap' and o.name in ('boat_boathand', 'boat_boatarm'))
         for n, w in (('folk_rail', ('cab', 'cabx', 'trn')), ('folk_bath', ('boat', 'boatx', 'run', 'leap'))): bpy.data.objects[n].hide_render = k not in w
+        for n in ('alps', 'vista'):                          # by the lake the mountains stand taller still: the lens is a wide one there
+            for o in [o for o in bpy.data.objects if o.name.startswith(n)]: o.scale[2] = 2.5 if k in ('ten', 'tep') else 1.
         s.sc.frame_set(i)
 
 

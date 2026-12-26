@@ -8,8 +8,8 @@ from pov_props import JA, JB, JU, JZ, RAFT, TC
 from geo_alte import CARS, BAYS, HIP, BB, CR, knee, bone
 
 BEAT = 10; CUT_ = os.environ.get('RIDE_BOAT', ''); SAIL = CUT_ in ('sail', 'solo', 'yacht'); YACHT = CUT_ == 'yacht'; SOLO = CUT_ in ('solo', 'yacht'); TRACK = 'pov' + CUT_          # the other cuts: a skiff under sail in place of the motorboat, with its crew or with nobody to be seen on it, or a classic sloop with cream sails
-# take, beats; 'cho' and 'chp' are the chocolate maker, first looked at, then looked through; the four 'x' takes of one beat each are the quick-fire round while the jumper is already running; 'pano' opens the film, 'trn' shows the train before we get in
-TAKES = [('bike', 10), ('cab', 10), ('boat', 10), ('bird', 18), ('run', 4), ('bikex', 1), ('cabx', 1), ('boatx', 1), ('birdx', 1), ('leap', 6), ('pano', 16), ('trn', 4), ('cho', 5), ('chp', 5)]
+# take, beats; 'ten' and 'tep' are the tennis by the lake, 'cho' and 'chp' the chocolate maker (one or the other is in the film), each first looked at, then looked through; the four 'x' takes of one beat each are the quick-fire round while the jumper is already running; 'pano' opens the film, 'trn' shows the train before we get in
+TAKES = [('bike', 10), ('cab', 10), ('boat', 10), ('bird', 18), ('run', 4), ('bikex', 1), ('cabx', 1), ('boatx', 1), ('birdx', 1), ('leap', 6), ('pano', 16), ('trn', 4), ('cho', 5), ('chp', 5), ('ten', 5), ('tep', 5)]
 NF = [b * BEAT for _, b in TAKES]; START = np.r_[0, np.cumsum(NF)]; N = START[-1]; IX = {n: i for i, (n, _) in enumerate(TAKES)}; UP = np.array([0, 0, 1.])
 r = np.load(f'{GEO}/rasters.npz'); C, S, Z, NN = (r['r_' + k] for k in 'CSZN'); D = np.load(f'{GEO}/rail.npz')
 road = lambda s, t=0.: np.stack([np.interp(s, S, C[:, j]) + t * np.interp(s, S, NN[:, j]) for j in (0, 1)] + [np.interp(s, S, Z)], -1)
@@ -140,24 +140,28 @@ t = T('birdx'); bird('birdx', 60 + 40 * t, 40 + 0 * t, beats(t), lambda t: (np.r
 
 # ---------------------------------------------------------------- the jumper: down the long jetty, off the end, into the lake
 LJ = np.linalg.norm(JB - JA); YJ = np.arctan2(JU[1], JU[0]); RUN = 8.6; TIP = LJ - .25; STEP = 2.88                    # strides a second: 1.2 beats
-def body(take, e, M, arms, legs, kind, foot):
+def body(take, e, M, arms, legs, kind, foot, grip=0):
+    """grip: which of the hands of pov_props.py is seen, 0 loose, 1 half open, 2 spread."""
     for s, k, a, l in ((1, 'l', arms[0], legs[0]), (-1, 'r', arms[1], legs[1])):
-        p, d, up = a; x = unit(d); y = unit(np.cross(up, x)); A = np.stack([x, y, np.cross(x, y)], -1); rig('arm_' + k, take, e + np.einsum('nij,nj->ni', M, p), M @ A * [1, -s, 1]); sh = np.array([-.10, s * .21, -.24]); rig('up_' + k, take, e + np.einsum('nij,nj->ni', M, p), M @ frame(sh - p))
+        p, d, up = a; x = unit(d); y = unit(np.cross(up, x)); A = np.stack([x, y, np.cross(x, y)], -1); [rig(q + k, take, e + np.einsum('nij,nj->ni', M, p), M @ A * [1, -s, 1], np.broadcast_to(grip == j, len(e))) for j, q in enumerate(('arm_', 'zhalf_', 'zopen_'))]; sh = np.array([-.10, s * .21, -.24]); rig('up_' + k, take, e + np.einsum('nij,nj->ni', M, p), M @ frame(sh - p))
         rig('leg_' + k, take, e + np.einsum('nij,j->ni', M, [-.06, s * .10, -.70]), M @ rotm('y', -l))
     rig('guy_' + kind, take, foot, aim(np.full(len(e), YJ), 0.)); 
 def runner(ph):
     """Arms and legs of a running body, by the phase of its stride."""
     A, L = [], []
-    for s, o in ((1, 0.), (-1, np.pi)): w = np.sin(ph + o); p = np.stack([.13 + .20 * w, s * (.27 - .05 * w), -.38 + .10 * w], -1); d = np.stack([.86 - .15 * w, -s * (.20 + .18 * np.maximum(w, 0)), .36 + .50 * w], -1); A.append((p, d, np.tile([0, -s * .9, .4], (len(ph), 1)))); L.append(np.radians(-8 - 42 * w))
+    for s, o in ((1, 0.), (-1, np.pi)): w = np.sin(ph + o); p = np.stack([.11 + .20 * w, s * (.27 - .05 * w), -.40 + .07 * w], -1); d = np.stack([.86 - .10 * w, -s * (.16 + .16 * np.maximum(w, 0)), .26 + .36 * w], -1); A.append((p, d, np.tile([-.10, s * .80, .60], (len(ph), 1)))); L.append(np.radians(-8 - 42 * w))       # the back of the hand out, the thumb on top
     return A, L
 def run(take, s, t, ph):
     n = len(s); P = np.c_[JA + JU * s[:, None] + np.array([-JU[1], JU[0]]) * .12, np.full(n, JZ)]; bob = .045 * np.abs(np.sin(ph)); e = P + [0, 0, 1.60] + UP * bob[:, None]; M = aim(YJ, np.radians(-3) + 0 * s, np.radians(1.4) * np.sin(ph)); return P, e, M
 t = T('run'); s = TIP - 4.4 - 13.8 + RUN * t; ph = np.pi * STEP * t; P, e, M = run('run', s, t, ph); see('run', e, aim(YJ + np.radians(1.5) * np.sin(ph) + np.radians(keyed(t, [(0, -3), (.7, -9), (1.67, 0)])), np.radians(-9) + np.radians(1.2) * np.sin(2 * ph), np.radians(1.6) * np.sin(ph)), 1146., RUN); body('run', e, M, *runner(ph), 'run', P)
 f = np.arange(NF[IX['leap']]); rate = keyed(f, [(0, 1), (13, 1), (19, .34), (38, .36), (47, .95), (60, 1.35)]); t = np.r_[0, np.cumsum((rate[1:] + rate[:-1]) / 2)] / FPS; t0 = 4.4 / RUN; tj = np.maximum(t - t0, 0); on = t < t0; ph = np.pi * STEP * np.minimum(t, t0) + np.pi * STEP * 40 / FPS; s = TIP - 4.4 + RUN * np.minimum(t, t0) + 6.6 * tj; P, e, M = run('leap', s, t, ph); V0 = 3.9; air = V0 * tj - 4.905 * tj ** 2; fl = ss(0, .16, tj); e = e + UP * (air - .045 * np.abs(np.sin(ph)) * fl)[:, None]; hit = np.argmax(e[:, 2] < LAKE + .12) if (e[:, 2] < LAKE + .12).any() else -1; print('eye meets the water in frame', hit, 'of', len(f), 'at', e[hit].round(1), 'apex frame', e[:, 2].argmax()); sg = keyed(tj, [(0, -9), (.28, -4), (.55, -26), (.85, -58), (1.3, -74)]); yw = keyed(tj, [(0, 0), (.3, -10), (.7, -6), (1.3, 0)])
 see('leap', e, aim(YJ + np.radians(yw) + np.radians(1.5) * np.sin(ph) * ~on * 0, np.radians(sg), np.radians(keyed(tj, [(0, 0), (.4, 7), (1.2, -5)]))), 1146., RUN * rate); (A, L) = runner(ph); A2, L2 = [], []
-for (p, d, up), l, sd, w in zip(A, L, (1, -1), (0., 1.4)):
-    k = fl[:, None]; tk = ss(.55, 1.0, tj)[:, None]; pj = np.stack([.22 + .04 * np.sin(tj * 9 + w), sd * (.36 + .03 * np.sin(tj * 7 + w)), -.25 + .05 * np.sin(tj * 8 + w)], -1); dj = np.stack([.80 + 0 * tj, sd * (.22 + .16 * np.sin(tj * 9 + w)), .46 + .22 * np.sin(tj * 8 + w)], -1); pk, dk = np.array([.30, sd * .30, -.42]), np.array([.62, -sd * .34, -.52]); pj, dj = pj * (1 - tk) + pk * tk, dj * (1 - tk) + dk * tk; A2.append((p * (1 - k) + pj * k, unit(unit(d) * (1 - k) + unit(dj) * k), up)); L2.append(l * (1 - fl) + fl * (np.radians(12) + np.radians(24) * np.sin(tj * 8.5 + w * 1.6) * (1 - tk[:, 0]) + np.radians(34) * tk[:, 0]))
-body('leap', e, M, A2, L2, 'leap', P + UP * np.maximum(air, -.8)[:, None])
+for (p, d, up), l, sd, w in zip(A, L, (1, -1), (0., 1.4)):       # in the air the palms turn down and the hands spread for balance; before the water they press down
+    tk = ss(.55, 1.0, tj)[:, None]; mix = lambda a, b, q: a * (1 - q) + b * q; m, k = ss(.02, .34, tj)[:, None], ss(0, .30, tj)[:, None]
+    pj = np.stack([.17 + .03 * np.sin(tj * 9 + w), sd * (.37 + .02 * np.sin(tj * 7 + w)), -.30 + .04 * np.sin(tj * 8 + w)], -1); dj = np.stack([.82 + 0 * tj, sd * (.10 + .09 * np.sin(tj * 9 + w)), .50 + .14 * np.sin(tj * 8 + w)], -1); uj = np.stack([-.50 + 0 * tj, sd * (.18 + .12 * np.sin(tj * 8 + w)), 1. + 0 * tj], -1)
+    pj, dj, uj = mix(pj, np.array([.26, sd * .32, -.42]), tk), mix(dj, np.array([.66, -sd * .20, -.46]), tk), mix(uj, np.array([.45, sd * .20, 1.]), tk); A2.append((mix(p, pj, k), unit(mix(unit(d), unit(dj), k)), mix(unit(up), unit(uj), m)))
+    L2.append(l * (1 - fl) + fl * (np.radians(12) + np.radians(24) * np.sin(tj * 8.5 + w * 1.6) * (1 - tk[:, 0]) + np.radians(34) * tk[:, 0]))
+body('leap', e, M, A2, L2, 'leap', P + UP * np.maximum(air, -.8)[:, None], (tj > .07).astype(int) + (tj > .17))
 # the others are there to see it: the motorboat rushes past, the kite sails overhead
 n = len(f); a = np.array([672., -17.]); d = unit(np.array([-.25, -1.])); x = a + d * (15. * (t - .55))[:, None]; lev('leap', x, np.full(n, np.arctan2(d[1], d[0]))); q = np.c_[x, LAKE + .18 + .04 * np.sin(t * 9)], aim(np.full(n, np.arctan2(d[1], d[0])), np.radians(5) + 0 * t, np.radians(-20 if SAIL else -7) + 0 * t); rig('boat', 'leap', *q); (crewed('leap', *q, 50 + 0 * t, 60 + 3 * np.sin(t * 4), 1 + 0 * t, True) if SAIL else rig('skip', 'leap', *q)); p = np.array([671., -27.5, 16.]) + np.outer(t - .9, [-6., -7., -.6]); wings('leap', p, aim(np.full(n, np.arctan2(-7., -6.)), 0 * t, np.radians(-16) + 0 * t), np.radians(9) + np.radians(5) * np.sin(t * 5)); ship('leap', (770, 60), -1.9, 4., t)
 
@@ -184,6 +188,10 @@ away = ss(34, 46, f)[:, None]; tip = tip + away * np.array([.34, .46, .02]); W_ 
 gift = pts((0, (.30, -.60, TOP + .13)), (28, (.29, -.58, TOP + .14)), (40, (.06, -.54, TOP + .19)), (45, (-.18, -.47, TOP + .33)), (50, (-.20, -.46, TOP + .33))); rig('pvl', 'chp', shop(gift + .004 * np.stack([wob(n, 1.2, 71), wob(n, 1.2, 72), wob(n, 1.2, 73)], 1)), W_ @ rotm('y', np.radians(k_((0, 0), (28, 0), (46, -8)))))
 hop = .016 * np.abs(np.sin(np.pi * f / 5)) * ss(30, 38, f); rig('kid', 'chp', shop(np.stack([0 * t - .90, 0 * t - .34, hop], 1)), still); rig('dad', 'chp', shop(np.tile([-1.35, .42, 0.], (n, 1))), still @ rotm('z', np.radians(-14 + 2 * np.sin(t * 2))))
 hd = pts((0, (.70, -.10, 1.60)), (30, (.68, -.08, 1.60)), (50, (.60, -.12, 1.58))) + .004 * np.stack([wob(n, 1.5, 75), wob(n, 1.5, 76), wob(n, 2.2, 77)], 1); lookat('chp', hd, pts((0, (.10, -.36, .98)), (28, (.08, -.20, .98)), (38, (-.74, -.20, 1.17)), (44, (-.90, -.14, 1.22)), (50, (-.90, -.14, 1.23))), np.radians(k_((0, -3), (30, 2), (50, 0))), k_((0, 1.75), (28, 1.6), (40, 1.42), (50, 1.46)), .5)
+
+
+# ---------------------------------------------------------------- tennis by the lake: a serve and what comes of it
+import pov_tennis; BALL = pov_tennis.play(see, FOC, SUNS, START, IX, aim, rig=rig, keyed=keyed, wob=wob, rotm=rotm, gf=gf)
 
 
 # ---------------------------------------------------------------- those who wave at us

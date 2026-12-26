@@ -10,17 +10,17 @@ SW, SH, W, H, OW, OH = 1280, 720, 640, 360, 1920, 1080; K = 1980.; TRACK = os.en
 PAL = np.array(json.load(open(f'{HERE}/px_palette.json')), np.float32); SHUTTER = float(os.environ.get('SHUTTER', 1.05))          # in frames
 _g = np.linspace(0, 255, 64, dtype=np.float32); _p = np.stack(np.meshgrid(_g, _g, _g, indexing='ij'), -1).reshape(-1, 3); table = lambda pal: np.concatenate([np.argmin(((q[:, None] - pal[None]) ** 2 * [2.2, 3.8, 2.5]).sum(-1), 1) for q in np.array_split(_p, 64)]).astype(np.uint16).reshape(64, 64, 64); LUT = table(PAL)
 # faces and chocolate get tones of their own beside those of the diorama
-WARM = np.array([np.array(c) * k for c, K_ in (((255, 208, 172), (1., .95, .87, .78, .68, .58)), ((226, 168, 126), (1., .93, .84, .74, .64, .54)), ((170, 112, 78), (1.06, 1., .90, .78, .66, .54)), ((112, 72, 52), (1.12, 1., .88, .75, .62)), ((206, 140, 118), (1., .86)), ((74, 40, 28), (1.5, 1.2, 1., .8, .62)), ((140, 84, 50), (1.55, 1.3, 1.12, 1., .84, .70)), ((244, 226, 190), (1.03, .93, .82, .70)), ((222, 128, 78), (1.12, 1., .84, .68, .54)), ((252, 240, 214), (1., .92, .80, .68, .58)), ((240, 196, 92), (1.04, .86, .70))) for k in K_], np.float32); PAL2 = np.r_[PAL, np.minimum(WARM, 255)]; LUT2 = table(PAL2)
+WARM = np.array([np.array(c) * k for c, K_ in (((255, 208, 172), (1., .95, .87, .78, .68, .58)), ((226, 168, 126), (1., .93, .84, .74, .64, .54)), ((170, 112, 78), (1.06, 1., .90, .78, .66, .54)), ((112, 72, 52), (1.12, 1., .88, .75, .62)), ((206, 140, 118), (1., .86)), ((74, 40, 28), (1.5, 1.2, 1., .8, .62)), ((140, 84, 50), (1.55, 1.3, 1.12, 1., .84, .70)), ((244, 226, 190), (1.03, .93, .82, .70)), ((222, 128, 78), (1.12, 1., .84, .68, .54)), ((252, 240, 214), (1., .92, .80, .68, .58)), ((240, 196, 92), (1.04, .86, .70)), ((222, 242, 66), (1.05, .90, .74, .56))) for k in K_], np.float32); PAL2 = np.r_[PAL, np.minimum(WARM, 255)]; LUT2 = table(PAL2)
 BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16 - .46875
 # what each material is painted as
-KIND = {k: i + 1 for i, k in enumerate('asphalt stone ground wall roof trim shut glass broad needle hedge bark water basin alps glove sleeve screen train toon feather plank sea foam sail cloth inside choco'.split())}; PLAIN, CAR = 30, 31
+KIND = {k: i + 1 for i, k in enumerate('asphalt stone ground wall roof trim shut glass broad needle hedge bark water basin alps glove sleeve screen train toon feather plank sea foam sail cloth inside choco'.split())}; PLAIN, CAR = 30, 31; KIND.update(clay=32, string=33, felt=34)
 def srgb(c): c = np.clip(np.asarray(c, float), 0, 1); return np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055) * 255
 FIX = dict(carglass=(44, 68, 112), trainglass=(30, 44, 70), shipglass=(44, 86, 126), cardark=(40, 46, 56), carchrome=(204, 210, 218), soulred=(208, 40, 38), ballast=(122, 112, 100), railsteel=(150, 156, 166), sleeper=(96, 84, 72), steel=(128, 138, 150), lamp=(92, 102, 114), shipwhite=(246, 248, 250), bike_blk=(34, 40, 50), bike_tape=(30, 36, 46), bike_rub=(26, 30, 38), bike_steel=(186, 194, 204), bike_red=(208, 40, 38), hull=(246, 248, 250), sg_blue=(28, 78, 168), sg_yel=(250, 200, 60), c_blue=(37, 99, 215), c_white=(246, 248, 250), c_grey=(108, 118, 130), c_silver=(190, 198, 210))
 _m = json.load(open(f'{BUILD}/{"px" if TRACK == "track" else TRACK}_mats.json')); CAT = np.zeros(256, np.int64); COL = np.zeros((256, 3)); BIKE = np.zeros(256, bool); FINE = np.zeros(256, bool)          # FINE: gets thin inner outlines as well
 RIGS = [str(q) for q in TR.get('rig', [])]; RIGOF = np.zeros(256, int)           # rigs: things with a motion of their own, named after the ~ of a material
 for q, (i, c, tint) in _m.items(): k, _, o = q.partition('~'); RIGOF[i] = RIGS.index(o) + 1 if o in RIGS else 0; CAT[i] = KIND.get(k, CAR if tint or k in ('hull', 'cardark', 'carchrome') else PLAIN); COL[i] = FIX.get(k, srgb(c)); BIKE[i] = k.startswith('bike') or k in ('glove', 'sleeve', 'screen')
 FINE |= BIKE; CALM = np.zeros(256, bool)                      # people we pass keep their faces: they smear much less than they would
-for q, (i, _, _) in _m.items(): CALM[i] = q.partition('~')[2] == 'folk' or q.partition('~')[2][:2] == 'wv'
+for q, (i, _, _) in _m.items(): CALM[i] = q.partition('~')[2] in ('folk', 'tball') or q.partition('~')[2][:2] == 'wv'
 CARM = np.array([i for k, (i, c, t) in _m.items() if t or k in ('cardark', 'carglass', 'carchrome')])
 
 
@@ -51,9 +51,9 @@ def pick(R, v): n = len(R); return R[min(max(int(v * n), 0), n - 1)]
 R_LEAF = np.array([[20, 50, 26], [36, 84, 34], [56, 114, 42], [84, 142, 50], [122, 174, 66]], float); R_BIRCH = np.array([[26, 58, 30], [62, 110, 44], [96, 146, 56], [130, 176, 70], [160, 196, 88]], float); R_RED = np.array([[48, 20, 28], [84, 34, 40], [120, 48, 48], [152, 66, 58], [176, 92, 72]], float); R_FIR = np.array([[14, 38, 32], [22, 58, 44], [34, 80, 56], [54, 104, 68], [84, 134, 78]], float); R_HEDGE = np.array([[22, 52, 26], [40, 88, 36], [62, 119, 44], [86, 143, 54], [116, 168, 64]], float)
 R_GRASS = np.array([[53, 108, 40], [62, 119, 44], [74, 131, 49], [86, 143, 54], [104, 158, 60]], float); R_FOREST = np.array([[34, 74, 44], [46, 92, 50], [64, 112, 56], [92, 140, 66], [124, 166, 82]], float); R_STONE = np.array([[116, 116, 121], [136, 134, 130], [154, 146, 132], [131, 123, 110], [168, 160, 146]], float); R_ZIG = np.array([[172, 52, 40], [232, 176, 62], [50, 44, 44], [232, 176, 62], [172, 52, 40]], float); R_KITE = np.array([[112, 58, 38], [142, 76, 46], [168, 92, 54], [190, 112, 66]], float); FLOWER = np.array([[252, 249, 240], [250, 220, 100], [232, 160, 180], [120, 160, 230]], float)
 @J
-def paint(z, n, sun, uv, a, m, r, b, c, cam, R, e, su, CAT, COL, zeb, s0, tm, t_, out, cat, foot0):
+def paint(z, n, sun, uv, a, m, r, b, c, cam, R, e, su, CAT, COL, zeb, s0, tm, t_, out, cat, foot0, air=0.):
     """Colour every sample. out: display values 0..255."""
-    zoom = max(1., 1 / (660. * foot0)); zq = 2. ** np.round(np.log2(zoom)); far_ = sst(1., 2.2, zoom)
+    zoom = max(1., 1 / (660. * foot0)); zq = 2. ** np.round(np.log2(zoom)); far_ = max(air, sst(1., 2.2, zoom))
     for y in range(z.shape[0]):
         for x in range(z.shape[1]):
             d = z[y, x]; X = cam[y, x]; dx = R[0, 0] * X[0] + R[0, 1] * X[1] + R[0, 2] * X[2]; dy = R[1, 0] * X[0] + R[1, 1] * X[1] + R[1, 2] * X[2]; dz = R[2, 0] * X[0] + R[2, 1] * X[1] + R[2, 2] * X[2]
@@ -236,6 +236,20 @@ def paint(z, n, sun, uv, a, m, r, b, c, cam, R, e, su, CAT, COL, zeb, s0, tm, t_
                     if w > .982 - .28 * sst(.93, .995, hl) and q > .45: C0, C1, C2 = 236., 246., 240.
                     sc *= 2.
                 lit = True
+            elif k == 32:                                  # the clay court, u along it and v across: swept in long curves, damp in places, marks of slides and bounces
+                gu, gv = np.floor(u / lod + .5) * lod, np.floor(v / lod + .5) * lod; q = .6 * vn(gu * .28, gv * .28, 0., 101) + .4 * vn(gu * 1.1, gv * 1.1, 0., 102); C0, C1, C2 = (204., 96., 62.) if q > .60 else (194., 86., 54.) if q > .40 else (182., 78., 50.); w = np.sin(np.hypot(gu * .55 - 14 * np.sign(gu), gv) * 21.)
+                if w > .72 and foot < .06 and q > .33: C0 *= 1.07; C1 *= 1.09; C2 *= 1.08
+                e_ = abs(abs(gu) - 11.6)
+                if e_ < 2.4 and abs(gv) < 4.6 and vn(gu * 1.3, gv * 13., 0., 103) > .66 + .12 * e_ / 2.4: C0, C1, C2 = 214., 114., 78.
+                if foot < .05 and gr > .93: C0 *= .84; C1 *= .80; C2 *= .80
+                elif foot < .05 and gr < .06: C0 *= 1.12; C1 *= 1.18; C2 *= 1.2
+                q = h3(int(np.floor(u / .7)), int(np.floor(v / .7)), 3, 104)
+                if q > .955 and foot < .06 and np.hypot((u / .7) % 1. - .5, ((v / .7) % 1. - .5) * 1.7) < .09: C0, C1, C2 = 226., 140., 102.
+                s_r, s_g, s_b = .60, .52, .64
+            elif k == 34:                                  # a tennis ball: bright enough to follow
+                C0, C1, C2 = 255 * (c[y, x, 0] / 255.) ** .4545, 255 * (c[y, x, 1] / 255.) ** .4545, 255 * (c[y, x, 2] / 255.) ** .4545; s_r, s_g, s_b = .66, .72, .60
+                if lit or d > 3.: lit = True; tone = 1.06 if (nl > .5 or d > 3.) else .90
+            elif k == 33: C0, C1, C2 = 255 * (c[y, x, 0] / 255.) ** .4545, 255 * (c[y, x, 1] / 255.) ** .4545, 255 * (c[y, x, 2] / 255.) ** .4545; lit = True          # strings and the cords of the net: too thin for light and shade
             elif k == 25: C0, C1, C2 = (250., 250., 246.) if abs(dz * 9 + n2) < 2. and h3(int(np.floor(X2 / 1.1)), 3, 1, 89) > .22 else (222., 228., 234.); lit = True
             elif k == 24:                                  # foam: u along the wake, v 0 at its edge .. 1; it thins out behind
                 q = .55 * vn(X0 * 2.6, X1 * 2.6, tm * 3., 87) + .45 * h3(int(np.floor(X0 * 5)), int(np.floor(X1 * 5)), int(tm * 12), 88)
@@ -252,7 +266,7 @@ def paint(z, n, sun, uv, a, m, r, b, c, cam, R, e, su, CAT, COL, zeb, s0, tm, t_
                 if lit: tone = 1.12 if nl > .75 else 1. if nl > .35 else .86
             if lit: C0 *= tone; C1 *= tone; C2 *= tone
             else: w = .92 + .16 * (n2 * .5 + .5); C0 *= s_r * w; C1 *= s_g * w; C2 *= s_b * w
-            w = 1 - np.exp(-max(d - 60., 0.) / (5200. if k != 15 else 30000.)); w = min(w, .74) if k != 15 else .62 * (1 - far_) + far_ * .58 * (1 - np.exp(-d / 14000.)); C0 += (178 - C0) * w; C1 += (210 - C1) * w; C2 += (234 - C2) * w; out[y, x, 0] = min(C0, 255.); out[y, x, 1] = min(C1, 255.); out[y, x, 2] = min(C2, 255.)
+            w = 1 - np.exp(-max(d - 60., 0.) / (5200. if k != 15 else 30000.)); w = min(w, .74) if k != 15 else (.62 * (1 - far_) + far_ * .58 * (1 - np.exp(-d / 14000.))) * (1 - .45 * air); C0 += (178 - C0) * w; C1 += (210 - C1) * w; C2 += (234 - C2) * w; out[y, x, 0] = min(C0, 255.); out[y, x, 1] = min(C1, 255.); out[y, x, 2] = min(C2, 255.)
 
 
 @J
@@ -262,14 +276,14 @@ def outline(col, z, m, r, n, cat, bike):
     for y in range(1, h - 1):
         for x in range(1, w - 1):
             k = cat[y, x]; d = z[y, x]
-            if k == 0 or k == 13 or k == 14 or k == 15 or k == 23 or k == 24: continue
+            if k == 0 or k == 13 or k == 14 or k == 15 or k == 23 or k == 24 or k == 33 or (k == 34 and d > 3.): continue
             f = 0.
             for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
                 e = z[y + dy, x + dx]; q = cat[y + dy, x + dx]
                 if e > d * 1.07 + .10 and not (k <= 3 and q <= 3 and q > 0 and e < d * 1.6 + 1): f = max(f, .62 if k != 9 and k != 10 and k != 11 else .50)
                 elif abs(e - d) < d * .07 + .10 and (m[y, x] != m[y + dy, x + dx]) and ((k == 4 and q == 5) or (k == 8 and q == 6) or (k == 4 and q in (3, 2, 1))): f = max(f, .42)
                 elif k in (4, 5) and q == k and e >= d and (n[y, x] * 1. * n[y + dy, x + dx]).sum() < 16129 * .80: f = max(f, .34)
-                elif k in (16, 17, 20, 21, 27, 28, 29) and bike[m[y, x]] and e > d + .012: f = max(f, .55)
+                elif k in (16, 17, 20, 21, 27, 28, 29, 34) and bike[m[y, x]] and e > d + .012: f = max(f, .55)
             if f > 0: f *= 1. if bike[m[y, x]] else np.exp(-d / 170.); o[y, x, 0] = col[y, x, 0] * (1 - f) + 16 * f; o[y, x, 1] = col[y, x, 1] * (1 - f) + 22 * f; o[y, x, 2] = col[y, x, 2] * (1 - f) + 34 * f
     return o
 
@@ -342,14 +356,15 @@ def carmove(i):
 
 def pixels(G, i):
     """The pixel picture itself, 640 x 360, palette indices applied."""
-    n = np.empty((SH, SW, 3), np.float32); cat = np.zeros((SH, SW), np.int64); paint(G['z'].astype(np.float64), G['n'], G['sun'], G['uv'], G['a'].astype(np.float32), G['m'], G['r'], G['b'].astype(np.float32), G['c'], lens_rays(float(FOC[i])), ROT[i, 1], EYE[i, 1], SUNS[i], CAT, COL, ZEB, float(TR['s'][i, 1]), i / FPS, 0, n, cat, 1 / (660. * float(FOC[i])))
+    n = np.empty((SH, SW, 3), np.float32); cat = np.zeros((SH, SW), np.int64); paint(G['z'].astype(np.float64), G['n'], G['sun'], G['uv'], G['a'].astype(np.float32), G['m'], G['r'], G['b'].astype(np.float32), G['c'], lens_rays(float(FOC[i])), ROT[i, 1], EYE[i, 1], SUNS[i], CAT, COL, ZEB, float(TR['s'][i, 1]), i / FPS, 0, n, cat, 1 / (660. * float(FOC[i])), .85 if NAMES_ and NAMES_[SHOT[i]] in ('ten', 'tep') else 0.)          # by the lake the air is clear up to the peaks
     c = n.reshape(H, 2, W, 2, 3).mean((1, 3)); z4 = G['z'].reshape(H, 2, W, 2).transpose(0, 2, 1, 3).reshape(H, W, 4); q = z4.argmin(-1); pick_ = lambda a: np.take_along_axis(a.reshape(H, 2, W, 2, *a.shape[2:]).swapaxes(1, 2).reshape(H, W, 4, *a.shape[2:]), q.reshape(H, W, 1, *([1] * (a.ndim - 2))), 2)[:, :, 0]; z, m, k = pick_(G['z']).astype(np.float64), pick_(G['m']), pick_(cat); c = outline(c.astype(np.float64), z, m, pick_(G['r']), pick_(G['n']).astype(np.float64), k, FINE); return c, z, m, k
 
 
 def quant(c, k):
-    s = np.where(np.isin(k, (0, 14, 15)), 13., np.where((k == 13) | (k == 23), 8., 5.))[..., None]; b = np.tile(BAYER, (H // 4 + 1, W // 4 + 1))[:H, :W, None]; q = np.clip(np.round(np.clip(c + b * s, 0, 255) * (63 / 255)), 0, 63).astype(int); p = PAL[LUT[q[..., 0], q[..., 1], q[..., 2]]]; w = np.isin(k, (27, 28, 29)); p[w] = PAL2[LUT2[q[w][:, 0], q[w][:, 1], q[w][:, 2]]]; return p
+    s = np.where(np.isin(k, (0, 14, 15)), 13., np.where((k == 13) | (k == 23), 8., 5.))[..., None]; b = np.tile(BAYER, (H // 4 + 1, W // 4 + 1))[:H, :W, None]; q = np.clip(np.round(np.clip(c + b * s, 0, 255) * (63 / 255)), 0, 63).astype(int); p = PAL[LUT[q[..., 0], q[..., 1], q[..., 2]]]; w = np.isin(k, (27, 28, 29, 34)); p[w] = PAL2[LUT2[q[w][:, 0], q[w][:, 1], q[w][:, 2]]]; return p
 
 
+NAMES_ = [str(q) for q in TR.get('names', [])]
 INDOORS = [q for q, n in enumerate(TR.get('names', [])) if str(n) in ('cho', 'chp')]
 def window(c, z, i):
     """In the chocolate maker's shop only the room is sharp; what lies outside the window is a hint of lake and mountains."""

@@ -12,7 +12,7 @@
 const LEAF_LOOK = { id: 'leaf', sets: [''], plain: '' };
 
 export function createTileManager(opts = {}) {
-  const assetVer = opts.assetVer || '20.1';
+  const assetVer = opts.assetVer || '20.2';
   const MAX_INFLIGHT = opts.maxInflight || 8;
   const MAX_CACHED_TILES = opts.maxCached || 128;
   const MAX_BLOB_BYTES = opts.maxBlobBytes || 56e6;

@@ -15,7 +15,7 @@ def load(file, key, mat, smooth=False):
     return mesh(key, v, f, uv, a, mat, smooth)
 
 
-THIRD = dict(asphalt='part', stone='part', ground='g', wall='seed', roof='kind', trim='lv', shut='lv', glass='r', plank='a', foam='a', glove='skin', toon='sk', inside='sk', choco='flow', broad='c', needle='c', hedge='c', alps='alt'); FOURTH = dict(roof='pat', wall='far')
+THIRD = dict(asphalt='part', stone='part', ground='g', wall='seed', roof='kind', trim='lv', shut='lv', glass='r', plank='a', foam='a', glove='skin', toon='sk', felt='sk', inside='sk', choco='flow', broad='c', needle='c', hedge='c', alps='alt'); FOURTH = dict(roof='pat', wall='far')
 def facts():
     """Every material becomes white under the sun and writes what it is into three extra layers. Returns name -> (number, plain colour)."""
     T_ = {}; vl = bpy.context.scene.view_layers[0]

@@ -1,5 +1,5 @@
 # the films: written by make.sh, too large for the repository
 *.mp4
-!kilchberg_intro_yacht_web.mp4
+!kilchberg_intro_tennis_web.mp4
 build/
 .venv/

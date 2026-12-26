@@ -3,8 +3,8 @@
  * speed that every rule allows: keep a gap from which one can still stop, stop before crossings that somebody uses, enter a
  * junction only with the right of way and with room behind it, pass people and cyclists with a distance or not at all.
  */
-import { across, bend, lineOf, WAY } from './net.js?v=20.1';
-import { createRescue } from './rescue.js?v=20.1';
+import { across, bend, lineOf, WAY } from './net.js?v=20.2';
+import { createRescue } from './rescue.js?v=20.2';
 
 export const SIZES = Object.freeze({
   car: [4.3, 1.78], van: [5.4, 2.0], truck: [8.6, 2.4], bus: [11.6, 2.5], bus_artic: [17.6, 2.5], bike: [1.8, 0.6], moped: [2.1, 0.9],

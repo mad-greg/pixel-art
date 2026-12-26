@@ -9,19 +9,21 @@ import px_pov as V
 from px_pov import *
 from px_film import pan
 from pov_props import lin
+from pov_tennis import DUST, world as at_court, BASE as COURT_AT, RC as COURT_M
+from geo_tennis import limb
 
 PATH = json.load(open(f'{BUILD}/{X.TRACK}_path.json')); BEAT = 10; IX = {n: i for i, n in enumerate(NAMES)}; UNDER = 4 * BEAT; HIT = int(TR['hit']); IW_, IH_ = 960, 560
 RIDE = 8 * BEAT                                                               # so much of the ride is used
 def timeline():
     o = []; iso = lambda c: [('iso', j) for j, q in enumerate(PATH) if q['cut'] == c]; take = lambda n: [('take', j) for j in range(START[IX[n]], START[IX[n] + 1])]
-    o += iso('intro') + take('pano') + take('bike')[:RIDE] + take('trn') + take('cab') + iso('w5') + take('cho') + take('chp')
+    o += iso('intro') + take('pano') + take('bike')[:RIDE] + take('trn') + take('cab') + iso('w5') + (take('cho') + take('chp') if os.environ.get('RIDE_SCENE') == 'choc' else take('ten') + take('tep'))
     for a, b in (('w2', 'boat'), ('w3', 'bird'), ('w4', 'run')): o += iso(a) + take(b)
     for b in ('bikex', 'cabx', 'boatx', 'birdx', 'leap'): o += take(b)
     return o + [('under', j) for j in range(UNDER)] + iso('outro')
 big = lambda a: cv2.resize(a, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST).astype(np.float32)
 def bloom(o): q = cv2.resize(np.maximum(o - .62, 0), (480, 270), interpolation=cv2.INTER_AREA); return o + cv2.resize(.20 * cv2.GaussianBlur(q, (0, 0), 5) + .15 * cv2.GaussianBlur(q, (0, 0), 24), (OW, OH))
 def out8(o): return np.clip(o, 0, 1) ** (1 / 2.2) * 255
-FOAM = np.array([[252, 254, 253], [214, 236, 236], [160, 206, 208]], np.float32)
+FOAM = np.array([[252, 254, 253], [214, 236, 236], [160, 206, 208], [232, 160, 122], [208, 112, 76], [246, 196, 164]], np.float32)          # foam, and the dust of the clay court
 
 
 # ---------------------------------------------------------------- people and vehicles in the diorama: the same models, seen the way the diorama is drawn
@@ -33,12 +35,16 @@ def model(kind):
     if kind == 'boat': put(A, 'deck', (176, 88, 42)); [put(A, k) for k in ('hull', 'fit', 'jack', 'skipper')]
     elif kind[:-2] in ('skiff', 'solo'): put(np.load(f'{GEO}/sail.npz'), dict(skiff='mini_', solo='solo_')[kind[:-2]] + 'rl'[kind[-1] == 'b'])
     elif kind[:-2] == 'yacht': put(np.load(f'{GEO}/yacht.npz'), 'yacht_' + 'rl'[kind[-1] == 'b'])
+    elif kind[:3] in ('srv', 'ret'):                       # a tennis player in the attitude of one moment, about the place they stand on
+        i = int(START[IX['ten']]) + max(int(kind[3:]), 50 if kind[0] == 'r' else 0); at_ = RP[RIGS.index('tb_pel' if kind[0] == 's' else 'sa_pel'), i] * [1, 1, 0] + [0, 0, COURT_AT[2]]; Q = np.load(f'{GEO}/tennis.npz')
+        for r in RIGS:
+            if r[:3] in (('tb_',) if kind[0] == 's' else ('sa_', 'ta_')): put(Q, limb(r)); v, f, c = L[-1]; L[-1] = ((v @ RM[RIGS.index(r), i].T + RP[RIGS.index(r), i] - at_) @ COURT_M, f, c)
     elif kind == 'kite': [put(A, k, (150, 80, 48)) for k in ('torso',)]; put(A, 'head', (206, 200, 190)); wing = lambda u: np.where(u[:, 1:] > 2, (52, 44, 46), np.where(u[:, 1:] > 1, (206, 190, 170), (150, 82, 50))).astype(float); [(put(A, 'wing_in', wing, (0, s * .035, .05), s), put(A, 'wing_out', wing, (0, s * .44, .10), s)) for s in (1, -1)]
     elif kind in ('coach', 'cabcar'):
         k = 'coach' if kind == 'coach' else 'cab'; q = lambda u: (u[:, 1:] - .5) / 4.1; put(B, k + '_body', lambda u: np.where(q(u) < .12, (52, 62, 78), np.where((q(u) > .40) & (q(u) < .5), (28, 78, 168), np.where(q(u) > .86, (150, 158, 170), (244, 247, 250)))).astype(float)); put(B, k + '_glass', (30, 44, 70))
     else: put(np.load(f'{GEO}/alte.npz') if kind == 'cyc' else A, kind)
     n = np.cumsum([0] + [len(v) for v, _, _ in L]); return np.concatenate([v for v, _, _ in L]), np.concatenate([f + a for (_, f, _), a in zip(L, n)]), np.concatenate([c for _, _, c in L])
-SIZE = dict(cyc=1.7, guy_run=1.7, kite=3., boat=1.25, skiff_a=1.25, skiff_b=1.25, solo_a=1.25, solo_b=1.25, yacht_a=1.35, yacht_b=1.35); LT = unit(-.55 * np.r_[I.ER, 0] - .30 * np.r_[I.ED, 0] + [0, 0, .8])
+SIZE = dict(cyc=1.7, guy_run=1.7, kite=3., boat=1.25, skiff_a=1.25, skiff_b=1.25, solo_a=1.25, solo_b=1.25, yacht_a=1.35, yacht_b=1.35, srv0=1.5, srv99=1.5, ret0=1.5, ret99=1.5); LT = unit(-.55 * np.r_[I.ER, 0] - .30 * np.r_[I.ED, 0] + [0, 0, .8])
 def paintin(w, f):
     """Paint the actors of path entry f into the world picture w (560, 960, 3), behind what stands in front of them."""
     img = np.zeros((IH_, IW_, 4)); zb = np.full((IH_, IW_), 1e9); sc = f['sc']; to = lambda p: (lambda X, Y, Z: np.stack([(X - f['cx']) * sc + IW_ / 2, (Y - f['cy']) * sc + IH_ / 2, Z], 1))(*I.proj(p))
@@ -53,20 +59,31 @@ def paintin(w, f):
     y, x = np.nonzero(img[..., 3])
     if len(y):
         D = I.depth(); wx, wy = (x - IW_ / 2) / sc + f['cx'], (y - IH_ / 2) / sc + f['cy']; hid = D[np.clip(wy / 4, 0, D.shape[0] - 1).astype(int), np.clip(wx / 4, 0, D.shape[1] - 1).astype(int)] < zb[y, x] - 2.5; img[y[hid], x[hid], 3] = 0; a = img[..., 3] > 0
-        if sc > .45: e = cv2.dilate(a.astype(np.uint8), np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)) > 0; w[e & ~a] = w[e & ~a] * .35 + np.array([16, 22, 34]) * .65
+        k = .65 * np.clip(np.log(sc / .30) / np.log(1.6 / .30), 0, 1) ** 1.3     # the outline grows with the picture: switched on at one size, it turned the small rider black from one picture to the next
+        if k > 0: e = cv2.dilate(a.astype(np.uint8), np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)) > 0; w[e & ~a] = w[e & ~a] * (1 - k) + np.array([16, 22, 34]) * k
         w[a] = img[a, :3]
     if 'splash' in f:
-        x0, y0, z0, t = f['splash']; g = np.random.default_rng(3); n = 700; a = g.random(n) * 6.283; r = g.random(n); vz = 9 * (1 - r) ** .7 + 2; vr = 1 + 5 * r; tt = t * 1.1; p = np.stack([x0 + np.cos(a) * (.4 + vr * tt), y0 + np.sin(a) * (.4 + vr * tt), z0 + vz * tt - 4.9 * tt * tt], 1); p = p[p[:, 2] > z0 - .1]; X = to(p).astype(int); s = 2 if sc > 1.2 else 1
+        x0, y0, z0, t, big_ = *f['splash'], *([1.] if len(f['splash']) < 5 else []); g = np.random.default_rng(3); n = 700; a = g.random(n) * 6.283; r = g.random(n); vz = (9 * (1 - r) ** .7 + 2) * big_; vr = (1 + 5 * r) * big_; tt = t * 1.1; p = np.stack([x0 + np.cos(a) * (.4 + vr * tt), y0 + np.sin(a) * (.4 + vr * tt), z0 + vz * tt - 4.9 * tt * tt], 1); p = p[p[:, 2] > z0 - .1]; X = to(p).astype(int); s = 2 if sc > 1.2 else 1
         for (x, y, _), c in zip(X, g.integers(0, 2, len(X))):
             if 0 <= x < IW_ - 2 and 0 <= y < IH_ - 2: w[y:y + s, x:x + s] = FOAM[c]
         for q in (.0, .35, .7):                            # rings running out over the lake
-            R = 2 + 7 * (t - q)
+            R = (2 + 7 * (t - q)) * big_
             if t > q and t < 3.2: a = np.linspace(0, 6.283, 500); X = to(np.stack([x0 + R * np.cos(a), y0 + R * np.sin(a), 0 * a + LAKE], 1)).astype(int); k = (X[:, 0] >= 0) & (X[:, 0] < IW_) & (X[:, 1] >= 0) & (X[:, 1] < IH_) & (np.arange(500) % 7 < 7 * (1 - t / 3.2)); w[X[k, 1], X[k, 0]] = FOAM[1]
     return w
 
 
+def flyball(o, f):
+    """The ball the camera flies after: sharp, in big pixels, with a tail, while the world streams by."""
+    x, y, _ = I.proj(np.array(f['ball'], float)); sc = f['sc']; x, y = (x - f['cx']) * sc * 3 + OW / 2, (y - f['cy']) * sc * 3 + OH / 2; r0 = np.interp(np.log(sc), np.log([.36, 3.2]), [13., 26.]); yy, xx = np.mgrid[0:OH // 3, 0:OW // 3] * 3 + 1.5
+    A = np.zeros(xx.shape); q = np.arange(0, len(x) - 1, .08)
+    for t, X, Y in zip(q, np.interp(q, np.arange(len(x)), x), np.interp(q, np.arange(len(y)), y)): A = np.maximum(A, (np.hypot(xx - X, yy - Y) < r0 * (1 - .82 * t / (len(x) - 1))) * np.floor((1 - t / (len(x) - 1)) * 6 + .5) / 6 * .62)
+    A = np.kron(A, np.ones((3, 3)))[..., None]; o = o * (1 - A) + A * np.array([.86, .95, .40]); d = np.hypot(xx - x[0], yy - y[0]); m, e = d < r0, (d >= r0) & (d < r0 + 3.2); e = np.kron(e, np.ones((3, 3), bool)); o[e] = o[e] * .25 + .02
+    l = ((xx - x[0]) * -.5 + (yy - y[0]) * -.8) / r0; c = np.where((l > .35)[..., None], (.92, 1., .42), np.where((l > -.35)[..., None], (.68, .84, .10), (.38, .52, .05))); c = np.where((np.abs(np.hypot(xx - x[0] - r0 * .95, yy - y[0] + r0 * .35) - r0 * .95) < 2.6)[..., None], (1., 1., .95), c); M = np.kron(m, np.ones((3, 3), bool)); o[M] = np.kron(c, np.ones((3, 3, 1)))[M]
+    return o
+
+
 def iso(d, j):
-    f = PATH[j]; same = lambda k: 0 <= k < len(PATH) and PATH[k]['cut'] == f['cut']; g, sg = (PATH[j + 1], 1.) if same(j + 1) else (PATH[j - 1], -1.); w = paintin(cv2.imread(f'{d}/w{j:04d}.png')[..., ::-1].astype(np.float32), f); W = (big(w) / 255) ** 2.2; ux, uy = -(g['cx'] - f['cx']) * f['sc'] * 3 * sg, -(g['cy'] - f['cy']) * f['sc'] * 3 * sg; zr = np.log(g['sc'] / f['sc']) * sg + (.30 * .55 ** next(k for k in range(len(PATH)) if not same(j + 1 + k)) if f['cut'] == 'intro' else 0.); o = np.empty((OH, OW, 3), np.float32); pan(W * (1 + .6 * (W.min(-1, keepdims=True) > .72)), ux, uy, zr, .70, o, 170.); o = bloom(o) * VIG; i = j - next(k for k, p in enumerate(PATH) if p['cut'] == f['cut'])
+    f = PATH[j]; same = lambda k: 0 <= k < len(PATH) and PATH[k]['cut'] == f['cut']; g, sg = (PATH[j + 1], 1.) if same(j + 1) else (PATH[j - 1], -1.); w = paintin(cv2.imread(f'{d}/w{j:04d}.png')[..., ::-1].astype(np.float32), f); W = (big(w) / 255) ** 2.2; ux, uy = -(g['cx'] - f['cx']) * f['sc'] * 3 * sg, -(g['cy'] - f['cy']) * f['sc'] * 3 * sg; zr = np.log(g['sc'] / f['sc']) * sg + (.30 * .55 ** next(k for k in range(len(PATH)) if not same(j + 1 + k)) if f['cut'] == 'intro' else 0.); o = np.empty((OH, OW, 3), np.float32); pan(W * (1 + .6 * (W.min(-1, keepdims=True) > .72)), ux, uy, zr, .70, o, 170.); o = flyball(o, f).astype(np.float32) if 'ball' in f else o; o = bloom(o) * VIG; i = j - next(k for k, p in enumerate(PATH) if p['cut'] == f['cut'])
     if f['cut'] == 'outro': o = title(o + .9 * np.exp(-i / 2.2), i); o *= 1 - ss(150, 159, i)
     elif f['cut'] == 'intro': o = o * ss(-1, 9, i)
     else: o = o * (1 + .35 * np.exp(-i / 2.))
@@ -76,7 +93,7 @@ def iso(d, j):
 # ---------------------------------------------------------------- water in the air
 def dots(p, z, i, P, r, c):
     """Square drops at world points P with radius r (m) and colour index c, hidden by nearer things."""
-    q = (P - EYE[i, 1]) @ ROT[i, 1]; d = np.linalg.norm(q, axis=1) + 1e-6; k = K * np.sqrt(np.maximum(0, .5 * (1 + q[:, 2] / d))) / (np.hypot(q[:, 0], q[:, 1]) + 1e-9) / 3; x, y = W / 2 + k * q[:, 0], H / 2 - k * q[:, 1]; s = np.clip(330 * 2 * r / d, 1, 7).round().astype(int); ok = (q[:, 2] < .3 * d) & (d > .25) & (x > -8) & (y > -8) & (x < W + 8) & (y < H + 8)
+    q = (P - EYE[i, 1]) @ ROT[i, 1]; d = np.linalg.norm(q, axis=1) + 1e-6; zoom = float(TR['foc'][i]) if 'foc' in TR else 1.; k = zoom * K * np.sqrt(np.maximum(0, .5 * (1 + q[:, 2] / d))) / (np.hypot(q[:, 0], q[:, 1]) + 1e-9) / 3; x, y = W / 2 + k * q[:, 0], H / 2 - k * q[:, 1]; s = np.clip(zoom * 330 * 2 * r / d, 1, 7).round().astype(int); ok = (q[:, 2] < .3 * d) & (d > .25) & (x > -8) & (y > -8) & (x < W + 8) & (y < H + 8)
     for j in np.nonzero(ok)[0][np.argsort(-d[ok])]:
         a, b = max(int(x[j] - s[j] / 2), 0), max(int(y[j] - s[j] / 2), 0); m = z[b:b + s[j], a:a + s[j]] > d[j]; p[b:b + s[j], a:a + s[j]][m] = FOAM[c[j]]; z[b:b + s[j], a:a + s[j]][m] = d[j]
 def spray(p, z, i):
@@ -100,6 +117,11 @@ def spray(p, z, i):
             f = a + max(j, 0); M, P = RM[q, f], RP[q, f] + (RP[q, a + 1] - RP[q, a]) * min(j, 0); hard = j in land; m = 420 if hard else 64; s = np.where(g.random(m) < .5, 1, -1); u = g.random((m, 5)); vb = min(TR['v'][f, 1], 26) * .62; w = np.stack([vb * (.9 + .3 * u[:, 0]), s * (1.6 + 3.4 * u[:, 1]) * (1.4 if hard else 1), 0 * s], 1) @ M.T; w[:, 2] = (1.8 + 3.0 * u[:, 2]) * (1.55 if hard else 1); o = P + np.stack([2.3 + (2.4 if hard else 1.5) * u[:, 3], s * (.92 - (.8 if hard else .35) * u[:, 3] ** 2), 0 * s + .10], 1) @ M.T; X = o + w * T; X[:, 2] -= 4.905 * T * T; keep = X[:, 2] > LAKE; PP.append(X[keep]); RR.append((.018 + .045 * u[:, 4] ** 2)[keep]); CC.append((g.random(m) * 2.4).astype(int)[keep])
         dots(p, z, i, np.concatenate(PP), np.concatenate(RR), np.concatenate(CC))
         for t0 in ((31, 81) if name == 'boat' else ()): lens(p, n - t0, 11, 5)
+    elif name in ('ten', 'tep'):                           # clay in the air where the ball comes up and where a shoe slides
+        for j, (f0, at, much) in enumerate(DUST):
+            T = (n + 50 * (name == 'tep') - f0) / FPS
+            if not 0 < T < .75: continue
+            g = np.random.default_rng(700 + j); m = int(230 * much); u = g.random((m, 6)); an = u[:, 0] * 6.283; r = (.25 + 1.5 * u[:, 1]) * (1 - np.exp(-T * 4)) / 1.6 * (.6 + .4 * much); h = (.10 + 1.1 * u[:, 2] ** 1.6) * much * (1 - np.exp(-T * 4.5)) / 1.5 - .45 * T * T; k = (h > 0) & (u[:, 3] > T / .75); X = at_court(np.stack([at[0] + np.cos(an) * r + (.5 if j == 3 else -.35) * T * -1, at[1] + np.sin(an) * r, h + .01], 1)); dots(p, z, i, X[k], (.012 + .030 * u[:, 4] ** 2)[k], 3 + (u[:, 5] * 2.99).astype(int)[k])
     elif name == 'leap' and n >= HIT - 8:                  # the feet go in first: a crown rises around the eye, then white takes the picture
         T = (n - HIT + 8) / FPS * 1.25; g = np.random.default_rng(5); m = 1500; u = g.random((m, 5)); an = u[:, 0] * 6.283; c = np.array([*EYE[a + HIT, 1, :2], LAKE]); T = np.maximum(T - .12 * u[:, 4], 0); R = .35 + (1.2 + 3.2 * u[:, 1]) * T; X = c + np.stack([np.cos(an) * R, np.sin(an) * R, (2.5 + 5.5 * u[:, 2]) * T - 4.905 * T * T], 1); keep = (T > 0) & (X[:, 2] > LAKE - .05); dots(p, z, i, X[keep], (.02 + .06 * u[:, 3] ** 2)[keep], (u[:, 4] * 2.6).astype(int)[keep]); wall(p, ss(HIT - 5, HIT + 3.5, n), 7)
 def wall(p, e, seed):

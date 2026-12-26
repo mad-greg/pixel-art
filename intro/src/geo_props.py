@@ -27,7 +27,7 @@ def field(ax, ay, az, A, B, Ra, Rb, k):
 
 def blob(caps, h, k):
     """caps: (a, b, ra, rb). Returns a triangle mesh as degenerate quads."""
-    A, Bb, Ra, Rb = (np.array([c[i] for c in caps], float) for i in range(4)); r = max(Ra.max(), Rb.max()) + 4 * h; lo, hi = np.minimum(A, Bb).min(0) - r, np.maximum(A, Bb).max(0) + r; g = [np.arange(lo[i], hi[i], h) for i in range(3)]
+    A, Bb, Ra, Rb = (np.array([c[i] for c in caps], float) for i in range(4)); r = max(Ra.max(), Rb.max()) + 4 * h + .6 * k; lo, hi = np.minimum(A, Bb).min(0) - r, np.maximum(A, Bb).max(0) + r; g = [np.arange(lo[i], hi[i], h) for i in range(3)]
     f = field(*g, A, Bb, Ra, Rb, np.full(len(A), k)); v, t, n, _ = marching_cubes(f, 0., spacing=(h,) * 3); return v + lo, np.c_[t, t[:, 0]]
 
 

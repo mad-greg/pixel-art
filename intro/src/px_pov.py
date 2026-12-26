@@ -6,7 +6,7 @@ import sys
 import px_shade as X
 from px_shade import *
 
-RP, RM, ON = TR['rig_P'], TR['rig_M'], TR['rig_on']; NAMES = [str(q) for q in TR['names']]; HELD = np.isin(RIGOF, [RIGS.index(q) + 1 for q in ('main_a', 'main_b', 'gen_a', 'gen_b', 'crew_a', 'crew_b', 'mate_a', 'mate_b', 'helm_a', 'helm_b', 'rope_a', 'rope_b', 'cab', 'boat', 'wheel', 'kite', 'wi_l', 'wi_r', 'wo_l', 'wo_r', 'arm_l', 'arm_r', 'up_l', 'up_r', 'leg_l', 'leg_r', 'pvr', 'pvl') if q in RIGS]); X.BIKE |= HELD; X.FINE |= X.BIKE | np.isin(RIGOF, [RIGS.index(q) + 1 for q in ('chb', 'chh', 'cha', 'kid', 'dad') if q in RIGS])
+RP, RM, ON = TR['rig_P'], TR['rig_M'], TR['rig_on']; NAMES = [str(q) for q in TR['names']]; HELD = np.isin(RIGOF, [RIGS.index(q) + 1 for q in ('main_a', 'main_b', 'gen_a', 'gen_b', 'crew_a', 'crew_b', 'mate_a', 'mate_b', 'helm_a', 'helm_b', 'rope_a', 'rope_b', 'cab', 'boat', 'wheel', 'kite', 'wi_l', 'wi_r', 'wo_l', 'wo_r', 'arm_l', 'arm_r', 'zhalf_l', 'zhalf_r', 'zopen_l', 'zopen_r', 'up_l', 'up_r', 'leg_l', 'leg_r', 'pvr', 'pvl', 'ta_ua_l', 'ta_ua_r', 'ta_fa_l', 'ta_fa_r', 'ta_rk', 'ta_rks') if q in RIGS]); X.BIKE |= HELD; X.FINE |= X.BIKE | np.isin(RIGOF, [RIGS.index(q) + 1 for q in ('chb', 'chh', 'cha', 'kid', 'dad', 'tball', *[k for k in RIGS if k[:3] == 'tb_']) if q in RIGS])
 
 
 @nb.njit(fastmath=True, cache=True)
