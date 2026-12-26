@@ -52,6 +52,7 @@ shapes. No photograph is copied into the picture.
 | Bus departures | Swiss public timetable through [transport.opendata.ch](https://transport.opendata.ch/) |
 | Residents by age, households, cars | [Statistical office of the canton of Zurich](https://www.zh.ch/de/politik-staat/statistik-daten.html) |
 | Commuters, jobs, ways to work, number of flats | Federal Statistical Office: commuter matrix 2020, STATENT 2024, Mikrozensus Mobilität 2021, building register |
+| How often people drive; vehicles a day on the Seestrasse | Canton of Zurich: [statistik.info 2023/05](https://www.web.statistik.zh.ch/ogd/daten/ressourcen/KTZH_00002342_00004583.pdf), counting station 109 of the Tiefbauamt |
 | Weather and snow depth | [Open-Meteo](https://open-meteo.com/) |
 
 ## Painting it yourself

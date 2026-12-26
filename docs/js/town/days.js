@@ -6,8 +6,8 @@
  *
  * The result is a list of ways per person: { t, to, act, by, ... } in seconds of the day; life.js lets them walk, ride and drive.
  */
-import { dayInfo } from './calendar.js?v=21.0';
-import { hash, homeOf, isHere } from './residents.js?v=21.0';
+import { dayInfo } from './calendar.js?v=21.1';
+import { hash, homeOf, isHere } from './residents.js?v=21.1';
 
 // minutes from door to door: public transport, car, bicycle; and by which end of the town one leaves
 const TOWNS = {
@@ -21,9 +21,12 @@ const WEST = new Set(['Wettswil am Albis', 'Birmensdorf', 'Stallikon', 'Mettmens
 export const townOfName = (t) => TOWNS[t] || (SOUTH.has(t) ? [62, 38, 0, 's'] : WEST.has(t) ? [60, 30, 0, 'w'] : [58, 38, 0, 'n']);
 
 export const OPEN = { poi_coop_kilchberg: [420, 1200, 6], poi_post_kilchberg: [420, 1200, 6], poi_bakery_dorf: [390, 1080, 7], poi_cafe_chez_fritz: [720, 1380, 7], poi_hallenbad_hochweid: [420, 1260, 7], poi_stockengut: [540, 1080, 6], poi_cf_meyer_haus: [600, 1020, 7] };      // from, to, last day of the week
+// Which errands in Kilchberg a household with a car drives to, when it is not just round the corner. Canton of Zürich 2021 (statistik.info 2023/05): a little more
+// than four stages a day for everybody, a good quarter of them by car, and most of all for shopping (70 % of the distance) and in leisure time.
+const DRIVES = { shop_coop: 0.8, farm_shop: 0.75, appointment: 0.7, post: 0.5, office_visit: 0.45, gym: 0.7, swim: 0.7, yoga: 0.6, tennis: 0.7, football: 0.65, dance: 0.65, music: 0.5, sailing: 0.7, bathing: 0.4, friends: 0.6, dining: 0.5, lunch: 0.4, cafe: 0.3, bakery: 0.4, church: 0.45, choir: 0.55, cards: 0.45, play: 0.12 };
 const SPORT = '@Hochweidstrasse 13', TABLES = ['poi_cafe_chez_fritz', '@Alte Landstrasse 98', '@Alte Landstrasse 140', '@Seestrasse 30', '@Bahnhofstrasse 15'];
 const LAKE = ['poi_morfanlage', 'poi_navillepark', 'poi_sulzergut', 'poi_bendlikon_pier', 'poi_seebad'], PLAY = ['poi_schulhaus_brunnenmoos', 'poi_schulhaus_dorf', 'poi_morfanlage', 'poi_navillepark', 'poi_sulzergut'];
-const CARE = /^(nursery|school|holiday_club|after_school)$/, ALONG = /^(shop_coop|bakery|promenade_walk|dog_walk|evening_walk|short_walk|play|church|post|farm_shop|appointment|office_visit|friends|lunch|cafe|museum|city|bathing|relatives|hike|ski|swim|bring|fetch|school_run|school_fetch|football|music|dance|tennis)$/;
+const CARE = /^(nursery|school|holiday_club|after_school)$/, ALONG = /^(shop_coop|shop_out|sports|bakery|promenade_walk|dog_walk|evening_walk|short_walk|play|church|post|farm_shop|appointment|office_visit|friends|lunch|cafe|museum|city|bathing|relatives|hike|ski|swim|bring|fetch|school_run|school_fetch|football|music|dance|tennis)$/;
 const HANDS_ON = /Medical|Dentist|Physio|Hairdresser|Optician|Osteopath|Pharmacist|Insurance|Fiduciary|Vet/;
 
 const mix = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -321,6 +324,7 @@ export function createDays(pop, where) {
         }
       }
 
+      const out_ = (q) => q.B.some((b) => b.at !== 'home');              // one in six stays in all day
       for (const p of big) {
         const c = p.c, old = c.age > 64, like = (x) => c.likes.includes(x), off = lazy(p), care = h.kind === 'care', day = (k, days) => days[hash(c.id, k) % days.length] === D.dow;
         if (care) {                                                      // the old people's home: a short round when they feel like it, tea with others
@@ -328,6 +332,7 @@ export function createDays(pop, where) {
           continue;
         }
         if (gone && p.B.some((b) => b.town && b.s < 700 && b.e > 840)) continue;
+        if (off && (!D.weekend || (D.off && D.dow === 6)) && !out_(p) && unit(c.id, D.n * 13 + 7) < (old ? 0.3 : 0.24)) continue;      // a day at home
         // sport and clubs
         if (like('run') && (day(11, D.weekend ? [6, 7] : [1, 2, 3, 4, 5]) || day(12, [1, 2, 3, 4, 5, 6, 7]))) { if (D.weekend || off || r() < 0.5) run(p, wake(p) - 25, D.weekend || off ? 660 : 470); else run(p, 1020, 1270); }
         if (like('gym') && (day(13, [1, 2, 3, 4, 5]) || day(14, [1, 3, 5, 6, 7]))) stay([p], SPORT, 'gym', off ? 540 : D.weekend ? 560 : 1020, off || D.weekend ? 760 : 1290, 65);
@@ -377,6 +382,34 @@ export function createDays(pop, where) {
           if (w && free({ B: p.B.filter((b) => b !== w) }, w.e, 1430)) { w.after = [like('theatre') && r() < 0.5 ? 'theatre' : 'city_evening', w.e]; w.e = e; } else if (free(p, s - 45, 1440)) away([p], 'Zürich', like('theatre') && r() < 0.5 ? 'theatre' : 'city_evening', s, e, pt(p));
         }
         if (D.season === 'summer' && first && !last && r() < 0.12) stay(together ? couple.filter((q) => free(q, 1180, 1330)) : [p], near(LAKE), 'evening_walk', 1180, 1340, 30, { open: true });
+      }
+
+      // the car: the big shop, relatives, sport and the doctor in the towns around; and errands here that are not just round the corner
+      const drivers = big.filter((p) => p.c.age < 85);
+      if (h.cars && h.kind !== 'care' && drivers.length && !gone) {
+        const idle = (s, e, out) => cars.findIndex((c) => c.every((x) => x.e + x.back + 5 <= s - out || x.s - x.out - 5 >= e + out));
+        const drive = (who, towns, act, a, z, len, more = {}) => { const town = one(towns), out = townOfName(town)[1], s = who.length ? slot(who, Math.max(a, from + out), z, len, out) : -1; if (s >= 0 && idle(s, s + len, out) >= 0) away(who, town, act, s, s + len, 'car', more); };
+        const p = [...drivers].sort((a, b) => (out_(b) ? 1 : 0) - (out_(a) ? 1 : 0) || (lazy(b) ? 1 : 0) - (lazy(a) ? 1 : 0) || hash(a.c.id, D.n + 5) - hash(b.c.id, D.n + 5))[0], day = lazy(p) || D.weekend, keen = (q) => (out_(q) ? 1.15 : 0.3);
+        if (!D.off && r() < (D.dow === 6 ? 0.28 : 0.25) * keen(p)) drive([p], ['Adliswil', 'Adliswil', 'Thalwil', 'Zürich', 'Horgen'], 'shop_out', day ? 520 : 1050, D.dow === 6 ? 1120 : 1195, 35 + Math.round(r() * 40), { bag: 'shopping' });
+        if (r() < (D.off ? 0.2 : D.dow === 6 ? 0.16 : 0.14) * keen(p)) {
+          const all = D.weekend || D.off, who = all ? here.filter((q) => couple.includes(q) || q === p || q.c.age < 13) : [p];
+          drive(who, ['Thalwil', 'Horgen', 'Adliswil', 'Zollikon', 'Küsnacht', 'Wädenswil', 'Zürich', 'elsewhere'], 'relatives', all ? 620 : day ? 820 : 1110, all ? 1230 : 1370, 100 + Math.round(r() * 80));
+        }
+        for (const q of drivers) {
+          if (!D.off && lazy(q) && r() < 0.07 * keen(q)) drive([q], ['Zürich', 'Horgen', 'Thalwil', 'Adliswil'], 'appointment', 500, 1060, 45 + Math.round(r() * 30));
+          if (r() < (D.off ? 0.03 : D.dow === 6 ? 0.05 : 0.09) * keen(q)) drive([q], ['Adliswil', 'Thalwil', 'Horgen', 'Zürich'], 'sports', lazy(q) || D.weekend ? 540 : 1070, lazy(q) || D.weekend ? 1080 : 1330, 75 + Math.round(r() * 30));
+        }
+        for (const b of new Set(here.flatMap((q) => q.B))) {
+          if (b.by === 'run' || b.by === 'car' || b.by === 'bike' || b.after || !here.some((q) => drivers.includes(q) && q.B.includes(b))) continue;
+          const wish = unit(h.id, hash(b.act, D.n * 1440 + Math.round(b.s)));
+          if (/^(city_evening|theatre|museum|city)$/.test(b.act) && b.town === 'Zürich') {
+            const out = townOfName(b.town)[1], k = idle(b.s, b.e, out);
+            if (wish < (b.s > 1080 ? 0.4 : 0.25) && k >= 0) { b.by = 'car'; b.car = k; b.out = b.back = out; cars[k].push(b); }
+          } else if (DRIVES[b.act] && b.by === 'walk' && b.out && !b.town) {
+            const m = metres(HOME, b.at), k = m < 450 ? -1 : idle(b.s, b.e, Math.max(8, b.out));
+            if (k >= 0 && wish < DRIVES[b.act] * (m < 800 ? 0.65 : m < 1200 ? 0.95 : 1.2)) { b.by = 'car'; b.car = k; cars[k].push(b); }
+          }
+        }
       }
     }
 
@@ -621,9 +654,15 @@ export function createDays(pop, where) {
       const P = done.get(h.id) || [];
       for (const p of P) out.set(p.c.id, p);
       if (P.length > 1) {                                                // who sets out at the same time to the same place goes together
-        const same = new Map();
+        const same = new Map(), grown = P.filter((p) => p.c.age > 17), young = P.filter((p) => p.c.age < 18);
+        for (const p of young) p.legs.forEach((l, i) => {                // in the car with whoever drives, at that moment
+          if (l.by !== 'car' || l.lift) return;
+          const m = grown.flatMap((q) => q.legs).filter((x) => x.by === 'car' && x.from === l.from && x.to === l.to).sort((a, b) => Math.abs(a.t - l.t) - Math.abs(b.t - l.t))[0];
+          if (m && Math.abs(m.t - l.t) < 2700 && m.t > (i ? p.legs[i - 1].t : -1) && m.t < (i + 1 < p.legs.length ? p.legs[i + 1].t : 86400)) l.t = m.t;
+        });
         for (const p of P) for (const l of p.legs) { const key = `${l.t}|${l.from}|${l.to}`; if (same.has(key)) same.get(key).push([p, l]); else same.set(key, [[p, l]]); }
         for (const [key, g] of same) if (g.length > 1) { g.sort((a, b) => b[0].c.age - a[0].c.age); const by = g[0][1].by; for (const [, l] of g) { l.group = `${h.id}|${key}`; l.lead = g[0][0].c.id; l.by = by; l.car = g[0][1].car; } }
+        for (const p of young) for (const l of p.legs) if (l.by === 'car' && !l.group && !l.lift) { l.by = l.town || /^off:/.test(l.to + l.from) ? 'bus' : 'walk'; l.car = null; }      // the driver has other ways to go
       }
     }
     for (const c of workers) { out.set(c.id, worker(c, D)); if (++k % 120 === 0) yield; }

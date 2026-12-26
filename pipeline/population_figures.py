@@ -36,6 +36,7 @@ READ = {
     "tickets16plus": {"ga": 0.10, "regional": 0.17, "halfFare": 0.42, "source": "Mikrozensus Mobilität und Verkehr 2021, canton of Zürich"},
     "bikes": {"householdsWithBike": 0.66, "householdsWithEbike": 0.18, "source": "Mikrozensus Mobilität und Verkehr 2021, canton of Zürich"},
     "leavingHome": {"weekday": 0.84, "saturday": 0.86, "sunday": 0.75, "source": "Mikrozensus Mobilität und Verkehr 2021, canton of Zürich"},
+    "stages": {"perDay": 4.2, "byCar": 0.26, "source": "Statistisches Amt Kanton Zürich, statistik.info 2023/05 (Mikrozensus 2021): a little more than four stages a day, a good quarter of them by car"},
     "commuteModes": {"walk": 0.08, "bike": 0.09, "car": 0.40, "bus": 0.17, "train": 0.24, "source": "BFS Pendlermobilität 2022, urban communes and canton of Zürich, rounded",
                      "estimate": "not published for Kilchberg alone"},
     "homeOffice": {"atLeastSometimes": 0.385, "it": 0.816, "finance": 0.727, "education": 0.629, "source": "BFS Heimarbeit 2024"},

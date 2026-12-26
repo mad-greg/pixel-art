@@ -3,8 +3,8 @@
  * speed that every rule allows: keep a gap from which one can still stop, stop before crossings that somebody uses, enter a
  * junction only with the right of way and with room behind it, pass people and cyclists with a distance or not at all.
  */
-import { across, bend, lineOf, WAY } from './net.js?v=21.0';
-import { createRescue } from './rescue.js?v=21.0';
+import { across, bend, lineOf, WAY } from './net.js?v=21.1';
+import { createRescue } from './rescue.js?v=21.1';
 
 export const SIZES = Object.freeze({
   car: [4.3, 1.78], van: [5.4, 2.0], truck: [8.6, 2.4], bus: [11.6, 2.5], bus_artic: [17.6, 2.5], bike: [1.8, 0.6], moped: [2.1, 0.9],
@@ -740,6 +740,11 @@ export function createRoads(net, rnd) {
 
   /** The last word: never drive into a body that is there, whatever the rules say; go round it when a little is enough. */
   function guard(v) {
+    if (v.path[v.k].type === 'drive' && v.box) for (const d of [0.5, 1.2]) {      // into a bay in a curve: not over somebody beside it
+      stiff(v, v.S + d, v.lat, 0, v.L, G);
+      const w = brushes(v, G.x, G.y, G.z, G.tx, G.ty, 0.2);
+      if (w) { if (v.still > 1) { w.shy = v; w.shyAt = now; } ease(v, 0, Math.max(0, d - 0.5), 4, 'person'); break; }
+    }
     if (cap < 0.1 && v.still < 10) return;
     if (v.still > 150 && v.was === 'touch') v.free = now + 8; else if (v.still > 10) v.slim = now + 8;
     if (v.still > 16 && v.was === 'touch') rescue.makeRoom(v, 3.6);                          // stuck beside something: back a little and look again
@@ -778,7 +783,8 @@ export function createRoads(net, rnd) {
       const q = at(d, v.lat);
       if (!q) continue;
       if (v.L < 7) for (const l of ROUND) if (open(l)) { v.latWish = v.round = l; if (v.still > 1 || Math.abs(l - v.lat) > 0.4) { ease(v, 1.2, 0, SOFT, 'round'); v.guarded = 1.2; } return; }
-      ease(v, 0, d - d0 - 0.05, 3, 'touch'); v.of = q.v; v.guarded = d <= d0 ? 0 : cap;
+      const gap = d > d0 && at(d - 0.65, v.lat) ? d - 0.65 : d;         // the steps are long: it may be closer than this one
+      ease(v, 0, gap - d0 - 0.05, 3, 'touch'); v.of = q.v; v.guarded = d <= d0 ? 0 : cap;
       if (v.still > (v.L > 8 ? 9 : 5)) v.force = now + 6;
       return;
     }
@@ -856,6 +862,24 @@ export function createRoads(net, rnd) {
     return true;
   }
 
+  /** Would the sides of a vehicle that turns in or out sweep over somebody who stands beside it, when its middle comes to x, y? */
+  function brushes(v, x, y, z, tx, ty, m = 0.25) {
+    const me = v.box;
+    let hit = null;
+    if (!me || Math.abs(tx * me.ty - ty * me.tx) < 0.02) return hit;
+    const inside = (w, bx, by, ux, uy) => Math.min(v.L / 2 + m - Math.abs((w.x - bx) * ux + (w.y - by) * uy), v.W / 2 + m - Math.abs((w.x - bx) * uy - (w.y - by) * ux));
+    people.near(x, y, v.L / 2 + 1, found);
+    for (const w of found) if (!w.gone && Math.abs(w.z - z) < 2.5) { const deep = inside(w, x, y, tx, ty); if (deep > 0 && deep > inside(w, me.x, me.y, me.tx, me.ty)) { w.car = now; hit = w; } }
+    return hit;
+  }
+  /** Where the body is when the rear of a vehicle that backs out is at r on its line. */
+  function backAt(v, r) {
+    const l = v.out.line;
+    l.at(r, 0, P1); l.at(Math.max(0, r - v.L), 0, P2);
+    const n = Math.hypot(P2.x - P1.x, P2.y - P1.y) || 1;
+    return { x: (P1.x + P2.x) / 2, y: (P1.y + P2.y) / 2, z: P1.z, tx: (P2.x - P1.x) / n, ty: (P2.y - P1.y) / n };
+  }
+
   function stepBack(v, dt) {
     const o = v.out, L = o.lane;
     let cap = 1.7;
@@ -863,10 +887,13 @@ export function createRoads(net, rnd) {
     if (v.home) {                      // it did not work: back to the house, later again
       const B = v.box;
       people.near(B.x, B.y, v.L / 2 + 2.5, found);
-      const near = found.some((w) => { const dx = w.x - B.x, dy = w.y - B.y, f = dx * B.tx + dy * B.ty; if (w.gone || f < -v.L / 2 - 0.3 || f > v.L / 2 + 1.6 || Math.abs(dx * B.ty - dy * B.tx) > v.W / 2 + (f > 0 ? 0.6 : 0.08)) return false; w.car = now; return true; });
-      const m = near ? 0 : Math.min(1.1 * dt, v.r - door);
-      v.r0 = v.r; v.r -= Math.max(0, m); v.v = 0; v.still = 0; v.blinker = 'hazard';
-      if (v.r <= door + 0.01) { v.home = false; v.later = now + 15; unblock(v); }
+      let near = found.find((w) => { const dx = w.x - B.x, dy = w.y - B.y, f = dx * B.tx + dy * B.ty; if (w.gone || f < -v.L / 2 - 0.3 || f > v.L / 2 + 1.6 || Math.abs(dx * B.ty - dy * B.tx) > v.W / 2 + (f > v.L / 2 - 0.3 ? 0.6 : 0.02)) return false; w.car = now; return true; });
+      for (const d of [0.5, 1.1]) if (!near && v.r - d > door - 0.3) { const q = backAt(v, Math.max(door, v.r - d)); near = brushes(v, q.x, q.y, q.z, q.tx, q.ty); }
+      v.lull = near ? (v.lull || 0) + dt : 0;
+      if (v.lull > 1.5) { near.shy = v; near.shyAt = now; }            // both wait for each other: a step away from the car
+      const m = near ? 0 : Math.max(0, Math.min(1.1 * dt, v.r - door));
+      v.r0 = v.r; v.r -= m; v.v = m / dt; v.still = 0; v.blinker = 'hazard';
+      if (v.r <= door + 0.01) { v.home = false; v.v = 0; v.later = now + 15; unblock(v); }
       return;
     }
     if (!v.blocks && !(v.later > now)) {                   // wait beside the house until the street is free
@@ -892,16 +919,11 @@ export function createRoads(net, rnd) {
     }
     let who = null;
     for (let d = 0.6; d < 2; d += 0.6) {                               // nor into a car that is there
-      const r = Math.min(o.line.len, v.r + d);
-      o.line.at(r, 0, P1); o.line.at(Math.max(0, r - v.L), 0, P2);
-      const n = Math.hypot(P2.x - P1.x, P2.y - P1.y) || 1, x = (P1.x + P2.x) / 2, y = (P1.y + P2.y) / 2, tx = (P2.x - P1.x) / n, ty = (P2.y - P1.y) / n, me = v.box;
+      const { x, y, z, tx, ty } = backAt(v, Math.min(o.line.len, v.r + d)), me = v.box;
       hull.near(x, y, v.L / 2 + REACH, found);
-      for (const q of found) if (q.v !== v && Math.abs(q.z - P1.z) < 2.5 && touch(x, y, tx, ty, v.L / 2, v.W / 2, q, 0.1) && !(me && depth(x, y, tx, ty, v.L / 2, v.W / 2, q) < depth(me.x, me.y, me.tx, me.ty, me.l, me.w, q) + 0.01)) { cap = 0; who = q.v; }
-      if (me && Math.abs(tx * me.ty - ty * me.tx) > 0.02) {              // it turns: its sides must not sweep over somebody who stands beside it
-        people.near(x, y, v.L / 2 + 1, found);
-        const inside = (w, bx, by, ux, uy) => Math.min(v.L / 2 + 0.25 - Math.abs((w.x - bx) * ux + (w.y - by) * uy), v.W / 2 + 0.25 - Math.abs((w.x - bx) * uy - (w.y - by) * ux));
-        for (const w of found) if (!w.gone && Math.abs(w.z - P1.z) < 2.5) { const deep = inside(w, x, y, tx, ty); if (deep > 0 && deep > inside(w, me.x, me.y, me.tx, me.ty)) { cap = 0; w.car = now; if (v.still > 5 && w.v < 0.1) v.home = true; } }
-      }
+      for (const q of found) if (q.v !== v && Math.abs(q.z - z) < 2.5 && touch(x, y, tx, ty, v.L / 2, v.W / 2, q, 0.1) && !(me && depth(x, y, tx, ty, v.L / 2, v.W / 2, q) < depth(me.x, me.y, me.tx, me.ty, me.l, me.w, q) + 0.01)) { cap = 0; who = q.v; }
+      const w = brushes(v, x, y, z, tx, ty);
+      if (w) { cap = 0; if (v.still > 1.5) { w.shy = v; w.shyAt = now; } if (v.still > 9) v.home = true; }
     }
     if (v.still > 8 && who && who.state === 'drive') rescue.makeRoom(who, 4.2);
     if (v.still > 25) v.home = true;

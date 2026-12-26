@@ -92,8 +92,13 @@ drawn, decides ten times a second and is drawn smoothly in between.
 ### One scale
 
 Kilchberg has 9,528 residents (2025), the diorama 2,000. Everything that counts people is smaller by the same factor of 4.764: who lives in
-which kind of household, who works where, who comes in, cars, pupils, visitors of the museum, through traffic. Timetables, distances and speeds
-are the real ones. The figures and their sources stand in `pipeline/data/population_kilchberg.json` (made by `python -m pipeline.population_figures`),
+which kind of household, who works where, who comes in, cars, pupils, visitors of the museum. Timetables, distances and speeds are the real ones.
+
+The traffic that only passes is not made smaller. Its drivers are not people of Kilchberg, and the streets are as long as in reality, so as many vehicles
+pass as the canton counts on the Seestrasse: 14,487 a day (`flow()` in `life.js`). Residents drive about as often as the travel survey of the canton of Zürich
+says, once per person and working day (`DRIVES` and the part on the car in `days.js`); `tests/audit_days.mjs` checks it.
+
+The figures and their sources stand in `pipeline/data/population_kilchberg.json` (made by `python -m pipeline.population_figures`),
 the flats of the building register in `dwellings_kilchberg.json`. `python -m pipeline.generate_citizens` makes the residents from them.
 
 **All residents are invented, and none of them has an address.** Names, jobs and lives are drawn by lot from the statistics. A real house must never

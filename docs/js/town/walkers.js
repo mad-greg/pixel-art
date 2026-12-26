@@ -2,8 +2,8 @@
  * Everybody on foot. People walk along the drawn pavements, paths, stairs and crossings from one real place to another. Before a
  * crossing they look: they step onto the street only when everything that comes can still stop, and then the street is theirs.
  */
-import { WAY, roomAt } from './net.js?v=21.0';
-import { Patch, REACH } from './roads.js?v=21.0';
+import { WAY, roomAt } from './net.js?v=21.1';
+import { Patch, REACH } from './roads.js?v=21.1';
 
 const FACTOR = [1, 1.25, 1, 1.15, 1.5, 1, 1, 1, 1.5, 1.3, 1.2];
 const PACE = [1, 1, 1, 0.55, 0.95, 1.08, 1.05, 1.15, 0.8, 0.9, 1];
@@ -105,7 +105,7 @@ export function createWalkers(net, roads, rnd) {
   function add(look, o = {}) {
     const w = {
       id: o.id || `walk:${++seq}`, nr: ++count, look, route: null, i: 0, q: 0, v: 0, pace: o.pace || 1.22 + 0.3 * rnd(), side: o.side === undefined ? 0.35 + 0.65 * rnd() : o.side, lat: 0,
-      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, pinned: 0, forced: -9, came: -9, atHalt: -9, letGo: -9, hitAt: -9, kept: 0, keptAt: -9, onRoad: false, gone: false, hidden: false,
+      x: 0, y: 0, z: 0, x0: 0, y0: 0, z0: 0, tx: 1, ty: 0, tx0: 1, ty0: 0, state: 'walk', on: null, dir: 1, qs: 0, car: -9, tight: -9, aside: -9, fled: -9, flee: 0, wait: 0, blocked: 0, pinned: 0, forced: -9, came: -9, atHalt: -9, letGo: -9, hitAt: -9, kept: 0, keptAt: -9, shy: null, shyAt: -9, onRoad: false, gone: false, hidden: false,
       walked: 0, end: null, until: 0, pose: 'stand', fresh: true, alpha: 1, alpha0: 1, goal: 1, trip: null, legs: 0,
     };
     all.push(w);
@@ -366,6 +366,12 @@ export function createWalkers(net, roads, rnd) {
         if (off > 0.75) { step1(w, P, off, dt); continue; }
         if (!canGo(W.cross, w, p.rev, dt)) { w.v = 0; w.wait += dt; if (now - w.tight < 1.2) { pushed(w, P.x, P.y, dt); w.aside = now; } continue; }
         W.cross.on.push(w); w.on = W.cross; w.next = null; w.onRoad = true; w.wait = 0;
+      }
+      if (now - w.shyAt < 0.4 && !w.on && w.shy.box) {                 // a car manoeuvres right here and waits for us: a step away from it
+        const b = w.shy.box, a = Math.sign((w.x - b.x) * b.ty - (w.y - b.y) * b.tx) || 1, x = w.x + a * b.ty * 0.8 * dt, y = w.y - a * b.tx * 0.8 * dt, c = insideOf(x, y, w.z, 0.1);
+        aim(P, w); w.v = 0; w.aside = now;
+        if (Math.hypot(x - P.x, y - P.y) < 1.8 && (!c || c.v === w.shy)) { w.x = x; w.y = y; w.walked += 0.8 * dt; }
+        continue;
       }
       let go = w.pace * PACE[W.kind];
       if (w.mate) {                                                    // together: nobody runs ahead, and the first one waits for the last

@@ -69,7 +69,7 @@ for (const [day, hm, condition, season, temperatureC, factor] of MOMENTS.filter(
   const town = newTown(); const [h, m] = hm.split(':').map(Number); const rnd = seeded(h * 60 + m + 10000 * Number(luck));
   let sec = h * 3600 + m * 60; let T = 10;
   const weather = { condition, season, temperatureC, precipitationMm: condition === 'rain' ? 2 : 0 }; const states = { se: {}, nw: {} };
-  const info = () => { const clock = clockAt(sec, DOW[day], season, 1); clock.diurnalActivity = { ...clock.diurnalActivity, trafficFactor: factor }; return { patient: true, mode: 'day', clock, weather, rails: computeRailPlatformStates(rail, clock, states) }; };
+  const info = () => { const clock = clockAt(sec, DOW[day], season, 1); return { patient: true, rush: factor / 1.2, mode: 'day', clock, weather, rails: computeRailPlatformStates(rail, clock, states) }; };
   town.update(T, info()); T += 0.1; town.update(T, info());
   const waits = new Map(); const broken = new Map(); const touched = new Map(); const hit = new Map(); const seen = new Set();
   let longest = 0; let who = ''; let sum = 0; let breakdowns = 0; let vehicles = 0; let over = 0; let most = 0; let cost = 0;

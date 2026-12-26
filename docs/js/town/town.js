@@ -2,13 +2,13 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=21.0';
-import { createRoads, SIZES } from './roads.js?v=21.0';
-import { createWalkers } from './walkers.js?v=21.0';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=21.0';
-import { createStory } from './story.js?v=21.0';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=21.0';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=21.0';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=21.1';
+import { createRoads, SIZES } from './roads.js?v=21.1';
+import { createWalkers } from './walkers.js?v=21.1';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=21.1';
+import { createStory } from './story.js?v=21.1';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=21.1';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=21.1';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -31,15 +31,17 @@ export function createTown(raw) {
 
   let byHand = null;                   // somebody picked a light that does not belong to this hour: { light, from }
 
+  let rush = 1;
+
   const det = () => !clock || (clock.clockMode !== 'live' && clock.clockMode !== 'manual');
 
   function env() {
     const c = weather && weather.condition, d = det(), preset = PRESET[!d && byHand ? byHand.light : mode] || PRESET.day;
-    const f = d || byHand ? { trafficFactor: preset[1], pedestrianFactor: preset[2], leisureFactor: preset[3], nightFactor: preset[4] } : clock.diurnalActivity || {};
+    const f = d || byHand ? { pedestrianFactor: preset[2], leisureFactor: preset[3], nightFactor: preset[4] } : clock.diurnalActivity || {};
     const season = (weather && weather.season) || (clock && clock.season) || 'summer';
     const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
     return {
-      through: f.trafficFactor ?? 0.8, people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
+      rush, through: life.flow(), people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
       wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, temp: t, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
     };
   }
@@ -87,6 +89,7 @@ export function createTown(raw) {
     if ('clock' in info) clock = info.clock;
     if ('weather' in info) weather = info.weather;
     if ('rails' in info) rails = info.rails;
+    if (info.rush) rush = info.rush;                                  // tests: many times the usual traffic
     const c = weather && weather.condition;
     if (det()) {
       const p = PRESET[mode] || PRESET.day, key = `${mode}|${c}|${(weather && weather.season) || ''}|${life.people.length}|${life.lines.length}|${life.tours.length}|${life.wants}`;

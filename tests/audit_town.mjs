@@ -181,7 +181,8 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
   const hour = (sec / 3600) % 24;
   check(people / steps >= (hour < 5 ? 0 : hour < 6 ? 2 : hour >= 22 ? 5 : 20) && people / steps <= 330, `${name}: ${(people / steps).toFixed(0)} people`);
   const asked = computeDiurnalActivity(sec, DOW[day]); const got = town.env();
-  check(Math.abs(got.through - asked.trafficFactor) < 0.01 && Math.abs(got.people - asked.pedestrianFactor) < 0.01, `${name}: the town does not live by the hour (traffic ${got.through}, people ${got.people})`);
+  const cars = [1500, 40, 700][hour > 2 && hour < 4 ? 1 : hour > 6.5 && hour < 19 ? 0 : 2], least = hour > 6.5 && hour < 19 ? 400 : 0;      // vehicles an hour that pass, by the counting station on the Seestrasse
+  check(got.through > least && got.through < cars && Math.abs(got.people - asked.pedestrianFactor) < 0.01, `${name}: the town does not live by the hour (traffic ${got.through}, people ${got.people})`);
   check(vehicles / steps >= (hour < 5 ? 3 : hour >= 22 ? 8 : 15) && vehicles / steps <= 160, `${name}: ${(vehicles / steps).toFixed(0)} vehicles`);
 }
 

@@ -4,12 +4,12 @@
  *
  * Everything is at one scale: 2,000 of 9,528 residents, so also one of 4.76 of those who come from outside and of the cars that pass. Timetables are the real ones.
  */
-import { WAY } from './net.js?v=21.0';
-import { SIZES } from './roads.js?v=21.0';
-import { createBuses } from './buses.js?v=21.0';
-import { createFolk } from './folk.js?v=21.0';
-import { hash } from './residents.js?v=21.0';
-import { dayInfo } from './calendar.js?v=21.0';
+import { WAY } from './net.js?v=21.1';
+import { SIZES } from './roads.js?v=21.1';
+import { createBuses } from './buses.js?v=21.1';
+import { createFolk } from './folk.js?v=21.1';
+import { hash } from './residents.js?v=21.1';
+import { dayInfo } from './calendar.js?v=21.1';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];
@@ -46,7 +46,7 @@ export function createLife(net, roads, walkers, rnd) {
   let day = 1;
   const T = { get now() { return now; }, get sec() { return sec; }, get env() { return env; }, get day() { return day; } };
   const soon = [], later = (s, fn) => soon.push([now + s, fn]);
-  let env = { through: 1, people: 1, leisure: 1, night: 0, wet: 0, cold: false, snow: false, season: 'summer', temp: 18, quick: false, rails: null };
+  let env = { rush: 1, people: 1, leisure: 1, night: 0, wet: 0, cold: false, snow: false, season: 'summer', temp: 18, quick: false, rails: null };
 
   // ---- places ------------------------------------------------------------------------------------------------------------
   const at = (n) => ({ x: points.x[n], y: points.y[n], z: points.z[n] });
@@ -321,13 +321,14 @@ export function createLife(net, roads, walkers, rnd) {
   // ---- traffic that passes through ---------------------------------------------------------------------------------------------
   let nextThrough = 0, nextFast = 0;
   // Counting station 109 on the Seestrasse, 2025: 14,487 vehicles a day, 826 an hour by day, 158 by night. A good part of them are people of the town
-  // and those who work or visit there; the others only pass, and the small streets carry a little too.
-  const COUNTED = 14487, SCALE = 9528 / 2000, PASSING = 0.8;
+  // and those who work or visit there; the others only pass, and the small streets carry a little too. Those who pass are not people of Kilchberg: the town
+  // has fewer residents here than in reality, but the streets are as long as they are, so as many vehicles pass as there really are.
+  const COUNTED = 14487, PASSING = 0.8;
   const WEEKDAY = [0.7, 0.4, 0.3, 0.3, 0.6, 1.9, 4.8, 7.3, 6.9, 5.5, 5.2, 5.6, 5.9, 5.8, 5.8, 6.2, 7.3, 8.2, 6.6, 4.6, 3.2, 2.6, 2.3, 1.5], WEEKEND = [1.8, 1.3, 1, 0.8, 0.7, 0.9, 1.6, 2.4, 3.7, 5.2, 6.6, 7.4, 7.3, 7.3, 7.6, 7.7, 7.7, 7.4, 6.5, 5.1, 3.8, 2.9, 2.2, 1.6];
   /** Vehicles an hour that pass through at this time of the day. */
   function flow() {
     const list = day === 0 || day === 6 ? WEEKEND : WEEKDAY, f = (sec / 3600 + 23.5) % 24, i = Math.floor(f), a = list[i], b = list[(i + 1) % 24], share = a + (b - a) * (f - i);
-    return COUNTED * share / 100 / SCALE * PASSING * (day === 0 ? 0.78 : day === 6 ? 0.96 : 1.06) * (env.snow ? 0.8 : 1);
+    return COUNTED * share / 100 * PASSING * (day === 0 ? 0.78 : day === 6 ? 0.96 : 1.06) * (env.snow ? 0.8 : 1) * env.rush;
   }
   function through(share = 0) {
     const r = rnd(), kind = r < 0.8 ? 'car' : r < 0.88 ? 'van' : r < 0.93 ? 'truck' : 'bike';
@@ -517,8 +518,8 @@ export function createLife(net, roads, walkers, rnd) {
   }
 
   // ---- running ------------------------------------------------------------------------------------------------------------------------------------
-  /** How many vehicles pass through at once: by the hour, and the motorway in the same measure. */
-  const aims = () => { const f = flow(); return { flow: f, cars: Math.round(f * 0.062), fast: Math.round(5 + f * 0.13) }; };
+  /** How many vehicles pass through at once, by the hour; on the motorway only a part of the real ones, it is not what one looks at. */
+  const aims = () => { const f = flow(); return { flow: f, cars: Math.round(f * 0.062), fast: Math.round(5 + f * 0.027) }; };
   const count = (g, c) => { let n = 0; for (const v of roads.all) if (v.look.group === g && (!c || v.look.corridor === c)) n++; return n; };
 
   /** Fill the town as it is at this moment of the day; stops now and then, so a live picture can go on meanwhile. */
@@ -581,7 +582,7 @@ export function createLife(net, roads, walkers, rnd) {
 
 export const ACT = {
   home: 'At home', asleep: 'Asleep', ill: 'Ill in bed', home_office: 'Working from home', work: 'At work', visit_work: 'With a customer', commute_home: 'Off duty', school: 'At school', nursery: 'At the nursery', after_school: 'At the after-school club', holiday_club: 'At the holiday club', study: 'At university',
-  school_run: 'Taking the children to school', school_fetch: 'Fetching the children from school', bring: 'Taking the children there', fetch: 'Fetching the children', shop_coop: 'Shopping at Coop', bakery: 'Buying bread', cafe: 'At the café', lunch: 'At lunch', dining: 'Out for a meal', post: 'At the post office',
+  school_run: 'Taking the children to school', school_fetch: 'Fetching the children from school', bring: 'Taking the children there', fetch: 'Fetching the children', shop_coop: 'Shopping at Coop', shop_out: 'Out for the big shop', bakery: 'Buying bread', cafe: 'At the café', lunch: 'At lunch', dining: 'Out for a meal', post: 'At the post office',
   appointment: 'At an appointment', office_visit: 'At the town hall', farm_shop: 'At the farm shop', promenade_walk: 'Out for a walk', evening_walk: 'Evening stroll', short_walk: 'A short walk', dog_walk: 'Walking the dog', run: 'Running', play: 'Out to play', friends: 'With friends',
   tennis: 'Playing tennis', football: 'Playing football', swim: 'Swimming', gym: 'At the gym', yoga: 'Yoga class', dance: 'Dance class', music: 'Music lesson', scouts: 'With the scouts', choir: 'Choir practice', cards: 'Playing cards', church: 'At church', bathing: 'At the Seebad', sailing: 'Sailing',
   bike_tour: 'On a bike tour', hike: 'Hiking', ski: 'Skiing', relatives: 'With relatives', city: 'In the city', museum: 'At the museum', theatre: 'At the theatre', city_evening: 'An evening in the city', holidays: 'On holiday', visit: 'Visiting', lindt: 'At the Lindt Home of Chocolate',

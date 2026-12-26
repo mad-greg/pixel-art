@@ -98,6 +98,11 @@ for (const [i, date] of DATES.entries()) {
   say.push(share('leave the house', leave, (D.m === 12 && D.d === 25) || (D.m === 1 && D.d === 1) ? 0.5 : want - 0.09, want + 0.09));
   const work = pop.citizens.filter((c) => c.job), atWork = work.filter((c) => P.get(c.id).legs.some((l) => /commute|^work/.test(l.act)) || /^off/.test(P.get(c.id).from) && P.get(c.id).note !== 'on holiday');
   if (!D.weekend && !D.schoolHoliday) say.push(share('of the employed go out to work', atWork.length / work.length, 0.5, 0.82));
+  if (!D.off && !D.schoolHoliday) {                                      // by car, as driver or passenger, as often as people of the canton
+    const rides = home.reduce((n, p) => n + p.legs.filter((l) => l.by === 'car').length, 0) / home.length, real = REAL.stages.perDay * REAL.stages.byCar;
+    if (rides < real * 0.75 || rides > real * 1.35) fail(`rides by car for each resident: ${rides.toFixed(2)}, expected about ${real.toFixed(2)}`, date);
+    say.push(`${rides.toFixed(2)} rides by car each`);
+  }
   if (D.off) say.push(share('of the employed go out to work', atWork.length / work.length, 0.0, 0.2));
   const at11 = R.filter((p) => /^off/.test(placeAt(p, 11 * 3600))).length / R.length;
   if (!D.weekend && !D.schoolHoliday) say.push(share('out of town at eleven', at11, 0.27, 0.45));

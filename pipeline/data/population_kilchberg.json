@@ -600,6 +600,11 @@
   "sunday": 0.75,
   "source": "Mikrozensus Mobilität und Verkehr 2021, canton of Zürich"
  },
+ "stages": {
+  "perDay": 4.2,
+  "byCar": 0.26,
+  "source": "Statistisches Amt Kanton Zürich, statistik.info 2023/05 (Mikrozensus 2021): a little more than four stages a day, a good quarter of them by car"
+ },
  "commuteModes": {
   "walk": 0.08,
   "bike": 0.09,
