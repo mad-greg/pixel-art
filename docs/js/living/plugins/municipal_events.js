@@ -384,8 +384,8 @@ export function createMunicipalEventsPlugin() {
       add('wisch_2', 'street_sweeper', 'van', 'Wischmaschine · Dorfstrasse', ['Dorfstrasse'], { push: 0.42 });
     }
     if (ev.lindtTourism && ev.lindtTourism.active) {
-      add('lindt_coach_1', 'tourist_bus', 'bus', 'Lindt Home of Chocolate · Tourist Coach', ['Seestrasse'], { stopAt: 'poi_bus_lindt', dwell: 42, guests: 7 });
-      if (ev.lindtTourism.busCount >= 2) add('lindt_coach_2', 'tourist_bus', 'bus', 'Lindt Home of Chocolate · Weekend Charter', ['Seestrasse'], { stopAt: 'poi_bus_lindt', dwell: 42, guests: 7 });
+      add('lindt_coach_1', 'tourist_bus', 'bus', 'Lindt Home of Chocolate · Tourist Coach', ['Seestrasse'], { stopAt: 'poi_bus_lindt', dwell: 42, guests: 7, pause: 2400 });
+      if (ev.lindtTourism.busCount >= 2) add('lindt_coach_2', 'tourist_bus', 'bus', 'Lindt Home of Chocolate · Weekend Charter', ['Seestrasse'], { stopAt: 'poi_bus_lindt', dwell: 42, guests: 7, pause: 2400 });
     }
     return out;
   }

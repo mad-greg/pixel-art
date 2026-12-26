@@ -207,7 +207,7 @@ export function createLife(net, roads, walkers, rnd) {
   // ---- vehicles with a task: refuse lorries, sweepers, ploughs, coaches -----------------------------------------------------------
   const duties = new Map();
   let wantedDuties = [], dutyKey = '';
-  /** [{ id, kind, look, streets: [names], every, dwell, stopAt, guests }] as long as they should be under way. */
+  /** [{ id, kind, look, streets: [names], every, dwell, stopAt, guests, pause }] as long as they should be under way. */
   function setDuties(list) { wantedDuties = list; dutyKey = list.map((d) => d.id).join(); }
   function dutyWay(d, n) {
     const gates = [], marks = [];
@@ -231,6 +231,7 @@ export function createLife(net, roads, walkers, rnd) {
       let q = duties.get(d.id);
       if (!q) duties.set(d.id, q = { n: hash(d.id, Math.floor(sec / 1800)) % 2, v: null, coming: false, rest: 0 });
       if ((q.v && q.v.state !== 'gone') || q.coming || (share <= 0 && now < q.rest)) continue;
+      if (share > 0 && d.pause) { const r = part(hash(d.id, Math.floor(sec / 300), 3)); if (r > 0.16) { q.rest = now + (r - 0.16) * d.pause; continue; } }      // between two coaches there is a while without one
       const w = dutyWay(d, q.n++);
       if (!w) { q.rest = now + 60; continue; }
       const len = w.path[w.path.length - 1].b, halts = [];
@@ -239,7 +240,7 @@ export function createLife(net, roads, walkers, rnd) {
       } else if (d.every) {
         for (let S = 45 + 20 * part(hash(d.id)); S < len - 40; S += d.every) { const p = w.path.find((x) => x.a <= S && x.b > S); if (p && p.type === 'lane' && p.obj.road.rank < 6 && S - p.a > 14 && p.b - S > 16) halts.push({ S, dwell: d.dwell, name: p.obj.road.name || 'Kilchberg', pass: true }); }
       }
-      const make = () => { const v = roads.make(d.kind, { group: 'duty', id: d.id, duty: d, label: d.look.label }); v.v = 5; if (d.push) v.push = d.push; v.halts = halts.map((h) => ({ ...h })); q.v = v; q.coming = false; v.left = () => { q.rest = now + 40; }; return roads.enter(v, w.path, 0.5, { type: 'gate' }); };
+      const make = () => { const v = roads.make(d.kind, { group: 'duty', id: d.id, duty: d, label: d.look.label }); v.v = 5; if (d.push) v.push = d.push; v.halts = halts.map((h) => ({ ...h })); q.v = v; q.coming = false; v.left = () => { q.rest = now + (d.pause || 40); }; return roads.enter(v, w.path, 0.5, { type: 'gate' }); };
       q.coming = true;
       startAt(w.path, make, w.first, share > 0 ? 0.04 + 0.86 * part(hash(d.id, Math.floor(sec / 300))) : 0);
       const wait = waiting[waiting.length - 1];
@@ -554,7 +555,7 @@ export function createLife(net, roads, walkers, rnd) {
 }
 
 export const ACT = {
-  home: 'At home', asleep: 'Asleep', ill: 'Ill in bed', home_office: 'Working from home', work: 'At work', visit_work: 'With a customer', commute_home: 'Off duty', school: 'At school', nursery: 'At the nursery', holiday_club: 'At the holiday club', study: 'At university',
+  home: 'At home', asleep: 'Asleep', ill: 'Ill in bed', home_office: 'Working from home', work: 'At work', visit_work: 'With a customer', commute_home: 'Off duty', school: 'At school', nursery: 'At the nursery', after_school: 'At the after-school club', holiday_club: 'At the holiday club', study: 'At university',
   school_run: 'Taking the children to school', school_fetch: 'Fetching the children from school', bring: 'Taking the children there', fetch: 'Fetching the children', shop_coop: 'Shopping at Coop', bakery: 'Buying bread', cafe: 'At the café', lunch: 'At lunch', dining: 'Out for a meal', post: 'At the post office',
   appointment: 'At an appointment', office_visit: 'At the town hall', farm_shop: 'At the farm shop', promenade_walk: 'Out for a walk', evening_walk: 'Evening stroll', short_walk: 'A short walk', dog_walk: 'Walking the dog', run: 'Running', play: 'Out to play', friends: 'With friends',
   tennis: 'Playing tennis', football: 'Playing football', swim: 'Swimming', gym: 'At the gym', yoga: 'Yoga class', dance: 'Dance class', music: 'Music lesson', scouts: 'With the scouts', choir: 'Choir practice', cards: 'Playing cards', church: 'At church', bathing: 'At the Seebad', sailing: 'Sailing',

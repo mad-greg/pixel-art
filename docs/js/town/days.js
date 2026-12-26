@@ -23,6 +23,7 @@ export const townOfName = (t) => TOWNS[t] || (SOUTH.has(t) ? [62, 38, 0, 's'] : 
 export const OPEN = { poi_coop_kilchberg: [420, 1200, 6], poi_post_kilchberg: [420, 1200, 6], poi_bakery_dorf: [390, 1080, 7], poi_cafe_chez_fritz: [720, 1380, 7], poi_hallenbad_hochweid: [420, 1260, 7], poi_stockengut: [540, 1080, 6], poi_cf_meyer_haus: [600, 1020, 7] };      // from, to, last day of the week
 const SPORT = '@Hochweidstrasse 13', TABLES = ['poi_cafe_chez_fritz', '@Alte Landstrasse 98', '@Alte Landstrasse 140', '@Seestrasse 30', '@Bahnhofstrasse 15'];
 const LAKE = ['poi_morfanlage', 'poi_navillepark', 'poi_sulzergut', 'poi_bendlikon_pier', 'poi_seebad'], PLAY = ['poi_schulhaus_brunnenmoos', 'poi_schulhaus_dorf', 'poi_morfanlage', 'poi_navillepark', 'poi_sulzergut'];
+const CARE = /^(nursery|school|holiday_club|after_school)$/, ALONG = /^(shop_coop|bakery|promenade_walk|dog_walk|evening_walk|short_walk|play|church|post|farm_shop|appointment|office_visit|friends|lunch|cafe|museum|city|bathing|relatives|hike|ski|swim|bring|fetch|school_run|school_fetch|football|music|dance|tennis)$/;
 const HANDS_ON = /Medical|Dentist|Physio|Hairdresser|Optician|Osteopath|Pharmacist|Insurance|Fiduciary|Vet/;
 
 const mix = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -34,6 +35,9 @@ export function createDays(pop, where) {
   const at = (p) => { let q = spots.get(p); if (q === undefined) spots.set(p, q = where(p)); return q; };
   const metres = (a, b) => { const p = at(a), q = at(b); return p && q ? Math.hypot(p.x - q.x, p.y - q.y) * 1.32 : 700; };
   const offices = [...new Set([...workers, ...pop.citizens].filter((c) => c.job && c.job.at.startsWith('@') && HANDS_ON.test(c.job.title)).map((c) => c.job.at))];
+  const nurseries = [...new Set(pop.citizens.filter((c) => c.does === 'small' && c.school).map((c) => c.school.at))];
+  /** Brothers and sisters go to the same nursery, the others to the nearest. */
+  const nurseryOf = (h) => { const q = h.people.find((c) => c.does === 'small' && c.school); return q ? q.school.at : [...nurseries].sort((a, b) => metres(`@${h.addr}`, a) - metres(`@${h.addr}`, b))[0]; };
   const doorsteps = households.map((h) => `@${h.addr}`), homeOf = (c) => (c.outside ? `off:${c.town}` : `@${c.family.addr}`);
   const seats = households.filter((h) => h.kind !== 'care');
   /** Three families one sees often: of a like age, with children when one has some. */
@@ -115,6 +119,7 @@ export function createDays(pop, where) {
     /** Something in Kilchberg: on foot unless it says otherwise. */
     const stay = (who, place, act, from, to, len, more = {}) => {
       if (closed(place)) return null;
+      if (OPEN[place] && !more.open && !/walk$/.test(act)) { from = Math.max(from, OPEN[place][0]); to = Math.min(to, OPEN[place][1]); }
       const out = Math.max(...who.map((p) => foot(HOME, place, p))), s = slot(who, from, to, len, out);
       return s < 0 ? null : put(who, { s, e: s + len, at: place, act, by: 'walk', out, back: out, ...more });
     };
@@ -132,7 +137,7 @@ export function createDays(pop, where) {
     if (trip) {
       const s = trip.from === D.n ? 430 + Math.round(r() * 300) : 0, e = trip.to === D.n ? 840 + Math.round(r() * 360) : 1440;
       if (trip.by === 'car') cars[0].push({ s, e, out: 0, back: 0 });
-      for (const p of P) { if (trip.from !== D.n) p.from = 'off:holidays'; p.B.push({ s, e, at: 'off:holidays', town: 'holidays', act: 'holidays', by: trip.by, car: trip.by === 'car' ? 0 : undefined, out: 0, back: 0 }); p.note = 'on holiday'; }
+      for (const p of P) { if (trip.from !== D.n) p.from = 'off:holidays'; p.B.push({ s, e, at: 'off:holidays', town: 'holidays', act: 'holidays', by: trip.by, car: trip.by === 'car' ? 0 : undefined, out: 0, back: trip.to === D.n ? 30 : 0 }); p.note = 'on holiday'; }
       if (trip.to !== D.n) { for (const p of P) finish(p); done.set(h.id, P); return; }
     }
 
@@ -158,7 +163,7 @@ export function createDays(pop, where) {
         if (w.e - w.s > 400 && w.s < 640 && w.e > 840 && b.by !== 'car') {                      // lunch: home when it is near, else something in the village
           const f = r(), noon = 715 + Math.round(r() * 20);
           if (out < 11 && f < 0.45) { put([p], { ...b, e: noon }); put([p], { ...b, s: noon + 65 }); jobs.set(p, [w.s, w.e, out]); continue; }
-          if (f > 0.55) { const t = lunchAt(place, r); put([p], { ...b, e: noon }); put([p], { s: noon + foot(place, t), e: noon + 32, at: t, act: 'lunch', by: 'walk', out: 0, back: 0 }); put([p], { ...b, s: noon + 48 }); jobs.set(p, [w.s, w.e, out]); continue; }
+          if (f > 0.55) { const t = lunchAt(place, r, D); put([p], { ...b, e: noon }); put([p], { s: noon + foot(place, t), e: noon + 32, at: t, act: 'lunch', by: 'walk', out: 0, back: 0 }); put([p], { ...b, s: noon + 48 }); jobs.set(p, [w.s, w.e, out]); continue; }
         }
         put([p], b); jobs.set(p, [w.s, w.e, out]);
         continue;
@@ -232,7 +237,8 @@ export function createDays(pop, where) {
       return bend.sort((p, q) => hash(p.c.id, D.n) - hash(q.c.id, D.n))[0] || null;
     }
     function lead(p, b) {
-      for (const w of p.B) if (w.act === 'work' && !(w.e + w.back <= b.s - b.out || w.s - w.out >= b.e + b.back)) { if (w.s > b.s - 100 && w.s - w.out < b.e + b.back && b.s < 720) w.s = Math.max(w.s, b.e + w.out + 3); else if (w.e + w.back > b.s - b.out) w.e = Math.min(w.e, b.s - w.back - 3); }
+      for (const w of p.B) if (w.act === 'work' && !(w.e + w.back <= b.s - b.out || w.s - w.out >= b.e + b.back)) { if (Math.abs(w.s - b.s) < Math.abs(w.e - b.s)) { p.B[p.B.indexOf(w)] = { ...w, s: Math.max(w.s, b.e + w.out + 3) }; } else p.B[p.B.indexOf(w)] = { ...w, e: Math.min(w.e, b.s - w.back - 3) }; }
+      p.B = p.B.filter((w) => w.e > w.s);
       p.B.push(b);
     }
     /** Cleaners, gardeners, nurses: from house to house. */
@@ -379,14 +385,93 @@ export function createDays(pop, where) {
       if (s >= 0) put([p], { s, e: s + len, at: 'run', via: [A, Z], act: 'run', by: 'run', out: 0, back: 0, open: true });
     }
     for (const p of P) finish(p);
+    together_();
+    if (small.length && (!trip || trip.to === D.n)) mind();
 
-    function finish(p) { p.legs = ways(p, h, D); }
+    function finish(p) { p.legs = ways(p, h, D, P); }
+    /** A small one sets out with whoever goes the same way, not five minutes before. */
+    function together_() {
+      for (const p of small) p.legs.forEach((l, i) => {
+        let best = null, bd = 2700;
+        for (const q of P) if (q.c.age >= 13) for (const m of q.legs) if (m.from === l.from && m.to === l.to && Math.abs(m.t - l.t) < bd - (q.c.age < 18 ? 600 : 0)) { bd = Math.abs(m.t - l.t); best = m; }
+        l.with = !!best;
+        if (best) { const a = i ? p.legs[i - 1].t + 1 : 0, z = i + 1 < p.legs.length ? p.legs[i + 1].t - 1 : 86399; l.t = Math.max(a, Math.min(z, best.t)); if (l.t !== best.t) l.with = false; }
+      });
+    }
     done.set(h.id, P);
+
+    /** Nobody under seven stays at home alone, and nobody under five anywhere: they come along, or the outing is dropped, or work and care are arranged. */
+    function mind() {
+      const big = P.filter((p) => p.c.age >= 13), sick = (p) => p.B.some((b) => b.act === 'ill');
+      const at = (p, m) => { let q = p.from; for (const l of p.legs) if (l.t <= m * 60) q = l.to; else break; return q; };
+      const cared = (p, m) => p.B.some((b) => CARE.test(b.act) && m >= b.s - b.out - 6 && m <= b.e + b.back + 6);
+      /** The first time a small one is on their own, as { kid, a, z, home }. */
+      const alone = () => {
+        for (const kid of small) {
+          let a = -1;
+          for (let m = 0; m <= 1440; m += 5) {
+            const q = m < 1440 ? at(kid, m) : '', lost = m < 1440 && !cared(kid, m) && (q === 'home' || kid.c.age < 5) && !big.some((g) => at(g, m) === q);
+            if (lost && a < 0) a = m;
+            if (!lost && a >= 0) { if (m - a >= 15) return { kid, a, z: m, home: at(kid, a) === 'home' }; a = -1; }
+          }
+        }
+        return null;
+      };
+      const drop = (b) => { for (const p of P) p.B = p.B.filter((x) => x !== b); for (const c of cars) if (c.includes(b)) c.splice(c.indexOf(b), 1); };
+      const tried = new Set();
+      /** A very small one on the way without anybody: somebody brings or fetches them, else they stay at home. */
+      const strays = () => {
+        for (const kid of small) if (kid.c.age < 5) for (const l of kid.legs) if (!l.with) {
+          const going = l.to !== 'home', b = kid.B.find((x) => (going ? x.at === l.to && Math.abs(x.s * 60 - l.t) < 5400 : x.at === l.from && Math.abs(x.e * 60 - l.t) < 5400));
+          if (!b) continue;
+          const key = `${kid.c.id}${b.at}${going}${b.act}`, q = adults.find((x) => !sick(x) && (going ? free(x, b.s - b.out - 8, b.s) : free(x, b.e, b.e + b.back + 4))) || adults.find((x) => !sick(x) && jobs.has(x));
+          if (CARE.test(b.act) && q && !b.town && !tried.has(key)) { tried.add(key); lead(q, going ? { s: b.s, e: b.s + 5, at: b.at, act: 'bring', by: 'walk', out: b.out, back: b.out } : { s: b.e - 4, e: b.e, at: b.at, act: 'fetch', by: 'walk', out: b.out, back: b.out }); } else kid.B = kid.B.filter((x) => x !== b);
+          return true;
+        }
+        return false;
+      };
+      for (let k = 0; k < 40; k++) {
+        const w = alone();
+        if (!w) { if (k < 34 && strays()) { for (const p of P) { p.B = p.B.filter((b) => b.e > b.s); finish(p); } together_(); continue; } return; }
+        const { kid, a, z, home } = w;
+        if (!home) { const q = at(kid, a), b = kid.B.find((x) => x.at === q && x.s - x.out < z + 5 && x.e + x.back > a - 5) || kid.B.find((x) => x.s - x.out < z && x.e + x.back > a); if (b) kid.B = kid.B.filter((x) => x !== b); else return; finish(kid); together_(); continue; }
+        const grown = adults.filter((p) => !sick(p)), busy = (p) => p.B.filter((b) => b.at !== 'home' && b.s - b.out < z && b.e + b.back > a), duty = (b) => /work|study|school$/.test(b.act) || (b.act === 'lunch' && !b.out);
+        const easy = (grown.length ? grown : big).map((p) => [p, busy(p)]).filter(([, l]) => l.length && !l.some(duty)).sort((x, y) => x[1].length - y[1].length)[0];
+        if (easy && k < 32) {                                            // an outing: take the small one along, or stay in
+          for (const b of easy[1]) {
+            if (ALONG.test(b.act) && b.e < 1250 && free(kid, b.s - b.out, b.e + b.back) && k < 22) { for (const q of small) if (q === kid || (free(q, b.s - b.out, b.e + b.back) && q.c.age < 7)) if (!q.B.includes(b)) q.B.push(b); } else drop(b);
+          }
+        } else {
+          const p = [...grown].sort((x, y) => (jobs.has(x) ? 1 : 0) - (jobs.has(y) ? 1 : 0) || (x.c.job ? x.c.job.load : 0) - (y.c.job ? y.c.job.load : 0))[0];
+          if (!p) return;
+          const desk = p.c.job && p.c.job.way === 'office' && unit(h.id, D.n + 77) < 0.4 && k < 18, S = kid.c.school, place = S && S.kind !== 'international' && isHere(S.at) ? S.at : nurseryOf(h), act = kid.c.does === 'small' ? 'nursery' : D.lessons ? 'after_school' : 'holiday_club', out = foot(HOME, place, kid), open_ = D.dow < 6 && !D.holiday && a > 380 && z < 1165;
+          if (desk || !open_ || k > 17) {                                 // works from home, or takes the day off
+            const mine = p.B.filter((b) => duty(b) || (k > 28 && b.at !== 'home'));
+            for (const b of mine) drop(b);
+            if (desk && mine.length) { p.B.push({ s: mine[0].s, e: 725, at: 'home', act: 'home_office', out: 0, back: 0 }, { s: 790, e: 1010, at: 'home', act: 'home_office', out: 0, back: 0 }); p.atDesk = true; }
+            p.B = p.B.filter((b) => !/bring|fetch/.test(b.act) || !big.some((q) => q !== p && q.B.includes(b)));
+            if (!mine.length && k > 32) return;
+          } else {                                                       // the nursery, or longer there
+            const near_ = kid.B.find((b) => CARE.test(b.act) && !b.town && Math.abs(b.s - z) < 70), prev = kid.B.find((b) => CARE.test(b.act) && !b.town && Math.abs(b.e - a) < 70);
+            const s = prev ? prev.s : a - 2, e = near_ ? near_.s : z + out + 4;
+            if (prev) { for (const q of P) for (const b of q.B) if (b.act === 'fetch' && b.at === prev.at && Math.abs(b.e - prev.e) < 15) q.B = q.B.filter((x) => x !== b); kid.B = kid.B.filter((b) => b !== prev); kid.B.push({ ...prev, e: near_ ? near_.s - 8 : e }); } else {
+              kid.B = kid.B.filter((b) => b === near_ || b.e + b.back <= s - out || b.s - b.out >= e + out);
+              kid.B.push({ s, e: near_ ? near_.s - 8 : e, at: place, act, by: 'walk', out, back: out });
+              const q = grown.find((x) => free(x, s - out - 8, s - out)) || p;
+              lead(q, { s, e: s + 5, at: place, act: 'bring', by: 'walk', out, back: out });
+            }
+            if (!near_) { const at_ = prev ? prev.at : place, o = foot(HOME, at_, kid), q = grown.map((x) => [x, Math.max(0, ...x.B.filter((b) => duty(b) && b.s < e).map((b) => b.e + b.back))]).sort((x, y) => x[1] - y[1])[0][0]; lead(q, { s: e - 4, e, at: at_, act: 'fetch', by: 'walk', out: o, back: o }); }
+          }
+        }
+        for (const p of P) { p.B = p.B.filter((b) => b.e > b.s); finish(p); }
+        together_();
+      }
+    }
   }
 
   function placeOfWork(c) { const a = c.job.at; return a === 'home' ? homeOf(c) : isHere(a) ? a : `off:${a}`; }
   const townOfWork = (c) => (isHere(c.job.at) ? null : c.job.at);
-  const lunchAt = (from, r) => { const list = ['poi_bakery_dorf', 'poi_coop_kilchberg', ...TABLES]; let b = list[0], bd = 1e9; for (const p of list) { const d = metres(from, p) * (0.7 + 0.8 * r()); if (d < bd) { bd = d; b = p; } } return b; };
+  const lunchAt = (from, r, D) => { const list = ['poi_bakery_dorf', ...(D.dow < 7 && !D.holiday ? ['poi_coop_kilchberg'] : []), ...TABLES]; let b = list[0], bd = 1e9; for (const p of list) { const d = metres(from, p) * (0.7 + 0.8 * r()); if (d < bd) { bd = d; b = p; } } return b; };
 
   // ---- those who come in to work ------------------------------------------------------------------------------------------------------------------------------------
   function worker(c, D) {
@@ -401,7 +486,7 @@ export function createDays(pop, where) {
       } else {
         const place = placeOfWork(c), b = { ...base, s: w.s, e: Math.min(1440, w.e), at: place, act: 'work' };
         if (w.e - w.s > 400 && w.s < 640 && w.e > 840 && r() < 0.4) {      // something to eat in the village, or a few steps in the sun
-          const noon = 708 + Math.round(r() * 30), far = /Seestrasse 204|lindt/.test(place), t = far ? (r() < 0.6 ? 'poi_seebad' : '@Seestrasse 30') : lunchAt(place, r), walk = metres(place, t) / 76 + 1;
+          const noon = 708 + Math.round(r() * 30), far = /Seestrasse 204|lindt/.test(place), t = far ? (r() < 0.6 ? 'poi_seebad' : '@Seestrasse 30') : lunchAt(place, r, D), walk = metres(place, t) / 76 + 1;
           p.B.push({ ...b, e: noon }, { s: noon + walk, e: noon + walk + 24, at: t, act: 'lunch', by: 'walk', open: /seebad/.test(t) }, { ...b, s: noon + 2 * walk + 26 });
         } else p.B.push(b);
       }
@@ -456,7 +541,10 @@ export function createDays(pop, where) {
   // ---- from what somebody has in mind to the ways they go --------------------------------------------------------------------------------------------------------------
   /** Minutes on foot, by bicycle or by car between two places of the town. */
   const ride = (a, b, by, c) => { const m = metres(a, b); return by === 'run' ? m / 160 + 1 : by === 'bike' ? m / 210 + 2 : by === 'car' ? m / 330 + 3 : m / (c.age > 78 ? 48 : c.age < 7 ? 62 : 76) + 1; };
-  function ways(p, h, D) {
+  function ways(p, h, D, P = []) {
+    const little = (b) => P.some((q) => q.c.age < 7 && q !== p && q.B.includes(b));
+    /** Who goes together goes at the pace of the smallest. */
+    const pace = (b) => P.reduce((m, q) => (q.c.age < 7 && q.c.age < m.age && q.B.includes(b) ? q.c : m), c);
     const c = p.c, HOME = p.outside ? null : `@${h.addr}`, legs = [];
     const mine = c.visitor ? p.by : c.job ? (c.job.by === 'none' ? 'train' : c.job.by) : 'walk', who = h ? h.id : p.key || c.id;
     const real = (q) => (q === 'home' ? HOME : q), out = p.outside ? `off:${c.town}` : 'home';
@@ -483,7 +571,8 @@ export function createDays(pop, where) {
     for (const b of p.B) {
       if (b.at === 'home') { if (cur !== 'home') leave(b); end = Math.max(end, b.e); continue; }
       const off = b.at.startsWith('off:');
-      if (b.at === cur) { end = Math.max(end, b.e); if (legs.length) legs[legs.length - 1].end = Math.min(86400, end * 60); last = b.by === 'walk' && last ? { ...last, back: b.back } : b; continue; }
+      if (b.at === cur && last && last.act !== b.act && /walk$/.test(b.act)) continue;      // the walk was there already
+      if (b.at === cur && (p.outside || b.s - end <= (off ? 30 + 2 * (b.out || 0) : 40))) { end = Math.max(end, b.e); if (legs.length) legs[legs.length - 1].end = Math.min(86400, end * 60); last = b.by === 'walk' && last ? { ...last, back: b.back } : b; continue; }
       if (b.at === 'run') {                                              // a round at a trot
         if (cur !== out) leave(b);
         const t = Math.max(b.s, end);
@@ -493,7 +582,10 @@ export function createDays(pop, where) {
       }
       let by = b.by;
       const start = p.outside && cur.startsWith('off:');
-      const need = () => (start ? (by === 'car' || by === 'bike' ? 4 : 9) + (at(b.at) ? 0 : 0) + (by === 'train' ? ride('poi_bahnhof', b.at, 'walk', c) : by === 'walk' ? 9 : 2) : off || (cur === out && b.out && by !== 'car') ? b.out || 0 : ride(real(cur), b.at, by, c));
+      const need = () => (start ? (by === 'car' || by === 'bike' ? 4 : 9) + (at(b.at) ? 0 : 0) + (by === 'train' ? ride('poi_bahnhof', b.at, 'walk', c) : by === 'walk' ? 9 : 2) : off || (cur === out && b.out && by !== 'car') ? b.out || 0 : ride(real(cur), b.at, by, pace(b)));
+      if (cur !== out && !p.outside && last && p.c.age > 12 && (little(b) || b.act === 'bring') !== (little(last) || last.act === 'fetch')) leave(b);      // the little ones are fetched at home, and brought back there
+      if (cur !== out && c.age < 7 && last && CARE.test(last.act) && !P.some((q) => q.c.age > 12 && q.B.includes(b) && q.B.some((x) => x.act === 'fetch' && x.at === cur))) leave(b);      // with whoever fetched them
+      if (cur.startsWith('off:') && !p.outside && last && last.at === cur && (last.act === 'holidays' || (c.age < 18 && (last.by === 'car' || last.lift)))) leave(b);      // from a journey, and from a parent's car, home first
       if (cur !== out && !p.outside) {                                   // straight on, or home first?
         const gap = b.s - need() - end, wants = by === 'car' && !(car && car.k === b.car);
         if (gap > 35 || wants) leave(b);
@@ -503,7 +595,7 @@ export function createDays(pop, where) {
       if (by === 'car' && b.car !== undefined && !car) car = { k: b.car };
       const lost = wasOff ? last.town : null, via = wasOff ? last.by : null;
       add(t, b.at, b.act, by, b, { ...(start ? { town: c.town } : {}), ...(lost ? { town: lost, back: via } : {}) });
-      end = Math.max(b.e, t + (off ? b.out || 0 : 2)); legs[legs.length - 1].end = Math.min(86400, end * 60); last = b;
+      end = b.act === 'school_fetch' ? b.e : Math.max(b.e, t + (off ? b.out || 0 : 2)); legs[legs.length - 1].end = Math.min(86400, end * 60); last = b;
     }
     if (cur !== out && end < 1440) leave(null);
     return legs;

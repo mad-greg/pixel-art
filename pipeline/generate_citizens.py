@@ -290,7 +290,8 @@ def main():
             if a >= 1 or r < 0.4:
                 n = rng.choices([0, 2, 3, 4, 5], [34, 24, 22, 12, 8])[0]
                 if n:
-                    p["school"] = dict(at=rng.choices(["@Böndlerstrasse 29", "@Stockenstrasse 75"], [55, 45])[0], days="".join(sorted(rng.sample("12345", n))))
+                    at = rng.choices(["@Böndlerstrasse 29", "@Stockenstrasse 75"], [55, 45])[0]
+                    p["school"] = dict(at=next((q["school"]["at"] for q in p["home"]["members"] if q is not p and q.get("does") == "small" and q.get("school")), at), days="".join(sorted(rng.sample("12345", n))))      # with a brother or a sister
         elif a < 6 or (a == 6 and r > 0.55):
             p["does"] = "kindergarten"
             p["school"] = dict(kind="international" if private_school else "public", at="Wädenswil" if private_school else "@Brunnenmoosstrasse 15" if rng.random() < 0.72 else "poi_schulhaus_dorf")

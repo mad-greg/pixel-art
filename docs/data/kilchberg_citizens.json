@@ -1314,7 +1314,7 @@
 {"id":"cit_0382_nils_roth","name":"Nils Roth","sex":"m","age":28,"does":"work","job":{"title":"Chemist","at":"Zürich","way":"office","load":100,"days":"12345","start":480,"end":1080,"by":"train"},"pass":"regional","likes":["gym","bike","hike","dining"],"household":180},
 {"id":"cit_0383_elena_roth","name":"Elena Roth","sex":"f","age":5,"does":"kindergarten","school":{"kind":"public","at":"@Brunnenmoosstrasse 15"},"household":180},
 {"id":"cit_0384_gabriel_roth","name":"Gabriel Roth","sex":"m","age":2,"does":"small","school":{"at":"@Böndlerstrasse 29","days":"12345"},"household":180},
-{"id":"cit_0385_charlotte_roth","name":"Charlotte Roth","sex":"f","age":0,"does":"small","school":{"at":"@Stockenstrasse 75","days":"12345"},"household":180},
+{"id":"cit_0385_charlotte_roth","name":"Charlotte Roth","sex":"f","age":0,"does":"small","school":{"at":"@Böndlerstrasse 29","days":"12345"},"household":180},
 {"id":"cit_0386_therese_lehmann","name":"Therese Lehmann","sex":"f","age":66,"does":"retired","pass":"half","likes":["hike","friends","ski"],"household":181},
 {"id":"cit_0387_philipp_zollinger","name":"Philipp Zollinger","sex":"m","age":64,"does":"retired","likes":["yoga"],"household":181},
 {"id":"cit_0388_katharina_keller","name":"Katharina Keller","sex":"f","age":72,"does":"work","job":{"title":"Security engineer","at":"Oberrieden","way":"office","load":60,"days":"345","start":510,"end":1005,"homeDays":"3","by":"bus"},"pass":"regional","household":182},

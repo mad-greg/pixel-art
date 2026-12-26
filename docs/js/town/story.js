@@ -30,7 +30,7 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     if (isOff(to)) return to === 'off:holidays' ? '' : townName(to.slice(4));
     return to[0] === '@' ? to.slice(1) : placeName(to);
   }
-  const BUSY = new Set(['work', 'visit_work', 'school', 'nursery', 'holiday_club', 'home_office', 'study']);
+  const BUSY = new Set(['work', 'visit_work', 'school', 'nursery', 'holiday_club', 'after_school', 'home_office', 'study']);
 
   // ---- somebody -------------------------------------------------------------------------------------------------------------------------------------
   /** Where somebody is and what they do: { text, state, away, part }. */
