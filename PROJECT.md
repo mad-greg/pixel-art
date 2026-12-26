@@ -31,6 +31,7 @@ fetch_data ─► extract_scene ─► facade_survey ─► facade_profiles ─�
 | `tree_survey.py`, `trees.py` | Conifer, copper beech or ordinary tree; crowns as bunches of leafy spheres, bare branch skeletons for winter |
 | `sunlight.py`, `snow.py` | One sun-shadow map for everything; snow that lies where it would lie |
 | `pixel_shader.py` | Puts it all together: rasteriser, materials, light, outlines |
+| `bus_timetable.py` | Lines, stops and departures of the buses for the browser (`docs/js/specs/zvv_kilchberg.js`) |
 | `town_ground.py`, `town_network.py` | What lies where, every half metre; from it the ways of people and the lanes of vehicles (`docs/data/kilchberg_town.json`) |
 | `surroundings.py` | The neighbouring towns as plain shapes, the outline of the model, the colour of the lake |
 | `render_tiles.py` | `paint` (several processes side by side, resumable), `finish` (overviews, depth, manifests), `publish` (into `docs/`) |
@@ -78,7 +79,8 @@ drawn, decides ten times a second and is drawn smoothly in between.
 | `net.js` | Reads the ways and lanes, turns metres into places on the picture |
 | `roads.js` | Everything on wheels: gaps, right of way, zebra crossings, room for turning lorries, parking, passing cyclists |
 | `walkers.js` | Everybody on foot: the way from door to door, looking before crossing, stepping around each other and around vehicles |
-| `life.js` | Who goes where and when: plans of a thousand residents, visitors, bus and train timetable, post, through traffic |
+| `buses.js` | Every bus of the public timetable on its real course: weekday, Saturday, Sunday and public holiday, night; waiting at the end of the line, making up for delays |
+| `life.js` | Who goes where and when: plans of a thousand residents, visitors, passengers of buses and trains, post, through traffic |
 | `town.js` | Keeps all of it in step with the clock and the weather, and hands it to the painters |
 
 With `?t=` the town is computed afresh for stretches of 12 seconds after a run-up of 20, so the same `t` shows the same town.
@@ -86,6 +88,10 @@ With `?t=` the town is computed afresh for stretches of 12 seconds after a run-u
 `node tests/audit_town.mjs` runs the town without a browser at twelve moments of the week. It fails when a vehicle touches a
 person or another vehicle, when somebody leaves the ways, jumps, or stands for more than 90 seconds without a reason.
 `node tests/audit_town.mjs 2/4 300 20` runs a quarter of the moments for 300 seconds, 20 minutes later than usual.
+
+`node tests/audit_buses.mjs` compares every departure in nine stretches of different days with the timetable (`2/6`: the second of
+six parts). Courses, stops and times stand in `pipeline/data/bus_lines_kilchberg.json`; for a new timetable, put the new minutes there,
+run `python -m pipeline.bus_timetable`, and `python -m pipeline.town_network` if a course or a stop has moved.
 
 ## Picture sets
 

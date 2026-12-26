@@ -45,6 +45,8 @@ shapes. No photograph is copied into the picture.
 | Yards, garden walls, stairs, pools | Amtliche Vermessung, canton of Zurich ([maps.zh.ch](https://maps.zh.ch/wfs/OGDZHWFS)) |
 | Storeys, year of construction, use | [Federal Register of Buildings and Dwellings](https://www.housing-stat.ch/), Federal Statistical Office |
 | Houses with solar panels | Register of electricity production plants, Swiss Federal Office of Energy |
+| Courses and stops of the bus lines | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL |
+| Bus departures | Swiss public timetable through [transport.opendata.ch](https://transport.opendata.ch/) |
 | Weather and snow depth | [Open-Meteo](https://open-meteo.com/) |
 
 ## Painting it yourself
