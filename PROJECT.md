@@ -94,8 +94,9 @@ drawn, decides ten times a second and is drawn smoothly in between.
 Kilchberg has 9,528 residents (2025), the diorama 2,000. Everything that counts people is smaller by the same factor of 4.764: who lives in
 which kind of household, who works where, who comes in, cars, pupils, visitors of the museum. Timetables, distances and speeds are the real ones.
 
-The traffic that only passes is not made smaller. Its drivers are not people of Kilchberg, and the streets are as long as in reality, so as many vehicles
-pass as the canton counts on the Seestrasse: 14,487 a day (`flow()` in `life.js`). Residents drive about as often as the travel survey of the canton of Zürich
+The traffic that only passes is not made smaller. Its drivers are not people of Kilchberg, and the streets are as long as in reality, so they are not
+divided by 4.764. `flow()` in `life.js` takes the daily curve and the number of the counting station on the Seestrasse (14,487 a day) and spreads four fifths of it
+over all streets that lead in and out. The Seestrasse alone therefore carries only a quarter to a third of its real traffic: with all of it the junctions jam. Residents drive about as often as the travel survey of the canton of Zürich
 says, once per person and working day (`DRIVES` and the part on the car in `days.js`); `tests/audit_days.mjs` checks it.
 
 The figures and their sources stand in `pipeline/data/population_kilchberg.json` (made by `python -m pipeline.population_figures`),

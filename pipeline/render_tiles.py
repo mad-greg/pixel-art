@@ -86,7 +86,8 @@ def depth_blocks(z: np.ndarray, mat: np.ndarray, obj: np.ndarray, k: int) -> np.
 
     h, w = z.shape[0] // k, z.shape[1] // k
     thin = ((obj >= 310000) & (obj < 310200)) | ((obj >= 238000) & (obj < 245000))
-    solid = np.isin(mat, [ps.M_WALL, ps.M_ROOF, ps.M_WINDOW_DAY, ps.M_WINDOW_LIT, ps.M_TREE, ps.M_TRUNK, ps.M_BRIDGE, ps.M_HARBOR_OBJ]) & ~thin
+    solid = np.isin(mat, [ps.M_WALL, ps.M_ROOF, ps.M_WINDOW_DAY, ps.M_WINDOW_LIT, ps.M_TREE, ps.M_TRUNK, ps.M_BRIDGE, ps.M_HARBOR_OBJ])
+    solid = (solid | ((obj >= 300000) & (obj < 310000))) & ~thin     # all of a bridge, also the track bed and the rails on it
     blk = lambda a: a[: h * k, : w * k].reshape(h, k, w, k)
     has = blk(solid).sum((1, 3)) >= k * k // 2
     near = np.where(blk(solid), blk(z), 1e9).min((1, 3))

@@ -629,6 +629,7 @@ export function createFolk(K) {
     return true;
   }
   const clear = (d) => { d.coming = d.coming.filter((v) => v.state !== 'gone' && !v.parked); return d.coming.every((v) => v.len - v.S > 110 || v.state === 'back'); };
+  const backing = (d) => roads.all.some((v) => v.drive === d && v.state === 'back');      // one car after the other out of a garage
   /** Away from the driveway, as soon as nothing is in the way; after some minutes of waiting they are simply gone. */
   function pull(me, car, leg, lot, n) {
     const d = car.at;
@@ -636,7 +637,7 @@ export function createFolk(K) {
     const give = () => { take(car); me.vehicle = null; if (lot) { put(car, lot); outOfCar(me, car, leg, lot, 0); } else { car.gone = true; arrived(me); } };
     if (n > 14) { give(); return; }
     const again = () => later(9, () => pull(me, car, leg, lot, n + 1));
-    if (d.taken || (lot && !lot.hide && (lot.d.taken || lot.d.car)) || (car.hide && !clear(d))) {
+    if (d.taken || backing(d) || (lot && !lot.hide && (lot.d.taken || lot.d.car)) || (car.hide && !clear(d))) {
       if (lot && !lot.hide && lot.d.car && lot.d.car !== car.look && lot !== car.home) { const o = lotNear(lot.d.x, lot.d.y); if (o) lot = o; }
       again(); return;
     }
@@ -646,11 +647,11 @@ export function createFolk(K) {
     const start = () => {
       const v = K.driveOff(d, car.look, lot ? null : out.id, lot ? lot.d : null, end);
       if (!v) { d.taken = false; if (n > 3) give(); else again(); return; }
-      if (lot && lot.hide) { lot.d.taken = false; lot.d.coming.push(v); }
+      if (lot && lot.hide) { lot.d.taken = backing(lot.d); lot.d.coming.push(v); }
       car.at = null; me.vehicle = v; gone(car, d);
       if (!lot) v.left = () => { car.gone = true; me.vehicle = null; arrived(me); };
     };
-    if (car.hide) { d.taken = true; d.ghost = { look: car.look, from: T.now, dir: 1 }; later(1.5, () => { d.ghost = null; d.taken = false; start(); }); } else start();
+    if (car.hide) { d.taken = true; d.ghost = { look: car.look, from: T.now, dir: 1 }; later(1.5, () => { d.ghost = null; d.taken = false; if (backing(d)) again(); else start(); }); } else start();
   }
 
   // ---- by bicycle -------------------------------------------------------------------------------------------------------------------------------------------------------------------------

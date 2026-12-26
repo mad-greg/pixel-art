@@ -322,7 +322,8 @@ export function createLife(net, roads, walkers, rnd) {
   let nextThrough = 0, nextFast = 0;
   // Counting station 109 on the Seestrasse, 2025: 14,487 vehicles a day, 826 an hour by day, 158 by night. A good part of them are people of the town
   // and those who work or visit there; the others only pass, and the small streets carry a little too. Those who pass are not people of Kilchberg: the town
-  // has fewer residents here than in reality, but the streets are as long as they are, so as many vehicles pass as there really are.
+  // has fewer residents here than in reality, but the streets are as long as they are, so they are not made fewer. The number is spread over all the streets that lead in and out: on the
+  // Seestrasse alone a quarter to a third of the counted vehicles pass. With all of them there (and twice as many in stress_town) the junctions jam.
   const COUNTED = 14487, PASSING = 0.8;
   const WEEKDAY = [0.7, 0.4, 0.3, 0.3, 0.6, 1.9, 4.8, 7.3, 6.9, 5.5, 5.2, 5.6, 5.9, 5.8, 5.8, 6.2, 7.3, 8.2, 6.6, 4.6, 3.2, 2.6, 2.3, 1.5], WEEKEND = [1.8, 1.3, 1, 0.8, 0.7, 0.9, 1.6, 2.4, 3.7, 5.2, 6.6, 7.4, 7.3, 7.3, 7.6, 7.7, 7.7, 7.4, 6.5, 5.1, 3.8, 2.9, 2.2, 1.6];
   /** Vehicles an hour that pass through at this time of the day. */

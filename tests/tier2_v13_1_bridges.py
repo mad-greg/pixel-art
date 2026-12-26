@@ -1,4 +1,4 @@
-"""Tier 2 (Python): v13.1 Bridge/Road Junction Continuity, Parapet Seam & Depth-Occlusion Guards (T2.V13_1.B01–B03)."""
+"""Tier 2 (Python): v13.1 Bridge/Road Junction Continuity, Parapet Seam & Depth-Occlusion Guards (T2.V13_1.B01–B04)."""
 
 from __future__ import annotations
 
@@ -153,6 +153,20 @@ class TestTier2V131Bridges(unittest.TestCase):
             0,
             f"Unexpected blocking depth occluders along Dorfstrasse viaduct T-junction: {unexpected_occ}",
         )
+
+    @test_meta("T2.V13_1.B04", "Track beds on railway bridges hide what passes underneath")
+    def test_04_track_beds_on_bridges_hide(self) -> None:
+        trains = [t for t in _load_animations_json()["trains"] if t.get("pts")]
+        for name in ("kilchberg_depth.png", "kilchberg_depth_bare.png"):
+            occ = np.asarray(Image.open(DOCS_DIR / "assets" / name))[:, :, 2] > 128
+            h, w = occ.shape
+            for street, at in (("Schoorenstrasse", 0.4068), ("below the station", 0.7308), ("Hornhaldenstrasse", 0.8887)):
+                for t in trains:
+                    pts = sorted((q[0], q[1]) for q in t["pts"])
+                    v = float(np.interp(at, [q[0] for q in pts], [q[1] for q in pts]))
+                    y, x = int(v * h), int(at * w)
+                    share = occ[y - 1 : y + 2, x - 3 : x + 4].mean()
+                    self.assertGreater(share, 0.9, f"{name}: something under the bridge at {street} shines through the track of {t['id']}")
 
 
 if __name__ == "__main__":
