@@ -138,6 +138,7 @@ for (const [day, hm, condition, season, temperatureC] of moments) {
     for (const v of V) { town.roads.body(v); if (v.state === 'drive' && v.still > 90 && !v.halt) note(stuck, v.id, v.still, () => stateOf(v), v.box); }
     for (const v of V) {
       if (v.state !== 'drive' || v.v > 0.15 || !onZebra(v)) { stands.delete(v); continue; }
+      if (v.S < v.S0 - 0.01) continue;                                                       // backs up across it: does not stand while it moves
       const n = (stands.get(v) || 0) + 0.1; stands.set(v, n); onZebras += 0.1;
       if (n > 12) note(onStripes, v.id, n, () => stateOf(v), v.box);
     }
