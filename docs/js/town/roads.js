@@ -408,9 +408,10 @@ export function createRoads(net, rnd) {
   }
 
   /** The road beside for passing something: nobody comes for as long as it takes. */
-  function otherSideFree(v, L, s, need) {
+  function otherSideFree(v, L, s, need, on = false) {
     const O = L.other;
     if (!O) return false;
+    const time = on ? (Math.sqrt(v.v * v.v + 2.8 * need) - v.v) / 1.4 : need / Math.max(3, v.v), spare = on ? 5 : 16;      // to begin takes a lot of room; who is out already only needs time to finish
     if (s + need > L.len - 2) return false;
     const kept = rescue.keptFor(L, O);
     const a = across(L, O, s);         // our place, seen from the other direction
@@ -418,10 +419,10 @@ export function createRoads(net, rnd) {
       const o = where(c, O), f = c.S - o;
       if (kept && c.v < 2.5 && f < kept.s0 + 0.6) continue;                           // it lets us pass
       if (c.kind === 'bike') { if (Math.abs(f - a) < need + 8) return false; continue; }
-      if (f - c.L < a + (L.road && L.road.hw < 2.6 ? 3.2 : 1) && a - f < need + (c === v.facing && now - v.faced < 9 && c.v < 0.3 ? 0 : c.v * (need / Math.max(3, v.v)) + 16)) return false;      // one that stands and waits for us stays there
+      if (f - c.L < a + (L.road && L.road.hw < 2.6 ? 3.2 : 1) && a - f < need + (c === v.facing && now - v.faced < 9 && c.v < 0.3 ? 0 : c.v * time + spare)) return false;      // one that stands and waits for us stays there
     }
     for (const b of O.blocks) if (b !== kept && b.s0 < a + 2 && b.s1 > a - need) return false;
-    if (!kept) for (const t of O.back) for (const h of turns[t].held) if (a < need + 26) return false;
+    if (!kept) for (const t of O.back) for (const h of turns[t].held) if (a < need + spare + 10) return false;
     return true;
   }
 
@@ -590,7 +591,7 @@ export function createRoads(net, rnd) {
       if (gap < 0.5 && gap > -v.L - w - 6 && v.lat < want + 0.9) v.passing = c;                        // beside it already
       if (v.passing === c && (gap < 0.5 || (v.lat < want + 0.6 && gap < v.v * v.v / 6))) { v.latWish = Math.min(v.latWish, want); return swung(); }      // beside it, or too late to stay behind: finish
       if (v.v - vo < -1 || L.fast || (v.L > 8 && v.passing !== c && !(v.still > 12 && c.still > 20))) { if (v.passing === c) v.passing = null; return cant(v, 'kind'); }
-      if (otherSideFree(v, L, S - p.o, need)) { v.latWish = Math.min(v.latWish, want); v.passing = c; return swung(); }
+      if (otherSideFree(v, L, S - p.o, need, v.passing === c && v.lat < -0.3)) { v.latWish = Math.min(v.latWish, want); v.passing = c; return swung(); }
       if (L.other && gap < 9 && c.still > 10) rescue.askToPass(v, L, L.other, across(L, L.other, Math.min(L.len, S - p.o + need)), across(L, L.other, S - p.o) + 2);
       if (v.passing === c) v.passing = null;
       return cant(v, 'oncoming');
