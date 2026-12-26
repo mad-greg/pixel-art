@@ -30,28 +30,11 @@ const { computeRailPlatformStates } = await load(`living/plugins/trains.js${VER}
 const { computeDiurnalActivity } = await load(`living/clock.js${VER}`);
 const rail = Object.values(await load(`specs/sbb_kilchberg.js${VER}`)).find(Array.isArray);
 const raw = read('kilchberg_town.json');
-const citizens = read('kilchberg_citizens.json').citizens;
+const { openResidents } = await load(`town/residents.js${VER}`);
+const citizens = openResidents(read('kilchberg_citizens.json'));
 
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
-
-// ---- the plans of the day --------------------------------------------------------------------------------------------------
-{
-  let overlaps = 0; let gaps = 0; let wrong = 0; let kidsAtNight = 0;
-  for (const c of citizens) {
-    for (const plan of [c.routine, c.weekendRoutine]) {
-      if (!Array.isArray(plan) || !plan.length) { wrong++; continue; }
-      plan.forEach((s, i) => {
-        if (!(s.endMin > s.startMin)) wrong++;
-        if (i && s.startMin < plan[i - 1].endMin) overlaps++;
-        if (i && s.startMin > plan[i - 1].endMin) gaps++;
-        if (c.ageGroup === 'child' && (s.startMin >= 1320 || s.endMin <= 360) && !['home', 'sleep'].includes(s.activity)) kidsAtNight++;
-      });
-    }
-  }
-  console.log(`plans of ${citizens.length} residents: overlaps ${overlaps}, gaps ${gaps}, wrong times ${wrong}, children out at night ${kidsAtNight}`);
-  check(overlaps + wrong + kidsAtNight === 0, 'the plans of the residents contradict themselves');
-}
 
 // ---- moments -----------------------------------------------------------------------------------------------------------------
 const MOMENTS = [

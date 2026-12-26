@@ -12,6 +12,7 @@ import { KILCHBERG_INHABITANTS } from './inhabitants_kilchberg.js?v=20.2';
 import { KILCHBERG_VESSELS } from './vessels_kilchberg.js?v=20.2';
 import { KILCHBERG_SPORTS_SCHEDULES } from './sports_kilchberg.js?v=20.2';
 import { SWISS_POST_KILCHBERG_ROUTES } from './postal_kilchberg.js?v=20.2';
+import { openResidents } from '../town/residents.js?v=20.2';
 
 const DOMAINS = Object.freeze(['rail', 'bus', 'inhabitants', 'vessels', 'sports', 'postal']);
 const VALID_LISTENER_DOMAINS = new Set([...DOMAINS, '*']);
@@ -157,6 +158,7 @@ function validatePostalRoute(spec) {
 }
 
 export function createSpecRegistry(initialPacks = {}) {
+  let population = null;               // who lives together with whom, and who comes in to work
   const stores = {
     rail: new Map(),
     bus: new Map(),
@@ -250,6 +252,11 @@ export function createSpecRegistry(initialPacks = {}) {
     getInhabitants() {
       return getFromDomain('inhabitants');
     },
+    /** The residents with their households, and the people who come in to work. */
+    getPopulation() {
+      const citizens = getFromDomain('inhabitants');
+      return population ? { ...population, citizens } : { citizens, workers: [], households: [], scale: 1, note: '' };
+    },
 
     registerVessel(spec) {
       return registerInDomain('vessels', validateVessel, spec);
@@ -282,7 +289,8 @@ export function createSpecRegistry(initialPacks = {}) {
     },
 
     loadCitizensJson(data, { replace = false } = {}) {
-      const list = Array.isArray(data)
+      const opened = data && typeof data === 'object' && Array.isArray(data.households) ? openResidents(data) : null;
+      const list = opened ? opened.citizens : Array.isArray(data)
         ? data
         : (data && typeof data === 'object' && Array.isArray(data.citizens) ? data.citizens : null);
       if (!list) {
@@ -294,7 +302,9 @@ export function createSpecRegistry(initialPacks = {}) {
       }
       if (replace) {
         stores.inhabitants.clear();
+        population = null;
       }
+      if (opened) population = opened;
       let loaded = 0;
       let skipped = 0;
       const errors = [];

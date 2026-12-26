@@ -1,5 +1,5 @@
 /**
- * The people of Kilchberg: its 1,000 residents with their plan of the day, and everybody else on foot.
+ * The people of Kilchberg: its 2,000 invented residents, those who come in to work and the visitors of the day, each with a plan of their own.
  *
  * Where they go and how they get there is decided in docs/js/town/; this plugin draws them and tells about them.
  */
@@ -27,7 +27,7 @@ export function createPedestriansPlugin() {
       town = townOf(ctx);
       const { specs } = ctx;
       if (town && specs && typeof specs.getInhabitants === 'function') {
-        const tell = () => town.citizenSim.setCitizens(specs.getInhabitants() || []);
+        const tell = () => town.citizenSim.setCitizens(typeof specs.getPopulation === 'function' ? specs.getPopulation() : specs.getInhabitants() || []);
         tell();
         if (typeof specs.onChange === 'function') undo = specs.onChange('inhabitants', tell);
       }

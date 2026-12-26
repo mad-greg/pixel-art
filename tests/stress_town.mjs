@@ -27,7 +27,8 @@ const { computeRailPlatformStates } = await load(`living/plugins/trains.js${VER}
 const { computeDiurnalActivity } = await load(`living/clock.js${VER}`);
 const rail = Object.values(await load(`specs/sbb_kilchberg.js${VER}`)).find(Array.isArray);
 const raw = read('kilchberg_town.json');
-const citizens = read('kilchberg_citizens.json').citizens;
+const { openResidents } = await load(`town/residents.js${VER}`);
+const citizens = openResidents(read('kilchberg_citizens.json'));
 
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
 const clockAt = (sec, dayOfWeek, season, jumpNonce) => ({ clockMode: 'manual', zurichSecOfDay: sec, dayOfWeek, jumpNonce, season, isTimelapse: false, diurnalActivity: computeDiurnalActivity(sec, dayOfWeek) });

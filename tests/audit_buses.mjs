@@ -20,7 +20,8 @@ const { ZVV_KILCHBERG_ROUTES: ROUTES } = await load(`specs/zvv_kilchberg.js${VER
 const { SWISS_POST_KILCHBERG_ROUTES } = await load(`specs/postal_kilchberg.js${VER}`);
 const { createKilchbergClock } = await load(`living/clock.js${VER}`);
 const raw = read('kilchberg_town.json');
-const citizens = read('kilchberg_citizens.json').citizens;
+const { openResidents } = await load(`town/residents.js${VER}`);
+const citizens = openResidents(read('kilchberg_citizens.json'));
 const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
 const DAY = 86400;

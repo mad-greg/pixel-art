@@ -6,6 +6,7 @@ import { createNet, project, heading, unproject, groundOf } from './net.js?v=20.
 import { createRoads, SIZES } from './roads.js?v=20.2';
 import { createWalkers } from './walkers.js?v=20.2';
 import { createLife, hash, ACT, UMBRELLAS, SCARVES } from './life.js?v=20.2';
+import { dayInfo } from './calendar.js?v=20.2';
 import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=20.2';
 import { computeRailPlatformStates } from '../living/plugins/trains.js?v=20.2';
 
@@ -39,7 +40,7 @@ export function createTown(raw) {
     const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
     return {
       through: f.trafficFactor ?? 0.8, people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
-      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
+      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, temp: t, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
     };
   }
   /** The calendar day of the clock; a weekday picked by hand is an ordinary one of that name. On public holidays the town keeps Sunday. */
@@ -403,7 +404,7 @@ item.info = () => busInfo(v);
     setWeatherSnapshot(s) { weather = s; }, setClockSnapshot(c) { clock = c; }, setRailPlatformStates(r) { rails = r; }, setInhabitantSpecs() {}, setExtraPedestrianPositions() {}, setSpatialGrid() {}, setBusRouteSpecs() {},
   };
   const citizenSim = {
-    setCitizens(list) { life.setCitizens(list); ready = false; }, update() {}, getTelemetry: citizenTelemetry, getDrawableCitizens: (W, h, wScale, cam, depthMgr) => drawablePeople(W, h, wScale, cam, depthMgr, true),
+    setCitizens(what) { life.setPeople(what); ready = false; }, update() {}, getTelemetry: citizenTelemetry, getDrawableCitizens: (W, h, wScale, cam, depthMgr) => drawablePeople(W, h, wScale, cam, depthMgr, true),
     getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null), select, sample, search, getRouter: () => null,
     hitTest(u, v, r = 0.012) { let best = null, bd = r * r; for (const me of active()) { const d = describe(me), e = (d.u - u) ** 2 + (d.v - v) ** 2; if (e <= bd) { bd = e; best = d; } } return best; },
   };

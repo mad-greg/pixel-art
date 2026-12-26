@@ -86,6 +86,18 @@ export function createWalkers(net, roads, rnd) {
     return out;
   }
 
+  /** Metres on foot from a to the busy place b. */
+  function far(a, b) {
+    if (a === b) return 0;
+    const t = tree(b), m = t.far || (t.far = new Float32Array(N).fill(-1)), list = [];
+    let n = a;
+    m[b] = 0;
+    while (m[n] < 0 && list.length < 4000) { if (t[n] < 0) return 1e9; list.push(n); const w = ways[t[n]]; n = w.a !== n ? w.a : w.b; }
+    let l = m[n];
+    for (let i = list.length - 1; i >= 0; i--) m[list[i]] = l += ways[t[list[i]]].len;
+    return l;
+  }
+
   const lengthOf = (r) => { let l = 0; for (const p of r) l += p.way.len; return l; };
 
   // ---- people -----------------------------------------------------------------------------------------------------------------
@@ -102,7 +114,7 @@ export function createWalkers(net, roads, rnd) {
 
   function walk(w, path, end, at = 0) {
     leave(w);
-    w.route = path; w.i = 0; w.q = 0; w.end = end || null; w.state = 'walk'; w.wait = 0; w.blocked = 0; w.goal = 1;
+    w.route = path; w.i = 0; w.q = 0; w.left = lengthOf(path) - at; w.end = end || null; w.state = 'walk'; w.wait = 0; w.blocked = 0; w.goal = 1;
     while (at > 0 && w.i < path.length) { const l = path[w.i].way.len; if (at < l) { w.q = at; at = 0; } else { at -= l; w.i++; } }
     if (w.i >= path.length) { w.i = Math.max(0, path.length - 1); w.q = path.length ? path[w.i].way.len : 0; }
     // nobody appears in the middle of a street: go on to its other side
@@ -355,6 +367,12 @@ export function createWalkers(net, roads, rnd) {
         W.cross.on.push(w); w.on = W.cross; w.next = null; w.onRoad = true; w.wait = 0;
       }
       let go = w.pace * PACE[W.kind];
+      if (w.mate) {                                                    // together: nobody runs ahead, and the first one waits for the last
+        const L = w.mate;
+        if (L.gone || L.state !== 'walk' || !L.route) w.mate = null;
+        else { const d = w.left - L.left; if (d > 4) L.lag = now; if (Math.abs(d) < 60) go *= d > 1 ? Math.min(1.45, 1 + d * 0.12) : d < -2.5 ? 0.35 : d < 0.4 ? 0.8 : 1; }
+      }
+      if (w.lag && now - w.lag < 0.3 && !w.on) go *= 0.5;
       if (w.on && rest > 0.3) go = Math.max(go, 1.35);
       // before a street: look
       if (nx && nx.way.cross && !nx.way.cross.on.includes(w) && rest < 1.6) {
@@ -423,6 +441,7 @@ export function createWalkers(net, roads, rnd) {
       if (go === 0 && w.v < 0.3) w.v = 0;
       const m = w.v * dt;
       w.walked += m;
+      w.left -= back ? -m : m;
       if (back) {
         w.q -= m;
         if (w.q < 0) { if (w.i > 0 && !w.route[w.i - 1].way.cross) { w.i--; w.q += w.route[w.i].way.len; if (w.on) { leave(w); w.retreat = 0; } } else w.q = 0; }
@@ -456,5 +475,5 @@ export function createWalkers(net, roads, rnd) {
   /** In at a door, into a bus or a train. */
   function fade(w, end) { leave(w); w.state = 'fade'; w.goal = 0; w.end = end || null; w.v = 0; }
 
-  return { all, add, walk, stay, fade, remove, route, tree, lengthOf, step, insideOf, get now() { return now; } };
+  return { all, add, walk, stay, fade, remove, route, tree, far, lengthOf, step, insideOf, get now() { return now; } };
 }
