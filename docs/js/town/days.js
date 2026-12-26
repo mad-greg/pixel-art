@@ -280,7 +280,7 @@ export function createDays(pop, where) {
 
       // the dog: morning, noon when somebody is here, evening
       if (h.dog && !trip) {
-        const list = here.filter((p) => p.c.age > 11 && p.c.age < 86), go = (a, z, len) => { for (const p of [...list].sort((x, y) => hash(x.c.id, D.n + a) - hash(y.c.id, D.n + a))) if (stay([p], near(LAKE.concat('poi_fountain_kirche', 'poi_stockengut')), 'dog_walk', a, z, Math.min(len, z - a - 1))) return true; return false; };
+        const list = here.filter((p) => p.c.age > 11 && p.c.age < 86), go = (a, z, len) => { for (const p of [...list].sort((x, y) => hash(x.c.id, D.n + a) - hash(y.c.id, D.n + a))) if (stay([p], near(LAKE.concat('poi_fountain_kirche', 'poi_stockengut')), 'dog_walk', a, z, Math.min(len, z - a - 1), { open: true })) return true; return false; };
         go(370, 540, 14 + Math.round(r() * 12)) || go(400, 600, 12); go(690, 900, 20 + Math.round(r() * 20)); go(1040, 1370, 18 + Math.round(r() * 18));
       }
 

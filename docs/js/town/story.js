@@ -30,6 +30,9 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     if (isOff(to)) return to === 'off:holidays' ? '' : townName(to.slice(4));
     return to[0] === '@' ? to.slice(1) : placeName(to);
   }
+  /** What somebody on foot is about: "At the post office" while they are still walking reads "On the way to the post office". */
+  const AHEAD = { shop_coop: 'to Coop', bakery: 'to the bakery', visit_work: 'to a customer', friends: 'to friends', relatives: 'to relatives', tennis: 'to tennis', football: 'to football', swim: 'to the indoor pool', yoga: 'to a yoga class', dance: 'to a dance class', music: 'to a music lesson', scouts: 'to the scouts', choir: 'to choir practice', cards: 'to a game of cards', sailing: 'to the boat', visit: 'to a visit', city: 'to the city', city_evening: 'to an evening in the city', dining: 'to a meal', holidays: 'on holiday', commute_home: 'home', home: 'home', asleep: 'home', ill: 'home', bring: 'with the children', fetch: 'to fetch the children' };
+  const heading = (act) => { const w = AHEAD[act] || (/^At /.test(ACT[act] || '') ? `to ${ACT[act].slice(3)}` : ''); return w === 'on holiday' ? 'Off on holiday' : w ? `On the way ${w}` : ''; };
   const BUSY = new Set(['work', 'visit_work', 'school', 'nursery', 'holiday_club', 'after_school', 'home_office', 'study']);
 
   // ---- somebody -------------------------------------------------------------------------------------------------------------------------------------
@@ -41,9 +44,9 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     if (me.waits && leg && leg.ride) return { state: leg.ride.kind, part: 'off', text: `${leg.ride.kind === 'bus' ? `On bus ${leg.ride.line}` : `On the ${leg.ride.line}`}${leg.town ? ` from ${townName(leg.town)}` : ''}, here at ${clockOf(leg.ride.at)}` };
     if (me.state === 'driving' || (me.vehicle && me.vehicle.state !== 'gone')) { const bike = leg && leg.by === 'bike'; return { state: bike ? 'bike' : 'car', part: 'out', text: `${bike ? 'By bicycle' : 'By car'} ${leg ? going(me, leg) : ''}`.trim() }; }
     if (w) {
-      const there = leg && me.place === leg.to && !isOff(leg.to), label = w.label || (leg && ACT[leg.act]) || 'Out and about';
-      const to = w.to && !label.includes(w.to) && w.to !== 'Kilchberg' && !/^To /.test(label) ? w.to : '';
-      return { state: w.state === 'stay' ? 'there' : 'walk', part: there && BUSY.has(leg.act) ? 'busy' : 'out', text: there ? `${label}${to && !/^(Car|Bus stop)/.test(to) ? `, ${to}` : ''}` : `${label}${to && !/home$/.test(label) ? `, to ${to}` : ''}` };
+      const there = leg && me.place === leg.to && !isOff(leg.to), plain = (leg && ACT[leg.act]) || 'Out and about', label = !there && leg && (!w.label || w.label === plain) ? heading(leg.act) || plain : w.state === 'stay' ? (w.label || plain).replace(/^To (the )?(?=bus|S\d|IC|IR|RE)/, 'Waiting for $1') : w.label || plain;
+      const to = w.to && !label.toLowerCase().includes(w.to.toLowerCase()) && w.to !== 'Kilchberg' && !/^To |^Waiting|^On the way (home|to (the (post office|bakery|town hall|caf|farm shop|indoor pool|Seebad|gym|boat)|church|Coop))/.test(label) ? w.to : '';
+      return { state: w.state === 'stay' ? 'there' : 'walk', part: there && BUSY.has(leg.act) ? 'busy' : 'out', text: there ? `${label}${to && !/^(Car|Bus stop)/.test(to) ? `, ${to}` : ''}` : `${label}${to && !/home$/.test(label) ? `, ${/^On the way .*to /.test(label) ? '' : 'to '}${to}` : ''}` };
     }
     if (isOff(me.place)) {
       if (me.place === 'off:holidays') return { state: 'away', part: 'off', text: 'Away on holiday' };
