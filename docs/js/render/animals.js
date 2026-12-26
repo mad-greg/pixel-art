@@ -77,9 +77,9 @@ function duck(body, breast, flank, head, bill, o = {}) {
     [breast, [[0.05, 0, 0.07, 0.108], [0.16 * l, 0, 0.08, 0.085]], 0.01],
     ...both(flank, [[-0.12, 0.07, 0.09, 0.05], [0.06, 0.075, 0.09, 0.05]], 0.02),
     o.collar && [o.collar, [[0.18 * l, 0, 0.15, 0.052]], 0.02],
-    [head, [[0.18 * l + nod, 0, 0.19, 0.045], [0.215 * l + nod, 0, 0.235, 0.062]], 0.03],
+    o.sleep ? [head, [[0.1 * l, 0, 0.18, 0.05], [0.03, 0, 0.2, 0.056]], 0.03] : [head, [[0.18 * l + nod, 0, 0.19, 0.045], [0.215 * l + nod, 0, 0.235, 0.062]], 0.03],
     o.tuft && [head, [[0.17, 0, 0.25, 0.03], [0.1, 0, 0.22, 0.015]], 0.02],
-    [bill, [[0.27 * l + nod, 0, 0.225, 0.026], [0.335 * l + nod, 0, 0.205, 0.02]], 0.04],
+    !o.sleep && [bill, [[0.27 * l + nod, 0, 0.225, 0.026], [0.335 * l + nod, 0, 0.205, 0.02]], 0.04],
   ], o.size || 1.3);
 }
 
@@ -93,15 +93,15 @@ const YOUNG = (body, cap) => grow([
 const WHITE = [250, 250, 248];
 
 function swan(o) {
-  const neck = o.dip
+  const neck = o.sleep ? [[0.36, 0, 0.2, 0.13], [0.46, 0, 0.44, 0.075], [0.28, 0, 0.52, 0.065], [0.06, 0, 0.47, 0.07]] : o.dip
     ? [[0.40, 0, 0.18, 0.12], [0.60, 0, 0.32, 0.08], [0.74, 0, 0.16, 0.07], [0.77, 0, 0.0, 0.06]]
     : [[0.38, 0, 0.18, 0.13], [0.55, 0, 0.38, 0.082], [0.49, 0, 0.62, 0.062], [0.47, 0, 0.82, 0.06], [0.56, 0, 0.94, 0.066], [0.62, 0, 0.93, 0.07]];
   return [
     [WHITE, [[-0.74, 0, 0.26, 0.04], [-0.46, 0, 0.17, 0.17], [0, 0, 0.16, 0.26], [0.32, 0, 0.15, 0.20]]],
     ...both(WHITE, [[-0.6, 0.06, 0.36, 0.05], [-0.25, 0.15, 0.38, 0.13], [0.14, 0.15, 0.30, 0.12]], 0.04),
     [WHITE, neck, 0.12],
-    !o.dip && [[236, 116, 34], [[0.68, 0, 0.92, 0.04], [0.82, 0, 0.86, 0.026]], 0.2],
-    !o.dip && [[34, 32, 38], [[0.675, 0, 0.965, 0.036]], 0.24],
+    !o.dip && !o.sleep && [[236, 116, 34], [[0.68, 0, 0.92, 0.04], [0.82, 0, 0.86, 0.026]], 0.2],
+    !o.dip && !o.sleep && [[34, 32, 38], [[0.675, 0, 0.965, 0.036]], 0.24],
   ];
 }
 
@@ -159,12 +159,13 @@ export function heron(strike) {
 /** Draws a waterbird with the water it pushes aside. */
 export function drawFowl(g, kind, x, y, dx, dy, k, mode, o = {}) {
   k = Math.max(k, 3.4);
+  const wake = o.wake === undefined ? 1 : o.wake;                    // how strongly it swims
   const v = Math.hypot(dx, dy) || 1; const ux = dx / v; const uy = dy / v;
   const size = kind === 'swan' ? 0.75 : (kind === 'duckling' ? 0.12 : (kind === 'cygnet' ? 0.24 : 0.34));
   const rgb = mode === 'night' ? '140,178,216' : (mode === 'sunset' ? '255,232,206' : '236,250,255');
   g.lineCap = 'round';
-  for (const side of [-1, 1]) {                                        // two arms of a wake, spreading behind the breast
-    g.strokeStyle = `rgba(${rgb},0.24)`;
+  if (wake > 0.05) for (const side of [-1, 1]) {                                        // two arms of a wake, spreading behind the breast
+    g.strokeStyle = `rgba(${rgb},${(0.24 * wake).toFixed(3)})`;
     g.lineWidth = Math.max(0.5, 0.05 * k * (0.6 + size));
     const w = side * size * 0.45; const b = size * 2.1;
     g.beginPath();
@@ -305,16 +306,81 @@ export function squirrel(o = {}) {
   ], 1.7);
 }
 
-export function songbird(kind) {
-  const robin = kind === 'robin'; const c = robin ? [122, 98, 70] : [32, 32, 38];
+/**
+ * Birds that stand: back, breast, belly, head, wing, tail and bill of each; `tail` is its length, `cap`, `cheek` and `bar` are patches,
+ * `bulk` makes the body rounder, `legs` longer.
+ */
+const PLUMAGE = {
+  blackbird: { back: [32, 32, 38], bill: [240, 172, 40] },
+  blackbird_hen: { back: [84, 64, 50], breast: [112, 86, 66], bill: [170, 128, 60] },
+  robin: { back: [122, 98, 70], breast: [226, 104, 40], belly: [238, 232, 222], bill: [70, 58, 50], tail: 0.8 },
+  great_tit: { back: [108, 128, 74], breast: [238, 208, 66], belly: [34, 36, 44], head: [28, 30, 40], cheek: [248, 248, 244], wing: [96, 116, 134], tail: 0.95 },
+  blue_tit: { back: [120, 146, 92], breast: [244, 220, 92], head: [246, 248, 250], cap: [70, 130, 200], wing: [74, 124, 188], tail: 0.75 },
+  chaffinch: { back: [128, 88, 66], breast: [214, 128, 104], head: [112, 136, 164], wing: [44, 42, 48], bar: [250, 250, 246], tail: 1 },
+  wren: { back: [134, 90, 56], breast: [186, 148, 108], tail: 0.4, cock: 0.09 },
+  redstart: { back: [68, 70, 80], breast: [36, 36, 42], tailc: [204, 88, 36], tail: 1 },
+  goldfinch: { back: [168, 128, 86], breast: [236, 220, 196], head: [206, 40, 42], cap: [30, 28, 32], wing: [30, 30, 34], bar: [250, 208, 50], tail: 0.8 },
+  sparrow: { back: [142, 96, 62], breast: [190, 178, 164], head: [128, 84, 58], cap: [128, 126, 124], wing: [118, 78, 50], tail: 0.9 },
+  sparrow_hen: { back: [158, 128, 94], breast: [204, 188, 166], wing: [128, 98, 70], tail: 0.9 },
+  crow: { back: [26, 26, 32], bill: [36, 36, 42], tail: 0.9 },
+  jackdaw: { back: [36, 36, 44], cheek: [138, 142, 154], bill: [40, 40, 46], tail: 0.85 },
+  magpie: { back: [24, 26, 34], belly: [250, 250, 248], bar: [250, 250, 248], wing: [32, 58, 104], tailc: [26, 82, 84], tail: 2.1, bill: [36, 36, 42] },
+  pigeon: { back: [142, 152, 172], breast: [112, 108, 142], head: [84, 94, 116], wing: [158, 168, 186], bar: [52, 56, 68], bill: [90, 88, 92], tail: 0.85, bulk: 1.15 },
+  wood_pigeon: { back: [128, 138, 156], breast: [196, 154, 160], head: [130, 142, 162], cheek: [248, 248, 246], bill: [232, 164, 70], tail: 1.05, bulk: 1.2 },
+  dove: { back: [186, 170, 154], breast: [216, 198, 188], cheek: [60, 56, 60], bill: [60, 56, 58], tail: 1.15 },
+  woodpecker: { back: [30, 30, 36], breast: [226, 214, 196], belly: [212, 48, 48], bar: [250, 250, 246], cheek: [248, 246, 240], bill: [66, 66, 72], tail: 0.8, up: 0.09 },
+  green_woodpecker: { back: [104, 142, 60], breast: [196, 208, 160], cap: [206, 44, 44], bill: [84, 84, 86], tail: 0.85 },
+  fieldfare: { back: [132, 92, 70], breast: [226, 176, 110], belly: [244, 240, 232], head: [134, 146, 166], bill: [222, 166, 64], tail: 1.05 },
+  owl: { back: [142, 108, 78], breast: [198, 168, 132], head: [152, 118, 88], cheek: [216, 192, 160], bill: [214, 190, 110], tail: 0.6, bulk: 1.5, up: 0.07 },
+};
+
+/** The colour of a bird's back, for its flight. */
+export const plumageOf = (kind, mode, hen) => css((PLUMAGE[hen && PLUMAGE[`${kind}_hen`] ? `${kind}_hen` : kind] || PLUMAGE.wren).back, mode, 1);
+
+/** A bird standing. `o`: peck (0..1, head to the ground), sing (0..1, bill up), size, hen. */
+export function songbird(kind, o = {}) {
+  const p = PLUMAGE[o.hen && PLUMAGE[`${kind}_hen`] ? `${kind}_hen` : kind] || PLUMAGE.blackbird;
+  const q = o.peck || 0; const u = (p.up || 0) + (o.sing || 0) * 0.02; const b = p.bulk || 1; const t = 0.13 * (p.tail || 1);
+  const hf = 0.035 + 0.05 * q; const hz = 0.145 + u * 0.7 - 0.09 * q;
+  const head = p.head || p.back; const breast = p.breast || p.back;
   return grow([
     ...both([120, 84, 60], [[0, 0.02, 0.04, 0.008], [0.01, 0.02, 0, 0.008]], -0.02),
-    [c, [[-0.13, 0, 0.09, 0.014], [-0.04, 0, 0.08, 0.04], [0.01, 0, 0.09, 0.048]]],
-    robin && [[226, 104, 40], [[0.035, 0, 0.09, 0.038], [0.05, 0, 0.125, 0.03]], 0.02],
-    robin && [[238, 232, 222], [[0.01, 0, 0.055, 0.03]], 0.01],
-    [c, [[0.035, 0, 0.145, 0.034]], 0.015],
-    [robin ? [70, 58, 50] : [240, 172, 40], [[0.075, 0, 0.14, 0.01], [0.105, 0, 0.135, 0.006]], 0.04],
-  ], 2.2);
+    [p.tailc || p.back, [[-0.05, 0, 0.082 - u * 0.4, 0.022], [-0.05 - t, 0, 0.09 + (p.cock || 0) - u + 0.05 * q, 0.014]], -0.02],
+    [p.back, [[-0.05, 0, 0.08 - u * 0.2, 0.036 * b], [0.0, 0, 0.092 + u * 0.2, 0.047 * b]]],
+    [breast, [[0.022, 0, 0.088 + u * 0.2 - 0.02 * q, 0.042 * b], [0.032, 0, 0.12 + u * 0.4 - 0.05 * q, 0.03 * b]], 0.01],
+    p.belly && [p.belly, [[0.012, 0, 0.062, 0.032 * b]], 0.02],
+    ...both(p.wing || p.back.map((v) => v * 0.82), [[-0.065, 0.03 * b, 0.088, 0.02], [0.0, 0.034 * b, 0.1 + u * 0.2, 0.026]], 0.015),
+    ...(p.bar ? both(p.bar, [[-0.03, 0.05 * b, 0.1, 0.011], [0.005, 0.05 * b, 0.112, 0.011]], 0.05) : []),
+    [head, [[hf, 0, hz, 0.034 * (b > 1.3 ? 1.35 : 1)]], 0.025],
+    ...(p.cheek ? both(p.cheek, [[hf + 0.008, 0.02, hz - 0.006, 0.018]], 0.04) : []),
+    p.cap && [p.cap, [[hf - 0.004, 0, hz + 0.018, 0.024]], 0.03],
+    [p.bill || [58, 52, 50], [[hf + 0.036, 0, hz - 0.004 + (o.sing || 0) * 0.02 - 0.02 * q, 0.01], [hf + 0.068, 0, hz - 0.008 + (o.sing || 0) * 0.034 - 0.045 * q, 0.006]], 0.045],
+  ], 2.2 * (o.size || 1));
+}
+
+/** A gull resting on the water. */
+export function gull(o = {}) {
+  const head = o.winter || o.big ? WHITE : [74, 48, 42];
+  return grow([
+    [[250, 250, 250], [[-0.2, 0, 0.09, 0.05], [0.0, 0, 0.08, 0.1], [0.13, 0, 0.1, 0.07]]],
+    ...both([176, 186, 200], [[-0.22, 0.05, 0.13, 0.03], [0.02, 0.06, 0.13, 0.055]], 0.03),
+    [[34, 36, 44], [[-0.22, 0, 0.14, 0.022], [-0.33, 0, 0.16, 0.012]], 0.04],
+    [WHITE, [[0.14, 0, 0.14, 0.05], [0.17, 0, 0.22, 0.045]], 0.04],
+    [head, [[0.18, 0, 0.235, 0.048]], 0.05],
+    [o.big ? [240, 190, 50] : [176, 52, 44], [[0.235, 0, 0.225, 0.014], [0.3, 0, 0.21, 0.01]], 0.06],
+  ], o.big ? 1.75 : 1.3);
+}
+
+export function sheep(o = {}) {
+  const w = [236, 228, 210]; const f = o.dark ? [58, 50, 48] : [226, 212, 190]; const g = o.graze || 0; const hz = 0.72 - 0.52 * g; const m = o.lamb ? 0.55 : 1;
+  return grow([
+    ...legs(f.map((v) => v * 0.8), 0.27, 0.11, 0.34, 0.035, o.phase || 0, o.step || 0, 0.02),
+    [w, [[-0.36, 0, 0.55, 0.2], [0, 0, 0.55, 0.255], [0.28, 0, 0.57, 0.2]]],
+    ...both(w, [[-0.2, 0.13, 0.62, 0.14], [0.14, 0.13, 0.62, 0.14]], 0.02),
+    [w, [[0.34, 0, 0.62, 0.14], [0.45, 0, 0.62 - 0.3 * g, 0.1]], 0.03],
+    [f, [[0.5, 0, hz, 0.085], [0.64, 0, hz - 0.08, 0.055]], 0.06],
+    ...both(f, [[0.46, 0.08, hz + 0.05, 0.03], [0.44, 0.15, hz + 0.02, 0.022]], 0.05),
+  ], m);
 }
 
 /** Four wings that open and close; the body lies along (dx, dy). */

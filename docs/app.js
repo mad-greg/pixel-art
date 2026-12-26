@@ -3315,6 +3315,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=21.1';
   const stage2AnimP = fetch(`data/kilchberg_animations.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage2PlacesP = fetch(`data/kilchberg_places.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const stage2TownP = fetch(`data/kilchberg_town.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const stage2NatureP = fetch(`data/kilchberg_nature.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (fixedAnimTime === null) stage2NatureP.then((d) => { if (livingEngine._ctx) livingEngine._ctx.natureData = d; });      // the animals come when they are there
   const stage3CitizensP = fetch(`data/kilchberg_citizens.json?v=${ASSET_VER}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
   if (fixedAnimTime !== null) {
@@ -3328,7 +3330,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=21.1';
       stage2PlacesP,
       stage3CitizensP,
       stage2TownP,
-    ]).then(([_, __, ___, loadedMeta, loadedAnim, loadedPlaces, loadedCitizens, loadedTown]) => {
+      stage2NatureP,
+    ]).then(([_, __, ___, loadedMeta, loadedAnim, loadedPlaces, loadedCitizens, loadedTown, loadedNature]) => {
+      if (livingEngine._ctx) livingEngine._ctx.natureData = loadedNature;
       meta = loadedMeta;
       animData = loadedAnim;
       depthMgr.setAnimData(animData);
