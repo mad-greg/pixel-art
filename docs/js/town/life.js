@@ -78,13 +78,34 @@ export function createLife(net, roads, walkers, rnd) {
   const release = (w) => { if (w.spot) { w.spot.taken = null; w.spot = null; } };
   function go(w, node, end, share = 0, often = false) {
     release(w);
-    const path = walkers.route(w.node, node, often);
+    const on = w.onWay, best = on ? alongside(on, node, often, true) : null, path = on ? best && best.path : walkers.route(w.node, node, often);
+    w.onWay = null;
     if (!path) { walkers.fade(w, w.lost || null); return 0; }
-    const len = walkers.lengthOf(path);
+    w.begin = best ? best.at : 0;
+    const len = walkers.lengthOf(path) - w.begin;
     w.node = node;
     if (!path.length) { end(w); return 0; }
-    walkers.walk(w, path, end, share * len);
+    walkers.walk(w, path, end, w.begin + share * len);
     return len;
+  }
+  /** The path between a place p in the middle of a way { way, s } and a node, by whichever end of that way is the shorter. */
+  function alongside(p, node, often, from) {
+    const W = p.way;
+    let best = null;
+    for (const [e, m] of [[W.a, p.s], [W.b, W.len - p.s]]) {
+      const r = from ? walkers.route(e, node, often) : walkers.route(node, e, true), l = r ? walkers.lengthOf(r) + m : 1e9;
+      if (r && (!best || l < best.l)) best = from ? { l, e, at: W.len - m, path: [{ way: W, rev: e === W.a }, ...r] } : { l, e, short: m, path: [...r, { way: W, rev: e === W.b }] };
+    }
+    return best;
+  }
+  /** On foot to a place in the middle of a way, along the way itself. */
+  function goAlong(w, p, end) {
+    release(w);
+    const best = w.onWay && w.onWay.way === p.way ? { l: Math.abs(p.s - w.onWay.s), short: p.s > w.onWay.s ? p.s : p.way.len - p.s, at: p.s > w.onWay.s ? w.onWay.s : p.way.len - w.onWay.s, path: [{ way: p.way, rev: p.s <= w.onWay.s }] } : alongside(p, w.node, true, false);
+    if (!best) { walkers.fade(w, w.lost || null); return 0; }
+    w.node = p.node; w.begin = best.at || 0;
+    walkers.walk(w, best.path, (q) => { q.onWay = p; end(q); }, w.begin, best.short);
+    return best.l;
   }
   function sit(w, s, seconds, end) {
     const p = at(s.node), seat = s.tag === 'bench' || s.tag === 'table';
@@ -389,18 +410,20 @@ export function createLife(net, roads, walkers, rnd) {
       const across = o.x * 0.974 + o.y * 0.225, along = -o.x * 0.225 + o.y * 0.974, east = across > 118;
       if (along < 48 || along > 205 || (east ? across > 123.4 : across > 113.6 && along < 100)) continue;
       const side = east ? -1 : 1;
-      plat[east ? 'se' : 'nw'].push({ x: o.x + 0.974 * side * 0.5, y: o.y + 0.225 * side * 0.5, z: o.z, side, along, node: net.nearPoint(o.x, o.y, 60), way: w, s, taken: null, look: Math.atan2(0.225 * side, 0.974 * side) });
+      plat[east ? 'se' : 'nw'].push({ x: o.x + 0.974 * side * 0.5, y: o.y + 0.225 * side * 0.5, z: o.z, side, along, node: s < w.len / 2 ? w.a : w.b, way: w, s, taken: null, look: Math.atan2(0.225 * side, 0.974 * side) });
     }
   }
   const dwell = { se: false, nw: false };
-  function waitForTrain(w, name, aboard) {
-    const list = plat[name].filter((p) => !p.taken);
-    if (!list.length) { walkers.fade(w, aboard); return; }
-    const p = list[Math.floor(Math.pow(rnd(), 1.4) * list.length)];
-    go(w, p.node, (q) => {
+  /** At the place p of a platform, or at the next free one beside it. */
+  function waitForTrain(w, name, p, aboard) {
+    let d = 1e9;
+    if (p.taken) { const at = p; for (const o of plat[name]) { const m = Math.hypot(o.x - at.x, o.y - at.y); if (!o.taken && m < d) { d = m; p = o; } } }
+    if (p.taken) { walkers.fade(w, aboard); return; }
+    goAlong(w, p, (q) => {
+      if (p.taken) { waitForTrain(q, name, p, aboard); return; }
       p.taken = q; q.spot = p; q.train = name; q.aboard = aboard;
       walkers.stay(q, p.x, p.y, p.z, p.look, 'stand', now + 2400, (r) => { release(r); r.train = null; walkers.fade(r, aboard); });
-    }, 0, true);
+    });
   }
   function trains() {
     for (const name of ['se', 'nw']) {
@@ -418,7 +441,7 @@ export function createLife(net, roads, walkers, rnd) {
     }
   }
   function stepDown(w, p, then) {
-    w.node = p.node; w.alpha = w.alpha0 = 0;
+    w.node = p.node; w.onWay = p; w.alpha = w.alpha0 = 0;
     walkers.stay(w, p.x + 0.974 * p.side * 1.5, p.y + 0.225 * p.side * 1.5, p.z, p.look + Math.PI, 'stand', 0, () => {});
     walkers.stay(w, p.x, p.y, p.z, p.look + Math.PI, 'stand', now + 2 + rnd() * 5, then);
     return w;
@@ -427,7 +450,7 @@ export function createLife(net, roads, walkers, rnd) {
   // ---- the people -----------------------------------------------------------------------------------------------------------------------
   folk = createFolk({
     net, roads, walkers, rnd, T, at, go, sit, release, freeSpot, footOf, paint, buses, stops, lines, plat, later, placeName, ACT, bays, benches, inLanes, outLanes, waiting,
-    startAt, toDrive, driveOff, driveHome, parkIn, costOf, bikeTrip, gateBy, waitForBus, waitForTrain, getOff, stepDown,
+    startAt, toDrive, driveOff, driveHome, parkIn, costOf, bikeTrip, gateBy, waitForBus, waitForTrain, goAlong, getOff, stepDown,
   });
 
   // ---- the running group ------------------------------------------------------------------------------------------------------------

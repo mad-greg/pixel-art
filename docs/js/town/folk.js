@@ -391,7 +391,7 @@ export function createFolk(K) {
     if (!w.route) return;
     const m = ago * w.pace, path = w.route, end = w.end;
     w.fresh = true;
-    walkers.walk(w, path, end, Math.min(m, Math.max(0, len - 1)));
+    walkers.walk(w, path, end, (w.begin || 0) + Math.min(m, Math.max(0, len - 1)), w.short);
   }
 
   function goalOf(me, leg) {
@@ -470,7 +470,7 @@ export function createFolk(K) {
   function toPlatform(me, leg, w, ago) {
     const name = leg.ride && leg.ride.name ? leg.ride.name : platform(leg.to.slice(4)), list = plat[name], goal = list[Math.floor(rnd() * list.length)];
     w.to = 'Kilchberg station'; w.label = leg.ride ? `To the ${leg.ride.line} for ${nameOf(me, leg.to)}` : 'To the station';
-    const len = go(w, goal.node, (q) => { if (T.env.quick) walkers.fade(q, () => arrived(me)); else { q.label = leg.ride ? `Waiting for the ${leg.ride.line} to ${leg.ride.to}` : 'Waiting for the train'; K.waitForTrain(q, name, () => arrived(me)); } }, 0, true);
+    const len = K.goAlong(w, goal, (q) => { if (T.env.quick) walkers.fade(q, () => arrived(me)); else { q.label = leg.ride ? `Waiting for the ${leg.ride.line} to ${leg.ride.to}` : 'Waiting for the train'; K.waitForTrain(q, name, goal, () => arrived(me)); } });
     if (ago > 0) skip(w, ago, len);
   }
   function aboard(me, v, stop) {
@@ -511,6 +511,7 @@ export function createFolk(K) {
     const leg = me.legs[me.leg] || me.now, lead = leg.group && leg.lead !== me.c.id ? byId.get(leg.lead) : null, p = lead && lead.door0 ? lead.door0 : plat[name][Math.floor(rnd() * plat[name].length)];
     me.waits = null; me.door0 = p; stand(me, p.node);
     const from = nameOf(me, `off:${leg.town || me.place.slice(4)}`), w = person(me, p.node, from, leg);
+    w.onWay = p;
     if (ago > 0) { footTo(me, leg, w, ago); return; }
     K.stepDown(w, p, (q) => { mate(me, q, leg); footTo(me, leg, q, 0); });
   }

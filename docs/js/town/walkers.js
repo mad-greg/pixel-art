@@ -112,9 +112,10 @@ export function createWalkers(net, roads, rnd) {
     return w;
   }
 
-  function walk(w, path, end, at = 0) {
+  /** `at`: that many metres of the path are behind them; `short`: the last way only as far as that. */
+  function walk(w, path, end, at = 0, short = Infinity) {
     leave(w);
-    w.route = path; w.i = 0; w.q = 0; w.left = lengthOf(path) - at; w.end = end || null; w.state = 'walk'; w.wait = 0; w.blocked = 0; w.goal = 1;
+    w.short = short; w.route = path; w.i = 0; w.q = 0; w.left = lengthOf(path) - at - (path.length ? Math.max(0, path[path.length - 1].way.len - short) : 0); w.end = end || null; w.state = 'walk'; w.wait = 0; w.blocked = 0; w.goal = 1;
     while (at > 0 && w.i < path.length) { const l = path[w.i].way.len; if (at < l) { w.q = at; at = 0; } else { at -= l; w.i++; } }
     if (w.i >= path.length) { w.i = Math.max(0, path.length - 1); w.q = path.length ? path[w.i].way.len : 0; }
     // nobody appears in the middle of a street: go on to its other side
@@ -462,7 +463,7 @@ export function createWalkers(net, roads, rnd) {
       }
       if (w.on) { const c = w.route[w.i]; w.dir = c.rev ? -1 : 1; w.qs = c.rev ? c.way.len - w.q : w.q; }
       place(w, soft);
-      if (w.i === w.route.length - 1 && w.q >= w.route[w.i].way.len - 0.02) {
+      if (w.i === w.route.length - 1 && w.q >= Math.min(w.short, w.route[w.i].way.len) - 0.02) {
         const e = w.end; w.end = null; w.route = null; leave(w);
         if (e) e(w); else fade(w);
         if (!w.gone && w.state === 'walk' && !w.route) fade(w);
