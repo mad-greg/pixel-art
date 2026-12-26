@@ -254,15 +254,30 @@ export function frameOf(cam, wx, wy, index, wScale, grow = 1, count = 64) {
   return { k, ox, oy, c, s, at: (l, w, z = 0) => [ox + (c * l - s * w) * k, oy + ((s * l + c * w) * 0.5 - z * RISE) * k] };
 }
 
+/** A painted model made smaller, for views from far away: once per size, a little larger than needed (at most 1.4 times). */
+function smaller(sprite, s) {
+  const step = Math.ceil(Math.log2(s) * 2); const q = 2 ** (step / 2);
+  const all = sprite.small || (sprite.small = new Map());
+  let c = all.get(step);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(sprite.canvas.width * q)); c.height = Math.max(1, Math.ceil(sprite.canvas.height * q));
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(sprite.canvas, 0, 0, c.width, c.height);
+  all.set(step, c);
+  return c;
+}
+
 /** Puts a painted model on the canvas. */
 export function blit(g, sprite, f, dy = 0) {
   const s = f.k * MPP;
   g.imageSmoothingEnabled = s < 0.96 || Math.abs(s - Math.round(s)) > 0.03;
-  g.imageSmoothingQuality = s < 0.6 ? 'high' : 'low';
+  g.imageSmoothingQuality = 'low';
   const w = sprite.canvas.width * s; const h = sprite.canvas.height * s;
   const x = f.ox - sprite.cx * s; const y = f.oy - sprite.cy * s + dy;
   const whole = !g.imageSmoothingEnabled;
-  g.drawImage(sprite.canvas, whole ? Math.round(x) : x, whole ? Math.round(y) : y, w, h);
+  g.drawImage(s < 0.6 ? smaller(sprite, s) : sprite.canvas, whole ? Math.round(x) : x, whole ? Math.round(y) : y, w, h);
 }
 
 const cones = new Map();

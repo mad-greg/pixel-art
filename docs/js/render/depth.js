@@ -263,10 +263,12 @@ export function createDepthManager() {
   const stills = new Map();
   let picture = 0;
   let stillScale = 0;
+  let made = 0;                                                         // finished pictures made for this picture
   let steadyFor = 0;                                                    // pictures since the last change of zoom
 
   function newStillsPicture(scale) {
-    if (scale !== stillScale) { stillScale = scale; steadyFor = 0; stills.clear(); } else steadyFor++;
+    made = 0;
+    if (scale !== stillScale) { stillScale = scale; steadyFor = 0; } else steadyFor++;
     if ((++picture & 63) === 0) for (const [k, q] of stills) if (picture - q.used > 90) stills.delete(k);
   }
 
@@ -299,14 +301,15 @@ export function createDepthManager() {
 
     const old = still ? stills.get(still) : null;
     if (old && old.wx === wx && old.wy === wy && old.d16 === vehD16 && old.worldW === worldW) {
-      const same = old.offsetX === offsetX && old.offsetY === offsetY;
-      if (same || (cam.moving && cx - padX - 1 > 0 && cy - padUp - 1 > 0 && cx + padX + 1 < canvasW && cy + padDn + 1 < canvasH)) {
+      const same = old.scale === scale && old.offsetX === offsetX && old.offsetY === offsetY;
+      const by = scale / old.scale;                                     // while the view moves a picture of another size will do
+      if (same || (cam.moving && !old.cut && (made < 3 ? by > 0.72 && by < 1.4 : by > 0.4 && by < 2.6) && cx - padX - 1 > 0 && cy - padUp - 1 > 0 && cx + padX + 1 < canvasW && cy + padDn + 1 < canvasH)) {
         old.used = picture;
         depthFrameStats.kept++;
         if (old.canvas) {
           const was = ctx.imageSmoothingEnabled;
-          if (old.grow !== 1) ctx.imageSmoothingEnabled = false;
-          ctx.drawImage(old.canvas, old.x + offsetX - old.offsetX, old.y + offsetY - old.offsetY, old.canvas.width * old.grow, old.canvas.height * old.grow);
+          if (old.grow !== 1 && by === 1) ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(old.canvas, cx + (old.x - old.cx) * by, cy + (old.y - old.cy) * by, old.canvas.width * old.grow * by, old.canvas.height * old.grow * by);
           ctx.imageSmoothingEnabled = was;
         }
         return;
@@ -516,8 +519,10 @@ export function createDepthManager() {
         anyMasked = true;
       }
     }
-    if (still && whole && steadyFor > 2 && cx0 > 0 && cy0 > 0 && cx1 < canvasW && cy1 < canvasH) {
-      const keep = { wx, wy, d16: vehD16, worldW, offsetX, offsetY, x: cx0, y: cy0, used: picture, canvas: null, grow: invScratch };
+    const cut = !(cx0 > 0 && cy0 > 0 && cx1 < canvasW && cy1 < canvasH);      // at the edge of the canvas: good for this view only
+    if (still && whole && (cam.moving ? !cut : steadyFor > 2)) {
+      made++;
+      const keep = { cut, scale, cx, cy, wx, wy, d16: vehD16, worldW, offsetX, offsetY, x: cx0, y: cy0, used: picture, canvas: null, grow: invScratch };
       if (anyVisible) {
         if (anyMasked) sCtx.putImageData(imgData, px0, py0);
         const c = document.createElement('canvas');
