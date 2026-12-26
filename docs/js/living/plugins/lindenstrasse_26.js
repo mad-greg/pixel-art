@@ -20,7 +20,6 @@ const DEFAULT_WSCALE = 0.25 / 0.11;
 
 export const LINDENSTRASSE_26_HOME = Object.freeze({
   buildingId: 1744,
-  address: 'Lindenstrasse 26, 8802 Kilchberg ZH',
   neighborhood: 'Böndler',
   uv: Object.freeze([0.29014, 0.66012]),
   d16: 26850,
@@ -350,7 +349,7 @@ export function evalCyclistSchedule(clockSnap, weatherSnap, routeLengths = null)
       lightsOn: false,
       slotId: null,
       corridor: null,
-      label: 'At Lindenstrasse 26 (snow — bike parked indoors)',
+      label: 'At home (snow, the bike stays indoors)',
       departSec: null,
       returnSec: null,
       departTime: null,
@@ -441,7 +440,7 @@ export function evalCyclistSchedule(clockSnap, weatherSnap, routeLengths = null)
         lightsOn: areLightsNeeded(clockNorm),
         slotId: slot.id,
         corridor: slot.corridor,
-        label: `Returning to Lindenstrasse 26 (arrives ${returnTime})`,
+        label: `Riding home (arrives ${returnTime})`,
         departSec: startSec,
         returnSec: endSec,
         departTime,
@@ -473,7 +472,7 @@ export function evalCyclistSchedule(clockSnap, weatherSnap, routeLengths = null)
     lightsOn: false,
     slotId: null,
     corridor: null,
-    label: `At Lindenstrasse 26 (next ride ${formatHHMM(nextSlot.startSec)})`,
+    label: `At home (next ride ${formatHHMM(nextSlot.startSec)})`,
     departSec: nextSlot.startSec,
     returnSec: nextSlot.startSec + TWO_HOURS_SEC,
     departTime: formatHHMM(nextSlot.startSec),
@@ -640,9 +639,9 @@ export function evalMx5Schedule(clockSnap, weatherSnap, routeLengths = null) {
     topDown,
     topReason: topState.reason,
     tripId: null,
-    purpose: `Parked at Lindenstrasse 26 (next: ${nextDest.shortLabel} at ${formatHHMM(nextTrip.startSec)})`,
+    purpose: `Parked (next: ${nextDest.shortLabel} at ${formatHHMM(nextTrip.startSec)})`,
     destKey: null,
-    destinationName: 'Lindenstrasse 26 Driveway',
+    destinationName: 'home',
     destinationPoiId: null,
     departSec: nextTrip.startSec,
     returnSec: nextTrip.endSec,
@@ -706,8 +705,8 @@ export function createLindenstrasse26Plugin() {
   let home = null;                                                      // the parking place of the house
   let car = null;                                                       // { at: where it stands, trip: { v }, goal }
   let bike = null;                                                      // { place: 'home' | 'away', trip: { v } }
-  const CAR = { group: 'own', id: 'lindenstrasse26_mx5', colorIdx: 0, label: 'Moon-Grey Mazda MX-5 (Lindenstrasse 26)' };
-  const BIKE = { group: 'own', id: 'lindenstrasse26_cyclist', colorIdx: 0, label: 'Lindenstrasse 26 Cyclist' };
+  const CAR = { group: 'own', id: 'lindenstrasse26_mx5', colorIdx: 0, label: 'Moon-Grey Mazda MX-5' };
+  const BIKE = { group: 'own', id: 'lindenstrasse26_cyclist', colorIdx: 0, label: 'Cyclist' };
   const spot = {};
 
   /** The parking place for an errand: a free bay near the goal. */
@@ -795,14 +794,13 @@ export function createLindenstrasse26Plugin() {
     const state = driving ? (car.goal === 'home' ? 'driving_back' : 'driving_out') : (!car || car.key === 'home' ? 'parked_home' : 'parked_dest');
     const mx5Sched = {
       ...plan, state, isDriving: driving, lightsOn: driving && areLightsNeeded(clockNorm), braking: !!(v && v.a < -0.7),
-      ...(state === 'parked_home' && plan.state !== 'parked_home' ? { destinationName: 'Lindenstrasse 26 Driveway', destKey: null } : {}),
+      ...(state === 'parked_home' && plan.state !== 'parked_home' ? { destinationName: 'home', destKey: null } : {}),
     };
     cycSched.onMap = !!cycPose;
 
     const telemetry = {
       home: {
         buildingId: LINDENSTRASSE_26_HOME.buildingId,
-        address: LINDENSTRASSE_26_HOME.address,
         uv: LINDENSTRASSE_26_HOME.uv,
         lv95: LINDENSTRASSE_26_HOME.lv95,
       },
@@ -856,7 +854,7 @@ export function createLindenstrasse26Plugin() {
 
   return {
     id: 'lindenstrasse_26',
-    name: 'Lindenstrasse 26 Cyclist & Moon-Grey Mazda MX-5',
+    name: 'Cyclist & Moon-Grey Mazda MX-5',
     category: 'people',
     layers: ['ground_y'],
     priority: 32,
@@ -896,13 +894,12 @@ export function createLindenstrasse26Plugin() {
           wx: p.wx,
           wy: p.wy,
           radiusCss: 14,
-          title: 'Moon-Grey Mazda MX-5 (Lindenstrasse 26)',
+          title: 'Moon-Grey Mazda MX-5',
           sub: m.purpose,
           specs: [
-            ['Residence', LINDENSTRASSE_26_HOME.address],
             ['Vehicle', 'Mazda MX-5 Roadster (Moon Grey)'],
             ['Convertible Top', m.topDown ? 'Open (Top Down)' : `Closed Soft-Top (${m.topReason})`],
-            ['Status', m.state === 'parked_home' ? 'Parked in Driveway' : (m.state === 'parked_dest' ? `Parked at ${m.destinationName}` : `Driving (${m.destinationName})`)],
+            ['Status', m.state === 'parked_home' ? 'Parked' : (m.state === 'parked_dest' ? `Parked at ${m.destinationName}` : `Driving (${m.destinationName})`)],
             ['Headlights', m.lightsOn ? 'On' : 'Off'],
           ],
         });
@@ -987,11 +984,10 @@ export function createLindenstrasse26Plugin() {
           wx: p.wx,
           wy: p.wy,
           radiusCss: 12,
-          title: 'Lindenstrasse 26 Cyclist (2h Ride)',
+          title: 'Cyclist on a two-hour ride',
           sub: c.label,
           specs: [
-            ['Residence', LINDENSTRASSE_26_HOME.address],
-            ['Phase', c.state === 'riding_out' ? 'Outbound from Kilchberg' : 'Returning to Lindenstrasse 26'],
+            ['Phase', c.state === 'riding_out' ? 'Outbound from Kilchberg' : 'On the way home'],
             ['Departure', c.departTime],
             ['Exact Return', c.returnTime],
             ['Ride Progress', `${c.progressPct}%`],

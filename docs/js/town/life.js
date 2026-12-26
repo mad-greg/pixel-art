@@ -50,7 +50,16 @@ export function createLife(net, roads, walkers, rnd) {
 
   // ---- places ------------------------------------------------------------------------------------------------------------
   const at = (n) => ({ x: points.x[n], y: points.y[n], z: points.z[n] });
-  const bays = drives.filter((d) => d.bay);
+  // where a bus waits at the end of its line nobody gets into a driveway beside it: no car is sent there
+  for (const b of Object.values(net.buses)) {
+    const ends = b.rest ? [b.rest] : [];
+    b.stops.forEach(([, i, m, , , leg], k) => { const p = b.stops[k - 1], n = b.stops[k + 1]; if (!p || !n || p[5] !== leg || n[5] !== leg) ends.push([i, m + 3.2]); });
+    for (const [i, front] of ends) {
+      const L = lanes[b.way[i]];
+      for (const d of drives) if (L && d.road === L.road.id) { const q = roads.laneOfDrive(d, L.id); if (q.s > front - 19 && q.s < front + 5) d.shut = true; }
+    }
+  }
+  const bays = drives.filter((d) => d.bay && !d.shut);
   for (const d of drives) {
     const e = d.line.at(d.line.len, 0, {});
     d.x = e.x; d.y = e.y; d.z = e.z; d.tx = e.tx; d.ty = e.ty;
@@ -268,7 +277,7 @@ export function createLife(net, roads, walkers, rnd) {
   /** A free place to park near a point, for a car that stays a while. */
   function parkNear(x, y, far = 260) {
     let best = null, bd = far;
-    for (const b of drives) if (!b.owner && !b.garage && !b.taken && !b.own && !b.car) { const e = Math.hypot(b.x - x, b.y - y) * (b.bay ? 0.55 : 1); if (e < bd) { bd = e; best = b; } }
+    for (const b of drives) if (!b.owner && !b.garage && !b.taken && !b.own && !b.car && !b.shut) { const e = Math.hypot(b.x - x, b.y - y) * (b.bay ? 0.55 : 1); if (e < bd) { bd = e; best = b; } }
     return best;
   }
   /** A car goes from one place to another; done() when it stands there. */

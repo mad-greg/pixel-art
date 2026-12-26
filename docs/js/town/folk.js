@@ -78,7 +78,7 @@ export function createFolk(K) {
 
   // ---- cars -------------------------------------------------------------------------------------------------------------------------------------------
   const cars = [], fleets = new Map(); // the cars of a household
-  const free = (d) => !d.car && !d.taken && !d.owner && !d.own && !d.garage;
+  const free = (d) => !d.car && !d.taken && !d.owner && !d.own && !d.garage && !d.shut;
   const nearest = (list, x, y, far, ok) => { let b = null, bd = far; for (const d of list) { const e = Math.hypot(d.x - x, d.y - y); if (e < bd && ok(d)) { bd = e; b = d; } } return b; };
   const newCar = (id, me) => { const car = { id, at: null, hide: false, gone: false, by: null, home: null, look: { group: 'citizenCars', id: `citizen-car-${id}`, me, colorIdx: paint(hash(id) >>> 3), label: '' } }; car.look.carOf = car; cars.push(car); return car; };
 
@@ -87,7 +87,7 @@ export function createFolk(K) {
   function assignParking() {
     cars.length = 0;
     for (const d of drives) { d.owner = null; d.garage = false; d.ghost = null; d.coming = []; if (!d.own) { d.car = null; d.taken = false; } }
-    const real = drives.filter((d) => !d.bay && !d.own);
+    const real = drives.filter((d) => !d.bay && !d.own && !d.shut);
     const drivers = new Map(), pin = (x, y, far) => { const d = nearest(real, x, y, far, (q) => !q.owner && !q.garage); if (d) d.garage = true; return d; };
     for (const c of [...pop.workers, ...pop.citizens]) if (c.job && c.job.by === 'car' && /^(@|~|poi_)/.test(c.job.at)) drivers.set(c.job.at, (drivers.get(c.job.at) || 0) + 1);
     for (const p of ['poi_lindt_plaza', 'poi_bahnhof', 'poi_coop_kilchberg', 'poi_kirche', 'poi_seebad', 'poi_hallenbad_hochweid']) drivers.set(p, (drivers.get(p) || 0) + 9);
