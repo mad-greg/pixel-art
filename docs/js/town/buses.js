@@ -183,7 +183,7 @@ export function createBuses({ net, roads, at, spots, placeName, arrive }) {
 
   // ---- vehicles -------------------------------------------------------------------------------------------------------------------
   const haltOf = (J, h, off) => {
-    const o = { S: h.S + off, dwell: h.dwell, st: h.st || null, rest: !!h.rest, name: h.st ? h.st.name : h.name, due: h.due || 0, get leave() { return h.leave || h.due || 0; }, get start() { return h.start || h.leave || h.due || 0; }, get to() { return h.to; }, get on() { return h.on; } };
+    const o = { S: h.S + off, dwell: h.dwell, st: h.st || null, rest: !!h.rest, pass: !!h.rest, name: h.st ? h.st.name : h.name, due: h.due || 0, get leave() { return h.leave || h.due || 0; }, get start() { return h.start || h.leave || h.due || 0; }, get to() { return h.to; }, get on() { return h.on; } };
     o.hold = () => (o.leave && abs < o.leave) || (o.st && o.st.boarding > 0 && now - o.st.since < 16);
     return o;
   };

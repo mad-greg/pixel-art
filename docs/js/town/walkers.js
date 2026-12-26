@@ -392,6 +392,7 @@ export function createWalkers(net, roads, rnd) {
           if (d === 2) { go = 0; w.aside = now; } else if (d === 3) go = Math.max(go, 1.9); else if (d === 4) { back = true; go = 1.5; } else w.aside = now; }
       }
       if (w.on && w.retreat > now) { back = true; go = 1.2; w.tight = now; }      // it waits for us and we for it: back to the kerb
+      if (back && w.round !== undefined) { w.round = undefined; w.blocked = 0; }      // whoever goes back does so at the side, not out in the lane
       if (w.round !== undefined) { if (w.blocked > 0) want = w.round; else if (Math.abs(w.lat) < 0.8) w.round = undefined; }
       if (w.v < 0.3 && now - w.atHalt < 9 && !back && !w.on) {            // what stood here pulls away: let it go first
         roads.hull.near(w.x, w.y, REACH, near);
