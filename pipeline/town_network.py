@@ -907,7 +907,8 @@ def box_free(room, e, n, a, l=CAR_L, w=CAR_W, need=0.3):
 
 # metres east and north of the middle of the model
 ORIGIN = np.array([2683780.0, 1241890.0])
-NO_CARS = [(2684140.0, 1241412.0, 32.0)]                                # the visitors' square of the chocolate factory (east, north, metres)
+NO_CARS = [(2684140.0, 1241412.0, 32.0),                                # the visitors' square of the chocolate factory (east, north, metres)
+           (2683979.3, 1241786.7, 6.0)]                                 # right below the railing of the viaduct, where only a strip of roof would show
 PLACES_BY_HAND = [("Lindenstrasse 26", (350.9, -739.6), (351.4, -743.6))]
 
 

@@ -2635,7 +2635,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.1';
         ],
       });
     } else if (kind === 'bus') {
-      const target = livingEngine && livingEngine.getFollowTarget('bus', worldW, worldH), bus = target && target.bus;
+      const { width, height } = getWorldSize();
+      const target = livingEngine && livingEngine.getFollowTarget('bus', width, height), bus = target && target.bus;
       showInspector({
         title: bus ? bus.tripLabel : 'ZVV Bus',
         sub: bus ? 'The camera follows this bus' : 'No bus is on its way in Kilchberg at the moment',
