@@ -18,7 +18,7 @@ const { createTown } = await load(`town/town.js${VER}`);
 const { dayNumber, weekdayOf, kindOfDay, isHoliday, tripsOf } = await load(`town/buses.js${VER}`);
 const { ZVV_KILCHBERG_ROUTES: ROUTES } = await load(`specs/zvv_kilchberg.js${VER}`);
 const { SWISS_POST_KILCHBERG_ROUTES } = await load(`specs/postal_kilchberg.js${VER}`);
-const { computeDiurnalActivity } = await load(`living/clock.js${VER}`);
+const { createKilchbergClock } = await load(`living/clock.js${VER}`);
 const raw = read('kilchberg_town.json');
 const citizens = read('kilchberg_citizens.json').citizens;
 const failures = [];
@@ -37,15 +37,15 @@ for (const r of ROUTES) {
   check(!!b, `no course for ${r.id}`);
   if (!b) continue;
   r.legs.forEach((leg, q) => check(leg.stops.join() === b.stops.filter((s) => s[5] === q).map((s) => s[0]).join(), `${r.id} to ${leg.to}: the stops of the map and of the timetable differ`));
-  check(b.stops.every((s) => s[3] < 16), `${r.id}: a stop lies far from its real place`);
+  const aside = (s) => raw.roads[b.way[s[1]] >> 1][8];                  // where a bus lets people off and waits, beside the street
+  check(b.stops.every((s) => s[3] < (aside(s) ? 60 : 16)), `${r.id}: a stop lies far from its real place`);
 }
 
 // ---- wherever the clock is set: every bus that is on its way then is there from the first moment -------------------------------------
 const [k, n] = (process.argv[2] || '1/1').split('/').map(Number);
-const clock = (abs) => {
-  const d = new Date(abs * 1000), sec = ((abs % DAY) + DAY) % DAY, dayOfWeek = d.getUTCDay();
-  return { clockMode: 'manual', zurichSecOfDay: sec, dayOfWeek, year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, dayOfMonth: d.getUTCDate(), dayOfYear: 1 + Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5), jumpNonce: 1, season: 'winter', isTimelapse: false, diurnalActivity: computeDiurnalActivity(sec, dayOfWeek) };
-};
+const real = createKilchbergClock({ mode: 'live' });                   // the clock of the app; all days here are in winter, one hour ahead of UTC
+const clock = (abs) => ({ ...real.sample((abs - 3600) * 1000, 0), clockMode: 'manual', season: 'winter', jumpNonce: 1 });
+{ const c = clock(dayNumber(2026, 12, 26) * DAY + 8 * 3600 + 600); check(c.year === 2026 && c.month === 12 && c.dayOfMonth === 26 && c.dayOfYear === 360 && c.formattedHHMM === '08:10', `the clock tells the date (${c.year}-${c.month}-${c.dayOfMonth}, day ${c.dayOfYear}, ${c.formattedHHMM})`); }
 function newTown() {
   const town = createTown(raw);
   town.citizenSim.setCitizens(citizens);
@@ -63,7 +63,7 @@ function newTown() {
     if (town.life.buses.lost) console.log(`  ${hhmm(abs % DAY)}: no room for ${town.life.buses.lost}`);
   }
   console.log(`${times} moments of a weekday, a Saturday and a Sunday: ${there} buses on their way, no room for ${lost}`);
-  check(lost <= Math.ceil(there / 100), `${lost} buses missing at the start`);
+  check(!lost, `${lost} buses missing at the start`);
 }
 
 // ---- stretches of days ---------------------------------------------------------------------------------------------------------

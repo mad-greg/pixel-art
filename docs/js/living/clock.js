@@ -586,6 +586,7 @@ export function createKilchbergClock(opts = {}) {
       let zurichSecOfDay = 0;
       let dayOfWeek = 3;
       let tzLabel = 'CEST';
+      let year = 2026;
       let month = 6;
       let dayOfMonth = 21;
       let dayOfYear = 172;
@@ -603,6 +604,7 @@ export function createKilchbergClock(opts = {}) {
         zurichSecOfDay = parts.zurichSecOfDay;
         dayOfWeek = dayOfWeekOverride !== null ? dayOfWeekOverride : parts.dayOfWeek;
         tzLabel = parts.tzLabel;
+        year = parts.year;
         month = parts.month;
         dayOfMonth = parts.day;
         dayOfYear = parts.dayOfYear;
@@ -621,6 +623,7 @@ export function createKilchbergClock(opts = {}) {
         const dayDelta = Math.floor(totalSec / 86400);
         zurichSecOfDay = safeMod(totalSec, 86400);
         const effDate = addDaysUTC(manualYear, manualMonth, manualDayOfMonth, dayDelta);
+        year = effDate.year;
         month = effDate.month;
         dayOfMonth = effDate.dayOfMonth;
         dayOfYear = effDate.dayOfYear;
@@ -641,6 +644,7 @@ export function createKilchbergClock(opts = {}) {
         const dayDelta = Math.floor(totalSec / 86400);
         zurichSecOfDay = safeMod(totalSec, 86400);
         const effDate = addDaysUTC(2026, 6, 21, dayDelta);
+        year = effDate.year;
         month = effDate.month;
         dayOfMonth = effDate.dayOfMonth;
         dayOfYear = effDate.dayOfYear;
@@ -672,8 +676,10 @@ export function createKilchbergClock(opts = {}) {
         tzLabel,
         formattedHHMM,
         dayOfWeek,
+        year,
         month,
         dayOfMonth,
+        dayOfYear,
         season,
         isWeekend: dayOfWeek === 0 || dayOfWeek === 6,
         isSunday: dayOfWeek === 0,

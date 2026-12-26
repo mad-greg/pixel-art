@@ -147,7 +147,7 @@ export function createTown(raw) {
     const { spec } = v.look.line, h = v.halts[0], open = life.buses.inService(v), late = life.buses.late(v), at = (t) => hhmm(((t % 86400) + 86400) % 86400), clock = life.buses.abs;
     const to = (h && h.to) || (v.bus.last || {}).to || spec.name;
     if (h && h.to) v.bus.last = { to: h.to };
-    const where = !h || !h.name ? '' : v.halt ? (h.on === false ? `terminus ${h.name}` : h.leave - clock > 45 ? `waits at ${h.name}, leaves ${at(h.leave)}` : `at ${h.name}`) : `next stop ${h.name}${h.due ? ` ${at(h.due)}` : ''}`;
+    const where = !h || !h.name ? '' : v.halt ? (h.on === false && h.start - clock < 45 ? `terminus ${h.name}` : h.start - clock > 45 ? `waits at ${h.name}, leaves ${at(h.start)}` : `at ${h.name}`) : `next stop ${h.name}${h.due ? ` ${at(h.due)}` : ''}`;
     return {
       inService: open, destination: open ? to : '', lateSec: open ? late : null, nextStop: h && !v.halt ? h.name : (v.halts[1] && v.halts[1].name) || '', currentStop: v.halt && h ? h.name : null,
       tripLabel: open ? `ZVV Bus ${spec.line} to ${to}${where ? ` · ${where}` : ''}` : `ZVV Bus ${spec.line} · not in service`,

@@ -90,10 +90,11 @@ export function createBuses({ net, roads, at, spots, placeName, arrive }) {
         st.name = own ? own.name : placeName(poi);
         list.push({ st, i, leg, S: path[i].o + st.m + 3.2, dwell: Math.max(7, (own ? own.dwellSec : 5) * 1.6), to: spec.legs && spec.legs[leg] ? spec.legs[leg].to : '' });
       }
-      const line = { spec, id, ids, path, list, len: path[path.length - 1].b, first: lanes[b.way[0]], ring: !!b.ring, gate: b.gate, artic: spec.vehicleType === 'bus_artic', kind: spec.vehicleType === 'bus_artic' ? 'bus_artic' : 'bus', days: new Map() };
+      const line = { spec, id, ids, path, list, len: path[path.length - 1].b, first: lanes[b.way[0]], ring: !!b.ring, wait: !!b.wait, gate: b.gate, artic: spec.vehicleType === 'bus_artic', kind: spec.vehicleType === 'bus_artic' ? 'bus_artic' : 'bus', days: new Map() };
       if (b.rest) line.rest = { i: b.rest[0], S: path[b.rest[0]].o + b.rest[1] };
       line.legs = spec.legs && spec.legs.length ? spec.legs.map((leg, q) => list.filter((h) => h.leg === q)) : null;
       if (line.legs && line.legs.some((l, q) => l.length !== spec.legs[q].stops.length)) line.legs = null;      // the map does not know this course
+      if (line.ring) { const end = b.stops[b.stops.length - 1]; line.close = { i: end[1], S: path[end[1]].o + end[2] + 3.2 }; }      // where the next round begins
       list.forEach((h, k) => h.st.calls.push({ line, h, k: line.legs ? line.legs[h.leg] && line.legs[h.leg].indexOf(h) : -1 }));
       lines.push(line);
     }
@@ -123,6 +124,9 @@ export function createBuses({ net, roads, at, spots, placeName, arrive }) {
     return d;
   }
 
+  /** Its passengers get off here, off the street; so it waits here and drives up to the stop at S half a minute before it leaves there at `due`. */
+  function waits(h, S, due, to) { h.leave = Math.max(h.due, due - (S - h.S) / 5 - 32); h.start = due; h.to = to; }
+
   /** The whole way of a journey as lanes and halts: { t0, t1, parts: [{ ids, halts, S0 }] }; a line that goes round gets one part per leg. */
   function planned(line, n, trips, start = 0) {
     const J = { line, n, trips, parts: [], key: trips ? trips[0][1][0] : start }, zero = n * DAY;
@@ -133,7 +137,8 @@ export function createBuses({ net, roads, at, spots, placeName, arrive }) {
       for (const [q, times] of trips) line.legs[q].forEach((h, k) => {
         const last = halts[halts.length - 1], due = zero + times[k];
         if (last && last.i === h.i) { last.leave = due; last.to = h.to; last.on = true; return; }                 // it turns round here
-        if (last && line.rest && k === 0) halts.push({ rest: true, i: line.rest.i, S: line.rest.S, dwell: 5, due: due - (h.S - line.rest.S) / 6 - 14, to: h.to, name: last.st.name });
+        if (last && line.wait && k === 0) waits(last, h.S, due, h.to);
+        else if (last && line.rest && k === 0) halts.push({ rest: true, i: line.rest.i, S: line.rest.S, dwell: 5, due: due - (h.S - line.rest.S) / 6 - 14, to: h.to, name: last.st.name });
         halts.push({ ...h, due, on: k < times.length - 1 });
       });
       J.parts.push({ ids: line.ids, halts, len: line.len });
@@ -142,12 +147,16 @@ export function createBuses({ net, roads, at, spots, placeName, arrive }) {
       let done = 0;
       const add = (ids, halts) => { const path = roads.chain(ids, 0, -1); J.parts.push({ ids, halts, len: path[path.length - 1].b }); };
       trips.forEach(([q, times], t) => {
-        const a = stopAt(q, 0).i, legs = line.legs[q], b = legs[legs.length - 1].i, own = line.ids.slice(a, b + 1), from = line.path[a].a;
+        const a = stopAt(q, 0).i, legs = line.legs[q], b = line.wait && q === line.legs.length - 1 ? line.close.i : legs[legs.length - 1].i, own = line.ids.slice(a, b + 1), from = line.path[a].a;
         let ids = own, off = 0;
         if (t === 0) { const way = roads.route(gin, own[0], true) || [own[0]]; ids = [...way, ...own.slice(1)]; const p = roads.chain(way, 0, -1); off = p[p.length - 1].a; }
         const halts = legs.map((h, k) => ({ ...h, S: h.S - from + off, due: zero + times[k], on: k < times.length - 1 }));
-        if (t > 0) { const last = J.parts[done - 1].halts, h = last[last.length - 1]; h.leave = halts[0].due; h.to = halts[0].to; h.on = true; halts.shift(); }
-        add(ids, halts); done++;
+        if (t > 0) {
+          const last = J.parts[done - 1].halts, h = last[last.length - 1], first = halts.shift();
+          if (line.wait && q === 0) { const S = line.close.S - J.parts[done - 1].from; waits(h, S, first.due, first.to); last.push({ ...first, S }); }
+          else { h.leave = first.due; h.to = first.to; h.on = true; }
+        }
+        add(ids, halts); J.parts[done].from = from - off; done++;
       });
       const L = J.parts[done - 1].ids, out = roads.route(L[L.length - 1], gout, true);
       if (out && out.length > 1) add(out, []);
@@ -174,7 +183,7 @@ export function createBuses({ net, roads, at, spots, placeName, arrive }) {
 
   // ---- vehicles -------------------------------------------------------------------------------------------------------------------
   const haltOf = (J, h, off) => {
-    const o = { S: h.S + off, dwell: h.dwell, st: h.st || null, rest: !!h.rest, name: h.st ? h.st.name : h.name, due: h.due || 0, get leave() { return h.leave || h.due || 0; }, get to() { return h.to; }, get on() { return h.on; } };
+    const o = { S: h.S + off, dwell: h.dwell, st: h.st || null, rest: !!h.rest, name: h.st ? h.st.name : h.name, due: h.due || 0, get leave() { return h.leave || h.due || 0; }, get start() { return h.start || h.leave || h.due || 0; }, get to() { return h.to; }, get on() { return h.on; } };
     o.hold = () => (o.leave && abs < o.leave) || (o.st && o.st.boarding > 0 && now - o.st.since < 16);
     return o;
   };
@@ -210,7 +219,7 @@ export function createBuses({ net, roads, at, spots, placeName, arrive }) {
     const stands = next && abs >= next.come;
     let S = stands ? next.S : next ? before.S + (next.S - before.S) * Math.max(0, Math.min(1, share)) : before.S + (abs - before.go) * DRIVE;
     if (S > J.len - 30) return false;
-    let part = 0; while (part + 1 < J.parts.length && S >= J.parts[part + 1].base + (stands ? 40 : 0)) part++;      // at an end it still belongs to the leg that brought it
+    let part = next ? next.part : J.parts.length - 1;                    // at an end it still belongs to the leg that brought it
     const P = J.parts[part], path = roads.chain(P.ids, 0, -1), SPOT = {};
     S -= P.base;
     const stop = next ? next.S - P.base : 1e9, tries = [Math.min(S, stop)];                  // never beyond the stop it is driving to

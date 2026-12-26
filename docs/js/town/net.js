@@ -111,7 +111,7 @@ export function createNet(raw) {
   const lanes = [];
   const roads = raw.roads.map((r, i) => {
     const mid = unpack(r[7], unit);
-    const road = { id: i, a: r[0], b: r[1], hw: r[2], sw: r[3], rank: r[4], off: r[5], name: r[6] >= 0 ? raw.streets[r[6]] : '', mid, len: mid.len, narrow: r[2] < 2.05 };
+    const road = { id: i, a: r[0], b: r[1], hw: r[2], sw: r[3], rank: r[4], off: r[5], name: r[6] >= 0 ? raw.streets[r[6]] : '', mid, len: mid.len, narrow: r[2] < 2.05, bus: !!r[8] };
     for (let w = 0; w < 2; w++) {
       const line = (w ? mid.reversed() : mid).shifted(r[5]);
       const limit = LIMIT[r[4]] || 7.8;
@@ -122,10 +122,10 @@ export function createNet(raw) {
   const gates = new Set(raw.gates);
   const turns = raw.turns.map((t, i) => {
     const line = unpack(t[4], unit);
-    const T = { id: i, node: t[0], src: t[1], dst: t[2], angle: t[3], line, len: line.len, vmax: null, cross: [], foes: [], twins: [], cars: [], limit: 0 };
+    const T = { id: i, node: t[0], src: t[1], dst: t[2], angle: t[3], line, len: line.len, bus: !!t[5], vmax: null, cross: [], foes: [], twins: [], cars: [], limit: 0 };
     T.limit = Math.min(lanes[t[1]].limit, lanes[t[2]].limit);
     T.vmax = bendSpeeds(line, T.limit);
-    lanes[t[1]].turns.push(i);
+    if (!T.bus) lanes[t[1]].turns.push(i);                               // nobody else finds the way to where only buses wait
     lanes[t[2]].back.push(i);
     return T;
   });
@@ -226,7 +226,7 @@ export function createNet(raw) {
   }
   // nearest street of a place
   const grid = new Map(), o = {};
-  for (const r of roads) for (let s = 0; s <= r.len; s += 3) { r.mid.at(s, 0, o); const k = `${Math.floor(o.x / 25)},${Math.floor(o.y / 25)}`; let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(r, s, o.x, o.y); }
+  for (const r of roads) if (!r.bus) for (let s = 0; s <= r.len; s += 3) { r.mid.at(s, 0, o); const k = `${Math.floor(o.x / 25)},${Math.floor(o.y / 25)}`; let c = grid.get(k); if (!c) grid.set(k, c = []); c.push(r, s, o.x, o.y); }
   const nearRoad = (x, y, far = 60, ok = null) => {
     let best = null, bd = far;
     const n = Math.ceil(far / 25), a = Math.floor(x / 25), b = Math.floor(y / 25);

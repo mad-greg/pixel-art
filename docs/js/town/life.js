@@ -841,6 +841,7 @@ export function createLife(net, roads, walkers, rnd) {
   function* placing(time, secOfDay, dow, e) {
     now = time; sec = secOfDay; env = e;
     for (const v of roads.all.slice()) roads.drop(v);
+    for (const l of [...net.lanes, ...net.turns]) l.cars.length = 0;     // nobody from before is in the way of those who are put there now
     for (const w of walkers.all.slice()) walkers.remove(w);
     for (const c of net.crossings) { c.on.length = 0; c.wants = -1; }
     for (const s of spots) s.taken = null;

@@ -1091,15 +1091,17 @@ BUS_LINES = Path(__file__).resolve().parent / "data" / "bus_lines_kilchberg.json
 
 
 # Where only buses turn, on open ground beside the street: metres from the middle of the model, from the end of the lane that leads there round to
-# the start of the lane back.
-BUS_LOOPS = {"Kilchberg, Bahnhof": [(97.0, 235.5), (97.6, 242.5), (96.2, 249.5), (92.0, 254.6), (86.2, 255.6), (81.4, 252.4), (80.6, 246.8), (83.6, 241.6), (88.6, 237.6), (92.4, 233.4)]}
+# the start of the lane back. `stand`: from where to where on it a bus is off every street; there it lets people off and waits, and drives up to the
+# stop shortly before it leaves, so that nobody has to stand behind it for ten minutes.
+BUS_LOOPS = {"poi_bus_bahnhof": dict(stand=(8.0, 27.0), ring=[(97.0, 235.5), (97.6, 242.5), (96.2, 249.5), (92.0, 254.6), (86.2, 255.6), (81.4, 252.4), (80.6, 246.8), (83.6, 241.6), (88.6, 237.6), (92.4, 233.4)])}
 
 
 def bus_loops(t: Town, segs, nodes):
-    """The turning circles of BUS_LOOPS as turns from a lane into the one beside it."""
+    """The turning circles of BUS_LOOPS: a turn from a lane to the place where the bus waits, that place as a street of its own at the end of `segs`,
+    and the turn from there into the lane beside the first one."""
     out = []
-    for name, ring in BUS_LOOPS.items():
-        ring = np.array(ring) + [CENTER_E, CENTER_N]
+    for name, loop in BUS_LOOPS.items():
+        ring = np.array(loop["ring"]) + [CENTER_E, CENTER_N]
         fit = lambda a, b: math.dist(a[-1, :2], ring[0]) + math.dist(b[0, :2], ring[-1]) + 20 * (1 - float(np.dot(*[(v[1] - v[0]) / np.linalg.norm(v[1] - v[0]) for v in (a[-2:, :2], ring[:2])])))
         best = min((float(fit(lane_line(s, w), lane_line(s, 1 - w))), i, w) for i, s in enumerate(segs) for w in (0, 1))
         _, i, w = best
@@ -1119,7 +1121,12 @@ def bus_loops(t: Town, segs, nodes):
         z = z * f + (a[-1, 2] + (b[0, 2] - a[-1, 2]) * s / s[-1]) * (1 - f)
         seg = segs[i]
         print(f"[town] bus loop {name}: {s[-1]:.0f} m, {best[0]:.0f} m beside its lanes, {z.min():.1f} to {z.max():.1f} m")
-        out.append(dict(node=seg["b"] if w == 0 else seg["a"], src=(i, w), dst=(i, 1 - w), pts=np.column_stack([pts, z]), turn=3.1, bus=True))
+        node = seg["b"] if w == 0 else seg["a"]
+        whole, (s0, s1), n = np.column_stack([pts, z]), loop["stand"], len(segs)
+        core = resample(cut(whole, s0, s1), 1.0)
+        segs.append(dict(a=node, b=node, pts=core, core=core, off=0.0, hw=2.1, sw=0.0, rank=2, bus=name))
+        out.append(dict(node=node, src=(i, w), dst=(n, 0), pts=np.vstack([cut(whole, 0.0, s0)[:-1], core[:1]]), turn=0.2, bus=True))
+        out.append(dict(node=node, src=(n, 0), dst=(i, 1 - w), pts=np.vstack([core[-1:], cut(whole, s1, s[-1])[1:]]), turn=2.9, bus=True))
     return out
 
 
@@ -1212,7 +1219,6 @@ def main(out_path=DOCS_DIR / "data" / "kilchberg_town.json"):
         p = resample(c["pts"], 0.5)
         c["shut"] = bool((smooth_pick(t.carr, p[:, 0], p[:, 1]) > -0.5).mean() > 0.45)
     turn_list = [c for c in turn_list if not c["shut"]]
-    loops = bus_loops(t, segs, nodes)
     names = entrances()
     ways = drives(t, segs, names)
     W = walk_net(t, segs, nodes, turn_list)
@@ -1225,9 +1231,9 @@ def main(out_path=DOCS_DIR / "data" / "kilchberg_town.json"):
         c, s = math.cos(d["ang"]), math.sin(d["ang"])
         boxes.append([np.array([(p[-1, 0] + l * c - w * s, p[-1, 1] + l * s + w * c) for l, w in ((2.2, 0.95), (2.2, -0.95), (-2.2, -0.95), (-2.2, 0.95))])])
     t.kind[tg.fill(t.kind.shape, boxes)] = tg.CAR
-    turn_list += loops
+    turn_list += bus_loops(t, segs, nodes)
     buses = bus_lines(t, segs, nodes, turn_list)
-    kerbs = {(h[0], b["way"][h[1]]): h[4] for b in buses.values() for h in b["stops"] if h[4]}
+    kerbs = {(h[0], b["way"][h[1]]): h[4] for b in buses.values() for h in b["stops"] if h[4] and not segs[b["way"][h[1]] // 2].get("bus")}
     stops = [(f"stop:{poi}:{k}", q[0] + CENTER_E, q[1] + CENTER_N, 0.0) for (poi, k), q in kerbs.items()]
     N, doors, spots, best = attach(t, W, names, places(t) + stops)
     np.save(STREETS / "ground_with_cars.npy", t.kind)
@@ -1348,11 +1354,30 @@ def follow(course, segs, nxt, base):
     return out[::-1], at[::-1]
 
 
+LONG_WAIT = {"poi_bus_neuweid": 29.0}                                   # the long buses of line 161 wait here a quarter of an hour: with room for a car to stop behind them and drive round
+
+
+def stand(seg):
+    """Where people get off at a place of BUS_LOOPS: metres along it, and places on its right."""
+    core = seg["core"]
+    m = length(core) - 5.5
+    side = side_line(core, 1.25 + 0.9)
+    e, n = (np.interp(m - np.arange(0, 9), along(core), side[:, k]) for k in (0, 1))
+    return m, list(zip(e, n))
+
+
 def bus_lines(t: Town, segs, nodes, turn_list):
     """Every line as the lanes and turns it takes, there and back in one piece, with its stops: [place, index of the lane, metres along it, metres
     from the real platform, where people wait, which way (0 there, 1 back)]. `rest`: where it waits between the two, if not at a stop. `gate`: where
     a line that goes round in the town comes from in the morning."""
     nxt, base = lane_graph(segs, turn_list)
+    round_ = {}                                                        # a turning circle counts as one turn: the real course goes round somewhere near it
+    for i, seg in enumerate(segs):
+        if seg.get("bus"):
+            (a, there), (b, back) = next((k, q) for k, v in nxt.items() for d, q in v if d == (i, 0)), nxt.pop((i, 0))[0]
+            nxt[a] = [(b if d == (i, 0) else d, q) for d, q in nxt[a]]
+            round_[there] = [there, (i, 0), back]
+            del base[i, 0], base[i, 1]
     runs = json.loads(BUS_LINES.read_text(encoding="utf-8"))["runs"]
     kept, out = {}, {}
     for run in runs:
@@ -1370,6 +1395,8 @@ def bus_lines(t: Town, segs, nodes, turn_list):
                 marks.append((poi, e, n, s0 + from_, li))
             course += [list(v) for v in line]
         r, at = follow(np.array(course), segs, nxt, base)
+        at = [v for q, v in zip(r, at) for _ in (round_.get(q, [q]) if isinstance(q, int) else [q])]
+        r = [v for q in r for v in (round_.get(q, [q]) if isinstance(q, int) else [q])]
         halts, j0 = [], 0
         for poi, e, n, s, li in marks:
             best = None
@@ -1386,16 +1413,23 @@ def bus_lines(t: Town, segs, nodes, turn_list):
             j0 = j
             key = (poi, r[j])
             if key not in kept:
-                least = min(19.0, n1 - 3.0)
-                kept[key] = waiting(t, segs[r[j][0]], r[j][1], min(max(k, least), n1 - 3.0), min(14.0, least))
+                least = min(LONG_WAIT.get(poi, 19.0), n1 - 3.0)
+                kept[key] = waiting(t, segs[r[j][0]], r[j][1], min(max(k, least), n1 - 3.0), min(14.0, least) if least <= 19 else least)
             q, places = kept[key]
             halts.append([poi, j, round(q, 1), round(d, 1), [round(float(v), 2) for x, y in places for v in (x - CENTER_E, y - CENTER_N)], li])
         one = dict(way=[v if isinstance(v, int) else v[0] * 2 + v[1] for v in r], stops=halts)
-        if len(run["legs"]) > 1 and not run.get("ring"):
+        for x, h in enumerate(halts[:-1]):                              # the end of a leg behind a turning circle: they get off on it, and there it waits
+            if halts[x + 1][5] != h[5] and h[1] >= 2 and segs[r[h[1] - 2][0]].get("bus") == h[0]:
+                m, places = stand(segs[r[h[1] - 2][0]])
+                stop = lane_line(segs[r[h[1]][0]], r[h[1]][1])
+                apart = math.hypot(*(np.interp(m, along(segs[r[h[1] - 2][0]]["core"]), segs[r[h[1] - 2][0]]["core"][:, k]) - np.interp(h[2], along(stop), stop[:, k]) for k in (0, 1)))
+                halts[x] = [h[0], h[1] - 2, round(m, 1), round(float(apart), 1), [round(float(v), 2) for e, n in places for v in (e - CENTER_E, n - CENTER_N)], h[5]]
+                one["wait"] = 1
+        if len(run["legs"]) > 1 and not run.get("ring") and "wait" not in one:
             a, b = [h for h in halts if h[5] == 0][-1], [h for h in halts if h[5] == 1][0]
             if a[1] != b[1]:                                            # it goes round the block and waits in the quietest street there
                 quiet = min(range(a[1] + 2, b[1], 2), key=lambda j: (segs[r[j][0]]["rank"], -length(segs[r[j][0]]["core"])))
-                one["rest"] = [quiet, round(length(lane_line(segs[r[quiet][0]], r[quiet][1])) - 5.0, 1)]
+                one["rest"] = [quiet, round(max(20.0, length(lane_line(segs[r[quiet][0]], r[quiet][1])) - 16.0), 1)]      # with room to get in again in front of it
         out[run["id"]] = one
         ends = [segs[r[0][0]]["b" if r[0][1] else "a"], segs[r[-1][0]]["a" if r[-1][1] else "b"]]
         print(f"[town] bus {run['id']}: {sum(length(segs[v[0]]['core']) for v in r[::2]) / 1000:.2f} km of {length(np.array(course)) / 1000:.2f}, from and to the edge {[bool(nodes[k]['edge']) for k in ends]}, "
@@ -1546,7 +1580,7 @@ def export(t, segs, nodes, turn_list, N, doors, spots, ways, buses, out_path):
     out = dict(
         version=1, picture=[round(float(shift_x), 2), round(float(shift_y), 2), int(w_px), int(h_px), 0.11], unit=UNIT, origin=[CENTER_E, CENTER_N, 400.0],
         streets=names,
-        roads=[[s["a"], s["b"], round(s["hw"], 2), round(s["sw"], 2), s["rank"], round(s["off"], 2), names.index(street[i]) if i in street else -1, packed(s["core"], 0.04)]
+        roads=[[s["a"], s["b"], round(s["hw"], 2), round(s["sw"], 2), s["rank"], round(s["off"], 2), names.index(street[i]) if i in street else -1, packed(s["core"], 0.04)] + ([1] if s.get("bus") else [])
                for i, s in enumerate(segs)],
         gates=[i for i, nd in enumerate(nodes) if nd["edge"]],
         turns=[[c["node"], c["src"][0] * 2 + c["src"][1], c["dst"][0] * 2 + c["dst"][1], round(c["turn"], 2), packed(c["pts"], 0.03)] + ([1] if c.get("bus") else []) for c in turn_list],
