@@ -61,6 +61,7 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
     const want = [];
     for (const s of sources) {
       const k = KINDS[s.sound]; if (!k || (still && s.moves)) continue;
+      if (s.soon) { bank.get(s.sound); continue; }                     // will be needed
       const h = listen(s, k), vol = trim ? trim(k[0]) : 1, heard = h.gain * (s.level === undefined ? 1 : s.level) * power(s, k), g = heard * vol;
       if (!s.shot || s.told !== undefined) { const t = s.group || k[0]; if (heard > (told[t] || 0)) told[t] = Math.min(1, heard); }
       if (s.told) continue;                                            // only says how much of it there is just now
@@ -109,7 +110,7 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
       set(v, h, h.gain * power(at, k) * v.level * (trim ? trim(k[0]) : 1), v.rate, now, 0.1);
     }
     for (let i = waiting.length - 1; i >= 0; i--) {
-      const { s, at } = waiting[i], k = KINDS[s.sound], it = bank.get(s.sound), late = now - at > (LATE[s.sound] || 0.25);
+      const { s, at } = waiting[i], k = KINDS[s.sound], it = bank.get(s.sound), late = now - at > (LATE[s.sound] || (k[0] === 'birds' ? 1.2 : 0.25));
       if (!it && !late) continue;
       waiting.splice(i, 1);
       if (!it || late) continue;

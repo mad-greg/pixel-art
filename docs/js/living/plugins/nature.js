@@ -226,7 +226,7 @@ export function createNaturePlugin() {
 
   /** Every call comes from the animal that makes it; meadows chirp and woods rustle where they are. */
   const bells = new Map(), HUSH = [2.4, 3.2, 5, 7];                   // seconds a village in daylight may be without a bird, by season
-  let sung = -99, turn = 0;
+  const near = new Set(); let sung = -99, asked = -99, turn = 0;
   function getAudioSignals(ctx) {
     if (!ready || !wild) return [];
     const out = [], now = wild.time, e = wild.env;
@@ -237,6 +237,11 @@ export function createNaturePlugin() {
       out.push({ id: v.id, sound: v.sound, shot: true, u: Q.u, v: Q.v, level: v.level });
       if (SINGERS.has(v.sound) && inView(ctx, Q)) sung = now;
     }
+    if (e.light > 0.35 && (now < asked || now > asked + 1.5)) {         // the recordings of all who live in view are fetched before they sing
+      asked = now; near.clear();
+      for (const b of wild.all) if (b.sp && b.sp.sounds && near.size < 8 && !near.has(b.sp.sounds[0]) && SINGERS.has(b.sp.sounds[0])) { project(b.x, b.y, b.z, Q); if (inView(ctx, Q)) near.add(b.sp.sounds[0]); }
+    }
+    for (const sound of near) out.push({ id: 'soon', sound, soon: true });
     if (now < sung) sung = now;                                        // another hour was chosen
     if (e.light > 0.45 && !e.wet && now - sung > HUSH[e.season]) {      // it is never quite still where birds live: one of those in view sings
       const here = wild.all.filter((b) => b.sp && b.sp.song && b.sp.song[e.season] > 0.1 && !b.sp.night && SINGERS.has(b.sp.sounds[0]) && b.alpha > 0.5 && (project(b.x, b.y, b.z, Q), inView(ctx, Q)));

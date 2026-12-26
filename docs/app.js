@@ -717,7 +717,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
 
     // While awaiting the next mode's overview/manifest, hold the previous mode's
     // snapshot at full opacity so rapid mode switches never flash a solid backdrop.
-    if (modeFade && !modeFade.ready && modeFadeCanvas && fixedAnimTime === null) {
+    if (modeFade && !modeFade.ready && modeFadeCanvas) {
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(modeFadeCanvas, 0, 0, canvas.width, canvas.height);
@@ -729,7 +729,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
     if (!ov && !tiled) {
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      if (modeFade && modeFadeCanvas && fixedAnimTime === null) {
+      if (modeFade && modeFadeCanvas) {
         ctx.drawImage(modeFadeCanvas, 0, 0, canvas.width, canvas.height);
       }
       return false;
@@ -1872,9 +1872,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
     }
     camCtrl.cancelMotion();
 
-    // Snapshot previous canvas for smooth 220 ms crossfade (bypassed when fixedAnimTime !== null).
+    // Snapshot previous canvas: it stays until the next light is there, then crossfades in 220 ms (a frozen picture changes at once).
     // Preserve the original settled snapshot across overlapping rapid mode switches.
-    if (fixedAnimTime === null && canvas.width > 0 && canvas.height > 0) {
+    if (canvas.width > 0 && canvas.height > 0) {
       if (!modeFade || modeFade.ready) {
         if (!modeFadeCanvas) modeFadeCanvas = document.createElement('canvas');
         if (modeFadeCanvas.width !== canvas.width || modeFadeCanvas.height !== canvas.height) {
@@ -1915,6 +1915,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
       camState.offsetX = (canvas.width / 2) - anchor.centerU * nextWorld.width * nextScale;
       camState.offsetY = (canvas.height / 2) - anchor.centerV * nextWorld.height * nextScale;
     }
+    if (fixedAnimTime !== null) modeFade = null;
     if (modeFade) {
       modeFade.startMs = performance.now();
       modeFade.ready = true;

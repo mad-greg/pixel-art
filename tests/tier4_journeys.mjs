@@ -40,7 +40,7 @@ async function runTests(harness, test) {
       const samples = {};
       for (const mode of ['day', 'sunset', 'night']) {
         await tab.view('light', mode);
-        await tab.waitFor(`document.body.dataset.mode === ${JSON.stringify(mode)}`);
+        await tab.waitFor(`document.body.dataset.mode === ${JSON.stringify(mode)} && !document.querySelector('.mode-switching')`, { timeoutMs: 15000 });      // its pictures are there
         await sleep(400);
         const bm = await tab.evaluate(`document.body.dataset.mode`);
         assert(bm === mode, `Expected body[data-mode]="${mode}", got "${bm}"`);
