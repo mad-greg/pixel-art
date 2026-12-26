@@ -255,7 +255,7 @@ export function createWalkers(net, roads, rnd) {
   function wayRound(w, v) {
     const p = w.route[w.i], sign = p.rev ? -1 : 1, street = p.way.kind === WAY.EDGE || p.way.kind === WAY.PAVE;      // positive: away from the street
     const most = street ? roomAt(p.way, p.rev ? p.way.len - w.q : w.q) : 5.5;
-    for (let k = 1; k < 20; k++) {
+    for (let k = 0; k < 20; k++) {
       const l = 0.3 * k <= most ? 0.3 * k : street && v.halt && v.L < 8 ? -0.3 * (k - Math.floor(most / 0.3)) : 9;      // on the street side only past something that is delivering
       if (l > 6 || l < -3.6) break;
       let ok = true;
@@ -407,7 +407,7 @@ export function createWalkers(net, roads, rnd) {
       if (go > 0 && !back) {
         let hit = into(w, w.x + w.tx * 0.62, w.y + w.ty * 0.62, 0.16);
         if (!hit && w.v > 1.7) hit = into(w, w.x + w.tx * w.v * 0.65, w.y + w.ty * w.v * 0.65, 0.16);
-        if (hit && hit.v !== w.friend) { w.blocked += dt; w.hitAt = now; if (hit.v.halt) w.atHalt = now; if (w.blocked < (now - w.atHalt < 6 || hit.v.still > 5 ? 90 : 25) || hit.v.v > 0.05 || turnBack(w)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && w.round === undefined) w.round = wayRound(w, hit.v); } else if (w.blocked > 0) w.blocked = now - w.hitAt > 7 ? 0 : Math.max(0, w.blocked - dt);      // past it: back to the side
+        if (hit && hit.v !== w.friend) { w.blocked += dt; w.hitAt = now; if (hit.v.halt) w.atHalt = now; if (w.blocked < (now - w.atHalt < 6 || hit.v.still > 5 ? 90 : 25) || hit.v.v > 0.05 || turnBack(w)) go = 0; hit.v.held = now; if (w.on && w.blocked > 1.2 && hit.v.of === w && hit.v.still > 0.8) { w.retreat = now + 5; w.blocked = 0; } if (w.blocked > 2.5 && (w.round === undefined || w.blocked > w.looked + 5)) { w.round = wayRound(w, hit.v); w.looked = w.blocked; } } else if (w.blocked > 0) w.blocked = now - w.hitAt > 7 ? 0 : Math.max(0, w.blocked - dt);      // past it: back to the side
       }
       if (now - w.keptAt < 0.15) go = 0;
       // from the side to the edge of a street: not while something drives along there

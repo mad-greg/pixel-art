@@ -418,7 +418,7 @@ export function createRoads(net, rnd) {
       const o = where(c, O), f = c.S - o;
       if (kept && c.v < 2.5 && f < kept.s0 + 0.6) continue;                           // it lets us pass
       if (c.kind === 'bike') { if (Math.abs(f - a) < need + 8) return false; continue; }
-      if (f < a + 8 && a - f < need + c.v * (need / Math.max(3, v.v)) + 16) return false;
+      if (f - c.L < a + (L.road && L.road.hw < 2.6 ? 3.2 : 1) && a - f < need + c.v * (need / Math.max(3, v.v)) + 16) return false;
     }
     for (const b of O.blocks) if (b !== kept && b.s0 < a + 2 && b.s1 > a - need) return false;
     if (!kept) for (const t of O.back) for (const h of turns[t].held) if (a < need + 26) return false;
@@ -464,7 +464,7 @@ export function createRoads(net, rnd) {
             if (v.kind === 'bike' && c.L < 3 ? false : squeeze(c, gap, f - S + v.L, c.lat, c.W, c.v, v.kind === 'bike' ? 0.5 : 0.75, p, true)) { if (zn && c.halt && v.passing !== c) line.push({ f, L: c.L + 2.9, rest: f }); continue; }
           }
           if (zn) line.push({ f, L: c.L, rest: f + (staysIn(c, obj) ? Math.min(restsAt(c) - c.S, Math.max(0, p.o + obj.len - 0.4 - f)) : restsAt(c) - c.S) });
-          const s0 = c.halt && c.halt.pass && v.kind !== 'bike' ? 4.4 : v.closeUp > now ? 0.6 : c.v < 0.5 ? 1.5 : 1.2;
+          const s0 = v.kind !== 'bike' && (c.halt ? c.halt.pass : c.halts.length && c.halts[0].pass && c.halts[0].S < c.S + 30) ? 4.4 : v.closeUp > now ? 0.6 : c.v < 0.5 ? 1.5 : 1.2;
           const q = followSpeed(gap - s0, c.v);
           if (q < cap) { cap = q; v.why = 'gap'; }
           if (v.v > c.v) need = Math.max(need, (v.v * v.v - c.v * c.v) / (2 * Math.max(0.3, gap - 0.7)));
@@ -548,7 +548,7 @@ export function createRoads(net, rnd) {
       ease(v, 0, h.S - S, 1.25, 'halt');
       if (h.S - S < 0.35 && v.v < 0.4) { v.halt = h; h.t = now; h.done = now + h.dwell; }
     }
-    if (v.halt) { cap = 0; v.why = 'halt'; if (now >= v.halt.done && !(v.passedAt > now - 0.5) && !(v.halt.hold && v.halt.hold())) { v.halts.shift(); v.halt = null; } }
+    if (v.halt) { cap = 0; v.why = 'halt'; if (now >= v.halt.done && !(v.passedAt > now - 0.5) && !(v.halt.hold && v.halt.hold())) { v.halts.shift(); v.halt = null; v.still = 0; } }
     if (v.end && v.end.type !== 'gate') { const n = zn; zn = 0; ease(v, 0, v.len - S, 1.2); zn = n; }
     // people on the road or beside it
     lookAround(v, reach);
@@ -563,7 +563,14 @@ export function createRoads(net, rnd) {
       if (gap > 5 + v.v * 2.2) return true;                          // still far: nothing to decide yet
       const L = p.obj, off = L.road ? L.road.off : 0;
       const want = Math.min(0, lat - (v.W / 2 + w / 2 + room));
-      const swung = () => { const far = Math.abs(v.lat - want), ok = far < 0.45 || (v.v < 2 ? gap > 2.5 : gap - 0.8 > far * v.v / Math.min(1.3, 0.25 + v.v * 0.35)); if (!ok && v.still > 5) rescue.makeRoom(v, 3.6 - gap); return ok || cant(v, 'too close'); };      // too close to steer out: back a little first
+      const swung = () => {                                            // is there room to steer out? The slower, the sharper; too close: back a little first
+        const far = Math.abs(v.lat - want) - 0.4;
+        if (far < 0.05) return true;
+        const steep = far / Math.max(0.05, gap - 0.4);
+        if (v.v >= 2 ? gap - 0.8 > (far + 0.4) * v.v / Math.min(1.3, 0.25 + v.v * 0.35) : steep < 0.62) { if (steep > 0.4) ease(v, 0.22 / (steep - 0.35), 0, SOFT, 'steers out'); return true; }
+        if (v.still > 2.5) rescue.makeRoom(v, far / 0.56 + 0.4 - gap, 0, 0, true);
+        return cant(v, 'too close');
+      };
       if (p.type === 'lane' && v.passing !== c) {                     // no room to get in again in front of it: all of them, or none
         for (let more = true, F = S - p.o + clear - v.L; more;) {
           more = false;
@@ -620,6 +627,7 @@ export function createRoads(net, rnd) {
     const far = Math.min(reach, 30), S = v.S, long = v.L > 8;
     if (!long && v.still > 1.5 && v.was === 'person') { v.nudge = now + 8; if (!v.ghosts) v.ghosts = []; }      // both wait: show people the room this needs
     const exact = long || v.nudge > now;
+    if (v.still > (long ? 20 : 8) && (v.was === 'person' || v.was === 'person beside') && v.of && !v.of.path && !v.of.on && v.of.v < 0.1) rescue.makeRoom(v, 2.4, 0, 0, true);      // it waits for us and we for it: back a little, then round it
     if (v.still > 12 && v.was === 'wide one') v.past = now + 9;           // waited long enough: go, long enough to get through
     let k = v.k;
     v.seenPeople = 0;
@@ -664,6 +672,7 @@ export function createRoads(net, rnd) {
         sweeps.near(P1.x, P1.y, 1.8 + REACH, found);
         for (let i = 0; i < found.length; i++) {
           const g = found[i];
+          if (g.v !== v) v.beware = now;                                 // whoever goes on all the same keeps an eye on it
           if (g.v === v || g.tx * P1.tx + g.ty * P1.ty > 0.5 || (long && !(g.v.born < v.born || (g.v.born === v.born && g.v.id < v.id)))) continue;
           if (v.past > now || v.force > now || g.v.still > 8 || !touch(P1.x + P1.ty * v.lat, P1.y - P1.tx * v.lat, P1.tx, P1.ty, 1.5, v.W / 2, g, 0.04)) continue;
           const to = p.b - p.o;                                            // where exactly it begins
@@ -730,9 +739,9 @@ export function createRoads(net, rnd) {
   /** The last word: never drive into a body that is there, whatever the rules say; go round it when a little is enough. */
   function guard(v) {
     if (cap < 0.1 && v.still < 10) return;
-    if (v.still > 150) v.free = now + 8; else if (v.still > 10) v.slim = now + 8;
+    if (v.still > 150 && v.was === 'touch') v.free = now + 8; else if (v.still > 10) v.slim = now + 8;
     if (v.still > 16 && v.was === 'touch') rescue.makeRoom(v, 3.6);                          // stuck beside something: back a little and look again
-    const most = v.free > now ? 9 : v.slim > now ? 0.24 : v.force > now ? 0.1 : -0.05;        // whoever has waited long may squeeze by, mirrors folded in
+    const most = v.free > now ? 0.36 : v.slim > now ? 0.24 : v.force > now ? 0.1 : -0.05;        // whoever has waited long may squeeze by, mirrors folded in
     if ((v.turnOf = !v.turnOf)) { if (v.guarded < cap) { cap = v.guarded; v.why = 'touch'; } if (v.round !== undefined) v.latWish = v.round; return; }      // every other step
     v.guarded = 40; v.round = undefined;
     const far = 1.4 + v.v * 0.7 + v.v * v.v / 5, piece = v.path[v.k], R = piece.obj.road;
@@ -940,7 +949,7 @@ export function createRoads(net, rnd) {
     } else if (v.L > 8) { hull.put(q, q.x + q.tx * v.L * 0.3, q.y + q.ty * v.L * 0.3); hull.put(q, q.x - q.tx * v.L * 0.3, q.y - q.ty * v.L * 0.3); } else hull.put(q, q.x, q.y);
   }
 
-  const rescue = createRescue({ all, lanes, turns, people, hull, REACH, JOINT, where, stiff, depth, route, chain, block });
+  const rescue = createRescue({ all, lanes, turns, people, hull, REACH, JOINT, where, stiff, depth, route, chain, block, bodyBeside });
 
   function step(dt, t) {
     now = t;

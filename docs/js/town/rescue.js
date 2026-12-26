@@ -9,7 +9,7 @@
 const LONG = 8;                        // metres: buses and lorries
 const REVERSE = 0.9;                   // metres per second
 
-export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, where, stiff, depth, route, chain, block }) {
+export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, where, stiff, depth, route, chain, block, bodyBeside }) {
   const counts = { rings: 0, word: 0, back: 0, detours: 0, letPast: 0 };
   const jam = new Float32Array(lanes.length);      // seconds that a lane costs more than usual at the moment
   const found = [], G = {};
@@ -57,18 +57,18 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
   }
 
   /** Go back, or have the ones behind go back first. */
-  function makeRoom(v, want, deep = 0, out = 0) {
+  function makeRoom(v, want, deep = 0, out = 0, keen = false) {
     if (v.reverse) return true;
     if (v.halt) return false;
     if (deep) v.yields = Math.max(v.yields || 0, now + 4);             // asked by those in front: do not roll forward again before they are out
     else if (v.yields > now || v.rescued > now - 12) return false;
     if (!out) out = Math.max(outOfJunction(v), outOfPassing(v));
-    if (out) want = Math.ceil(Math.max(out, deep ? want : 0) / 0.6) * 0.6;
+    want = Math.ceil((out ? Math.max(out, deep ? want : 0) : want) / 0.6 - 1e-6) * 0.6;      // looked at in steps of 0.6 m
     want = offZebra(v, want, out);
     const [room, who, why] = roomBehind(v, want);
     v.noRoom = why && `${why} ${who ? who.id : ''} ${room.toFixed(1)} of ${want.toFixed(1)}`;
     if (room >= (out ? out - 0.05 : Math.min(want, 1.8))) {             // out of a junction: all the way or not at all
-      v.reverse = { behind: out && v.lat < -0.8 ? v.passing : null, to: v.S - room, until: now + 5 + want * 1.3 + (out ? 20 : 0), far: out > 0 }; v.rescued = now; counts.back++;
+      v.reverse = { behind: out && v.lat < -0.8 ? v.passing : null, to: v.S - room, until: now + 5 + want * 1.3 + (out ? 20 : 0), far: out > 0, keen }; v.rescued = now; counts.back++;
       giveUp(v);
       if (room < want - 0.3) askBehind(v, who, want - room + 0.8, deep);
       return true;
@@ -105,14 +105,14 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
   function goBack(v, dt) {
     const r = v.reverse, m = Math.min(REVERSE * dt, v.S - r.to);
     v.S0 = v.S; v.lat0 = v.lat; v.v = 0; v.a = 0; v.still += dt; v.wait = 0; v.blinker = 'none';      // it goes on waiting, really
-    if (m < 0.004 || now > r.until) { v.reverse = null; v.yields = now + 6; return; }
+    if (m < 0.004 || now > r.until) { v.reverse = null; v.yields = now + (r.keen ? 0.5 : 6); return; }      // keen: only wanted room to steer
     const [room, who] = roomBehind(v, 0.6);
     if (room < 0.5) {                                                  // somebody is there: wait, and ask for room
       if (!r.far) { v.reverse = null; v.yields = now + 6; } else if (who && who.state === 'drive' && follows(who, v)) makeRoom(who, v.S - r.to + 0.8, 1);
       return;
     }
     v.S -= m;
-    if (r.behind && r.behind.S !== undefined && v.path[v.k].type === 'lane' && !(v.S - v.path[v.k].o > r.behind.S - where(r.behind, v.path[v.k].obj) - r.behind.L - 0.4)) { v.passing = null; v.latWish = 0; v.latHold = undefined; v.lat += Math.min(0.55 * m, -v.lat); }      // and into line
+    if (r.behind && r.behind.S !== undefined && v.path[v.k].type === 'lane' && !(v.S - v.path[v.k].o > r.behind.S - where(r.behind, v.path[v.k].obj) - r.behind.L - 0.4)) { v.passing = null; v.latWish = 0; v.latHold = undefined; if (!bodyBeside(v, 0.25)) v.lat += Math.min(0.55 * m, -v.lat); }      // and into line
     while (v.k > 0 && v.S < v.path[v.k].a) v.k--;
     for (let i = v.k; i >= 0 && v.path[i].b > v.S - v.L; i--) { const p = v.path[i]; if (p.type === 'turn' && !v.grants.includes(p.obj)) { v.grants.push(p.obj); p.obj.held.push(v); } }
     giveUp(v);
