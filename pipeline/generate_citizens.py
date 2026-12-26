@@ -130,6 +130,18 @@ def hours_of(rng, way, load, title):
     return 0, 0
 
 
+BY_DAY = {"Dentist", "Physiotherapist", "Medical assistant", "Pharmacist", "Occupational therapist", "Activity therapist", "Head of care", "Production planner", "Food technologist"}
+
+
+def by_day(p):
+    """Not everybody in a hospital or a factory takes turns: a dentist or a planner works in the daytime, Monday to Friday."""
+    j = p.get("job")
+    if j and j["title"] in BY_DAY and j["way"] in ("shift", "shift2"):
+        r = random.Random(f'{p["first"]} {p["family"]} {p["age"]}')
+        j["way"], j["days"] = "office", days_of(r, j["load"], "office")
+        j["start"], j["end"] = hours_of(r, "office", j["load"], j["title"])
+
+
 def main():
     rng = random.Random(SEED)
     F = json.loads((HERE / "population_kilchberg.json").read_text(encoding="utf-8"))
@@ -497,6 +509,8 @@ def main():
         j["by"] = rng.choices(list(w), list(w.values()))[0]
         p["town"] = town
         comers.append(p)
+    for p in [q for h in households for q in h["members"]] + comers:
+        by_day(p)
 
     # ---- the file --------------------------------------------------------------------------------------------------------------------------------------------------
     slug = lambda s: "".join(c if c.isalnum() else "_" for c in s.lower().translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "é": "e", "è": "e", "ê": "e", "ñ": "n", "ã": "a", "á": "a", "í": "i", "ó": "o", "ć": "c", "č": "c", "ø": "o", "ń": "n"})))

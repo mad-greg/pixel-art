@@ -85,7 +85,8 @@ export function createDays(pop, where) {
       if (!on || (j.way !== 'shift' && D.holiday && D.d === 25 && D.m === 12)) return null;
       if (j.way === 'shop7') return { s: 555 + (hash(c.id) % 3) * 15, e: 1110 };
       if (j.way === 'host') return hash(c.id, week) % 3 ? { s: 1005 + (hash(c.id) % 3) * 15, e: 1400 } : { s: 570, e: 1050 };
-      const which = (hash(c.id) + week) % 5;                            // early, late, day, night turn, week about
+      const turns = /nurse|doctor|care assistant|midwife|radiographer|train driver|flight|pilot/i.test(j.title) ? 5 : 4;      // who works at night
+      const which = (hash(c.id) + week) % turns;                            // early, late, day, night turn, week about
       return which < 2 ? { s: 420, e: 945 } : which === 2 ? { s: 870, e: 1385 } : which === 3 ? { s: 495, e: 1020 } : { s: 1365, e: 1860 };
     }
     if (D.holiday || !String(j.days).includes(D.dow)) return null;
@@ -267,7 +268,7 @@ export function createDays(pop, where) {
         const like = (x) => couple.some((p) => p.c.likes.includes(x)), snow = D.season === 'winter' && (D.m < 3 ? 1 : D.d > 18), chance = (like('ski') && snow ? 0.16 : 0) + (like('hike') && !snow ? 0.15 : 0.03) + 0.07;
         const who = P.filter((p) => p.c.age < 16 || (p.c.age >= 18 && couple.includes(p)));
         if (r() < chance && who.length && who.every((p) => free(p, 420, 1140))) {
-          const s = 500 + Math.round(r() * 130) + (snow ? 0 : 25), e = 900 + Math.round(r() * 120), f = r();
+          const s = 500 + Math.round(r() * 130) + (snow ? 0 : 25), e = 900 + Math.round(r() * 120), up = r(), f = who.some((p) => p.c.age > 82) ? 0.9 : up;
           away(who, f < 0.62 ? 'mountains' : f < 0.8 ? 'Albis' : 'elsewhere', snow && f < 0.62 && like('ski') ? 'ski' : f < 0.8 ? 'hike' : 'relatives', s + 40, e, h.cars && r() < 0.68 ? 'car' : 'train', { bag: 'rucksack' });
           gone = true;
         }
