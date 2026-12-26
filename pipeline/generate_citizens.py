@@ -13,6 +13,7 @@ from __future__ import annotations
 import collections
 import json
 import random
+import re
 from pathlib import Path
 
 from .config import DOCS_DIR
@@ -131,6 +132,27 @@ def hours_of(rng, way, load, title):
 
 
 BY_DAY = {"Dentist", "Physiotherapist", "Medical assistant", "Pharmacist", "Occupational therapist", "Activity therapist", "Head of care", "Production planner", "Food technologist"}
+
+
+DEGREE = re.compile(r"Vet$|Lawyer|Doctor|Dentist|Psychologist|Pharmacist|Architect|Physiotherapist|Patent|Auditor|Actuary|Tax adviser|lecturer|Researcher|curator|scientist|teacher$|Teacher|Pastor|consultant|Consultant|therapist|Osteopath|Speech|Town planner|Chemist|Head |engineer|Translator|Coach|Journalist|journalist|Commune secretary|Building inspector")
+GROWN = re.compile(r"manager|Manager|adviser|Fiduciary|Estate agent|specialist|controller|planner|underwriter|broker|analyst|Notary|officer|Goldsmith|Innkeeper|Crane operator|Pilot|Train driver|Tram driver|Midwife|Nurse$|nurse$|technologist|developer|Product|Librarian|Caretaker|Optician|Accountant|Radiographer|Social worker|Civil servant|designer|editor|administrator|Paralegal")
+
+
+def of_age(p):
+    """Nobody is a vet at eighteen: whoever is too young for a profession does what the young ones do at the same place."""
+    j = p.get("job")
+    if not j:
+        return
+    t, way = j["title"], j["way"]
+    if p["does"] == "apprentice":
+        if "pprentice" not in t:
+            j["title"] = {"shift2": "Apprentice mechanic", "shift": "Apprentice nurse", "early": "Apprentice bricklayer", "rounds": "Apprentice electrician", "shop": "Apprentice in retail", "host": "Apprentice cook"}.get(way, "Commercial apprentice")
+            if way in ("shift", "shift2", "host", "shop"):
+                j["way"], j["days"], j["start"], j["end"] = "early", "12345", 435, 990          # no late turns at sixteen
+    elif (p["age"] < 26 and DEGREE.search(t)) or (p["age"] < 24 and GROWN.search(t)):
+        j["title"] = ("Veterinary assistant" if t == "Vet" else "Practice assistant" if t in ("Dentist", "Physiotherapist", "Optician") and way == "office" else
+                      {"shift": "Care assistant" if j["at"] != "Zürich" else "Trainee nurse", "shift2": "Machine operator", "early": "Bricklayer" if t in ("Site manager", "Crane operator") else "Handyman", "shop": "Sales assistant",
+                       "teach": "Classroom assistant", "home": "Illustrator", "host": "Waiter", "rounds": "Private carer", "nursery": "Nursery assistant"}.get(way, "Office junior"))
 
 
 def by_day(p):
@@ -510,6 +532,7 @@ def main():
         p["town"] = town
         comers.append(p)
     for p in [q for h in households for q in h["members"]] + comers:
+        of_age(p)
         by_day(p)
 
     # ---- the file --------------------------------------------------------------------------------------------------------------------------------------------------
