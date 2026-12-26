@@ -445,6 +445,12 @@ export function createSeebadPlugin() {
       return cachedInspectables;
     },
 
+    getAudioSignals(ctx) {
+      if (!ctx || !ctx.animData) return [];
+      const l = computeLakeLeisureProfile(ctx.clock, ctx.weather, ctx.mode), t = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
+      return [{ what: 'bath', id: 'seebad', u: 0.4095, v: 0.722, swimmers: l.seebadPoolSwimmers + l.seebadLakeSwimmers, diver: !!l.seebadDiver, dive: (((t / 11.5) % 1) + 1) % 1, du: 0.4123, dv: 0.7279 }];
+    },
+
     getLivingCounts() {
       return { ...counts };
     },

@@ -22,6 +22,7 @@ from tests.lib.assets_helper import (
     ASSETS_DIR,
     AUDIO_DIR,
     AUDIO_FILES,
+    AUDIO_INDEX,
     BADWEG_LV95,
     BADWEG_PIER_ID,
     BADWEG_UV,
@@ -782,15 +783,20 @@ class TestTier1FA2GeospatialData(unittest.TestCase):
 class TestTier1FA4AudioStatic(unittest.TestCase):
     """FA4 (Static): Audio MP3 Files Existence & ffprobe Stream Integrity."""
 
-    @test_meta("T1.FA4.01", "All 9 spatial audio MP3 files exist and are non-empty")
+    @test_meta("T1.FA4.01", "Every recording of the sound index exists, is small, and is credited")
     def test_01_audio_files_exist(self) -> None:
+        self.assertGreaterEqual(len(AUDIO_FILES), 60, "sound index lists too few recordings")
+        self.assertEqual(sorted(p.name for p in AUDIO_DIR.glob("*.mp3")), sorted(AUDIO_FILES), "files and index differ")
+        credits = (AUDIO_DIR / "CREDITS.md").read_text(encoding="utf-8")
         for fname in AUDIO_FILES:
-            p = AUDIO_DIR / fname
-            self.assertTrue(p.is_file(), f"Missing audio file: docs/assets/audio/{fname}")
-            sz = p.stat().st_size
-            self.assertGreater(sz, 50_000, f"Audio file {fname} unexpectedly small ({sz} bytes)")
+            sz = (AUDIO_DIR / fname).stat().st_size
+            self.assertGreater(sz, 1_500, f"Audio file {fname} unexpectedly small ({sz} bytes)")
+            self.assertLess(sz, 200_000, f"Audio file {fname} is too heavy ({sz} bytes)")
+            self.assertIn(f"| {fname[:-4]} |", credits, f"{fname} has no credit")
+        total = sum((AUDIO_DIR / f).stat().st_size for f in AUDIO_FILES)
+        self.assertLess(total, 3_200_000, f"All recordings together weigh {total} bytes")
 
-    @test_meta("T1.FA4.02", "ffprobe validates all 9 MP3s (codec, rate, channels, >=10s)")
+    @test_meta("T1.FA4.02", "ffprobe validates every MP3 (codec, rate, mono) and all marks lie inside the files")
     def test_02_ffprobe_all_audio(self) -> None:
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             probed = list(zip(AUDIO_FILES, pool.map(ffprobe_audio, AUDIO_FILES)))
@@ -801,14 +807,14 @@ class TestTier1FA4AudioStatic(unittest.TestCase):
             st = streams[0]
             fmt = info.get("format", {})
             self.assertEqual(st.get("codec_name"), "mp3", f"{fname} codec {st.get('codec_name')} != mp3")
-            sr = int(st.get("sample_rate", 0))
-            self.assertGreaterEqual(sr, 22050, f"{fname} sample_rate {sr} < 22050")
-            ch = int(st.get("channels", 0))
-            self.assertIn(ch, (1, 2), f"{fname} channels {ch} not in (1, 2)")
+            self.assertGreaterEqual(int(st.get("sample_rate", 0)), 22050, f"{fname} sample_rate too low")
+            self.assertEqual(int(st.get("channels", 0)), 1, f"{fname} must be mono: its place comes from the scene")
             dur = float(fmt.get("duration") or st.get("duration") or 0.0)
-            self.assertGreaterEqual(dur, 10.0, f"{fname} duration {dur:.2f}s < 10.0s")
-            br = int(fmt.get("bit_rate") or st.get("bit_rate") or 0)
-            self.assertGreater(br, 0, f"{fname} bit_rate must be > 0")
+            marks = AUDIO_INDEX[fname[:-4]]["at"]
+            self.assertGreater(len(marks), 0, f"{fname} has no marks")
+            for start, length in marks:
+                self.assertGreater(length, 0.1, f"{fname} mark too short")
+                self.assertLessEqual(start + length, dur + 0.1, f"{fname} mark ends after the file ({dur:.2f}s)")
 
 
 if __name__ == "__main__":

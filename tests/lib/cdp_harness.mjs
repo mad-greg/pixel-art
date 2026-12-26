@@ -322,7 +322,7 @@ export class CDPTab {
         if (status === 200 && pathname.includes('/assets/tiles/') && pathname.endsWith('.webp')) {
           this.tileResponses.push(rec);
         }
-        if (status === 200 && pathname.includes('/assets/audio/') && pathname.endsWith('.mp3')) {
+        if (status === 200 && pathname.includes('/assets/sound/') && pathname.endsWith('.mp3')) {
           this.audioResponses.push(rec);
         }
       }

@@ -23,6 +23,11 @@ shapes. No photograph is copied into the picture.
 - **2,000 residents** lead lives of their own, one for every 4.8 real ones. Ages, families, jobs and ways to work follow
   the official statistics: most of them work outside Kilchberg, in Zürich above all, and take the real S-Bahn and buses. School holidays,
   Sundays and seasons change what they do. Tap somebody or a bus to see what their day is like. All of them are invented, and none of them has an address.
+- **Animals** of forty kinds live where they would: great tits in the gardens, swans and coots along the shore, swallows over the
+  cows, owls and foxes at night. They feed, sing, rest, follow their mothers and take off when somebody comes too close.
+- **Sound** comes from the things themselves: a train rolls in, brakes and opens its doors, each bird sings from its own tree. What
+  is in view is heard clearly, what is outside grows fainter with every metre. The [recordings](docs/assets/sound/CREDITS.md) are
+  by people who share them freely.
 - **Rain, snow, fog and clouds** belong to the model: each drop falls onto its own spot on the ground.
 
 | | |

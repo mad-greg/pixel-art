@@ -574,55 +574,18 @@ export function createSportsPlugin() {
     },
 
     getAudioSignals(ctx) {
-      if (!ctx || !sportsSim || isOutdoorSportsSuppressedByWeather(ctx)) return [];
-      const { animData, isNight } = ctx;
-      if (isNight) return [];
-      const signals = [];
-      const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
-      const mainPitch = sportsSim.getSoccerPitch('sportplatz_hochweid');
-      if (mainPitch && sportsSim.isVenueActive('sportplatz_hochweid')) {
-        const pitch = vig.sportplatz_hochweid;
-        const cu = (pitch && Array.isArray(pitch.center)) ? pitch.center[0] : 0.31344;
-        const cv = (pitch && Array.isArray(pitch.center)) ? pitch.center[1] : 0.22808;
-        signals.push({
-          channel: 'soccer',
-          id: 'sportplatz_hochweid',
-          u: cu,
-          v: cv,
-          weight: 1.0,
-          offscreenRange: 0.14,
-          kickCount: mainPitch.kickCount || 0,
-          lastKickPower: mainPitch.lastKickPower || 0.6,
-          goalCount: mainPitch.goalCount || 0,
-          whistleCount: mainPitch.whistleCount || 0,
-          isMultisport: false,
-        });
-      }
-      const extraSports = (animData && animData.network && Array.isArray(animData.network.extra_sports))
-        ? animData.network.extra_sports
-        : [];
-      for (let i = 0; i < extraSports.length; i++) {
-        const fld = extraSports[i];
-        if (!fld || (fld.kind !== 'football' && fld.kind !== 'multisport')) continue;
-        const fid = fld.id || `extra_sport_${i}`;
-        if (!sportsSim.isVenueActive(fid)) continue;
-        const pSim = sportsSim.getSoccerPitch(fid);
-        if (!pSim) continue;
-        signals.push({
-          channel: 'soccer',
-          id: fid,
-          u: fld.u,
-          v: fld.v,
-          weight: fld.kind === 'football' ? 0.85 : 0.65,
-          offscreenRange: 0.10,
-          kickCount: pSim.kickCount || 0,
-          lastKickPower: pSim.lastKickPower || 0.5,
-          goalCount: pSim.goalCount || 0,
-          whistleCount: pSim.whistleCount || 0,
-          isMultisport: fld.kind === 'multisport',
-        });
-      }
-      return signals;
+      if (!ctx || !sportsSim || isOutdoorSportsSuppressedByWeather(ctx) || ctx.isNight) return [];
+      const data = ctx.animData || {}, main = data.ambient && data.ambient.vignettes && data.ambient.vignettes.sportplatz_hochweid, tc = data.ambient && data.ambient.vignettes && data.ambient.vignettes.tc_kilchberg, facts = [];
+      const place = (id, u, v) => {
+        if (!sportsSim.isVenueActive(id.startsWith('tc_') ? 'tc_kilchberg' : id)) return;
+        const p = sportsSim.getSoccerPitch(id), t = sportsSim.getTennisCourt(id);
+        if (p) facts.push({ what: 'pitch', id, u, v, kicks: p.kickCount || 0, goals: p.goalCount || 0, whistles: p.whistleCount || 0, power: p.lastKickPower });
+        if (t) facts.push({ what: 'court', id, u, v, swing: Math.max(t.players[0].swingTimer, t.players[1].swingTimer) });
+      };
+      place('sportplatz_hochweid', main && main.center ? main.center[0] : 0.31344, main && main.center ? main.center[1] : 0.22808);
+      (Array.isArray(tc) ? tc : []).forEach((c, i) => place(`tc_kilchberg_court_${i}`, (c.sw[0] + c.ne[0]) / 2, (c.sw[1] + c.ne[1]) / 2));
+      ((data.network && data.network.extra_sports) || []).forEach((f, i) => { if (f) place(f.id || `extra_sport_${i}`, f.u, f.v); });
+      return facts;
     },
 
     getInspectables() {

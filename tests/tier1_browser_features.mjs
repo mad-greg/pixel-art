@@ -181,22 +181,22 @@ async function runTests(harness, test) {
   });
 
   try {
-    await test('T1.FA4.03', 'Trusted click on #btn-toggle-sound unlocks AudioContext & decodes 9/9 MP3s', async () => {
+    await test('T1.FA4.03', 'Trusted click on #btn-toggle-sound unlocks AudioContext & fetches only the recordings near the view', async () => {
       audioTab.resetNetworkCounters();
       await audioTab.clickSelector('#btn-toggle-sound');
 
-      // Wait for sound toggle active state + 9/9 MP3 loads
-      const soundOn = await waitForSoundActive(audioTab, 6000, { minMp3Count: 9 });
+      // nothing is fetched before; afterwards what can be heard here, never the whole collection
+      const soundOn = await waitForSoundActive(audioTab, 6000, { minMp3Count: 4 });
       const btnText = await audioTab.evaluate(`document.getElementById('btn-toggle-sound')?.textContent?.trim()`);
       assert(soundOn, `Sound toggle did not activate after trusted click (text='${btnText}')`);
 
       const uniqueAudio = new Set(audioTab.audioResponses.map((r) => new URL(r.url).pathname));
-      assert(uniqueAudio.size >= 9, `Expected 9/9 MP3 HTTP 200 loads, got ${uniqueAudio.size}`);
+      assert(uniqueAudio.size >= 4 && uniqueAudio.size < 55, `Expected the recordings of this place (4..54), got ${uniqueAudio.size}`);
       assert(audioTab.exceptions.length === 0, `JS exceptions during audio unlock: ${audioTab.exceptions.join('; ')}`);
       assert(audioTab.consoleErrors.length === 0, `console.error during audio unlock: ${audioTab.consoleErrors.join('; ')}`);
 
       const dbg = await audioTab.getDebug();
-      assert(dbg && typeof dbg === 'object', 'Audio loaded 9/9 MP3s, but window.__dioramaDebug missing to verify AudioContext state');
+      assert(dbg && typeof dbg === 'object', 'Audio loaded, but window.__dioramaDebug missing to verify AudioContext state');
       assert(dbg.audioEnabled === true, `Expected debug.audioEnabled === true, got ${dbg.audioEnabled}`);
       assert(dbg.audioState === 'running', `Expected AudioContext state === 'running' after trusted click, got '${dbg.audioState}'`);
     });
@@ -208,6 +208,12 @@ async function runTests(harness, test) {
       const requiredChannels = ['lake_waves', 'birds', 'crickets', 'traffic', 'town_traffic', 'train', 'bells'];
       const missing = requiredChannels.filter((ch) => !Number.isFinite(readGainValue(gains, ch)));
       assert(missing.length === 0, `audioGains missing finite numeric channels: ${missing.join(', ')}`);
+      // outside the view a sound is dimmed in proportion to its distance from the edge, until it is gone
+      const row = await audioTab.evaluate(`import('./js/sound/ear.js').then(({ earOf, hear, W_M }) => { const e = earOf(0.45, 0.45, 0.55, 0.55); return [-100, 0, 40, 80, 120, 2000].map((d) => hear(e, 0.55 + d / W_M, 0.5, 260).gain); })`);
+      const [inside, edge, a, b, c, gone] = row;
+      assert(inside === edge && edge > 0.3, `Sounds inside the view must have full strength: ${row}`);
+      assert(Math.abs((edge - a) - (a - b)) < 1e-6 && Math.abs((a - b) - (b - c)) < 1e-6 && a < edge, `Dimming is not proportional to the distance: ${row}`);
+      assert(gone === 0, `A sound far away is still heard: ${gone}`);
     });
 
   } finally {

@@ -23,13 +23,19 @@ export function createFountainsPlugin() {
 
     init() { running = 0; },
 
+    getAudioSignals(ctx) {
+      const list = ctx.animData && ctx.animData.ambient && ctx.animData.ambient.fountains, w = ctx.weather || {};
+      if (!list || w.condition === 'snow' || (Number.isFinite(w.temperatureC) && w.temperatureC < -1)) return [];
+      return list.map((f, i) => (f.jets ? { what: 'fountain', id: i, u: f.u, v: f.v } : null)).filter(Boolean);
+    },
+
     getDrawables(cam, ctx) {
       running = 0;
       const list = ctx.animData && ctx.animData.ambient && ctx.animData.ambient.fountains;
       const { depthMgr, worldW, worldH, wScale, tSec, mode } = ctx;
       const k = 4 * wScale * cam.scale;                                // canvas points per metre
       if (!list || k < 2.2) return [];
-      const frost = ctx.weather && (ctx.weather.condition === 'snow' || (Number.isFinite(ctx.weather.temperature) && ctx.weather.temperature < -1));
+      const frost = ctx.weather && (ctx.weather.condition === 'snow' || (Number.isFinite(ctx.weather.temperatureC) && ctx.weather.temperatureC < -1));
       if (frost) return [];
       const t = TINT[mode] || TINT.day;
       const drawables = [];

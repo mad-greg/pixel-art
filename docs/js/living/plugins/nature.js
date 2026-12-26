@@ -222,6 +222,7 @@ export function createNaturePlugin() {
   }
 
   /** Every call comes from the animal that makes it; meadows chirp and woods rustle where they are. */
+  const bells = new Map();
   function getAudioSignals(ctx) {
     if (!ready || !wild) return [];
     const out = [], now = wild.time, e = wild.env;
@@ -235,10 +236,18 @@ export function createNaturePlugin() {
     const x = Q.x, y = Q.y, bed = (kinds, n, apart, sound, level, more = {}) => { if (level > 0.02) for (const p of land.placesNear(kinds, x, y, n, apart)) { project(p.x, p.y, p.z, Q); out.push({ id: `${sound}:${p.id}`, sound, u: Q.u, v: Q.v, level: level * (0.6 + 0.4 * p.share), ...more }); } };
     const warm = e.season === 1 ? 1 : e.season === 2 ? 0.45 : 0, dry = e.wet ? 0 : 1;
     bed([KIND.MEADOW, KIND.LAWN], 4, 90, 'crickets', warm * dry * Math.max(0, 1 - e.light * 1.6), { rate: 1 });
-    bed([KIND.MEADOW], 2, 140, 'crickets_far', warm * dry * Math.min(1, 1.2 - Math.abs(e.light - 0.5)));
+    bed([KIND.MEADOW], 2, 140, 'crickets_far', warm * dry * (e.light > 0.5 ? 0.3 : 1.1 - e.light));
     bed([KIND.MEADOW], 1, 70, 'bumblebee', (e.season === 1 || e.season === 0 ? 0.8 : 0) * dry * (e.light > 0.6 ? 1 : 0));
     const leaf = e.season === 3 ? 0.35 : 1;
     bed([KIND.WOOD], 3, 110, 'leaves', leaf * Math.min(1, 0.18 + e.wind / 45));
+    for (const b of wild.all) if (b.key === 'cow' && (b.st === 'graze' || b.st === 'walk') && b.alpha > 0.5) {      // the bell rings when she moves her head
+      const at = bells.get(b.id);
+      if (at === undefined || now < at - 9) { bells.set(b.id, now + (b.no % 7) * 0.4); continue; }
+      if (now < at) continue;
+      const h = Math.abs(Math.sin(b.no * 12.9 + at * 7.7));
+      bells.set(b.id, now + (b.st === 'walk' ? 0.55 : 0.9) + h * h * (b.st === 'walk' ? 0.5 : 3.4));
+      project(b.x, b.y, b.z, Q); out.push({ id: `bell:${b.id}`, sound: 'cowbell', shot: true, u: Q.u, v: Q.v, level: 0.45 + 0.55 * h, rate: 0.86 + (b.no % 5) * 0.07 });
+    }
     return out;
   }
 

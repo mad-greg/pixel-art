@@ -1068,6 +1068,11 @@ export function createMunicipalEventsPlugin() {
       return cachedInspectables;
     },
 
+    getAudioSignals(ctx) {
+      if (!lastActiveEvents.august1Fireworks) return [];
+      return fireworkBarges.map((b, i) => ({ what: 'shell', id: `shell:${i}`, u: b.u, v: b.v, prog: ((((ctx.tSec + b.phaseSec) % b.periodSec) + b.periodSec) % b.periodSec) / b.periodSec }));
+    },
+
     getLivingCounts() {
       return {
         municipalVehicles: counts.snowplows + counts.garbageTrucks + counts.streetSweepers + counts.touristBuses,

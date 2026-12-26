@@ -397,23 +397,6 @@ export function createShorelinePlugin() {
       }];
     },
 
-    getAudioSignals(ctx) {
-      if (stations.length === 0) return [];
-      const signals = [];
-      const step = Math.max(1, Math.floor(stations.length / 8));
-      for (let i = 0; i < stations.length; i += step) {
-        const st = stations[i];
-        signals.push({
-          channel: 'lake_waves',
-          u: st.u,
-          v: st.v,
-          weight: ctx.isNight ? 0.55 : 0.85,
-          brightnessMul: ctx.isNight ? 0.65 : 0.90,
-          offscreenRange: 0.18,
-          sumMode: 'max',
-        });
-      }
-      return signals;
-    },
+    getAudioSignals() { return stations.filter((_, i) => i % 4 === 0).map((s, i) => ({ what: 'shore', id: i, u: s.u, v: s.v, seed: s.seed })); },
   };
 }

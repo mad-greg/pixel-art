@@ -18,7 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_DIR = Path(os.environ.get("KILCHBERG_SITE_DIR") or REPO_ROOT / "docs")  # another folder: a draft before it is published
 ASSETS_DIR = DOCS_DIR / "assets"
 DATA_DIR = DOCS_DIR / "data"
-AUDIO_DIR = ASSETS_DIR / "audio"
+AUDIO_DIR = ASSETS_DIR / "sound"
 TILES_DIR = ASSETS_DIR / "tiles"
 RENDERS_CROPS_DIR = REPO_ROOT / "renders" / "crops"
 
@@ -40,17 +40,9 @@ OBSOLETE_DETAIL_PLATES = (
 )
 OBSOLETE_DETAIL_PLATE_STEMS = tuple(Path(p).stem for p in OBSOLETE_DETAIL_PLATES)
 
-AUDIO_FILES = (
-    "bells.mp3",
-    "birds.mp3",
-    "boat.mp3",
-    "bus.mp3",
-    "crickets.mp3",
-    "lake_waves.mp3",
-    "town_traffic.mp3",
-    "traffic.mp3",
-    "train.mp3",
-)
+AUDIO_INDEX = json.loads((AUDIO_DIR / "index.json").read_text(encoding="utf-8"))
+AUDIO_INDEX = AUDIO_INDEX.get("sounds", AUDIO_INDEX)
+AUDIO_FILES = tuple(f"{name}.mp3" for name in sorted(AUDIO_INDEX))
 
 REQUIRED_LANDMARK_IDS = (
     "lindt_hoc",

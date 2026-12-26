@@ -190,19 +190,6 @@ export function createLandmarksPlugin() {
       return cachedInspectables;
     },
 
-    getAudioSignals(ctx) {
-      const { animData, bell, isNight, isSunset } = ctx;
-      if (isNight || !bell || bell.envelope <= 0.01) return [];
-      const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
-      const rk = (vig.reformierte_kirche && vig.reformierte_kirche.belfry) || [0.29272, 0.3162];
-      const se = (vig.st_elisabeth && vig.st_elisabeth.belfry) || [0.40667, 0.3425];
-      const weight = bell.envelope * (isSunset ? 1.0 : 0.85);
-      return [
-        { channel: 'bells', u: rk[0], v: rk[1], weight, offscreenRange: 0.28, sumMode: 'max' },
-        { channel: 'bells', u: se[0], v: se[1], weight, offscreenRange: 0.28, sumMode: 'max' },
-      ];
-    },
-
     getLivingCounts() {
       return { landmarkVignettes: 16 };
     },

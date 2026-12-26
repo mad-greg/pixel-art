@@ -722,28 +722,22 @@ export function createTrainsPlugin() {
       return null;
     },
 
+    /** What there is to hear: every train with its speed, where it stands and how far it is from its stop. */
     getAudioSignals(ctx) {
       if (!ctx.animData || !ctx.animData.trains) return [];
-      const signals = [];
-      const entries = getActiveServiceEntries(ctx);
-      for (let i = 0; i < entries.length; i++) {
-        const e = entries[i];
-        const st = evalServiceState(e, ctx.tSec, ctx.clock);
+      const facts = [], at = (e, frac) => samplePathAt(e.track.pts, frac, ctx.worldW, ctx.worldH, 2);
+      for (const e of getActiveServiceEntries(ctx)) {
+        const st = evalServiceState(e, ctx.tSec, ctx.clock), stop0 = e.spec && e.spec.stops && e.spec.stops[0], stop = stop0 && typeof stop0.frac === 'number' ? stop0.frac : (e.track.stop_frac ?? 0.5);
         if (st.midFrac < 0 || st.midFrac > 1) continue;
-        const pos = samplePathAt(e.track.pts, st.midFrac, ctx.worldW, ctx.worldH, 2);
+        const pos = at(e, st.midFrac), place = at(e, stop);
         if (!pos) continue;
-        const weight = st.isDwelling ? 0.14 : (0.28 + 0.72 * st.speedRatio);
-        signals.push({
-          channel: 'train',
-          u: pos.wx / Math.max(1, ctx.worldW),
-          v: pos.wy / Math.max(1, ctx.worldH),
-          weight,
-          brightnessMul: st.isDwelling ? 0.45 : (0.65 + 0.35 * st.speedRatio),
-          offscreenRange: 0.45,
-          sumMode: 'max',
+        facts.push({
+          what: 'train', id: (e.spec && e.spec.id) || e.track.id, u: pos.wx / ctx.worldW, v: pos.wy / ctx.worldH, hidden: !!pos.occ, mid: st.midFrac, stop, toGo: (stop - st.midFrac) * e.track.length_m,
+          ratio: st.isDwelling ? 0 : st.speedRatio, dwelling: st.isDwelling, dwell: st.dwellProgress || 0, stops: !(stop0 && stop0.dwellSec === 0) && !(e.spec && Array.isArray(e.spec.stops) && !e.spec.stops.length),
+          express: !(e.spec ? /s8|s24|sbb_s/i.test(e.spec.id) : /s8/i.test(e.track.id)), su: place ? place.wx / ctx.worldW : 0, sv: place ? place.wy / ctx.worldH : 0,
         });
       }
-      return signals;
+      return facts;
     },
 
     getLivingCounts() {

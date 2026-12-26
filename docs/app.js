@@ -1,4 +1,4 @@
-import { createAudioEngine } from './js/audio.js?v=21.1';
+import { createAudioEngine } from './js/sound/engine.js?v=21.1';
 import { createCameraController } from './js/camera.js?v=21.1';
 import { createTileManager } from './js/tiles.js?v=21.1';
 import { createDepthManager } from './js/render/depth.js?v=21.1';
@@ -2625,23 +2625,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=21.1';
     assetVer: ASSET_VER,
     defaultEnabled: true,
     getCamera: () => getCamState(),
-    getMode: () => currentMode,
     getWorldSize: () => getWorldSize(),
-    getAnimData: () => animData,
-    getTrafficSim: () => (livingEngine._ctx && livingEngine._ctx.shared ? livingEngine._ctx.shared.trafficSim : null),
-    getLivingAudioSignals: (worldW, worldH, tSec, mode) => {
-      if (!livingInitialized) return [];
-      const signals = livingEngine.getAudioSignals(worldW, worldH, tSec, mode);
-      if (!timelapseCtrl.isRunning() || timelapseCtrl.isPaused()) return signals;
-      const tlState = timelapseCtrl.getState();
-      if (!tlState || tlState.currentTimeScale <= 30) return signals;
-      // Gently duck loud transient signals (bells/trains/boats) during high-speed sweeps
-      return signals.map((s) => (s && typeof s.gain === 'number' ? { ...s, gain: s.gain * 0.28 } : s));
-    },
-    getAnimTimeSec: () => getAnimTimeSec(),
-    getClockSnapshot: () => livingRuntime.getClockSnapshot(getAnimTimeSec()),
-    getWeatherSnapshot: () => weatherService.getSnapshot(livingRuntime.getClockSnapshot(getAnimTimeSec())),
-    getRailTelemetry: () => livingRuntime.getRailTelemetry(),
+    getScene: () => (livingInitialized ? livingEngine._ctx : null),
+    getFacts: () => { const { width, height } = getWorldSize(); return livingEngine.getAudioSignals(width, height, getAnimTimeSec(), currentMode); },
   });
 
   let followTarget = null; // null | 'train' | 'boat' | 'bus'

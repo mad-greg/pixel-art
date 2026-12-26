@@ -194,45 +194,6 @@ export function createTrafficPlugin() {
       return sim.getFollowTarget(kind, ctx.worldW, ctx.worldH);
     },
 
-    getAudioSignals(ctx) {
-      if (!sim) return [];
-      const veh = sim.getDrawableVehicles(ctx.worldW, ctx.worldH, ctx.wScale);
-      if (!veh) return [];
-      const invW = 1 / Math.max(1, ctx.worldW);
-      const invH = 1 / Math.max(1, ctx.worldH);
-      const signals = [];
-
-      for (let i = 0; i < veh.buses.length; i++) {
-        const b = veh.buses[i];
-        signals.push({
-          channel: 'bus',
-          u: b.pos.wx * invW,
-          v: b.pos.wy * invH,
-          weight: b.isDwelling ? 0.25 : (0.35 + 0.65 * (b.speedRatio || 0)),
-          brightnessMul: b.isDwelling ? 0.55 : 0.85,
-          offscreenRange: 0.35,
-          sumMode: 'max',
-        });
-      }
-
-      for (let i = 0; i < veh.cars.length; i++) {
-        const c = veh.cars[i];
-        const isMotorway = c.corridor === 'a3_motorway';
-        const spd = (c.signals && typeof c.signals.speedRatio === 'number') ? c.signals.speedRatio : 0.7;
-        signals.push({
-          channel: isMotorway ? 'traffic' : 'town_traffic',
-          u: c.pos.wx * invW,
-          v: c.pos.wy * invH,
-          weight: Math.max(0.15, spd * (isMotorway ? 0.55 : 0.32)),
-          brightnessMul: isMotorway ? 0.9 : 0.75,
-          offscreenRange: isMotorway ? 0.40 : 0.30,
-          sumMode: 'rms',
-        });
-      }
-
-      return signals;
-    },
-
     getLivingCounts() {
       return { ...counts };
     },

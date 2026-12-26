@@ -164,6 +164,20 @@ without seams. The live site uses the real date and the measured snow depth (Ope
 fixed slant and ends there. Panning and zooming move the weather together with the houses, and nothing sways. Clouds cast
 their shadows on the ground they are over; fog lies on the lake and in the low ground.
 
+## Sound
+
+`docs/js/sound/`: `engine.js` (on and off, ten beats a second), `world.js` (what can be heard now: trains, vehicles, boats, steps, bells,
+weather), `ear.js` (strength, direction, echo and high notes by place and height), `mixer.js` (voices for the best heard), `bank.js`
+(fetches recordings when something near the view needs them, forgets old ones), `kinds.js` (loudness, reach and number of each sound),
+`make.js` (wind, leaves, cowbells and others that are computed). Scenes report facts through `getAudioSignals`: `{ what: 'train', … }`
+or a finished source `{ id, sound, u, v, level, shot? }`. Recordings: `docs/assets/sound/`, made by `pipeline/soundscape.py`, only CC0
+and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's first click.
+
+## Animals
+
+`docs/js/nature/`: `species.js` (numbers by season, homes, calls, shyness), `land.js` (habitats from `pipeline/habitats.py`), `wild.js`
+(what each animal does: feed, rest, preen, sing, flee, follow). `docs/js/living/plugins/nature.js` draws them and passes on their calls.
+
 ## Guardrails
 
 1. **Determinism**: `?t=<seconds>` gives the same picture every time, with no network calls and no `Math.random()`. `?t=` without
@@ -172,7 +186,8 @@ their shadows on the ground they are over; fog lies on the lake and in the low g
 3. **Station boards and clocks** are drawn before passing trains.
 4. No paragliders; slow SUPs, none at night; the four-petal municipal flag; no clock on St. Elisabeth or the Gemeindehaus.
 5. **60 fps**: one animation loop, no radial gradients per frame, heavy work in workers.
-6. **Spatial audio** stays bound to the shore.
+6. **Sound comes from what is there** (`docs/js/sound/`, below): whatever is in view at full strength, whatever is outside dimmed in proportion
+   to its distance from the edge of the view.
 7. `window.__dioramaDebug` and the exports of `docs/js/sim/` are used by the tests.
 8. **Sizes**: every tile under 500 KB, `docs/` under 600 MB (GitHub Pages allows 1 GB).
 9. No `localhost` addresses in anything a visitor reads; never commit `.agents/`.

@@ -382,27 +382,9 @@ export function createVesselsPlugin() {
 
     getAudioSignals(ctx) {
       if (!ctx) return [];
-      const sim = ensureSim(ctx);
-      const list = sim.getVessels();
-      const signals = [];
-      for (let i = 0; i < list.length; i++) {
-        const v = list[i];
-        if (!v.visible) continue;
-        const isSteamer = v.kind === 'zsg_steamer';
-        const isMotor = v.kind === 'motorboat';
-        if (!isSteamer && !isMotor) continue;
-        const safeRatio = Number.isFinite(v.speedRatio) ? v.speedRatio : 0;
-        signals.push({
-          channel: 'boat',
-          u: v.u,
-          v: v.v,
-          weight: v.isDocked ? 0.22 : (isSteamer ? (0.45 + 0.55 * safeRatio) : 0.42 * safeRatio),
-          brightnessMul: isSteamer ? 0.80 : 0.95,
-          offscreenRange: 0.35,
-          sumMode: 'max',
-        });
-      }
-      return signals;
+      return ensureSim(ctx).getVessels().filter((v) => v.visible).map((v) => ({
+        what: 'boat', id: v.id, kind: v.kind, u: v.u, v: v.v, ratio: v.isDocked || !Number.isFinite(v.speedRatio) ? 0 : v.speedRatio, docked: !!v.isDocked, approaching: !!v.approaching,
+      }));
     },
 
     getLivingCounts() {
