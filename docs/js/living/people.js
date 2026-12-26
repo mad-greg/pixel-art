@@ -70,7 +70,7 @@ function pram(g, sx, sy, ux, uy, p, mode) {
 export function drawPerson(g, cam, item, wScale, mode, tSec = 0) {
   const a = item.alpha === undefined ? 1 : item.alpha;
   if (!(a > 0.01)) return;
-  const size = cam.scale * wScale * (item.role === 'schoolkid' ? 0.82 : 0.92);
+  const size = cam.scale * wScale * (item.tall || (item.role === 'schoolkid' ? 0.82 : 0.92));
   const sx = cam.offsetX + item.pos.wx * cam.scale; const sy = cam.offsetY + item.pos.wy * cam.scale;
   const pad = 28 * Math.max(0.8, size);
   if (sx < -pad || sx > cam.width + pad || sy < -pad || sy > cam.height + pad) return;

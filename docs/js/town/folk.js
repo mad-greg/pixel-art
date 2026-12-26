@@ -286,7 +286,7 @@ export function createFolk(K) {
     for (const me of folk) {
       me.legs = d.legs.get(me) || []; me.leg = -1; me.next = -1; me.late = false; me.now = me.now && !fresh ? me.now : null;
       const p = d.from && d.from.get(me.c.id), start = p ? p.from : me.guest ? me.start : 'home';
-      me.note = p ? p.note : null; me.start = start;
+      me.note = p ? p.note : null; me.start = start; me.desk = p && p.atDesk ? p.B.filter((b) => b.act === 'home_office').map((b) => [b.s, b.e]) : null;
       if (fresh || (!busy(me) && me.state !== 'outdoor' && me.place !== start)) settle(me, start);
     }
     if (fresh) for (const list of fleets.values()) for (const car of list) if (car) { car.by = null; put(car, car.home); }
@@ -737,7 +737,7 @@ export function createFolk(K) {
   let lost = 0;
 
   return {
-    setPeople, placing, tick, alight, moveOut, forget() { known = -1; today = NaN; ahead = null; plans.clear(); if (days) days.forget(); }, trainIn, byId, nameOf, TRAINS, headed, nodeAt, edges, GATES,
+    setPeople, placing, tick, alight, moveOut, forget() { known = -1; today = NaN; ahead = null; plans.clear(); if (days) days.forget(); }, trainIn, byId, nameOf, TRAINS, headed, staysIn, nodeAt, edges, GATES,
     get residents() { return residents; }, get staff() { return staff; }, get visitors() { return visitors; }, get all() { return folk; }, get pop() { return pop; }, get days() { return days; }, get cars() { return cars; }, get riding() { return riding; }, get comers() { return comers; }, get lost() { return lost; }, get today() { return today; }, get due() { return due; }, get cursor() { return cursor; },
   };
 }

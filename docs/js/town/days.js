@@ -214,7 +214,7 @@ export function createDays(pop, where) {
           const a = b.by === 'car' && adults.find((x) => free(x, s - 25, s + 28)), a2 = b.by === 'car' && adults.find((x) => free(x, q.e - 25, q.e + 25));
           if (b.by === 'car') { cars[b.car].splice(cars[b.car].indexOf(b), 1); delete b.car; b.by = a ? 'car' : 'bus'; b.lift = !!a; b.bus = !a2; }
           if (a) away([a], q.town, 'school_run', s, s + 5, 'car');
-          if (a2) away([a2], q.town, 'school_run', q.e - 6, q.e, 'car');
+          if (a2) away([a2], q.town, 'school_fetch', q.e - 6, q.e, 'car');
           continue;
         }
         for (const x of g) put([x.kid], { s, e: x.e, at: place, act: x.act, by: 'walk', out, back: out });

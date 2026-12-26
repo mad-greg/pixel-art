@@ -215,7 +215,7 @@
       <div id="pins-layer" class="pins-layer hidden" aria-hidden="true"></div>
       <button id="btn-exit-cinema" class="exit-cinema-btn" type="button" title="Exit Cinema Mode (H / Esc)">Exit Cinema</button>
 
-      <div class="brand-badge viewport-ui chrome-auto" aria-label="Kilchberg ZH">
+      <button class="brand-badge viewport-ui chrome-auto" id="btn-town" type="button" title="Who is where in Kilchberg right now">
         <svg class="kilchberg-crest" viewBox="0 0 16 18" shape-rendering="crispEdges" role="img" aria-label="Coat of arms of Kilchberg ZH">
           <path fill="#0f1520" d="M0 0h16v12h-1v2h-1v1h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-1H1v-2H0z"/>
           <path fill="#246fcb" d="M1 1h14v11h-1v2h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-2H1z"/>
@@ -228,7 +228,8 @@
           <rect x="8" y="8" width="1" height="1" fill="#d99616"/>
         </svg>
         <span class="brand-name">Kilchberg ZH</span>
-      </div>
+        <span id="town-count" class="brand-count" aria-hidden="true"></span>
+      </button>
 
       <div id="kilchberg-clock" class="kilchberg-clock viewport-ui chrome-auto" data-clock-hud role="region" aria-label="Kilchberg live time, weather and cinema controls">
         <div class="hud-pill-row">
@@ -331,6 +332,9 @@
         <span class="attr-sep" aria-hidden="true">·</span>
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Bus routes</a>
         <span class="attr-credit">(© OpenStreetMap contributors)</span>
+        <span class="attr-sep" aria-hidden="true">·</span>
+        <a href="https://www.zh.ch/de/politik-staat/statistik-daten.html" target="_blank" rel="noopener noreferrer">Population figures</a>
+        <span class="attr-credit">(Statistisches Amt Kanton Zürich, BFS)</span>
         <span class="attr-sep" aria-hidden="true">·</span>
         <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
         </div>

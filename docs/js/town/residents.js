@@ -18,7 +18,7 @@ export function hash(a, b = 0) {
 }
 
 const NEAR = { Schwelle: 'schwelle', 'Mönchhof': 'moenchhof', Stocken: 'stocken', 'Im Breitloo': 'im_breitloo', 'Böndler': 'boendler', Schooren: 'schooren', Lebern: 'lebern', Bendlikon: 'bendlikon', Horn: 'horn' };
-const WHO = { small: 'Small child', kindergarten: 'Goes to kindergarten', primary: 'Pupil', secondary: 'Pupil', apprentice: 'Apprentice', student: 'Student', retired: 'Retired', home: 'At home', seeking: 'Looking for work' };
+const WHO = { small: 'Small child', kindergarten: 'Goes to kindergarten', primary: 'Pupil', secondary: 'Pupil', apprentice: 'Apprentice', student: 'Student', retired: 'Retired', home: 'Not in paid work', seeking: 'Looking for work' };
 const KIND = { small: 'kindergarten_kid', kindergarten: 'kindergarten_kid', primary: 'primarschule', secondary: 'sekundarschule', apprentice: 'apprentice', student: 'student', retired: 'retiree', home: 'parent_at_home', seeking: 'parent_at_home' };
 
 /** 'Zürich', 'poi_coop_kilchberg', '@Seestrasse 204' or 'rounds': is it in Kilchberg? */
@@ -30,6 +30,7 @@ export function roleOf(c) {
   if (c.does === 'primary') return `Pupil, year ${c.grade}`;
   if (c.does === 'secondary') return c.school.kind === 'gymnasium' ? 'Pupil at a gymnasium in Zürich' : c.school.kind === 'secondary' ? 'Pupil at the secondary school in Rüschlikon' : `Pupil at the international school in ${c.school.at}`;
   if (c.does === 'student') return `Student in ${c.school.at}`;
+  if (c.does === 'home' && c.family && c.family.people.some((q) => q.age < 16)) return 'At home with the children';
   if (!j) return c.age > 85 && c.family && c.family.kind === 'care' ? 'Lives in the Alterszentrum Hochweid' : WHO[c.does] || 'Resident';
   return isHere(j.at) || j.at === 'elsewhere' ? j.title : `${j.title} in ${j.at}`;
 }

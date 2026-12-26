@@ -363,11 +363,11 @@ export class LivingEngine {
     this._drawMs = nowMs() - t0;
   }
 
-  hitTest(clientX, clientY, viewportRect, cam, wasFollowing) {
+  hitTest(clientX, clientY, viewportRect, cam, wasFollowing, touch = false) {
     if (!cam || !viewportRect || this._inspectables.length === 0) return null;
     const dpr = Math.max(1, cam.dpr || 1);
     const effCssScale = (cam.scale * this._ctx.wScale) / dpr;
-    if (!wasFollowing && effCssScale < 0.85) return null;
+    if (!wasFollowing && effCssScale < 0.35) return null;
 
     const clickX = clientX - viewportRect.left;
     const clickY = clientY - viewportRect.top;
@@ -380,7 +380,7 @@ export class LivingEngine {
       const sy = (cam.offsetY + ent.wy * cam.scale) / dpr;
       const dist = Math.hypot(sx - clickX, sy - clickY);
       const isFollowedKind = wasFollowing && ent.kind === wasFollowing;
-      const maxR = isFollowedKind ? Math.max(ent.radiusCss || 12, 32) : (ent.radiusCss || 12);
+      const maxR = isFollowedKind ? Math.max(ent.radiusCss || 12, 32) : Math.max(ent.radiusCss || 12, touch ? 17 : 0);
       if (dist <= maxR && dist < bestDist) {
         bestDist = dist;
         best = ent;

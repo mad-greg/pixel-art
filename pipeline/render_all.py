@@ -23,6 +23,7 @@ from pathlib import Path
 from .config import DOCS_DIR, IsometricCamera, LANDMARKS, RENDERS_DIR
 from .export_animations import export_animations
 from .extract_scene import extract_scene
+from .house_numbers import number
 from .pixel_shader import SceneData, render_diorama_crop_tiled, render_diorama_tiled_hires
 
 
@@ -96,6 +97,7 @@ def render_everything(
             )
             if do_finalize:
                 if meta:
+                    number(meta)
                     meta_out_p.write_text(json.dumps(meta, separators=(",", ":")))
                 mf = json.loads((tiles_dir / "manifest.json").read_text())
                 print(

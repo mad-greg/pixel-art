@@ -10,6 +10,7 @@ import { createGround } from './js/render/ground.js?v=20.2';
 import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=20.2';
 import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=20.2';
 import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=20.2';
+import { createCard } from './js/ui/card.js?v=20.2';
 import { setDeterministicPersonSnap } from './js/living/draw.js?v=20.2';
 import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
 
@@ -1024,7 +1025,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
     }
     if (selectedEntity && showAnimations) {
       const liveList = livingEngine._inspectables || [];
-      const live = liveList.find((e) => e.id === selectedEntity.id) || selectedEntity;
+      let live = liveList.find((e) => e.id === selectedEntity.id) || selectedEntity;
+      if (selectedEntity.who || selectedEntity.citizenId) { const T = theTown(), d = T && T.citizenSim.getCitizenById(selectedEntity.who || selectedEntity.citizenId); live = d && d.status !== 'offmap' ? { wx: d.u * worldW, wy: d.v * worldH } : null; }
       if (!live || !Number.isFinite(live.wx) || !Number.isFinite(live.wy)) return;
       const sx = Math.round(offsetX + live.wx * scale);
       const sy = Math.round(offsetY + live.wy * scale);
@@ -1356,22 +1358,74 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
   let inspected = null;                                              // what was last clicked, landed on or followed
   function showInspector({ title, sub, specs }) {
     inspected = { title, sub, specs };
-    const titleEl = document.getElementById('insp-title');
-    if (!titleEl) return;
-    titleEl.textContent = title;
-    const subEl = document.getElementById('insp-sub');
-    if (subEl) subEl.textContent = sub;
-    const dl = document.getElementById('insp-specs');
-    if (dl) {
-      dl.innerHTML = specs
-        .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
-        .join('');
+  }
+
+  // The card about whoever was tapped (js/ui/card.js); its words come from the town.
+  const theTown = () => (livingInitialized && livingEngine._ctx.shared.town) || null;
+  const busById = (id) => { const T = theTown(); return T ? T.roads.all.find((v) => v.id === id && v.look.group === 'buses') : null; };
+  const lifeCard = createCard({
+    host: viewport,
+    story: () => { const T = theTown(); return T ? T.story : null; },
+    bus(id) {
+      const T = theTown(), i = T && T.trafficSim.getBusInfo(id);
+      if (!i) return null;
+      const late = i.lateSec === null ? '' : i.lateSec < 60 ? 'On time' : `${Math.round(i.lateSec / 60)} min late`;
+      return { kind: 'bus', id, title: `Bus ${i.line}${i.destination ? ` to ${i.destination}` : ''}`, sub: i.inService ? 'ZVV, by the real timetable' : 'Not in service', now: i.currentStop ? `At ${i.currentStop}` : i.nextStop ? `Next stop ${i.nextStop}` : '', aboard: T.story.aboard(busById(id)), facts: late ? [['Timetable', late]] : [] };
+    },
+    isFollowing: (kind, id) => followTarget === (kind === 'person' ? `citizen:${id}` : 'bus') && (kind === 'person' || followedBus === id),
+    onFollow(kind, id, on) { if (!on) { setFollowMode(null); return; } if (kind === 'bus') { followedBus = id; theTown().trafficSim.followBus(id); setFollowMode('bus'); } else { selectedBuilding = null; selectedEntity = { id: `cit:${id}`, who: id }; setFollowMode(`citizen:${id}`); } },
+    onGoTo(kind, id) { goToSubject(kind, id); },
+    onChange(v) { if (!v) { selectedBuilding = null; selectedEntity = null; if (typeof followTarget === 'string' && followTarget.startsWith('citizen:')) setFollowMode(null); } scheduleDraw(); },
+  });
+  let followedBus = null;
+  const townButton = document.getElementById('btn-town'), townCount = document.getElementById('town-count');
+  if (townButton) townButton.addEventListener('click', () => { if (lifeCard.view && lifeCard.view.kind === 'town') lifeCard.close(); else lifeCard.show({ kind: 'town', id: 'town' }); });
+  function countTown() { const T = theTown(); if (T && T.ready && townCount && T.life.people.length) townCount.textContent = T.story.town().here.toLocaleString('en-US'); }
+  if (fixedAnimTime === null) setInterval(() => { if (!document.hidden) countTown(); }, 4000);
+  /** Where in the window something should be so that the card does not cover it: the shift from the middle, in canvas pixels. */
+  function beside() {
+    if (!lifeCard.view) return { x: 0, y: 0 };
+    const r = lifeCard.el.getBoundingClientRect(), p = viewport.getBoundingClientRect(), wide = r.width < p.width * 0.7;
+    return wide ? { x: Math.min(r.width, p.width * 0.4) * 0.5 * dpr, y: 0 } : { x: 0, y: -Math.min(r.height, p.height * 0.7) * 0.5 * dpr };
+  }
+  function glideTo(u, v, ms = 640) {
+    const { width, height } = getWorldSize(), scale = Math.max(pendingScale(), 0.6 * dpr), b = beside();
+    camCtrl.flyTo(u - b.x / (width * scale), v - b.y / (height * scale), scale, { ms });
+    updateZoomReadout();
+    scheduleDraw();
+  }
+  function goToSubject(kind, id) {
+    const T = theTown();
+    if (!T) return;
+    if (typeof followTarget === 'string') setFollowMode(null);
+    selectedBuilding = null; selectedEntity = null;
+    if (kind === 'house') { const b = meta && meta.buildings.find((q) => q.addr === id || (q.also && q.also.includes(id))); if (b) { selectedBuilding = b; glideTo(b.u, b.v); } return; }
+    if (kind === 'bus') { const v = busById(id), p = v && T.trafficSim.getBusTelemetry().find((q) => q.id === id); if (p) glideTo(p.u, p.v); return; }
+    const d = T.citizenSim.getCitizenById(id);
+    if (d && d.status !== 'offmap') { selectedEntity = { id: `cit:${id}`, who: id }; glideTo(d.u, d.v); }
+  }
+  /** The building under the finger: the picture knows how far away every point of it is, so the place in space is known. */
+  function buildingAt(u, v) {
+    const T = theTown(), m = depthMgr.getMasks();
+    if (!T || !m.depthU16 || !m.occMask) return null;
+    const i = Math.min(m.depthH - 1, Math.max(0, Math.floor(v * m.depthH))) * m.depthW + Math.min(m.depthW - 1, Math.max(0, Math.floor(u * m.depthW)));
+    if (!m.occMask[i] || m.depthU16[i] >= 65000) return null;
+    const p = T.pointAt(u, v, m.depthU16[i]);
+    let best = null, bd = 34;
+    for (const b of meta.buildings) {
+      const dx = b.e - p.e, dy = b.n - p.n, dz = p.z < b.zg - 3 ? b.zg - 3 - p.z : p.z > b.zr + 2 ? p.z - b.zr - 2 : 0, d = Math.hypot(dx, dy) + dz * 2;
+      if (d < bd) { bd = d; best = b; }
     }
+    return best;
   }
 
   function selectEntity(ent) {
     selectedEntity = ent;
     selectedBuilding = null;
+    const T = theTown();
+    if (ent.citizenId && T && T.life.byId.has(ent.citizenId)) lifeCard.show({ kind: 'person', id: ent.citizenId });
+    else if (ent.kind === 'bus' && busById(ent.id)) lifeCard.show({ kind: 'bus', id: ent.id });
+    else lifeCard.show({ kind: 'thing', id: ent.id || ent.title, title: ent.title, sub: ent.sub, specs: ent.specs, story: ent.story });
     showInspector({
       title: ent.title,
       sub: ent.sub,
@@ -1381,7 +1435,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
   }
 
   function selectBuilding(best) {
-    if (!document.getElementById('insp-title')) return;
     selectedBuilding = best;
     selectedEntity = null;
     const lv95El = document.getElementById('coord-lv95');
@@ -1398,13 +1451,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
         ['SWISSIMAGE RGB', `rgb(${best.rgb.join(', ')})`],
       ],
     });
+    lifeCard.show({ kind: 'house', id: best.addr || best.by || '', more: { nb: best.nb, also: best.also, facts: [['The house', `${best.h.toFixed(0)} m high, at ${best.zg.toFixed(0)} m above sea level`]] } });
     scheduleDraw();
   }
 
-  function hitTestEntity(clientX, clientY, wasFollowing) {
+  function hitTestEntity(clientX, clientY, wasFollowing, touch = false) {
     if (!showAnimations || !livingInitialized) return false;
     const rect = viewport.getBoundingClientRect();
-    const best = livingEngine.hitTest(clientX, clientY, rect, getCamState(), wasFollowing);
+    const best = livingEngine.hitTest(clientX, clientY, rect, getCamState(), wasFollowing, touch);
     if (!best) return false;
     selectEntity(best);
     return true;
@@ -1412,6 +1466,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
 
   function hitTestBuilding(clientX, clientY) {
     if (!meta) return;
+    if (cssScale() < 0.16) { lifeCard.close(); return; }                // too far away to mean one house
     const { width, height } = getWorldSize();
     const rect = viewport.getBoundingClientRect();
     const mx = (clientX - rect.left) * dpr;
@@ -1420,18 +1475,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
     const v = (my - camState.offsetY) / (height * camState.scale);
     if (u < 0 || u > 1 || v < 0 || v > 1) return;
 
-    let best = null;
-    let bestD2 = 0.00028;
-    for (const b of meta.buildings) {
-      const du = b.u - u;
-      const dv = b.v - v;
-      const d2 = du * du + dv * dv;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        best = b;
-      }
-    }
-    if (best) selectBuilding(best);
+    const best = buildingAt(u, v);
+    if (best) selectBuilding(best); else lifeCard.close();
   }
 
   // ---------------------------------------------------------------------------
@@ -1599,7 +1644,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
         if (pinEl && meta) {
           const idx = Number(pinEl.dataset.lmIdx);
           if (meta.landmarks[idx]) flyToLandmark(meta.landmarks[idx]);
-        } else if (!hitTestEntity(e.clientX, e.clientY, pointerDownFollow)) {
+        } else if (!hitTestEntity(e.clientX, e.clientY, pointerDownFollow, e.pointerType === 'touch')) {
           hitTestBuilding(e.clientX, e.clientY);
         }
       }
@@ -1776,6 +1821,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
         syncClockMutation(true);
       } else if (cinemaMode) setCinemaMode(false);
       else if (followTarget) setFollowMode(null);
+      else if (lifeCard.view) lifeCard.close();
     }
   });
 
@@ -2612,6 +2658,11 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
   }
 
   function showFollowInspector(kind) {
+    if (kind.startsWith('citizen:')) {
+      const id = kind.slice(8), T = theTown(), who = T && T.citizenSim.getCitizenById(id);
+      if (who) { lifeCard.show({ kind: 'person', id }, { keep: !!lifeCard.view }); showInspector({ title: who.name, sub: who.activityLabel, specs: [['Camera', 'Follows this person']] }); }
+      return;
+    }
     if (kind === 'train') {
       showInspector({
         title: 'SBB S8 · Seebahn Corridor',
@@ -2646,7 +2697,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
   }
 
   function setFollowMode(mode) {
-    followTarget = (mode === 'train' || mode === 'boat' || mode === 'bus') ? mode : null;
+    followTarget = (mode === 'train' || mode === 'boat' || mode === 'bus' || (typeof mode === 'string' && mode.startsWith('citizen:'))) ? mode : null;
     const btn = document.getElementById('btn-follow');
     if (btn) {
       btn.textContent = FOLLOW_LABELS[followTarget] || 'Follow: Off';
@@ -2683,8 +2734,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
     }
     const targetPos = livingEngine.getFollowTarget(followTarget, worldW, worldH);
     if (!targetPos) return;
-    const desiredX = canvas.width * 0.5 - targetPos.wx * camState.scale;
-    const desiredY = canvas.height * 0.5 - targetPos.wy * camState.scale;
+    const b = beside();
+    const desiredX = canvas.width * 0.5 + b.x - targetPos.wx * camState.scale;
+    const desiredY = canvas.height * 0.5 + b.y - targetPos.wy * camState.scale;
     const jumpDist = Math.hypot(desiredX - camState.offsetX, desiredY - camState.offsetY);
     if (snap || jumpDist > canvas.width * 0.8) {
       camState.offsetX = desiredX;
@@ -3309,7 +3361,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
       resizeViewport(true);
       applyInitialView();
       const qFollow = (urlParams.get('follow') || '').toLowerCase();
-      if (qFollow === 'train' || qFollow === 'boat' || qFollow === 'bus') {
+      if (qFollow === 'train' || qFollow === 'boat' || qFollow === 'bus' || qFollow.startsWith('citizen:')) {
         setFollowMode(qFollow);
         draw();
       }
@@ -3403,7 +3455,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
       }
       bootLoader.completeMilestone('living', 'Streaming crisp pixel-art tiles…');
       const qFollow = (urlParams.get('follow') || '').toLowerCase();
-      if (qFollow === 'train' || qFollow === 'boat' || qFollow === 'bus') {
+      if (qFollow === 'train' || qFollow === 'boat' || qFollow === 'bus' || qFollow.startsWith('citizen:')) {
         setFollowMode(qFollow);
       }
       scheduleDraw();
@@ -3501,6 +3553,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
         simStats,
         loading: bootLoader.getState(),
         inspected,
+        card: lifeCard.view ? { ...lifeCard.view } : null,
         view: {                                                          // the tests steer the picture with these
           fly(which, zoom = null) {
             const lm = typeof which === 'number' ? meta.landmarks[which - 1] : meta.landmarks.find((l) => l.id === which);
@@ -3511,6 +3564,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
           zoom: zoomPreset,
           fit: () => fitToScreen(),
           follow: setFollowMode,
+          card: lifeCard,
           live: setAnimations,
         },
         clock: {

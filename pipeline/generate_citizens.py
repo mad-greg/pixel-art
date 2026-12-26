@@ -227,7 +227,11 @@ def main():
         household("flat share" if young else "couple", [p, q])
 
     # ---- flats: as many of the register as there are households, where they are, and of the sizes they have --------------------------------------
-    doors = {b["addr"]: b for b in json.loads((DOCS_DIR / "data" / "kilchberg_interactive.json").read_text(encoding="utf-8"))["buildings"] if b.get("addr")}
+    doors = {}
+    for b in json.loads((DOCS_DIR / "data" / "kilchberg_interactive.json").read_text(encoding="utf-8"))["buildings"]:
+        for a in [b["addr"], *b.get("also", [])]:
+            if a and (a not in doors or b["h"] > doors[a]["h"]):
+                doors[a] = b
     everywhere = [(a, *f) for a, fs in sorted(W["flats"].items()) if a != CARE_HOME and a not in NOT_HERE and a in doors for f in fs]
     step = len(everywhere) / (len(households) - len(old))
     start = rng.random() * step
