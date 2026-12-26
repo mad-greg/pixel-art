@@ -60,7 +60,7 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
   function data() {
     const S = story();
     if (!view) return null;
-    if (view.kind === 'thing') return { ...view, sub: view.sub };
+    if (view.kind === 'thing') return { ...view, ...(view.live ? view.live() : null) };
     if (!S) return null;
     if (view.kind === 'person') return S.person(view.id);
     if (view.kind === 'house') return S.house(view.id, view.more);
@@ -69,11 +69,13 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
     return null;
   }
   function portrait(d) {
-    const key = d.kind === 'person' && d.look ? d.id : null;
+    const key = (d.kind === 'person' && d.look) || d.portrait ? d.id : null;
     face.classList.toggle('hidden', !key);
     if (!key || faced === key) return;
     faced = key;
-    const g = face.getContext('2d'), a = d.look, tall = d.age < 3 ? 0.55 : d.age < 7 ? 0.68 : d.age < 13 ? 0.82 : 0.92;
+    const g = face.getContext('2d'), a = d.look;
+    if (d.portrait) { g.clearRect(0, 0, 88, 112); d.portrait(g, 42, 103, 14.5); return; }
+    const tall = d.age < 3 ? 0.55 : d.age < 7 ? 0.68 : d.age < 13 ? 0.82 : 0.92;
     g.clearRect(0, 0, 88, 112);
     drawPerson(g, { scale: 17, offsetX: 40, offsetY: 106, width: 88, height: 112 }, { id: key, pos: { wx: 0, wy: 0, tx: 0.6, ty: 0.35 }, role: 'citizen', state: 'standing', tall, coatCol: a.coat, pantsCol: a.pants, hairCol: a.hair, bagCol: a.bag, stridePhase: 0, alpha: 1 }, 1, 'day', 0);
   }
@@ -83,8 +85,8 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
     const d = data();
     if (!d) { if (view.kind !== 'thing' && story()) { if (past.length) goBack(); else close(); } return; }
     const html = d.kind === 'person' ? personHtml(d) : d.kind === 'house' ? houseHtml(d) : d.kind === 'town' ? townHtml(d) : d.kind === 'bus' ? busHtml(d) : `${nowLine(d.now)}${facts(d.specs)}${d.story ? `<p class="lc-note lc-story">${esc(d.story)}</p>` : ''}`;
-    const follow = (d.kind === 'person' || d.kind === 'bus') && isFollowing(d.kind, d.id), can = d.kind === 'bus' || (d.kind === 'person' && d.inTown);
-    const end = d.kind === 'person' || d.kind === 'bus' ? `<button class="lc-act${follow ? ' is-on' : ''}" type="button" data-act="follow"${can || follow ? '' : ' disabled'}>${follow ? 'Stop following' : 'Follow'}</button><button class="lc-act" type="button" data-act="goto"${can ? '' : ' disabled'}>${d.kind === 'person' && !can ? 'Out of town' : 'Show on map'}</button>` : '';
+    const who = d.follow || d.id, moves = d.kind === 'person' || d.kind === 'bus' || !!d.follow, follow = moves && isFollowing(d.kind, who), can = d.kind === 'bus' || !!d.follow || (d.kind === 'person' && d.inTown);
+    const end = moves ? `<button class="lc-act${follow ? ' is-on' : ''}" type="button" data-act="follow"${can || follow ? '' : ' disabled'}>${follow ? 'Stop following' : 'Follow'}</button><button class="lc-act" type="button" data-act="goto"${can ? '' : ' disabled'}>${d.kind === 'person' && !can ? 'Out of town' : 'Show on map'}</button>` : '';
     const key = `${d.title}|${d.sub}|${html}|${end}|${past.length}`;
     if (key === shown) return;
     shown = key;
@@ -126,7 +128,7 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || !view) return;
-    if (b.dataset.who) { const id = b.dataset.who; show({ kind: 'person', id }, { keep: true }); onGoTo('person', id); } else if (b.dataset.house) { show({ kind: 'house', id: b.dataset.house }, { keep: true }); onGoTo('house', b.dataset.house); } else if (b.dataset.act === 'follow') { onFollow(view.kind, view.id, !isFollowing(view.kind, view.id)); refresh(); } else if (b.dataset.act === 'goto') onGoTo(view.kind, view.id);
+    if (b.dataset.who) { const id = b.dataset.who; show({ kind: 'person', id }, { keep: true }); onGoTo('person', id); } else if (b.dataset.house) { show({ kind: 'house', id: b.dataset.house }, { keep: true }); onGoTo('house', b.dataset.house); } else if (b.dataset.act === 'follow') { { const who = view.follow || view.id; onFollow(view.kind, who, !isFollowing(view.kind, who)); } refresh(); } else if (b.dataset.act === 'goto') onGoTo(view.kind, view.follow || view.id);
   });
   input.addEventListener('input', () => {
     const S = story(), found = S ? S.find(input.value) : [];

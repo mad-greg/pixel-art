@@ -5,7 +5,7 @@
  * seasonal & astronomical spectacles:
  *   1. Simultaneous Pixel Umbrella Bloom (rain) & 3px Snowmen + Recess Snowball Fights (snow)
  *   2. Rare 5-Minute Pink-Gold Swiss Alpenglow & Lake-Reflected Shooting Stars (Aug 11-13 Perseids)
- *   3. Thomas Mann's Misty Autumn Dusk Stroll (Alte Landstrasse -> Reformierte Kirche Kilchberg)
+ *   3. Thomas Mann's Evening Walk (Alte Landstrasse 39 -> Reformierte Kirche Kilchberg), there at sunset every day
  *   4. Lake-Reflected Fireworks + Dorfplatz & Lakefront Watchers (1. August & New Year's Eve 23:55-00:15)
  *
  * Coordination & Guardrails:
@@ -21,8 +21,8 @@ import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=20.2';
 import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=20.2';
 import { shadeHex } from '../../render/vehicles.js?v=20.2';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=20.2';
-import { samplePathAt } from '../../sim/schedule.js?v=20.2';
 import { townOf } from '../../town/town.js?v=20.2';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=20.2';
 
 const DAY_SEC = 86400;
 
@@ -112,32 +112,8 @@ const NORMAL_METEOR_SLOTS = [
   { periodSec: 24.0, phaseSec: 3.5 },
 ];
 
-// Feature E: Thomas Mann's autumn dusk stroll (Alte Landstrasse -> Reformierte Kirche Kilchberg)
-let thomasMannPath = [
-  [0.42001, 0.42580], // Alte Landstrasse (east of C.F. Meyer-Haus)
-  [0.40004, 0.44031], // Alte Landstrasse
-  [0.37797, 0.44463], // Alte Landstrasse near C.F. Meyer-Haus
-  [0.35920, 0.43272], // Turning up toward Kirchhügel
-  [0.34190, 0.41768], // Footpath ascent
-  [0.32714, 0.39705], // Approaching Kirche Kilchberg
-  [0.31370, 0.37412], // Kirchhügel path
-  [0.30370, 0.34868], // Below Kirche terrace
-  [0.29732, 0.32408], // Reformierte Kirche Kilchberg overlook
-];
-
-let thomasMannCycleSec = 160;
-let thomasMannTown = null;
-/** On the real pavements and paths between C. F. Meyer's house and the church, at an old gentleman's pace. */
-function layThomasMannPath(town) {
-  if (!town || town === thomasMannTown) return;
-  thomasMannTown = town;
-  const a = thomasMannPath[0];
-  const b = thomasMannPath[thomasMannPath.length - 1];
-  const way = town.trail(a[0], a[1], b[0], b[1]);
-  if (way.pts.length < 10) return;
-  thomasMannPath = way.pts;
-  thomasMannCycleSec = Math.round(way.len / 1.15 / 0.54);
-}
+// Feature E: Thomas Mann's evening walk, from his last home to the church (../thomas_mann.js)
+const mann = createThomasMann();
 
 // Feature F: 1. August barge candidates & palettes — 100% IDENTICAL to municipal_events.js
 const AUG1_FIREWORK_PALETTES = [
@@ -332,14 +308,8 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
     || (shootingStarsActive && month === 8 && dayOfMonth >= 11 && dayOfMonth <= 13);
   const shootingStarSlots = !shootingStarsActive ? 0 : (isPerseids ? 3 : 1);
 
-  // 3. Thomas Mann's Misty Autumn Dusk Stroll
-  const eveningDuskWindow = preset === 'sunset' || (sec >= 17.25 * 3600 && sec < 20.5 * 3600);
-  const mistyCloudyOrAutumn = season === 'autumn'
-    || (month >= 9 && month <= 11)
-    || condition === 'cloudy'
-    || cloudCoverPct >= 60;
-  const thomasMann = override === 'thomas_mann'
-    || (!isDeterministic && mistyCloudyOrAutumn && eveningDuskWindow && condition !== 'snow' && condition !== 'rain');
+  // 3. Thomas Mann's evening walk: every day, timed so that he is at the church at sunset
+  const thomasMann = override === 'thomas_mann' || (!isDeterministic && mann.isOut(clockSnap, sec));
 
   // 4. Lake-Reflected Fireworks + Watchers (1. August & New Year's Eve 23:55-00:15)
   const muniAug1 = Boolean(
@@ -526,65 +496,6 @@ function buildFireworkBarges(candidates, periods, palettes, prefix, depthMgr) {
 }
 
 // =============================================================================
-// Thomas Mann Analytical Phase Evaluator
-// =============================================================================
-
-function evalThomasMannPose(tSec, worldW, worldH) {
-  const prog = wrapPos(tSec, thomasMannCycleSec) / thomasMannCycleSec;
-  if (prog >= 0.96) {
-    return { visible: false, alpha: 0, phaseLabel: 'Vanished into autumn mist' };
-  }
-
-  let pathFrac = 0;
-  let alpha = 1;
-  let walking = false;
-  let phaseLabel = 'Strolling along Alte Landstrasse';
-
-  if (prog < 0.08) {
-    pathFrac = 0;
-    alpha = smoothstep01(prog / 0.08);
-    walking = true;
-    phaseLabel = 'Emerging from autumn mist';
-  } else if (prog < 0.62) {
-    pathFrac = (prog - 0.08) / 0.54;
-    alpha = 1.0;
-    walking = true;
-    phaseLabel = 'Strolling along Alte Landstrasse';
-  } else if (prog < 0.84) {
-    pathFrac = 1.0;
-    alpha = 1.0;
-    walking = false;
-    phaseLabel = 'Gazing over Lake Zürich';
-  } else {
-    pathFrac = 1.0;
-    alpha = smoothstep01(1 - (prog - 0.84) / 0.12);
-    walking = false;
-    phaseLabel = 'Fading into twilight mist';
-  }
-
-  const pos = samplePathAt(thomasMannPath, pathFrac, worldW, worldH, 2);
-  if (!pos) return { visible: false, alpha: 0, phaseLabel };
-
-  const u = pos.wx / worldW;
-  const v = pos.wy / worldH;
-  // Facing along path while strolling, or SE toward Lake Zürich while gazing at overlook
-  const facing = walking ? (pos.tx >= 0 ? 1 : -1) : 1;
-
-  return {
-    visible: alpha > 0.02,
-    alpha,
-    walking,
-    phaseLabel,
-    u,
-    v,
-    wx: pos.wx,
-    wy: pos.wy,
-    facing,
-    stridePhase: walking ? (tSec * 2.2) : 0,
-  };
-}
-
-// =============================================================================
 // Pixel-Art Drawing Helpers
 // =============================================================================
 
@@ -723,6 +634,8 @@ export function createEasterEggsBigPlugin() {
   let aug1Barges = [];
   let nyeBarges = [];
 
+  let tmPose = null;                                                    // where he is in this frame, or null
+  let tmClock = null;
   let counts = {
     umbrellas: 0,
     snowmen: 0,
@@ -783,6 +696,10 @@ export function createEasterEggsBigPlugin() {
     setEggOverride,
     getEggOverride,
 
+    getFollowTarget(kind) {
+      return kind === `citizen:${MANN_ID}` && tmPose ? { wx: tmPose.wx, wy: tmPose.wy } : null;
+    },
+
     init(ctx) {
       const depthMgr = ctx && ctx.depthMgr;
       ensureBarges(depthMgr);
@@ -841,15 +758,16 @@ export function createEasterEggsBigPlugin() {
       const activeWalkers = lastState.umbrellas ? gatherActiveWalkers(ctx) : [];
       const worldW = Number.isFinite(ctx.worldW) && ctx.worldW > 0 ? ctx.worldW : 27971;
       const worldH = Number.isFinite(ctx.worldH) && ctx.worldH > 0 ? ctx.worldH : 12293;
-      if (lastState.thomasMann) layThomasMannPath(townOf(ctx));
-      const tmPose = lastState.thomasMann ? evalThomasMannPose(tSec, worldW, worldH) : null;
+      if (!mann.ready) mann.lay(townOf(ctx));
+      tmPose = lastState.thomasMann ? mann.pose(clockSnap, extractSecOfDay(clockSnap), tSec, worldW, worldH, eggOverride === 'thomas_mann') : null;
+      tmClock = clockSnap;
 
       counts = {
         umbrellas: activeWalkers.length,
         snowmen: lastState.snowmen ? snowmenSlots.length : 0,
         snowballKids: lastState.snowballFight ? snowballArenas.length * 4 : 0,
         shootingStars: lastState.shootingStars.slotCount,
-        thomasMannVisible: (tmPose && tmPose.visible) ? 1 : 0,
+        thomasMannVisible: tmPose && tmPose.alpha > 0.02 ? 1 : 0,
         fireworkWatchers: lastState.fireworks.watchers ? watcherSlots.length : 0,
         fireworkReflections: lastState.fireworks.august1Active
           ? aug1Barges.length
@@ -1357,97 +1275,29 @@ export function createEasterEggsBigPlugin() {
       }
 
       // ---------------------------------------------------------------------
-      // 3. THOMAS MANN'S MISTY AUTUMN DUSK STROLL (ground_y + air mist)
+      // 3. THOMAS MANN'S EVENING WALK (mist behind him, himself, mist in front)
       // ---------------------------------------------------------------------
-      if (st.thomasMann) {
-        const tm = evalThomasMannPose(tSec, worldW, worldH);
-        if (tm.visible) {
-          const tx = ctx.toX(tm.u);
-          const ty = ctx.toY(tm.v);
-          const inFrustum = typeof ctx.inView !== 'function' || ctx.inView(tx, ty, 96);
-          if (inFrustum) {
-            if (tm.alpha > 0.15) {
-              inspectables.push({
-                kind: 'easter_egg',
-                id: 'easter_egg:thomas_mann',
-                wx: tm.wx,
-                wy: tm.wy,
-                radiusCss: 14,
-                title: 'Thomas Mann · Evening Stroll',
-                sub: 'Alte Landstrasse → Reformierte Kirche Kilchberg',
-                specs: [
-                  ['Resident', 'Alte Landstrasse 39, Kilchberg (1954–1955)'],
-                  ['Phase', tm.phaseLabel],
-                  ['Mood', 'Misty Autumn Dusk'],
-                ],
-              });
-            }
-
-            const d16Tm = (depthMgr && typeof depthMgr.evalWalkerD16 === 'function')
-              ? depthMgr.evalWalkerD16(tm.wx, tm.wy, null, worldW, worldH, false)
-              : 0;
-
-            drawables.push({
-              layer: 'ground_y',
-              sortY: tm.wy,
-              depthMasked: Boolean(useDetail && depthMgr && d16Tm),
-              wx: tm.wx,
-              wy: tm.wy,
-              bounds: walkerBounds,
-              d16: d16Tm,
-              extraVertPx: 2.0,
-              draw(targetCtx) {
-                const px = ctx.toX(tm.u);
-                const py = ctx.toY(tm.v);
-                targetCtx.save();
-                targetCtx.globalAlpha = tm.alpha;
-                if (!useDetail) {
-                  targetCtx.fillStyle = shadeHex('#8c7d6b', 1.0, mode);
-                  targetCtx.fillRect(Math.round(px - 1), Math.round(py - 3), 3, 4);
-                } else {
-                  drawMiniPersonV2(targetCtx, px, py, s * 0.96, {
-                    coatCol: shadeHex('#8c7d6b', 1.0, mode),
-                    pantsCol: '#1e293b',
-                    hatCol: '#27272a',
-                    hairCol: '#d4d4d8',
-                    facing: tm.facing,
-                    isNight,
-                    phase: tm.stridePhase,
-                    canvasW: camW,
-                    canvasH: camH,
-                  });
-                  // Subtle dark walking cane in front hand
-                  if (s >= 0.7) {
-                    const p = Math.max(0.75, s * 0.96);
-                    targetCtx.strokeStyle = '#1f2937';
-                    targetCtx.lineWidth = Math.max(1, 0.65 * p);
-                    targetCtx.beginPath();
-                    targetCtx.moveTo(px + tm.facing * 1.15 * p, py - 2.6 * p);
-                    targetCtx.lineTo(px + tm.facing * 2.15 * p, py + 0.1 * p);
-                    targetCtx.stroke();
-                  }
-                }
-                targetCtx.restore();
-              },
-            });
-
-            // Drifting silver-grey autumn mist wisps along Alte Landstrasse & Kirche terrace (air)
-            drawables.push({
-              layer: 'air',
-              sortY: tm.wy,
-              draw(targetCtx) {
-                const mistAlpha = 0.22 * (0.45 + 0.55 * tm.alpha);
-                for (let wi = 0; wi < 6; wi++) {
-                  const driftX = Math.sin(tSec * 0.45 + wi * 1.4) * 14 * s;
-                  const driftY = Math.cos(tSec * 0.32 + wi * 1.9) * 4 * s;
-                  const anchor = wi < 3 ? [tm.u, tm.v] : [0.29732, 0.32408];
-                  const mx = ctx.toX(anchor[0]) + driftX + (wi - 2.5) * 8 * s;
-                  const my = ctx.toY(anchor[1]) + driftY - (2 + (wi % 3) * 2.2) * s;
-                  drawSpot(targetCtx, mx, my, (8 + (wi % 3) * 3) * s, `rgba(203, 213, 225, ${mistAlpha.toFixed(3)})`, 0.2);
-                }
-              },
+      if (st.thomasMann && tmPose) {
+        const tm = tmPose, wet = st.umbrellas;
+        if (typeof ctx.inView !== 'function' || ctx.inView(ctx.toX(tm.u), ctx.toY(tm.v), 160 * Math.max(1, s))) {
+          if (tm.alpha > 0.15) {
+            inspectables.push({
+              kind: 'easter_egg', id: 'easter_egg:thomas_mann', wx: tm.wx, wy: tm.wy, radiusCss: 18, follow: MANN_ID,
+              title: 'Thomas Mann', sub: 'A guest from another time', story: mann.story, specs: mann.specsFor(tmClock),
+              live: () => (tmPose ? { now: tmPose.says } : null), portrait: (g, x, y, k) => mannPortrait(g, mann, x, y, k),
             });
           }
+          drawables.push({ layer: 'ground_y', sortY: tm.wy - 0.5, draw(targetCtx) { mann.mist(targetCtx, tm, ctx, s, tSec, false); } });
+          drawables.push({
+            layer: 'ground_y', sortY: tm.wy, depthMasked: Boolean(useDetail && depthMgr && tm.d16), wx: tm.wx, wy: tm.wy, bounds: walkerBounds, d16: tm.d16, extraVertPx: 2.0,
+            draw(targetCtx) {
+              targetCtx.save();
+              targetCtx.globalAlpha = tm.alpha;
+              mann.figure(targetCtx, ctx.toX(tm.u), ctx.toY(tm.v), s, tm, mode, wet, camW, camH);
+              targetCtx.restore();
+            },
+          });
+          drawables.push({ layer: 'air', sortY: tm.wy, draw(targetCtx) { mann.mist(targetCtx, tm, ctx, s, tSec, true); } });
         }
       }
 

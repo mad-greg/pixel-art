@@ -1372,7 +1372,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
       const late = i.lateSec === null ? '' : i.lateSec < 60 ? 'On time' : `${Math.round(i.lateSec / 60)} min late`;
       return { kind: 'bus', id, title: `Bus ${i.line}${i.destination ? ` to ${i.destination}` : ''}`, sub: i.inService ? 'ZVV, by the real timetable' : 'Not in service', now: i.currentStop ? `At ${i.currentStop}` : i.nextStop ? `Next stop ${i.nextStop}` : '', aboard: T.story.aboard(busById(id)), facts: late ? [['Timetable', late]] : [] };
     },
-    isFollowing: (kind, id) => followTarget === (kind === 'person' ? `citizen:${id}` : 'bus') && (kind === 'person' || followedBus === id),
+    isFollowing: (kind, id) => (kind === 'bus' ? followTarget === 'bus' && followedBus === id : followTarget === `citizen:${id}`),
     onFollow(kind, id, on) { if (!on) { setFollowMode(null); return; } if (kind === 'bus') { followedBus = id; theTown().trafficSim.followBus(id); setFollowMode('bus'); } else { selectedBuilding = null; selectedEntity = { id: `cit:${id}`, who: id }; setFollowMode(`citizen:${id}`); } },
     onGoTo(kind, id) { goToSubject(kind, id); },
     onChange(v) { if (!v) { selectedBuilding = null; selectedEntity = null; if (typeof followTarget === 'string' && followTarget.startsWith('citizen:')) setFollowMode(null); } scheduleDraw(); },
@@ -1425,7 +1425,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=20.2';
     const T = theTown();
     if (ent.citizenId && T && T.life.byId.has(ent.citizenId)) lifeCard.show({ kind: 'person', id: ent.citizenId });
     else if (ent.kind === 'bus' && busById(ent.id)) lifeCard.show({ kind: 'bus', id: ent.id });
-    else lifeCard.show({ kind: 'thing', id: ent.id || ent.title, title: ent.title, sub: ent.sub, specs: ent.specs, story: ent.story });
+    else lifeCard.show({ kind: 'thing', id: ent.id || ent.title, title: ent.title, sub: ent.sub, specs: ent.specs, story: ent.story, live: ent.live, portrait: ent.portrait, follow: ent.follow });
     showInspector({
       title: ent.title,
       sub: ent.sub,
