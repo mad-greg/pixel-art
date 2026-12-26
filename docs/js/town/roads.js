@@ -166,7 +166,7 @@ export function createRoads(net, rnd) {
     const [L, W] = SIZES[kind];
     return {
       id: look.id || `veh:${++seq}`, kind, L, W, look, S: 0, S0: 0, v: 0, a: 0, k: 0, path: [], lat: 0, lat0: 0, push: 0.9 + 0.2 * rnd(), mood: 0,
-      state: 'drive', end: null, halts: [], halt: null, grants: [], since: 0, wait: 0, fadeIn: 0, fadeOut: 0, blinker: 'none', passing: null, born: now, blocks: null, alpha: 1, shift: null, still: 0,
+      state: 'drive', end: null, halts: [], halt: null, grants: [], since: 0, wait: 0, fadeIn: 0, fadeOut: 0, blinker: 'none', passing: null, born: now, blocks: null, alpha: 1, shift: null, still: 0, facing: null, faced: -9, faceAt: 0,
     };
   }
 
@@ -418,7 +418,7 @@ export function createRoads(net, rnd) {
       const o = where(c, O), f = c.S - o;
       if (kept && c.v < 2.5 && f < kept.s0 + 0.6) continue;                           // it lets us pass
       if (c.kind === 'bike') { if (Math.abs(f - a) < need + 8) return false; continue; }
-      if (f - c.L < a + (L.road && L.road.hw < 2.6 ? 3.2 : 1) && a - f < need + c.v * (need / Math.max(3, v.v)) + 16) return false;
+      if (f - c.L < a + (L.road && L.road.hw < 2.6 ? 3.2 : 1) && a - f < need + (c === v.facing && now - v.faced < 9 && c.v < 0.3 ? 0 : c.v * (need / Math.max(3, v.v)) + 16)) return false;      // one that stands and waits for us stays there
     }
     for (const b of O.blocks) if (b !== kept && b.s0 < a + 2 && b.s1 > a - need) return false;
     if (!kept) for (const t of O.back) for (const h of turns[t].held) if (a < need + 26) return false;
@@ -464,7 +464,7 @@ export function createRoads(net, rnd) {
             if (v.kind === 'bike' && c.L < 3 ? false : squeeze(c, gap, f - S + v.L, c.lat, c.W, c.v, v.kind === 'bike' ? 0.5 : 0.75, p, true)) { if (zn && c.halt && v.passing !== c) line.push({ f, L: c.L + 2.9, rest: f }); continue; }
           }
           if (zn) line.push({ f, L: c.L, rest: f + (staysIn(c, obj) ? Math.min(restsAt(c) - c.S, Math.max(0, p.o + obj.len - 0.4 - f)) : restsAt(c) - c.S) });
-          const s0 = v.kind !== 'bike' && (c.halt ? c.halt.pass : c.halts.length && c.halts[0].pass && c.halts[0].S < c.S + 30) ? 4.4 : v.closeUp > now ? 0.6 : c.v < 0.5 ? 1.5 : 1.2;
+          const s0 = v.lat < -0.4 && now - v.faced < 2 ? 0.9 : v.kind !== 'bike' && (c.halt ? c.halt.pass : c.halts.length && c.halts[0].pass && c.halts[0].S < c.S + 30) ? 4.4 : v.closeUp > now ? 0.6 : c.v < 0.5 ? 1.5 : 1.2;
           const q = followSpeed(gap - s0, c.v);
           if (q < cap) { cap = q; v.why = 'gap'; }
           if (v.v > c.v) need = Math.max(need, (v.v * v.v - c.v * c.v) / (2 * Math.max(0.3, gap - 0.7)));
@@ -480,7 +480,7 @@ export function createRoads(net, rnd) {
         if ((c.L > 6 || v.L > 6) && v.kind !== 'bike' && f + c.L > S - v.L - 1 && f - S < 34 && v.latWish >= 0) v.latWish = Math.max(v.latWish, Math.min(0.42, obj.road.hw - obj.road.off - v.W / 2 + (c.L > 8 && v.L > 8 ? 0.35 : -0.1)));
         if (c.lat > -0.5 || c.kind === 'bike') continue;
         if (f + c.L > S - v.L && f - S < 12) v.beware = now;                              // it stands or drives half on our side: measure exactly
-        if (obj.road.off + c.lat - c.W / 2 < v.W / 2 - obj.road.off + 0.25 && f > S) { ease(v, 0, f - 5 - S, 2.2, 'passer'); if (v.why === 'passer') v.of = c; }
+        if (obj.road.off + c.lat - c.W / 2 < v.W / 2 - obj.road.off + 0.25 && f > S) { ease(v, 0, f - 5 - S, 2.2, 'passer'); if (v.why === 'passer') { v.of = c; if (v.v < 0.3 && f - S < 14) { c.facing = v; c.faced = now; c.faceAt = f - S; } } }
       }
       // crossings
       if (obj.cross) for (const h of obj.cross) {
@@ -554,6 +554,7 @@ export function createRoads(net, rnd) {
     lookAround(v, reach);
     guard(v);
     if (v.yields > now) ease(v, 0, 0, SOFT, 'lets others go');
+    if (v.lat < -0.4 && v.still > 2 && now - v.faced < 1 && !v.halt) rescue.backIn(v);      // half out, and somebody stands there and waits for us: in again
     v.need = need;
     if (latGoal === null) latGoal = v.latWish;
     return cap;
