@@ -77,6 +77,7 @@ python -m pipeline.shoreline                        # quays and harbours
 python -m pipeline.build_streets fields             # streets, paths, rails
 python -m pipeline.land_survey                      # yards, pavements, walls, pools
 python -m pipeline.build_streets terrain            # levels streets into the terrain
+python -m pipeline.closed_walls                     # walls the building model leaves out
 python -m pipeline.piers                            # jetties
 python -m pipeline.harbour_boats                    # boats at their berths
 

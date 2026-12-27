@@ -13,6 +13,7 @@ import math
 import cv2
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 from . import road_network as rn
 from .config import E_MIN, N_MAX, RAW_CACHE_DIR
@@ -66,6 +67,41 @@ def half(a: np.ndarray, how=np.min) -> np.ndarray:
     return how(np.asarray(a).reshape(h // 2, 2, w // 2, 2), axis=(1, 3))
 
 
+def _runs(on: np.ndarray):
+    """The stretches of a line where something holds, as index arrays."""
+    lab, n = ndimage.label(on)
+    return [q for q in (np.nonzero(lab == i)[0] for i in range(1, n + 1)) if len(q) > 3]
+
+
+def below_lanes(strokes, dem, carr: np.ndarray, walk: np.ndarray) -> np.ndarray:
+    """What lies in an underpass below a motorway. There `carr` and `walk` become those of the street that passes, without
+    the ends of the lanes above it."""
+    fast = rn.KIND_ID["motorway"], rn.KIND_ID["ramp"]
+    out = np.zeros(carr.shape, bool)
+    ground = [s for s in strokes if s.rank < 8 and not s.elev.all()]
+    for s in strokes:
+        for q in _runs(np.isin(s.kind, fast) & s.elev):
+            lo, hi = (int(v) for v in cells(s.e[q].min(), s.n[q].max()) - 60), (int(v) for v in cells(s.e[q].max(), s.n[q].min()) + 60)
+            (c0, r0), (c1, r1) = lo, hi
+            win = np.s_[max(r0, 0):r1, max(c0, 0):c1]
+            z = np.asarray(dem[win])
+            rr, cc = np.mgrid[win]
+            at = np.stack([E_MIN + (cc + 0.5) * RES, N_MAX - (rr + 0.5) * RES], -1)
+            d, _ = cKDTree(np.stack([s.e[q], s.n[q]], 1)).query(at)
+            deep = (d < float(s.hw[q].max()) + 4.0) & (z < ndimage.maximum_filter(z, 41) - 3.0)
+            if not deep.any():
+                continue
+            pts = np.concatenate([np.stack([g.e, g.n, g.hw, g.sw], 1)[~g.elev] for g in ground])
+            pts = pts[(np.abs(pts[:, 0] - at[..., 0].mean()) < 90) & (np.abs(pts[:, 1] - at[..., 1].mean()) < 90)]
+            if not len(pts):
+                continue
+            d, i = cKDTree(pts[:, :2]).query(at)
+            carr[win] = np.where(deep, d - pts[i, 2], carr[win])
+            walk[win] = np.where(deep, d - pts[i, 2] - pts[i, 3], walk[win])
+            out[win] |= deep
+    return out
+
+
 def court_fences(meta: dict) -> list:
     """The screens behind the tennis courts, the nets, and the enclosures around the clubs, as pixel_shader draws them."""
     out = []
@@ -91,6 +127,8 @@ def build() -> np.ndarray:
     mm = lambda p: np.load(p, mmap_mode="r")
     carr = half(mm(STREETS / "street_carr.npy"), np.mean) / 1000.0
     walk = half(mm(STREETS / "street_walk.npy"), np.mean) / 1000.0
+    strokes = rn.load_strokes(STREETS / "street_strokes.npz")
+    below = below_lanes(strokes, mm(STREETS / "dem_streets_05m.npy"), carr, walk)
     shape = carr.shape
     k = np.full(shape, LAND, np.uint8)
     meta = json.loads((RAW_CACHE_DIR / "buildings_kilchberg_meta.json").read_text())
@@ -107,13 +145,12 @@ def build() -> np.ndarray:
     k[walk < 0] = PAVEMENT
     k[carr < 0] = ROAD
 
-    strokes = rn.load_strokes(STREETS / "street_strokes.npz")
     fast = rn.KIND_ID["motorway"], rn.KIND_ID["ramp"]
     m = np.zeros(shape, np.uint8)
     for s in strokes:
-        q = np.isin(s.kind, fast)
-        if q.sum() > 3:
+        for q in _runs(np.isin(s.kind, fast)):
             cv2.polylines(m, [np.round(cells(s.e[q], s.n[q]) * 16).astype(np.int32)], False, 1, round(2 * float(s.hw[q].max()) / RES) + 1, cv2.LINE_8, 4)
+    m[below] = 0
     k[(m > 0) & (carr < 0.3)] = MOTORWAY
 
     lake = (np.asarray(mm(S5 / "lake_mask.npy")) > 0) & ~(np.asarray(mm(STREETS / "pier_mask.npy")) > 0)
@@ -125,7 +162,7 @@ def build() -> np.ndarray:
     k[(half(mm(STREETS / "soft_wall.npy"), np.max) > 84) & ~np.isin(k, (ROAD, PATH))] = WALL
     k[(np.asarray(mm(S5 / "hedge_mask.npy")) > 0) & ~np.isin(k, (ROAD, PAVEMENT, PATH))] = HEDGE
     from .town_objects import barriers
-    k[lines(shape, [b[0] for b in barriers()], 0.5)] = FENCE
+    k[lines(shape, [b[0] for b in barriers()], 0.5) & ~(below & (walk < 0.2))] = FENCE       # on a bridge it stands above the street
     k[lines(shape, court_fences(meta), 0.5)] = FENCE
     houses = fill(shape, features("bodenbedeckung_f", ("Gebäude", "Nebengebäude")))
     k[houses & (carr > -0.3)] = HOUSE

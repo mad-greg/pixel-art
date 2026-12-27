@@ -30,7 +30,7 @@ from scipy import ndimage
 
 from . import facades as _facades
 from . import signage as _signage
-from . import town_objects
+from . import closed_walls, town_objects
 from .config import (
     E_MAX,
     E_MIN,
@@ -913,6 +913,11 @@ class SceneData:
         self.verts, self.normals, self.bldg_idx, self.surf_type = _boathouses(self.verts, self.normals, self.bldg_idx, self.surf_type)
         b.close()
         del b
+        more = closed_walls.load()                                   # walls the model leaves out (pipeline/closed_walls.py)
+        if more is not None:
+            self.verts, self.normals, self.bldg_idx = (np.concatenate([a, more[k].astype(a.dtype)]) for a, k in (
+                (self.verts, "verts"), (self.normals, "normals"), (self.bldg_idx, "bldg_idx")))
+            self.surf_type = np.concatenate([self.surf_type, np.zeros(len(more["verts"]), self.surf_type.dtype)])
 
         meta = json.loads((cache_dir / "buildings_kilchberg_meta.json").read_text())
         self.buildings = meta["buildings"]
@@ -1509,6 +1514,18 @@ class SceneData:
         if len(rr) == 0:
             return math.radians(12.0)
         return math.atan2(-(rr.mean() + r0 - r), cc.mean() + c0 - c)
+
+    def bridge_edge(self, e: float, n: float, reach: float = 3.5):
+        """(e, n, height) at the edge of the bridge that lies at most `reach` metres away, for what stands along it."""
+        best = None
+        for b in (self.bridge_mesh or {"info": []})["info"]:
+            p = b["pts"]
+            d = np.hypot(p[:, 0] - e, p[:, 1] - n)
+            q = int(d.argmin())
+            if b["group"] == "street" and 0 < q < len(p) - 1 and b["half"] - 1.0 < d[q] < b["half"] + reach and (best is None or d[q] < best[0]):
+                k = (b["half"] - 0.25) / d[q]
+                best = (d[q], (p[q, 0] + (e - p[q, 0]) * k, p[q, 1] + (n - p[q, 1]) * k, float(b["z"][q])))
+        return None if best is None else best[1]
 
     def deck_height(self, e, n) -> np.ndarray:
         """Deck level where (e, n) lies on a bridge, NaN elsewhere."""
@@ -4791,7 +4808,8 @@ def _render_3d_sports_details(
         r_o, c_o = int((N_MAX - n) / GRID_RES), int((e - E_MIN) / GRID_RES)
         return 0 <= r_o < GRID_H and 0 <= c_o < GRID_W and bool(grid[r_o, c_o])
 
-    town_objects.draw(pen, _sample_dem, lambda e, n: _at(scene.bldg_roof_mask, e, n), lambda e, n: _at(amask, e, n) and _at(scene.diorama_mask, e, n))
+    town_objects.draw(pen, _sample_dem, lambda e, n: _at(scene.bldg_roof_mask, e, n), lambda e, n: _at(amask, e, n) and _at(scene.diorama_mask, e, n),
+                      scene.bridge_edge)
 
     scene.prop_shadows = pen.casters
 

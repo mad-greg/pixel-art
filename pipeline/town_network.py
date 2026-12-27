@@ -107,6 +107,7 @@ class Town:
                 L = (self.strokes if q["group"] == "street" else self.paths)[q["stroke"]]
                 z = self.deck.setdefault((q["group"], q["stroke"]), np.full(len(L.e), np.nan))
                 z[q["i0"]:q["i1"] + 1] = q["z"]
+        self.below = tg.below_lanes(self.strokes, self.dem, self.carr, self.walk)
         self.crossings = [(int(a), float(b)) for a, b in np.load(STREETS / "crossings.npy")]
 
     def line(self, group, k):
@@ -418,7 +419,7 @@ def kerb_lines(t: Town):
     has = ndimage.maximum_filter(np.where(np.abs(t.carr) < 0.8, wide, 0), 5) > 0.8
     want = np.where(has, 0.72, -EDGE).astype(np.float32)
     want = ndimage.gaussian_filter(want, 2.0)
-    fast = ndimage.binary_dilation(t.kind == tg.MOTORWAY, iterations=8)
+    fast = ndimage.binary_dilation(t.kind == tg.MOTORWAY, iterations=8) & ~t.below
     clear = (ndimage.distance_transform_edt(t.kind < tg.SOLID) * 0.5).astype(np.float32)
     out = []
     for c in measure.find_contours(np.maximum(t.carr - want, 0.6 - clear), 0.0):

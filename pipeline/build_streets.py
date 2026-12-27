@@ -106,6 +106,74 @@ def _close_hill(dem: np.ndarray) -> tuple[np.ndarray, list]:
     return out, cuts
 
 
+def dig_underpasses(dem: np.ndarray, raw: np.ndarray, streets: list, walls: np.ndarray) -> list:
+    """Streets below a motorway whose bridge the terrain model has filled in like a bank: the street runs on underneath.
+
+    The laser terrain knows most bridges as gaps. Where a bridge is short and wide it counts as ground, and the street
+    below would climb over the lanes. Such a place is known by the bridge on the map and a street that drops on both
+    sides of it. Its floor is drawn straight from one side to the other, with upright walls. Works on `dem` and `walls` in place and
+    returns (e, n, height of the lanes above the street) of each.
+    """
+    def at(a, e, n):
+        return ndimage.map_coordinates(a, [(N_MAX - n) * 2 - 0.5, (e - E_MIN) * 2 - 0.5], order=1, mode="nearest")
+
+    found = []
+    fast = (rn.KIND_ID["motorway"], rn.KIND_ID["ramp"])
+    for st in streets:
+        if st.rank >= 8 or st.elev.all():
+            continue
+        z = at(raw, st.e, st.n).astype(float)
+        over = np.zeros(len(z), bool)                                # below the lanes of a bridge
+        for br in streets:
+            if br.rank < 8 or not np.isin(br.kind[br.elev], fast).any():
+                continue
+            d, i = cKDTree(np.stack([br.e, br.n], 1)[br.elev]).query(np.stack([st.e, st.n], 1), distance_upper_bound=12.0)
+            hit = np.isfinite(d)
+            over[hit] |= d[hit] < br.hw[br.elev][i[hit]] + 0.8
+        lab, cnt = ndimage.label(ndimage.binary_closing(over, iterations=8))
+        for q in range(1, cnt + 1):
+            ii = np.nonzero(lab == q)[0]
+            step = float(np.median(np.diff(st.s)))
+            far = int(14.0 / step)
+            a, b = max(0, ii[0] - far), min(len(z) - 1, ii[-1] + far)
+            top = float(np.median(z[ii]))
+            low = z < top - 2.8
+            if not low[a] or not low[b]:                             # a gap already, or a crossing on the level
+                continue
+            full = np.nonzero(~low[a:b + 1])[0] + a
+            i0, i1 = full[0] - int(1.0 / step), full[-1] + int(1.0 / step)          # where the bank begins
+            keep = np.r_[a:i0, i1 + 1:b + 1]
+            line = z.copy()
+            line[i0:i1 + 1] = np.interp(np.arange(i0, i1 + 1), keep, z[keep])
+            line[a:b + 1] = ndimage.gaussian_filter1d(line[a:b + 1], 3.0 / step, mode="nearest")
+            pts = np.stack([st.e, st.n], 1)[a:b + 1]
+            r0, r1 = int((N_MAX - pts[:, 1].max()) * 2) - 20, int((N_MAX - pts[:, 1].min()) * 2) + 20
+            c0, c1 = int((pts[:, 0].min() - E_MIN) * 2) - 20, int((pts[:, 0].max() - E_MIN) * 2) + 20
+            rr, cc = np.mgrid[r0:r1, c0:c1]
+            d, k = cKDTree(pts).query(np.stack([E_MIN + (cc + 0.5) * 0.5, N_MAX - (rr + 0.5) * 0.5], -1))
+            k += a
+            wide = d < st.hw[k] + st.sw[k] + 0.6
+            run = np.clip(np.minimum(k - (i0 - 6.5 / step), (i1 + 6.5 / step) - k) * step / 3.0, 0.0, 1.0)       # joins the street outside
+            part = dem[r0:r1, c0:c1]
+            part[:] = np.where(wide, part * (1 - run) + np.minimum(part, line[k]) * run, part)
+            # retaining walls along both sides, as far as the bank stands above the street
+            rr, cc = np.mgrid[r0 * 2:r1 * 2, c0 * 2:c1 * 2]
+            fe, fn = E_MIN + (cc + 0.5) * 0.25, N_MAX - (rr + 0.5) * 0.25
+            d, k = cKDTree(pts).query(np.stack([fe, fn], -1))
+            k += a
+            beside = d - (st.hw[k] + st.sw[k] + 0.6)
+            tn, te = np.gradient(st.n)[k], np.gradient(st.e)[k]
+            ln = np.maximum(np.hypot(te, tn), 1e-9)
+            along = np.abs((fe - st.e[k]) * te + (fn - st.n[k]) * tn) / ln               # beyond the two ends there is none
+            bank = at(dem, (fe + (fe - st.e[k]) / np.maximum(d, 0.1) * 1.2).ravel(), (fn + (fn - st.n[k]) / np.maximum(d, 0.1) * 1.2).ravel()).reshape(d.shape) - line[k]
+            band = np.clip(0.42 + np.minimum(np.minimum(beside + 0.35, 0.55 - beside) * 2.0, (bank - 0.9) * 0.8), 0.0, 1.0) * (along < 0.5)
+            there = walls[r0 * 2:r1 * 2, c0 * 2:c1 * 2]
+            there[:] = np.maximum(there, np.round(band * (band > 0.2) * 200).astype(np.uint8))
+            m = ii[len(ii) // 2]
+            found.append((float(st.e[m]), float(st.n[m]), round(top - float(line[m]), 1)))
+    return found
+
+
 def _terrain() -> str:
     from .smooth_ground import StreetData, flatten_streets_in_dem, level_pools
 
@@ -147,6 +215,8 @@ def _terrain() -> str:
         band = np.clip(0.42 + np.minimum(np.minimum((fine[0] - 0.05) * 2.0, (0.75 - fine[0]) * 2.0), (fine[1] - 0.6) * 0.8), 0.0, 1.0)
         there = walls[r0 * 2:r0 * 2 + 322, c0 * 2:c0 * 2 + 322]
         there[:] = np.maximum(there, np.round(band * (band > 0.2) * 200).astype(np.uint8))
+    for e, n, h in dig_underpasses(out, dem, rn.load_strokes(OUT / "street_strokes.npz"), walls):
+        print(f"[streets] underpass at {e:.0f} {n:.0f}, {h} m below the lanes", flush=True)
     np.save(OUT / "soft_wall.tmp.npy", walls)
     os.replace(OUT / "soft_wall.tmp.npy", OUT / "soft_wall.npy")
     np.save(OUT / "dem_streets_05m.npy", out)

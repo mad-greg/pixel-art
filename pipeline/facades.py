@@ -12,6 +12,7 @@ import math
 import numba as nb
 import numpy as np
 
+from . import closed_walls
 from .config import RAW_CACHE_DIR
 from .facade_profiles import BARN, INTERWAR, MODERN, NB, NEW, OLD, POSTWAR, PUBLIC, SHED, WORKS
 
@@ -58,8 +59,13 @@ class Facades:
         """`known`: walls whose colour is on record, {house: colour}; it goes before the one measured in the photographs."""
         z = np.load(PROFILES)
         self.tri_wall = z["tri_wall"].astype(np.int64)
-        assert len(self.tri_wall) == n_tri, "facade profiles belong to another building model"
         W, top, foot = z["walls"], z["top"], z["foot"]
+        more = closed_walls.load()
+        if more is not None:                                         # walls the building model leaves out come last
+            self.tri_wall = np.concatenate([self.tri_wall, more["wall"] + len(W)])
+            W, top, foot = np.concatenate([W, more["walls"]]), np.concatenate([top, more["top"]]), np.concatenate([foot, more["foot"]])
+        self.indoors = set() if more is None else set(more["inside"].tolist())
+        assert len(self.tri_wall) == n_tri, "facade profiles belong to another building model"
         self.walls, self.top, self.foot = W, top, foot
         self.eave, self.h = z["eave"], z["storey"]
         self.kind = z["kind"].copy()
@@ -182,7 +188,7 @@ class Facades:
             kd = int(self.kind[b])
             best, score = -1, -1e9
             for k in ks:
-                if L[k] < 2.8 or self.walls[k, 7] - self.foot[k].mean() < 2.5 or self.foot[k].max() - self.foot[k].min() > 1.6:
+                if k in self.indoors or L[k] < 2.8 or self.walls[k, 7] - self.foot[k].mean() < 2.5 or self.foot[k].max() - self.foot[k].min() > 1.6:
                     continue
                 if self.walls[k, 6] > self.foot[k].mean() - 0.05 and self.walls[k, 6] - self.foot[k].min() > 0.6:
                     continue

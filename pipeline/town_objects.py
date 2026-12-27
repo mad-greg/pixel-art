@@ -225,8 +225,9 @@ def crane(pen, corners, z, oid):
     pen.box(c, (1.0, 0.0), 0.14, 0.14, z - 2.4, z - 2.1, (70, 74, 82), oid)
 
 
-def draw(pen, dem, house, on_model):
-    """Draws all of them that are in the picture. `dem(e, n)`: ground; `house(e, n)`: is there a building?"""
+def draw(pen, dem, house, on_model, bridge=lambda e, n: None):
+    """Draws all of them that are in the picture. `dem(e, n)`: ground; `house(e, n)`: is there a building?
+    `bridge(e, n)`: (e, n, height) at the edge of a bridge close by, on which a barrier goes on where the ground drops away."""
     for i, (rings, h, tone) in enumerate(shelters()):
         r = rings[0]
         mid, reach = (r.min(0) + r.max(0)) / 2, float(np.ptp(r, 0).max()) / 2
@@ -243,13 +244,25 @@ def draw(pen, dem, house, on_model):
             crane(pen, corners, z, SHELTER_ID + i)
             continue
         slab(pen, rings, z, 0.22, tone, SHELTER_ID + i, edge=np.minimum(tone * 1.12 + 8, 236))
+    moved = [(p, np.array(q)) for line, _, _ in barriers() for p in line
+             if (q := bridge(*p)) is not None and q[2] - dem(*p) > 1.5]
     for i, (line, h, thick) in enumerate(barriers()):
+        foot = []
+        for p in line:
+            for o, q in moved:                                       # it swings over to the edge of the bridge and back
+                far = float(np.linalg.norm(p - o))
+                if far < 0.01:
+                    foot.append(q)
+                    break
+            else:
+                far, o, q = min(((float(np.linalg.norm(p - o)), o, q) for o, q in moved), key=lambda v: v[0], default=(99.0, p, p))
+                p = p + (q[:2] - o) * max(0.0, 1.0 - far / 16.0)
+                foot.append(np.array((*p, dem(*p))))
         tone = np.array([170.0, 167.0, 158.0]) if thick > 0.29 else np.array([146.0, 121.0, 94.0])        # concrete, or boards
-        for k, (a, b) in enumerate(zip(line[:-1], line[1:])):
-            mid = (a + b) / 2
+        for k, ((*a, za), (*b, zb)) in enumerate(zip(foot[:-1], foot[1:])):
+            mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
             if not on_model(*mid) or not pen.seen(*mid, dem(*mid), 8.0) or house(*mid):
                 continue
-            za, zb = dem(*a), dem(*b)
             pen.wall(*a, *b, za, zb, h, thick, tone * (1.0 if k % 2 else 0.965), BARRIER_ID + i, top=np.minimum(tone * 1.16, 235))
             pen.bar((*a, za), (*a, za + h + 0.08), 0.20, tone * 0.82, BARRIER_ID + i, cast=False)
     for i, (r, ring, post, way) in enumerate(fountains()):

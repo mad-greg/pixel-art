@@ -1,4 +1,4 @@
-"""Tier 2 (Python): v13.1 Bridge/Road Junction Continuity, Parapet Seam & Depth-Occlusion Guards (T2.V13_1.B01–B04)."""
+"""Tier 2 (Python): v13.1 Bridge/Road Junction Continuity, Parapet Seam & Depth-Occlusion Guards (T2.V13_1.B01–B05)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from pipeline.config import IsometricCamera
 from pipeline.verify_quality import (
     MAX_BRIDGE_SEAM_CC,
     MAX_BRIDGE_SEAM_PX,
@@ -167,6 +168,61 @@ class TestTier2V131Bridges(unittest.TestCase):
                     y, x = int(v * h), int(at * w)
                     share = occ[y - 1 : y + 2, x - 3 : x + 4].mean()
                     self.assertGreater(share, 0.9, f"{name}: something under the bridge at {street} shines through the track of {t['id']}")
+
+
+    @test_meta("T2.V13_1.B05", "Streets pass under or over the motorway, never across its lanes")
+    def test_05_streets_never_cross_the_lanes_of_the_motorway(self) -> None:
+        town = json.loads((DATA_DIR / "kilchberg_town.json").read_text(encoding="utf-8"))
+
+        def line(v: list[int]) -> np.ndarray:
+            return np.array(v, float).reshape(-1, 3).cumsum(0) * town["unit"] + town["origin"]
+
+        lanes = [line(m) for m in town["motorway"]]
+        roads = [line(r[7]) for r in town["roads"]]
+        ways = [line(w[3]) for w in town["ways"]]
+        met = []
+        for what, lines in (("road", roads), ("footway", ways)):
+            for i, b in enumerate(lines):
+                for a in lanes:
+                    for x, y, za, zb in _crossings(a, b):
+                        met.append((what, i, round(x), round(y), round(za - zb, 1)))
+        level = [m for m in met if abs(m[4]) < 4.0]
+        self.assertEqual(level, [], "these lie on the lanes of the A3 (metres the A3 is higher)")
+        under = [m for m in met if m[0] == "road" and m[4] > 0 and np.hypot(m[2] - 2683473, m[3] - 1240540) < 40]
+        self.assertEqual(len(under), 2, "the street in the south passes under both carriageways")
+
+        # the deck is one solid thing in the depth pictures, so that cars in the underpass are hidden by it
+        sx, sy, w, h, mpp = town["picture"]
+        cam = IsometricCamera(mpp=mpp)
+        for name in ("kilchberg_depth.png", "kilchberg_depth_bare.png"):
+            px = np.asarray(Image.open(DOCS_DIR / "assets" / name)).astype(int)
+            for a in lanes:
+                near = a[np.hypot(a[:, 0] - 2683473, a[:, 1] - 1240540) < 60]
+                k = np.hypot(near[:, 0] - 2683473, near[:, 1] - 1240540).argmin()
+                p = near[k]
+                x, y, d = cam.project(p[0], p[1], p[2])
+                c, r = int((x + sx) / 4), int((y + sy) / 4)
+                q = px[r - 1 : r + 2, c - 1 : c + 2]
+                self.assertTrue((q[:, :, 2] > 128).all(), f"{name}: no deck at {p.round()}")
+                deep = (q[:, :, 0] * 256 + q[:, :, 1]) / 65535 * 4800 - 2400
+                self.assertLess(float(np.abs(deep - d).max()), 2.0, f"{name}: the deck at {p.round()} is not at its height")
+
+
+def _crossings(a: np.ndarray, b: np.ndarray) -> list[tuple[float, float, float, float]]:
+    """Where two lines cross on the map: east, north, height of the first, height of the second."""
+    if (a[:, :2].max(0) < b[:, :2].min(0)).any() or (b[:, :2].max(0) < a[:, :2].min(0)).any():
+        return []
+    p, r = a[:-1, None], (a[1:] - a[:-1])[:, None]
+    q, s = b[None, :-1], (b[1:] - b[:-1])[None]
+    cross = r[..., 0] * s[..., 1] - r[..., 1] * s[..., 0]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = ((q - p)[..., 0] * s[..., 1] - (q - p)[..., 1] * s[..., 0]) / cross
+        u = ((q - p)[..., 0] * r[..., 1] - (q - p)[..., 1] * r[..., 0]) / cross
+    out = []
+    for i, j in zip(*np.nonzero((t >= 0) & (t < 1) & (u >= 0) & (u < 1))):
+        x = a[i] + (a[i + 1] - a[i]) * t[i, j]
+        out.append((float(x[0]), float(x[1]), float(x[2]), float(b[j, 2] + (b[j + 1, 2] - b[j, 2]) * u[i, j])))
+    return out
 
 
 if __name__ == "__main__":

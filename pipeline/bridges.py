@@ -69,6 +69,21 @@ def _column(mesh, e, n, z0, z1, r, obj):
         mesh.quads(P[0], P[1], A0, A1, B_COLUMN, obj)
 
 
+def _strip_between(strokes, sid: int, e, n, lx, ly, hw) -> tuple:
+    """Width at every point of the strip to the other carriageway of the motorway, right and left; infinite where there is none."""
+    out = [np.full(len(e), np.inf), np.full(len(e), np.inf)]
+    for k, st in enumerate(strokes):
+        if k == sid or st.rank < 9:
+            continue
+        d = np.hypot(st.e[None, :] - e[:, None], st.n[None, :] - n[:, None])
+        i = d.argmin(1)
+        side = (st.e[i] - e) * lx + (st.n[i] - n) * ly
+        if np.abs(side).min() > 0.9 * d.min(1).max():
+            k = int(np.median(side) > 0)
+            out[k] = np.minimum(out[k], np.abs(side) - hw - st.hw[i] + 0.05)
+    return out[0], out[1]
+
+
 def build_bridges(scene) -> dict | None:
     sd = scene.streets
     dem = np.asarray(scene.dem, np.float32)
@@ -76,7 +91,7 @@ def build_bridges(scene) -> dict | None:
     dsm = np.load(RAW_CACHE_DIR / "scene_streets" / "dsm_05m.npy", mmap_mode="r")
     mesh = _Mesh()
     info = []
-    obj = 300000
+    obj = last = 300000
     for group, strokes in (("street", sd.strokes), ("path", sd.path_strokes), ("rail", sd.rail_strokes)):
         for sid, st in enumerate(strokes):
             lab, cnt = ndimage.label(st.elev)
@@ -111,6 +126,9 @@ def build_bridges(scene) -> dict | None:
                 i1 = mid1
                 while i1 < len(j) - 1 and gap[i1] > 0.10:
                     i1 += 1
+                lanes = group == "street" and float(np.median(st.kind[ii])) < 1.5            # motorway: level with the ground on both sides
+                if lanes and float(np.max(gap[i0:i1 + 1])) >= 1.3:
+                    i0, i1 = max(0, i0 - int(5.0 / step)), min(len(j) - 1, i1 + int(5.0 / step))
                 if i1 - i0 < 10 or float(np.max(gap[i0:i1 + 1])) < 1.3:
                     continue
                 k = slice(i0, i1 + 1)
@@ -121,14 +139,15 @@ def build_bridges(scene) -> dict | None:
                 w = np.clip(ds / 7.0, 0, 1); w = w * w * (3 - 2 * w)
                 z = (gnd + 0.03) * (1 - w) + np.maximum(z, gnd + 0.03) * w
                 z = ndimage.gaussian_filter1d(z, 2.0 / step, mode="nearest")
-                if group == "rail" and m * step < 60.0:                             # tracks run dead straight from one abutment to the other
+                if (group == "rail" or lanes) and m * step < 60.0:                  # tracks and lanes run dead straight from one abutment to the other
                     z = np.linspace(gnd[0], gnd[-1], m) + 0.03
                 z = np.maximum(z, gnd + 0.03)
                 clear = z - gnd
                 rise = np.clip((clear - 0.12) / 0.5, 0, 1)                          # parapet and beam fade in
                 tstrip = sw < 0.45
                 edge = np.where(tstrip, 0.35, sw)
-                obj += 1
+                twin = [q["obj"] for q in info if lanes and q["lanes"] and np.hypot(q["e"] - e[m // 2], q["n"] - n[m // 2]) < 20.0]
+                last, obj = max(obj, last), twin[0] if twin else max(obj, last) + 1                       # both carriageways are one bridge
                 E = np.column_stack
 
                 def line(o, dz):
@@ -145,6 +164,7 @@ def build_bridges(scene) -> dict | None:
                 kind = float(np.median(st.kind[j][k]))
                 if group == "rail":
                     hw = np.full(m, 2.15); edge = np.full(m, 0.5); sw = np.zeros(m)
+                strip = _strip_between(sd.strokes, sid, e, n, lx, ly, hw) if lanes else None
                 nlat = 7
                 lats = [(-1 + 2 * t / (nlat - 1)) * hw for t in range(nlat)]
                 for o0, o1 in zip(lats[:-1], lats[1:]):
@@ -152,6 +172,10 @@ def build_bridges(scene) -> dict | None:
                 kz = 0.13
                 for sgn in (-1.0, 1.0):
                     f = sgn < 0
+                    if strip is not None and strip[0 if f else 1].max() < 3.0:       # the other carriageway beside it: only the strip between them runs on
+                        o1 = hw + strip[0 if f else 1]
+                        mesh.quads(line(sgn * hw, 0.02), line(sgn * o1, 0.02), attr(sgn * hw), attr(sgn * o1), B_COPING, obj)
+                        continue
                     mesh.quads(line(sgn * hw, 0.0), line(sgn * hw, kz), attr(sgn * hw), attr(sgn * hw), B_COPING, obj, f)
                     o1 = hw + edge
                     if group == "street":
@@ -229,7 +253,7 @@ def build_bridges(scene) -> dict | None:
                                 _column(mesh, pe + o * lx[t], pn + o * ly[t], gnd[t] - 0.4, z[t] - 1.0, rad, obj)
                             cols += 1
                             break
-                info.append(dict(group=group, stroke=sid, obj=obj, i0=int(a + i0), i1=int(a + i1), length=round(m * step, 1),
+                info.append(dict(lanes=lanes, group=group, stroke=sid, obj=obj, i0=int(a + i0), i1=int(a + i1), length=round(m * step, 1),
                                  clear=round(float(clear.max()), 1), columns=cols, e=float(e[m // 2]), n=float(n[m // 2]),
                                  kind=kind, z=z, pts=np.column_stack([e, n]), half=float(np.max(hw + edge) + 0.4)))
     arr = mesh.arrays()
