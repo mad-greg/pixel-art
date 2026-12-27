@@ -31,7 +31,7 @@ export const KINDS = {
   // birds
   blackbird: ['birds', 78, 4], blackbird_alarm: ['birds', 80, 2], robin: ['birds', 73, 3], great_tit: ['birds', 75, 3], blue_tit: ['birds', 70, 3], chaffinch: ['birds', 75, 3], goldfinch: ['birds', 68, 3], sparrow: ['birds', 70, 5],
   wren: ['birds', 78, 2], redstart: ['birds', 72, 2], crow: ['birds', 86, 3], magpie: ['birds', 81, 2], jackdaw: ['birds', 78, 4], pigeon: ['birds', 65, 3], wood_pigeon: ['birds', 75, 2], collared_dove: ['birds', 73, 2],
-  green_woodpecker: ['birds', 85, 1], woodpecker: ['birds', 83, 2], fieldfare: ['birds', 75, 3], owl: ['owls', 83, 2], buzzard: ['birds', 84, 2], wings: ['birds', 56, 3],
+  green_woodpecker: ['birds', 85, 1], woodpecker: ['birds', 83, 2], fieldfare: ['birds', 75, 3], owl: ['owls', 83, 2], buzzard: ['birds', 84, 2], wings: ['birds', 56, 3], paper: ['birds', 43, 2],
   swift: ['swifts', 78, 4], swallow: ['swifts', 69, 3], gull: ['waterfowl', 80, 4], gull_big: ['waterfowl', 85, 2], duck: ['waterfowl', 76, 4], coot: ['waterfowl', 73, 2], heron: ['waterfowl', 85, 1],
 };
 export const GROUPS = [...new Set(Object.values(KINDS).map((k) => k[0]))];

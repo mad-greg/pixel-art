@@ -68,6 +68,8 @@ const MADE = {
   whistle: () => [[partials(0.55, [[2850, 0.22, 3.2], [2920, 0.22, 3.2], [2790, 0.16, 3.4]], 0.05)]],
   whoosh: () => { const y = noise(RATE * 1.1, 900, 5200, 31), n = y.length; for (let i = 0; i < n; i++) { const t = i / n; y[i] *= 1.6 * Math.min(1, t * 9) * (1 - t) ** 1.5; } return [[y]]; },
   bang: () => [[0, 1].map((k) => { const n = Math.floor(RATE * 1.9), y = new Float32Array(n), r = seeded(41 + k); let l = 0, c = 0; for (let i = 0; i < n; i++) { const t = i / RATE; l = l * 0.985 + (r() * 2 - 1) * 0.015; if (t > 0.25 && r() < 0.0035 * Math.exp(-(t - 0.25) * 2.4)) c = 0.35 * r(); c *= 0.93; y[i] = Math.max(-1, Math.min(1, l * 9 * Math.exp(-t * 4.2) + c * (r() * 2 - 1))) * Math.min(1, i / 30); } return y; })],
+  // a sheet of paper that turns in the air and is folded: a few soft crackles in a breath of air
+  paper: () => [[0, 1, 2].map((k) => { const n = Math.floor(RATE * 0.75), y = noise(n, 1500, 6500, 81 + k), r = seeded(91 + k); let c = 0; for (let i = 0; i < n; i++) { const t = i / n; if (r() < 0.004) c = 0.35 + 0.65 * r(); c *= 0.985; y[i] *= (0.2 + 1.1 * c) * Math.sin(Math.PI * t) ** 1.5; } return y; }), 0],
   // a hammered bell of sheet metal: low, short, not in tune with itself
   cowbell: () => [[[1, 6], [1.17, 9], [0.86, 14]].map(([k, seed]) => partials(1.1, [[438 * k, 0.4, 5.5], [667 * k, 0.3, 7], [1012 * k, 0.2, 9], [1530 * k, 0.16, 12], [2380 * k, 0.1, 18]], 0.35, seed)), 0],
 };
