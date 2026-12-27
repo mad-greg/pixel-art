@@ -138,7 +138,7 @@ Everything is painted at twice the final resolution and averaged down.
 
 | Set in `docs/assets/tiles/` | Content | Encoding |
 |---|---|---|
-| `day`, `sunset`, `night` | trees in leaf | WebP, quality 60, sharp YUV |
+| `day`, `sunset`, `night` | trees in leaf | WebP, quality 60, sharp YUV (night overviews 85: a lamp is one pixel there) |
 | `{light}_bare`, `{light}_snow` | bare trees; the same under fresh snow | the same |
 | `class`, `class_bare` | what each pixel shows: surface code in red, a number per tree in green | lossless |
 

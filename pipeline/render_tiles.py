@@ -35,6 +35,7 @@ TILE = 1024
 GUARD = 64
 QUALITY = "90"                                                       # masters
 WEB_QUALITY = "60"                                                   # as published: hardly a visible difference, two fifths of the bytes
+NIGHT_OVERVIEW_QUALITY = "85"                                        # there a street lamp is one pixel: at 60 it loses its warm colour
 DEPTH_DS = 4
 DEPTH_MIN, DEPTH_MAX = -2400.0, 2400.0
 ASSETS = Path(os.environ.get("KILCHBERG_ASSETS_DIR", DOCS_DIR / "assets"))
@@ -299,7 +300,8 @@ def _publish_one(job: tuple[Path, Path]) -> int:
         return dst.stat().st_size
     ppm = WORK / f"_{os.getpid()}.ppm"
     Image.open(src).convert("RGB").save(ppm)
-    subprocess.run(["cwebp", "-quiet", "-q", WEB_QUALITY, "-sharp_yuv", "-m", "6", str(ppm), "-o", str(dst)], check=True)
+    quality = NIGHT_OVERVIEW_QUALITY if src.name.startswith("diorama_night") else WEB_QUALITY
+    subprocess.run(["cwebp", "-quiet", "-q", quality, "-sharp_yuv", "-m", "6", str(ppm), "-o", str(dst)], check=True)
     ppm.unlink()
     return dst.stat().st_size
 
