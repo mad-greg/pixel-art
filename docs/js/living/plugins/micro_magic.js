@@ -151,7 +151,7 @@ function measured(pts) {
 }
 
 export const paradesOf = (animData) => [
-  { id: 'dawn_duckling_parade', name: 'Navillepark Shore', place: 'Navillepark Cove', way: buildParadePolyline(animData), late: 0 },
+  { id: 'dawn_duckling_parade', name: 'Navillepark Shore', place: 'Off the Navillepark', way: buildParadePolyline(animData), late: 0 },
   { id: 'duckling_parade_sulzergut', name: 'Sulzergut', place: 'Along the lawn of the Sulzergut', way: measured(SULZERGUT_WAY), late: 95 },
 ];
 

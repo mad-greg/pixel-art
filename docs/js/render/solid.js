@@ -5,7 +5,6 @@
 
 export const MPP = 0.11;                  // metres per picture pixel
 export const UNIT = 0.25;                 // metres per unit of wScale
-const SS = 3;                      // painted this many times larger, then averaged
 export const RISE = 1.16 * 0.8660254;     // height on the screen per metre, relative to the horizontal
 export const SUN = [-0.273, 0.678, 0.682];
 const VIEW = [0, 0.8660254, 0.5];
@@ -62,17 +61,18 @@ export function stepsInTime(from, to, step) {
   return i;
 }
 
-/** A sheet of paper for one model at one heading. Points are [along, to starboard, up] in metres. */
-export function makeStage(size, heading, mode, heel = 0) {
-  const w = Math.ceil((size.reach * 2) / MPP) + 4;
-  const up = Math.ceil((size.height * RISE + size.reach * 0.5) / MPP) + 4;
-  const h = up + Math.ceil((size.reach * 0.62) / MPP) + 4;
+/** A sheet of paper for one model at one heading, painted larger and then averaged. Points are [along, to starboard, up] in metres. */
+export function makeStage(size, heading, mode, heel = 0, fine = 1) {
+  const mpp = MPP / fine; const SS = fine > 2 ? 1 : (fine > 1 ? 2 : 3);  // `fine`: so many times finer than the picture; `up`, `down`: metres above and below the middle
+  const w = Math.ceil((size.reach * 2) / mpp) + 4;
+  const up = Math.ceil((size.up || size.height * RISE + size.reach * 0.5) / mpp) + 4;
+  const h = up + Math.ceil((size.down || size.reach * 0.62) / mpp) + 4;
   const big = document.createElement('canvas');
   big.width = w * SS;
   big.height = h * SS;
   const g = big.getContext('2d');
-  g.scale(SS / MPP, SS / MPP);
-  g.translate((w / 2) * MPP, up * MPP);
+  g.scale(SS / mpp, SS / mpp);
+  g.translate((w / 2) * mpp, up * mpp);
   g.lineJoin = 'round';
   g.lineCap = 'round';
   const c = Math.cos(heading); const s = Math.sin(heading);
@@ -151,6 +151,7 @@ export function makeStage(size, heading, mode, heel = 0) {
     /** Which of two things on the same deck is nearer to the camera: larger is nearer. */
     near: (p) => turn(p)[1],
     done() {
+      if (SS === 1) return { canvas: big, cx: w / 2, cy: up, mpp };
       const out = document.createElement('canvas');
       out.width = w;
       out.height = h;
@@ -158,7 +159,7 @@ export function makeStage(size, heading, mode, heel = 0) {
       o.imageSmoothingEnabled = true;
       o.imageSmoothingQuality = 'high';
       o.drawImage(big, 0, 0, w, h);
-      return { canvas: out, cx: w / 2, cy: up };
+      return { canvas: out, cx: w / 2, cy: up, mpp };
     },
   };
   return stage;
@@ -271,7 +272,7 @@ function smaller(sprite, s) {
 
 /** Puts a painted model on the canvas. */
 export function blit(g, sprite, f, dy = 0) {
-  const s = f.k * MPP;
+  const s = f.k * (sprite.mpp || MPP);
   g.imageSmoothingEnabled = s < 0.96 || Math.abs(s - Math.round(s)) > 0.03;
   g.imageSmoothingQuality = 'low';
   const w = sprite.canvas.width * s; const h = sprite.canvas.height * s;

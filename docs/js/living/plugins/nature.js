@@ -92,8 +92,8 @@ export function createNaturePlugin() {
       }
       if (p.shoreAt) shore.push(p.shoreAt);
     }
-    const boats = [], list = ctx.shared.vesselSim && ctx.shared.vesselSim.getVessels ? ctx.shared.vesselSim.getVessels() : [];
-    for (const v of list) {
+    const boats = [], sim = ctx.shared.vesselSim, list = sim && sim.getVessels ? sim.getVessels() : [], more = sim && sim.getGuests ? sim.getGuests() : [];
+    for (const v of more.length ? [...list, ...more] : list) {
       if (!v || !v.visible) continue;
       unproject(v.u, v.v, LAKE_Z, Q);
       const was = boatsWere.get(v.id) || { x: Q.x, y: Q.y, a: 0, v: 0, t: ctx.tSec }, d = Math.hypot(Q.x - was.x, Q.y - was.y), since = ctx.tSec - was.t;

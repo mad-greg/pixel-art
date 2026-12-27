@@ -132,8 +132,8 @@ export function createVesselsPlugin() {
           const isPaddle = !!v.isPaddleSteamer;
           const isMotor = v.kind === 'motorboat';
           const steamerTitle = isPaddle
-            ? `${v.name}${v.builtYear ? ` (${v.builtYear})` : ''} → Bendlikon Pier`
-            : 'ZSG MS Helvetia → Bendlikon Pier';
+            ? v.name.replace(/^ZSG /, '')
+            : 'MS Helvetia';
           const steamerSub = v.isDocked
             ? 'At the pier in Bendlikon'
             : (isPaddle ? 'Old paddle steamer on Lake Zurich' : 'Passenger boat on Lake Zurich');

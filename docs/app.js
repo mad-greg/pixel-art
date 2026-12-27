@@ -1380,8 +1380,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     if (f.at) camCtrl.flyTo(f.at[0], f.at[1], f.at[2] * dpr, { ms: 900 });
     scheduleDraw();
     if (!f.meet) return;
-    const mine = ++meeting, until = performance.now() + 9000;          // whoever moves about is looked for, and then followed
-    const look = () => { if (mine !== meeting || followTarget || isSingleDragging) return; const x = livingEngine.find(f.meet); if (x) { lifeCard.close(); selectEntity(x); } else if (performance.now() < until) setTimeout(look, 300); };
+    const mine = ++meeting, until = performance.now() + 20000;          // whoever moves about is looked for, and then followed
+    const look = () => { if (mine !== meeting || followTarget || isSingleDragging) return; const x = livingEngine.find(f.meet); if (x) { const { width, height } = getWorldSize(), u = x.wx / width, v = x.wy / height; lifeCard.close(); selectEntity(x); if (!followTarget) glideTo(u, v); } else if (performance.now() < until) setTimeout(look, 300); };
     setTimeout(look, 1200);
   }
 

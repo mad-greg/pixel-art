@@ -22,7 +22,7 @@ const CORMORANT_BUOYS = [
 // Wading Grey Herons (Graureiher) stalking Lake Zurich reed edges
 const HERON_SPOTS = [
   { id: 'heron:morfanlage', u: 0.6906, v: 0.4895, ph: 0.0, loc: 'Morfanlage / Sulzergut' },
-  { id: 'heron:sulzergut', u: 0.3349, v: 0.7970, ph: 2.1, loc: 'Sulzergut Reed Shallows' },
+  { id: 'heron:sulzergut', u: 0.3349, v: 0.7970, ph: 2.1, loc: 'By the Sulzergut' },
   { id: 'heron:horn', u: 0.8512, v: 0.3490, ph: 4.3, loc: 'Mönchhof / Horn Shore' },
 ];
 

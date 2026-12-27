@@ -10,8 +10,8 @@ import { drawFrogs, planted } from '../../render/reeds.js?v=22.8';
 
 // Green Pond Frogs (Wasserfrosch) among the reeds
 const FROG_PONDS = [
-  { id: 'frog:morfanlage', u: 0.6685, v: 0.5087, count: 3, loc: 'Morfanlage Reed Shallows' },
-  { id: 'frog:sulzergut', u: 0.3380, v: 0.7983, count: 3, loc: 'Sulzergut Reed Shallows' },
+  { id: 'frog:morfanlage', u: 0.6685, v: 0.5087, count: 3, loc: 'By the Morfanlage' },
+  { id: 'frog:sulzergut', u: 0.3380, v: 0.7983, count: 3, loc: 'By the Sulzergut' },
 ];
 
 // Summer & spring butterfly/bee meadow zones (Zitronenfalter yellow, Admiral orange-white-black, Bläuling)

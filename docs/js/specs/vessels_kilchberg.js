@@ -14,7 +14,7 @@
 export const KILCHBERG_VESSELS = Object.freeze([
   Object.freeze({
     id: 'zsg_ms_helvetia',
-    name: 'ZSG MS Helvetia · Lake Zurich Steamer',
+    name: 'MS Helvetia',
     kind: 'zsg_steamer',
     isPaddleSteamer: false,
     animShipId: 'zsg_ms_helvetia',
@@ -115,7 +115,7 @@ export const KILCHBERG_VESSELS = Object.freeze([
 
   Object.freeze({
     id: 'sailboat_1',
-    name: 'Lake Zurich Sailboat · Bendlikon Tack',
+    name: 'Sailing boat',
     kind: 'sailboat',
     animShipId: 'sailboat_1',
     priorityClass: 2,
@@ -132,7 +132,7 @@ export const KILCHBERG_VESSELS = Object.freeze([
 
   Object.freeze({
     id: 'sailboat_2',
-    name: 'Lake Zurich Sailboat · North Reach',
+    name: 'Sailing boat',
     kind: 'sailboat',
     animShipId: 'sailboat_2',
     priorityClass: 2,
@@ -149,7 +149,7 @@ export const KILCHBERG_VESSELS = Object.freeze([
 
   Object.freeze({
     id: 'sailboat_3',
-    name: 'Lake Zurich Sailboat · Seebad Bay',
+    name: 'Sailing boat',
     kind: 'sailboat',
     animShipId: 'sailboat_3',
     priorityClass: 2,
@@ -166,7 +166,7 @@ export const KILCHBERG_VESSELS = Object.freeze([
 
   Object.freeze({
     id: 'boesch_runabout',
-    name: 'Boesch Mahogany Runabout · Kilchberg Yard',
+    name: 'Boesch motorboat',
     kind: 'motorboat',
     animShipId: 'boesch_runabout',
     priorityClass: 4,
@@ -183,7 +183,7 @@ export const KILCHBERG_VESSELS = Object.freeze([
 
   Object.freeze({
     id: 'skiff:sulzergut',
-    name: 'Wooden Rowing Skiff · Lake Zurich',
+    name: 'Rowing boat',
     kind: 'skiff',
     animShipId: null,
     priorityClass: 3,
@@ -208,7 +208,7 @@ export const KILCHBERG_VESSELS = Object.freeze([
 
   Object.freeze({
     id: 'sup:bendlikon',
-    name: 'SUP Paddler · Bendlikon Bay',
+    name: 'Stand-up paddler',
     kind: 'sup',
     animShipId: null,
     priorityClass: 3,
@@ -234,7 +234,7 @@ export const KILCHBERG_VESSELS = Object.freeze([
 
   Object.freeze({
     id: 'sup:seebad',
-    name: 'SUP Paddler · Seebad Shallows',
+    name: 'Stand-up paddler',
     kind: 'sup',
     animShipId: null,
     priorityClass: 3,

@@ -151,23 +151,23 @@ export const CYCLIST_RIDE_SLOTS = Object.freeze({
 });
 
 const MX5_WEEKDAY_TRIPS = Object.freeze([
-  Object.freeze({ id: 'wk_school_drop', startSec: 8 * 3600, endSec: 8 * 3600 + 25 * 60, destKey: 'schulhaus_dorf', purpose: 'School Drop-off' }),
-  Object.freeze({ id: 'wk_coop_run', startSec: 10 * 3600 + 30 * 60, endSec: 11 * 3600 + 25 * 60, destKey: 'coop', purpose: 'Coop Grocery Run' }),
-  Object.freeze({ id: 'wk_midday_errand', startSec: 13 * 3600 + 15 * 60, endSec: 13 * 3600 + 45 * 60, destKey: 'midday_dynamic', purpose: 'Afternoon Errand' }),
-  Object.freeze({ id: 'wk_school_pick', startSec: 15 * 3600 + 20 * 60, endSec: 15 * 3600 + 45 * 60, destKey: 'schulhaus_dorf', purpose: 'School Pick-up' }),
-  Object.freeze({ id: 'wk_evening_trip', startSec: 18 * 3600 + 10 * 60, endSec: 19 * 3600 + 5 * 60, destKey: 'evening_dynamic', purpose: 'Evening Trip' }),
+  Object.freeze({ id: 'wk_school_drop', startSec: 8 * 3600, endSec: 8 * 3600 + 25 * 60, destKey: 'schulhaus_dorf', purpose: 'Driving to school' }),
+  Object.freeze({ id: 'wk_coop_run', startSec: 10 * 3600 + 30 * 60, endSec: 11 * 3600 + 25 * 60, destKey: 'coop', purpose: 'Going shopping' }),
+  Object.freeze({ id: 'wk_midday_errand', startSec: 13 * 3600 + 15 * 60, endSec: 13 * 3600 + 45 * 60, destKey: 'midday_dynamic', purpose: 'Out and about' }),
+  Object.freeze({ id: 'wk_school_pick', startSec: 15 * 3600 + 20 * 60, endSec: 15 * 3600 + 45 * 60, destKey: 'schulhaus_dorf', purpose: 'Driving to school' }),
+  Object.freeze({ id: 'wk_evening_trip', startSec: 18 * 3600 + 10 * 60, endSec: 19 * 3600 + 5 * 60, destKey: 'evening_dynamic', purpose: 'Out in the evening' }),
 ]);
 
 const MX5_SATURDAY_TRIPS = Object.freeze([
-  Object.freeze({ id: 'sat_coop', startSec: 9 * 3600 + 30 * 60, endSec: 10 * 3600 + 30 * 60, destKey: 'coop', purpose: 'Saturday Coop Shopping' }),
-  Object.freeze({ id: 'sat_afternoon', startSec: 13 * 3600 + 30 * 60, endSec: 15 * 3600, destKey: 'sat_leisure', purpose: 'Saturday Roadster Drive' }),
-  Object.freeze({ id: 'sat_dinner', startSec: 18 * 3600 + 30 * 60, endSec: 20 * 3600 + 15 * 60, destKey: 'chez_fritz', purpose: 'Saturday Dinner Drive' }),
+  Object.freeze({ id: 'sat_coop', startSec: 9 * 3600 + 30 * 60, endSec: 10 * 3600 + 30 * 60, destKey: 'coop', purpose: 'Going shopping' }),
+  Object.freeze({ id: 'sat_afternoon', startSec: 13 * 3600 + 30 * 60, endSec: 15 * 3600, destKey: 'sat_leisure', purpose: 'Out for a drive' }),
+  Object.freeze({ id: 'sat_dinner', startSec: 18 * 3600 + 30 * 60, endSec: 20 * 3600 + 15 * 60, destKey: 'chez_fritz', purpose: 'Going out for dinner' }),
 ]);
 
 const MX5_SUNDAY_TRIPS = Object.freeze([
-  Object.freeze({ id: 'sun_village', startSec: 10 * 3600 + 15 * 60, endSec: 11 * 3600 + 30 * 60, destKey: 'dorfplatz', purpose: 'Sunday Bakery & Village Drive' }),
-  Object.freeze({ id: 'sun_lake', startSec: 14 * 3600, endSec: 15 * 3600 + 30 * 60, destKey: 'sun_leisure', purpose: 'Sunday Lakeside Cruise' }),
-  Object.freeze({ id: 'sun_dinner', startSec: 18 * 3600, endSec: 19 * 3600 + 30 * 60, destKey: 'chez_fritz', purpose: 'Sunday Dinner Drive' }),
+  Object.freeze({ id: 'sun_village', startSec: 10 * 3600 + 15 * 60, endSec: 11 * 3600 + 30 * 60, destKey: 'dorfplatz', purpose: 'Going to the bakery' }),
+  Object.freeze({ id: 'sun_lake', startSec: 14 * 3600, endSec: 15 * 3600 + 30 * 60, destKey: 'sun_leisure', purpose: 'Out for a drive by the lake' }),
+  Object.freeze({ id: 'sun_dinner', startSec: 18 * 3600, endSec: 19 * 3600 + 30 * 60, destKey: 'chez_fritz', purpose: 'Going out for dinner' }),
 ]);
 
 const MX5_PALETTE = Object.freeze({
@@ -604,7 +604,7 @@ export function evalMx5Schedule(clockSnap, weatherSnap, routeLengths = null) {
         topDown,
         topReason: topState.reason,
         tripId: trip.id,
-        purpose: `${trip.purpose} (Return)`,
+        purpose: 'Driving home',
         destKey: dest.id,
         destinationName: dest.name,
         destinationPoiId: dest.poiId,
@@ -638,7 +638,7 @@ export function evalMx5Schedule(clockSnap, weatherSnap, routeLengths = null) {
     topDown,
     topReason: topState.reason,
     tripId: null,
-    purpose: `Parked (next: ${nextDest.shortLabel} at ${formatHHMM(nextTrip.startSec)})`,
+    purpose: `Parked until ${formatHHMM(nextTrip.startSec)}`,
     destKey: null,
     destinationName: 'home',
     destinationPoiId: null,
