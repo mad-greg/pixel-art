@@ -157,7 +157,7 @@ export function visitorAt(day, i, t, o = {}) {
 const STORY = {
   lamp: 'The poet Conrad Ferdinand Meyer lived in this house from 1877, for more than twenty years. It is a museum today, and you can visit his study.',
   bird: 'This page comes from Conrad Ferdinand Meyer’s window. It folds into a paper bird and flies to the lake.',
-  king: 'Count Plater came from Poland and owned the Broelberg. He founded the Polish museum in Rapperswil. He hoped to become King of Poland, but he never did.',
+  king: 'Count Plater was a Polish patriot and owned the Broelberg. He founded the Polish museum in Rapperswil. He hoped to become King of Poland, but he never did.',
   glass: 'The church has three stained glass windows by Augusto Giacometti, given in 1923. They are in the west wall of the vestibule, which you cannot see from here.',
 };
 
