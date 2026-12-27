@@ -311,7 +311,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
   let modeFadeCanvas = null;
   let modeFade = null; // { startMs, durationMs, ready }
   let modeSwitchGen = 0;
-  let modeSwitchAnchor = null;
+  let modeSwitchFrom = null;
 
   // Dirty-check caches to prevent per-frame DOM layout thrash
   let lastLodText = '';
@@ -1863,14 +1863,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     if (!['day', 'sunset', 'night'].includes(nextMode)) return;
     if (nextMode === currentMode) return;
     const myGen = ++modeSwitchGen;
-    if (!modeSwitchAnchor) {
-      const prevWorld = getWorldSize();
-      const centerU = ((canvas.width / 2) - camState.offsetX) / (camState.scale * prevWorld.width);
-      const centerV = ((canvas.height / 2) - camState.offsetY) / (camState.scale * prevWorld.height);
-      const relZoom = camState.scale * prevWorld.width;
-      modeSwitchAnchor = { centerU, centerV, relZoom };
-    }
-    camCtrl.cancelMotion();
+    if (!modeSwitchFrom) modeSwitchFrom = getWorldSize();              // the camera may go on moving while the other light is loaded
 
     // Snapshot previous canvas: it stays until the next light is there, then crossfades in 220 ms (a frozen picture changes at once).
     // Preserve the original settled snapshot across overlapping rapid mode switches.
@@ -1905,15 +1898,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     if (myGen !== modeSwitchGen) return;
     viewport.classList.remove('mode-switching');
 
-    const anchor = modeSwitchAnchor;
-    modeSwitchAnchor = null;
-    const nextWorld = getWorldSize();
-    if (anchor) {
-      const nextScale = anchor.relZoom / nextWorld.width;
-      camState.scale = nextScale;
-      camState.targetScale = nextScale;
-      camState.offsetX = (canvas.width / 2) - anchor.centerU * nextWorld.width * nextScale;
-      camState.offsetY = (canvas.height / 2) - anchor.centerV * nextWorld.height * nextScale;
+    const before = modeSwitchFrom, nextWorld = getWorldSize();
+    modeSwitchFrom = null;
+    if (before && (before.width !== nextWorld.width || before.height !== nextWorld.height) && before.width && before.height) {
+      const u = (canvas.width / 2 - camState.offsetX) / (camState.scale * before.width), v = (canvas.height / 2 - camState.offsetY) / (camState.scale * before.height);
+      camCtrl.cancelMotion();
+      camState.scale = camState.targetScale = camState.scale * before.width / nextWorld.width;
+      camState.offsetX = canvas.width / 2 - u * nextWorld.width * camState.scale;
+      camState.offsetY = canvas.height / 2 - v * nextWorld.height * camState.scale;
     }
     if (fixedAnimTime !== null) modeFade = null;
     if (modeFade) {
