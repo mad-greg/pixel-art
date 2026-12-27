@@ -47,7 +47,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     const milestones = { core: false, overview: false, depth: false, masks: false, living: false, tiles: false };
     let percent = 0;
     let stage = 'core';
-    let label = 'Loading GIS map & landmarks…';
+    let label = 'Loading the map…';
     let done = false;
     let visible = fixedAnimTime === null;
     let dismissScheduled = false;
@@ -2112,12 +2112,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     const isAborted = () => !!(signal && signal.aborted);
 
     // Stage 1 (0-15%): Storyboard compiled
-    onProgress(0.15, 'Directing 24h storyboard & camera beats…');
+    onProgress(0.15, 'Getting ready…');
     await yieldFrame();
     if (isAborted()) return { aborted: true };
 
     // Stage 2 (15-45%): Preload & decode all 3 lighting overviews + manifests
-    onProgress(0.18, 'Pre-warming Midday, Alpenglow & Night views…');
+    onProgress(0.18, 'Loading the pictures…');
     const modes = ['day', 'sunset', 'night'];
     let loadedCount = 0;
     await Promise.all(modes.map(async (m) => {
@@ -2125,13 +2125,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       await Promise.all([loadModeOverview(m), loadTileManifest(m)]);
       loadedCount++;
       if (!isAborted()) {
-        onProgress(0.15 + 0.30 * (loadedCount / modes.length), `Pre-warming Midday, Alpenglow & Night views (${loadedCount}/3)…`);
+        onProgress(0.15 + 0.30 * (loadedCount / modes.length), `Loading the pictures (${loadedCount}/3)…`);
       }
     }));
     if (isAborted()) return { aborted: true };
 
     // Stage 3 (45-70%): Pre-build 3-mode surroundings + active seasonal/snow overview shading
-    onProgress(0.48, 'Synthesizing surroundings & seasonal lighting…');
+    onProgress(0.48, 'Drawing the surroundings…');
     const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
     const wSnap = weatherService.getSnapshot(snap);
     for (let i = 0; i < modes.length; i++) {
@@ -2143,13 +2143,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
         surroundingsRenderer.buildForMode(m, look);
         surroundingsBuiltModes.add(m);
       }
-      onProgress(0.45 + 0.25 * ((i + 1) / modes.length), `Synthesizing surroundings & lighting (${i + 1}/3)…`);
+      onProgress(0.45 + 0.25 * ((i + 1) / modes.length), `Drawing the surroundings (${i + 1}/3)…`);
       await yieldFrame();
     }
     if (isAborted()) return { aborted: true };
 
     // Stage 4 (70-95%): Bounded camera-path close-up tiles (<= 24 decoded, strict <= 128 cap)
-    onProgress(0.72, 'Caching landmark close-up tiles…');
+    onProgress(0.72, 'Loading the close-ups…');
     const rect = getViewportRect();
     const specs = computeStoryboardPrewarmTiles(
       storyboard,
@@ -2163,13 +2163,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       await tileMgr.prewarmTiles(specs, (done, total) => {
         if (isAborted()) return;
         const frac = 0.72 + 0.23 * (done / Math.max(1, total));
-        onProgress(frac, `Caching landmark close-up tiles (${done}/${total})…`);
+        onProgress(frac, `Loading the close-ups (${done}/${total})…`);
       }, signal);
     }
     if (isAborted()) return { aborted: true };
 
     // Stage 5 (95-100%): Clean initial sync at t0
-    onProgress(0.98, 'Synchronizing living world at start time…');
+    onProgress(0.98, 'Almost there…');
     await yieldFrame();
     if (isAborted()) return { aborted: true };
     return { aborted: false };
@@ -2655,8 +2655,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     }
     if (kind === 'train') {
       showInspector({
-        title: 'SBB S8 · Seebahn Corridor',
-        sub: 'Following live SBB train through Bahnhof Kilchberg',
+        title: 'SBB S8',
+        sub: 'The camera follows this train',
         specs: [
           ['Service', 'SBB S8 / S24'],
           ['Station', 'Bahnhof Kilchberg'],
@@ -2666,11 +2666,11 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       });
     } else if (kind === 'boat') {
       showInspector({
-        title: 'ZSG MS Helvetia · Lake Zurich',
-        sub: 'Following Lake Zurich steamer approaching Bendlikon Pier',
+        title: 'MS Helvetia',
+        sub: 'The camera follows this boat',
         specs: [
           ['Operator', 'ZSG Zürichsee'],
-          ['Pier', 'Bendlikon (Badweg 1.1)'],
+          ['Pier', 'Bendlikon'],
           ['Route', 'Zürich Bürkliplatz ↔ Bendlikon'],
           ['Camera', 'Follow: Boat'],
         ],
@@ -3258,17 +3258,17 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
   } else {
     // Wire 6 real weighted boot milestones to the actual boot promises
     Promise.all([stage1ManifestP, stage1MetaP]).finally(() => {
-      bootLoader.completeMilestone('core', 'Decoding Kilchberg aerial overview…');
+      bootLoader.completeMilestone('core', 'Loading Kilchberg…');
     });
     stage1OverviewP.finally(() => {
-      bootLoader.completeMilestone('overview', 'Loading 16-bit 3D elevation & depth…');
+      bootLoader.completeMilestone('overview', 'Loading the hills…');
       // Tile-streaming ceiling counts from overview-ready (loader then closes as soon as living is up)
       setTimeout(() => {
         bootLoader.completeMilestone('tiles', 'Kilchberg Ready');
       }, 2500);
     });
     Promise.resolve(stage2DepthP).finally(() => {
-      bootLoader.completeMilestone('depth', 'Building Lake Zurich & surroundings…');
+      bootLoader.completeMilestone('depth', 'Loading the lake…');
     });
 
     // Live interactive staged progressive boot: paint Frame 1 as soon as Stage 1 resolves
@@ -3325,13 +3325,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
         surroundingsRenderer.buildForMode(currentMode, look);
         surroundingsBuiltModes.add(currentMode);
       }
-      bootLoader.completeMilestone('masks', 'Waking SBB trains, ships & village…');
+      bootLoader.completeMilestone('masks', 'Getting trains, boats and people…');
       if (animData) {
         livingEngine.init(animData, meta, depthMgr);
         livingInitialized = true;
         livingEngine.update(0, 0.016, currentMode, bootClockSnap, bootWeatherSnap);
       }
-      bootLoader.completeMilestone('living', 'Streaming crisp pixel-art tiles…');
+      bootLoader.completeMilestone('living', 'Loading the details…');
       const qFollow = (urlParams.get('follow') || '').toLowerCase();
       if (qFollow === 'train' || qFollow === 'boat' || qFollow === 'bus' || qFollow.startsWith('citizen:')) {
         setFollowMode(qFollow);

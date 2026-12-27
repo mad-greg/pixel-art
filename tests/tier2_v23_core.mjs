@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+/**
+ * Tapping, following, the closest zoom, the bells by hand, the album, and that houses tell nothing.
+ *
+ *   node tests/tier2_v23_core.mjs
+ */
+import { assert, runNodeSuite } from './lib/cdp_harness.mjs';
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const LIVE = '/?weather=sunny&sidebar=0&date=2026-09-08';
+
+/** Where something of a kind is in the window, the one next to the middle. */
+const NEAR = (test) => `(() => { const { engine, cam } = window.__dioramaDebug.probe(); let best = null, bd = 1e9;
+  for (const e of engine._inspectables) { if (!(${test})(e)) continue; const x = (cam.offsetX + e.wx * cam.scale) / cam.dpr, y = (cam.offsetY + e.wy * cam.scale) / cam.dpr;
+    if (x < 390 || x > 1200 || y < 90 || y > 690) continue; const d = Math.hypot(x - 640, y - 400); if (d < bd) { bd = d; best = { x, y, id: e.id, kind: e.kind }; } } return best; })()`;
+const WHERE = (id) => `(() => { const { engine, cam } = window.__dioramaDebug.probe(), p = engine.getFollowTarget('ent:${id}', cam.worldW || 0, 0) || engine.find('${id}'); return p ? { x: (cam.offsetX + p.wx * cam.scale) / cam.dpr, y: (cam.offsetY + p.wy * cam.scale) / cam.dpr } : null; })()`;
+const until = async (tab, code, ms = 15000) => { const end = Date.now() + ms; let v = null; while (!v && Date.now() < end) { v = await tab.evaluate(code); if (!v) await sleep(250); } return v; };
+
+async function runTests(harness, test) {
+  await test('T2.V23.01', 'A tap on something that moves: the camera follows it at once and keeps it in view', async () => {
+    const tab = await harness.openTab(`${LIVE}&time=08:00&u=0.45&v=0.38&zoom=0.4`, { width: 1280, height: 800, dpr: 1, waitReady: true });
+    try {
+      for (const [name, kinds] of [['animal', ['wildlife']], ['vehicle', ['car', 'postal', 'cyclist']]]) {
+        const at = await until(tab, NEAR(`(e) => ${JSON.stringify(kinds)}.includes(e.kind) && !/^(heron|cormorant|frog):/.test(e.id)`));
+        assert(at, `no ${name} in view`);
+        await tab.clickPoint(at.x, at.y - 2);
+        const mode = await tab.evaluate('window.__dioramaDebug.followTarget');
+        assert(mode && mode.startsWith('ent:'), `${name}: nothing is followed after the tap, got ${mode}`);
+        await sleep(2600);
+        const q = await tab.evaluate('(() => { const d = window.__dioramaDebug, { cam, engine } = d.probe(), p = engine.find(d.followTarget.slice(4)); return p && { x: (cam.offsetX + p.wx * cam.scale) / cam.dpr, y: (cam.offsetY + p.wy * cam.scale) / cam.dpr, card: !document.getElementById("life-card").classList.contains("hidden") }; })()');
+        assert(q && q.x > 420 && q.x < 1100 && q.y > 200 && q.y < 600, `${name}: not kept in view, ${JSON.stringify(q)}`);
+        assert(q.card, `${name}: no card`);
+        await tab.evaluate("window.__dioramaDebug.view.follow(null); document.querySelector('.lc-close').click(); window.__dioramaDebug.view.zoom(0.4)");
+        await sleep(700);
+      }
+      assert(tab.exceptions.length === 0, tab.exceptions.join('; '));
+    } finally { await harness.closeTab(tab); }
+  });
+
+  await test('T2.V23.02', 'The closest zoom is 2x, by the button and by the address of the page', async () => {
+    const tab = await harness.openTab('/?t=10&zoom=9&u=0.45&v=0.38', { width: 1000, height: 700, dpr: 1, waitReady: true });
+    try {
+      assert(Math.abs((await tab.getDebug()).scale - 2) < 0.01, 'zoom=9 does not end at 2x');
+      await tab.clickSelector('#btn-zoom-1x'); await tab.waitForCameraSettled();
+      assert(Math.abs((await tab.getDebug()).scale - 1) < 0.02, 'button 1x');
+      await tab.clickSelector('#btn-zoom-2x'); await tab.waitForCameraSettled();
+      const text = await tab.evaluate("document.getElementById('zoom-readout').textContent");
+      assert(Math.abs((await tab.getDebug()).scale - 2) < 0.02 && text === '2×', `button 2x, shown as ${text}`);
+    } finally { await harness.closeTab(tab); }
+  });
+
+  await test('T2.V23.03', 'A tap on a church tower rings the bells of that church only; a house tells nothing', async () => {
+    const tab = await harness.openTab(`${LIVE}&time=14:07&u=0.29&v=0.305&zoom=0.8`, { width: 1280, height: 800, dpr: 1, waitReady: true });
+    try {
+      const at = await until(tab, NEAR("(e) => e.id === 'tower:reformierte'"));
+      assert(at, 'the tower is not there');
+      await tab.clickPoint(at.x, at.y - 40);
+      const pulls = await tab.evaluate('Object.keys(window.__dioramaDebug.probe().engine._ctx.shared.bellPulls || {}).join()');
+      assert(pulls === 'reformierte', `rings: ${pulls}`);
+      assert(await tab.evaluate('/"bells"/.test(localStorage.getItem("kilchberg.album") || "")'), 'no stamp for the bells');
+      const towers = await tab.evaluate("window.__dioramaDebug.probe().engine._inspectables.filter((e) => e.kind === 'tower').length");
+      assert(towers >= 1, 'no towers');
+      const quiet = await tab.evaluate(`(() => { const { engine, cam } = window.__dioramaDebug.probe(), r = { left: 0, top: 0, width: 1280, height: 800 }; let n = 0, moving = 0; for (let x = 400; x < 1200; x += 40) for (let y = 120; y < 680; y += 40) { const e = engine.hitTest(x, y, r, cam, null, false); if (e && !e.kind) n++; if (e && /house|building/.test(e.kind)) moving++; } return n + moving; })()`);
+      assert(quiet === 0, 'a house can be tapped');
+      assert(await tab.evaluate("!document.getElementById('search-input') && !('selectedBuilding' in window.__dioramaDebug)"), 'search or house card left over');
+    } finally { await harness.closeTab(tab); }
+  });
+
+  await test('T2.V23.04', 'The album: what is seen or tapped earns its stamp once, and it can be opened', async () => {
+    const tab = await harness.openTab('/?weather=sunny&sidebar=0&date=2026-08-01&time=21:40&u=0.5&v=0.52&zoom=0.12', { width: 1000, height: 800, dpr: 1, waitReady: true });
+    try {
+      assert(await until(tab, '/"national_day"/.test(localStorage.getItem("kilchberg.album") || "")', 12000), 'no stamp for the fireworks');
+      await tab.clickSelector('#btn-album');
+      const page = await tab.evaluate("({ all: document.querySelectorAll('.stamp').length, got: document.querySelectorAll('.stamp.is-got').length, drawn: [...document.querySelectorAll('.stamp-art')].every((s) => s.childElementCount > 3), text: document.getElementById('album-count').textContent })");
+      assert(page.all >= 28 && page.got >= 1 && page.drawn && page.text === `${page.got}/${page.all}`, JSON.stringify(page));
+      await tab.evaluate("document.querySelector('[data-stamp=national_day]').click()");
+      assert(await tab.evaluate("/Take me there/.test(document.querySelector('.lc-foot').textContent)"), 'no way back to a found one');
+      await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=minerva]').click()");
+      assert(await tab.evaluate("/Not found yet/.test(document.getElementById('insp-sub').textContent) && document.querySelector('.lc-foot').classList.contains('hidden')"), 'a stamp that is not found');
+      assert(tab.exceptions.length === 0, tab.exceptions.join('; '));
+    } finally { await harness.closeTab(tab); }
+  });
+}
+
+runNodeSuite({ tier: 2, suiteName: 'tier2_v23_core', runTests });

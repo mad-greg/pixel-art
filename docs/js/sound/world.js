@@ -176,7 +176,7 @@ export function createWorld() {
     // ---- bells that somebody rings by tapping the tower: one after another, then they swing out
     for (const c of CHURCHES) {
       const p = shared.bellPulls && shared.bellPulls[c.id], r = pulled.get(c.id);
-      if (p && (!r || r.no !== p.no) && Math.abs(tSec - p.at) < 3) pulled.set(c.id, { no: p.no, from: r && now - r.from < PULL_SEC ? r.from : now, end: now + PULL_SEC, next: r && now < r.end ? r.next : c.bells.map((_, i) => now + 0.05 + (c.bells.length - 1 - i) * 1.3) });
+      if (p && (!r || r.no !== p.no) && Math.abs(tSec - p.at) < 6) pulled.set(c.id, { no: p.no, from: r && now - r.from < PULL_SEC ? r.from : now, end: now + PULL_SEC, next: r && now < r.end ? r.next : c.bells.map((_, i) => now + 0.05 + (c.bells.length - 1 - i) * 1.3) });
       const q = pulled.get(c.id); if (!q) continue;
       if (now > q.end) { pulled.delete(c.id); continue; }
       out.push({ id: c.id, sound: 'bell', shot: true, told: true, u: c.u, v: c.v, level: 1 });

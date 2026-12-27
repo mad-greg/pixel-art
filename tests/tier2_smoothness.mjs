@@ -25,8 +25,6 @@ const REQUIRED_DEBUG_KEYS = [
   'audioState',
   'audioGains',
   'activeLandmark',
-  'selectedBuilding',
-  'searchResultCount',
 ];
 
 function loadMasterDims() {

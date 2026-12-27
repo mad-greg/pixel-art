@@ -135,8 +135,8 @@ export function createVesselsPlugin() {
             ? `${v.name}${v.builtYear ? ` (${v.builtYear})` : ''} → Bendlikon Pier`
             : 'ZSG MS Helvetia → Bendlikon Pier';
           const steamerSub = v.isDocked
-            ? 'Docked at Kilchberg (See) · Bendlikon Pier (gangplank deployed)'
-            : (isPaddle ? 'Historic ZSG paddle steamer cruising Lake Zurich' : 'Cruising Lake Zurich shoreline');
+            ? 'At the pier in Bendlikon'
+            : (isPaddle ? 'Old paddle steamer on Lake Zurich' : 'Passenger boat on Lake Zurich');
 
           inspectables.push({
             kind: 'boat',
@@ -145,21 +145,20 @@ export function createVesselsPlugin() {
             wy,
             radiusCss: isSteamer ? 18 : 13,
             reach: isSteamer ? [16, 6] : [4, 3],
-            title: isSteamer ? steamerTitle : (v.name || 'Lake Zurich Vessel'),
+            title: isSteamer ? steamerTitle : (v.name || 'Boat'),
             sub: isSteamer
               ? steamerSub
-              : (isMotor ? 'Boesch mahogany runabout on Lake Zurich' : 'Tacking sailboat on Lake Zurich'),
+              : (isMotor ? 'Motorboat on Lake Zurich' : 'Sailing on Lake Zurich'),
             specs: isSteamer
               ? [
-                ['Vessel', isPaddle ? `Historic Paddle Steamer (${v.builtYear || 1909})` : 'ZSG Motor Vessel'],
-                ['Service', 'ZSG Zürichsee'],
-                ['Status', v.isDocked ? 'Docked · Boarding' : 'Underway'],
-                ['Route', 'Zürich Bürkliplatz – Bendlikon – Thalwil'],
+                ['Vessel', isPaddle ? `Paddle steamer, built ${v.builtYear || 1909}` : 'Motor ship'],
+                ['Run by', 'ZSG'],
+                ['Status', v.isDocked ? 'At the pier' : 'On the lake'],
+                ['Route', 'Zürich, Bendlikon, Thalwil'],
                 ['Speed', `${Math.round((Number.isFinite(v.speedMps) ? v.speedMps : 0) * 3.6)} km/h`],
               ]
               : [
-                ['Service', isMotor ? 'Boesch Runabout' : 'Private Sailboat'],
-                ['Status', 'Underway'],
+                ['Type', isMotor ? 'Boesch motorboat' : 'Sailing boat'],
                 ['Route', 'Lake Zurich'],
                 ['Speed', `${Math.round((Number.isFinite(v.speedMps) ? v.speedMps : 0) * 3.6)} km/h`],
               ],
@@ -207,12 +206,10 @@ export function createVesselsPlugin() {
             wy,
             radiusCss: 10,
             title: v.name,
-            sub: 'Gliding at a relaxed paddle pace across Lake Zurich',
+            sub: 'Paddling on Lake Zurich',
             specs: [
-              ['Craft', 'Stand-Up Paddleboard'],
+              ['Type', 'Stand-up paddle board'],
               ['Pace', `${Math.max(0.4, Number.isFinite(v.speedMps) ? v.speedMps : 0).toFixed(1)} m/s`],
-              ['Waters', 'Kilchberg Shoreline'],
-              ['Time', isSunset ? 'Alpenglow Paddle' : 'Daytime Session'],
             ],
           });
 
@@ -287,12 +284,10 @@ export function createVesselsPlugin() {
             wy,
             radiusCss: 11,
             title: v.name,
-            sub: 'Cedar-wood rowing skiff sweeping past Sulzergut',
+            sub: 'Rowing on Lake Zurich',
             specs: [
-              ['Craft', 'Wooden Rowing Skiff'],
+              ['Type', 'Wooden rowing boat'],
               ['Pace', `${Math.max(0.4, Number.isFinite(v.speedMps) ? v.speedMps : 0).toFixed(1)} m/s`],
-              ['Propulsion', 'Twin Sculling Oars'],
-              ['Waters', 'Bendlikon – Sulzergut'],
             ],
           });
 
@@ -331,13 +326,12 @@ export function createVesselsPlugin() {
             wx,
             wy,
             radiusCss: 8,
-            title: b.kind === 'sail' ? 'Sailing Boat · Sails Stowed' : (b.kind === 'open' ? 'Motorboat' : 'Boat under its Cover'),
+            title: b.kind === 'sail' ? 'Sailing boat, sails down' : (b.kind === 'open' ? 'Motorboat' : 'Covered boat'),
             sub: b.berth ? 'At its berth in the harbour' : 'At its buoy on the lake',
             specs: [
               ['Length', `${b.length.toFixed(1)} m`],
               ['Place', b.berth ? 'Harbour berth' : 'Buoy field'],
               ['Season', b.allYear ? 'All year' : 'April to October'],
-              ['Waters', 'Lake Zurich'],
             ],
           });
           card.wx = wx; card.wy = wy;

@@ -14,7 +14,7 @@ const PACE = 1.15, RISE = 14, STAYS = 540, FADES = 45;                    // met
 const MIST = '216,224,234';
 
 export const MANN_ID = 'thomas_mann';
-const STORY = 'The novelist spent the last sixteen months of his life here, from April 1954 to August 1955, in the house at Alte Landstrasse 39. He is buried beside the Reformed church. In this Kilchberg he still takes his evening walk from the one to the other: he arrives at sunset, looks over the lake, and the mist takes him.';
+const STORY = 'The writer lived in Kilchberg from April 1954 until he died in August 1955. He is buried next to the Reformed church. In the diorama he walks from his house to the church every evening and gets there at sunset.';
 
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 const hhmm = (sec) => { const m = Math.round(sec / 60); return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
@@ -112,7 +112,7 @@ export function createThomasMann() {
 
   function specsFor(clock) {
     const h = hours(clock);
-    return [['Home', 'Alte Landstrasse 39 (1954–1955)'], ['Way', `To the churchyard, ${(len / 1000).toFixed(1)} km`], ['Sunset today', hhmm(h.there)]];
+    return [['Lived here', '1954 to 1955'], ['Way', `To the churchyard, ${(len / 1000).toFixed(1)} km`], ['Sunset today', hhmm(h.there)]];
   }
   return { lay, hours, isOut, pose, figure, mist, specsFor, story: STORY, get ready() { return !!way; }, get way() { return way; }, get length() { return len; } };
 }

@@ -1567,12 +1567,11 @@ export function createSportsTeamsPlugin() {
         inspectables.push({
           id: 'sports_teams_fc_kilchberg',
           kind: 'sports_team',
-          title: sched.fcKilchberg.isFloodlit ? 'FC Kilchberg · Floodlit Evening Training' : 'FC Kilchberg · Organized Match',
-          sub: `${FC_HOME_KIT.name} ${lastState.fcScoreHome}–${lastState.fcScoreAway} ${FC_AWAY_KIT.name} · ${lastState.fcMatchState}`,
+          title: sched.fcKilchberg.isFloodlit ? 'FC Kilchberg, evening training' : 'FC Kilchberg, match',
+          sub: `${FC_HOME_KIT.name} ${lastState.fcScoreHome}–${lastState.fcScoreAway} ${FC_AWAY_KIT.name}`,
           specs: [
-            ['Venue', 'Sportplatz Hochweid'],
+            ['Place', 'Sportplatz Hochweid'],
             ['Match', `${FC_HOME_KIT.name} ${lastState.fcScoreHome}–${lastState.fcScoreAway} ${FC_AWAY_KIT.name}`],
-            ['Phase', `${lastState.fcMatchState} (${fcMode})`],
             ['Home (Blue)', homeNames],
             ['Away (Red)', awayNames],
           ],
@@ -1773,12 +1772,11 @@ export function createSportsTeamsPlugin() {
             id: 'sports_teams_lauftreff',
             moves: true,
             kind: 'sports_team',
-            title: `Lauftreff Kilchberg · ${sched.runningGroup.sessionLabel}`,
-            sub: `${runners.length} runners · ${sched.runningGroup.paceKmh.toFixed(1)} km/h pace`,
+            title: 'Running group',
+            sub: `${runners.length} runners · ${sched.runningGroup.paceKmh.toFixed(1)} km/h`,
             specs: [
-              ['Route', 'Lakefront (Morfanlage ↔ Sulzergut)'],
-              ['Pace', `${sched.runningGroup.paceKmh.toFixed(1)} km/h (${runners.length} runners)`],
-              ['Pace Leader', runners[0].name],
+              ['Route', 'Along the lake'],
+              ['In front', runners[0].name],
               ['Group', runners.slice(1, 5).map((r) => r.name).join(', ')],
             ],
             u: at.u,
@@ -1809,13 +1807,12 @@ export function createSportsTeamsPlugin() {
         inspectables.push({
           id: 'sports_teams_beach_volleyball',
           kind: 'sports_team',
-          title: 'Seebad Kilchberg · Beach Volleyball 2v2',
-          sub: `Score ${bv.scoreA}–${bv.scoreB} · ${bv.phaseName}`,
+          title: 'Beach volleyball',
+          sub: `${bv.scoreA}–${bv.scoreB}`,
           specs: [
-            ['Venue', 'Seebad Kilchberg Sand Court'],
-            ['Score', `${bv.scoreA}–${bv.scoreB} (${bv.phaseName})`],
-            ['Team A (Blue)', rosters.beachVolleyball.slice(0, 2).map((p) => p.name).join(', ')],
-            ['Team B (Orange)', rosters.beachVolleyball.slice(2, 4).map((p) => p.name).join(', ')],
+            ['Place', 'Seebad Kilchberg'],
+            ['Blue', rosters.beachVolleyball.slice(0, 2).map((p) => p.name).join(', ')],
+            ['Orange', rosters.beachVolleyball.slice(2, 4).map((p) => p.name).join(', ')],
           ],
           u: bvC[0],
           v: bvC[1],
@@ -1953,12 +1950,11 @@ export function createSportsTeamsPlugin() {
           id: 'sports_teams_tc_kilchberg',
           kind: 'sports_team',
           title: tcMode === 'doubles_match'
-            ? 'TC Kilchberg · Interclub Doubles Match'
-            : 'TC Kilchberg · Interclub Squad Warmup',
-          sub: `Villa Spinnergut Clay Courts · ${tcMode === 'doubles_match' ? 'Court 1 Doubles' : 'Clubhouse Terrace Warmup'}`,
+            ? 'TC Kilchberg, doubles'
+            : 'TC Kilchberg, warming up',
+          sub: tcMode === 'doubles_match' ? 'Playing on court 1' : 'On the clubhouse terrace',
           specs: [
-            ['Venue', 'TC Kilchberg · Villa Spinnergut'],
-            ['Mode', tcMode === 'doubles_match' ? 'Court 1 Doubles Match' : 'Clubhouse Terrace Warmup'],
+            ['Place', 'Villa Spinnergut'],
             ['Team A', tcPlayers.slice(0, 2).map((p) => p.name).join(', ')],
             ['Team B', tcPlayers.slice(2, 4).map((p) => p.name).join(', ')],
           ],

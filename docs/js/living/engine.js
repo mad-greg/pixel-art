@@ -397,7 +397,7 @@ export class LivingEngine {
       const dy = clickY - sy, rise = high * px, off = dy < -rise ? dy + rise : dy > 0 ? dy : 0;      // it stands on this point and is so high
       const dist = Math.hypot(sx - clickX, off);
       const isFollowedKind = wasFollowing && ent.kind === wasFollowing;
-      const maxR = Math.max(isFollowedKind ? 32 : 0, ent.radiusCss || 12, touch ? 20 : 0, wide * px + (touch ? 8 : 3));
+      const maxR = Math.max(isFollowedKind ? 32 : 0, ent.radiusCss || 12, touch ? 24 : wide ? 16 : 0, wide * px + (touch ? 12 : 8));
       if (dist <= maxR && dist / maxR < bestDist) {
         bestDist = dist / maxR;
         best = ent;

@@ -708,7 +708,7 @@ async function runTests(harness, test) {
           season: 'winter',
           weather: 'snow',
           mode: 'night',
-          zoom: 1, // no closer than one point of the picture to one of the screen, whatever the link says
+          zoom: 2, // no closer than 2x, whatever the link says
           cinema: false,
         },
       ];

@@ -261,13 +261,11 @@ export function createWildlifePlugin() {
             wx,
             wy,
             radiusCss: 10,
-            title: `Kormoran (Great Cormorant) · ${cb.label}`,
-            sub: wingSpread ? 'Spreading wings wide to dry in the Lake Zurich breeze' : 'Perched watchfully on harbour piling',
+            title: 'Kormoran (Cormorant)',
+            sub: wingSpread ? 'Drying its wings' : 'Sitting on a post',
             specs: [
-              ['Species', 'Phalacrocorax carbo (Kormoran)'],
-              ['Behavior', wingSpread ? 'Wing-Drying Posture' : 'Perch Resting'],
+              ['Species', 'Phalacrocorax carbo'],
               ['Perch', cb.label],
-              ['Habitat', 'Lake Zurich'],
             ],
           });
         }
@@ -314,13 +312,11 @@ export function createWildlifePlugin() {
             wx,
             wy,
             radiusCss: 10,
-            title: `Graureiher (Grey Heron) · ${hs.loc}`,
-            sub: striking ? 'Darting beak toward shallow-water minnows' : 'Patiently stalking along the reed shallows',
+            title: 'Graureiher (Grey heron)',
+            sub: striking ? 'Catching a fish' : 'Looking for fish',
             specs: [
-              ['Species', 'Ardea cinerea (Graureiher)'],
-              ['Behavior', striking ? 'Quick Strike' : 'Still Stalking'],
-              ['Location', hs.loc],
-              ['Habitat', 'Shoreline Shallows'],
+              ['Species', 'Ardea cinerea'],
+              ['Place', hs.loc],
             ],
           });
 
@@ -429,16 +425,14 @@ export function createWildlifePlugin() {
             wy: leadV * worldH,
             radiusCss: 14,
             title: isAutumnMigration
-              ? 'Wildgänse · Autumn Migrating V-Formation'
-              : (isDawnWindow ? 'Dawn Bird Flock · Lake Zurich' : 'Dusk Bird Flock · Kilchberg Sky'),
+              ? 'Wildgänse (Wild geese)'
+              : (isDawnWindow ? 'Flock of birds' : 'Flock of birds'),
             sub: isAutumnMigration
-              ? `${slot.birds} migrating geese gliding high across the autumn Lake Zurich sky`
-              : `${slot.birds} birds gliding in loose V-formation`,
+              ? `${slot.birds} geese flying south`
+              : `${slot.birds} birds flying together`,
             specs: [
-              ['Formation', 'V-Formation Echelon'],
-              ['Flock Size', `${slot.birds} Birds`],
-              ['Window', isAutumnMigration ? 'Oct–Nov Autumn Migration' : (isDawnWindow ? 'Dawn Flight (05:30–08:00)' : 'Dusk Roost Flight (18:00–20:30)')],
-              ['Airspace', 'Kilchberg / Lake Zurich'],
+              ['Birds', `${slot.birds}`],
+              ['When', isAutumnMigration ? 'October and November' : (isDawnWindow ? 'Early morning' : 'Evening')],
             ],
           });
         }

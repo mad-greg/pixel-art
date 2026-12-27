@@ -708,11 +708,11 @@ export function createEasterEggsBigPlugin() {
               wx,
               wy,
               radiusCss: 10,
-              title: 'Kilchberg Snowman',
+              title: 'Snowman',
               sub: sl.label,
               specs: [
                 ['Location', sl.label],
-                ['Area', sl.group === 'schoolyard' ? 'Schoolyard' : (sl.group === 'park' ? 'Park' : 'Residential Yard')],
+                ['Area', sl.group === 'schoolyard' ? 'School yard' : (sl.group === 'park' ? 'Park' : 'Garden')],
               ],
             });
           }
@@ -731,11 +731,11 @@ export function createEasterEggsBigPlugin() {
             wx: yard.u * worldW,
             wy: yard.v * worldH,
             radiusCss: 16,
-            title: `Znünipause Schoolyard Play · ${yard.name}`,
-            sub: 'Kilchberg Volksschule Recess (Fangen & Znüni)',
+            title: `School break · ${yard.name}`,
+            sub: 'Children playing outside during the break',
             specs: [
-              ['Courtyard', yard.name],
-              ['Windows', '09:50–10:15 Znünipause & 13:15–13:35 Pre-Class'],
+              ['School', yard.name],
+              ['When', '09:50 to 10:15 and 13:15 to 13:35'],
             ],
           });
 
@@ -806,11 +806,11 @@ export function createEasterEggsBigPlugin() {
             wx: arena.u * worldW,
             wy: arena.v * worldH,
             radiusCss: 14,
-            title: `Recess Snowball Fight · ${arena.name}`,
-            sub: 'Kilchberg Schoolyard Winter Recess',
+            title: `Snowball fight · ${arena.name}`,
+            sub: 'Children throwing snowballs during the break',
             specs: [
-              ['Schoolyard', arena.name],
-              ['Players', '4 students (2 vs 2)'],
+              ['School', arena.name],
+              ['Players', '4 children'],
             ],
           });
 
@@ -1078,7 +1078,7 @@ export function createEasterEggsBigPlugin() {
           if (tm.alpha > 0.15) {
             inspectables.push({
               kind: 'easter_egg', id: 'easter_egg:thomas_mann', wx: tm.wx, wy: tm.wy, radiusCss: 18, follow: MANN_ID,
-              title: 'Thomas Mann', sub: 'A guest from another time', story: mann.story, specs: mann.specsFor(tmClock),
+              title: 'Thomas Mann', sub: 'Writer, lived in Kilchberg from 1954 to 1955', story: mann.story, specs: mann.specsFor(tmClock),
               live: () => (tmPose ? { now: tmPose.says } : null), portrait: (g, x, y, k) => mannPortrait(g, mann, x, y, k),
             });
           }
@@ -1171,10 +1171,10 @@ export function createEasterEggsBigPlugin() {
             wy: 0.558 * worldH,
             radiusCss: 16,
             title: isAug1 ? 'Fireworks on the 1st of August' : 'New Year\'s Eve fireworks',
-            sub: 'Let off at the Sulzergut, off Bendlikon and in the Breitloo',
+            sub: 'From the Sulzergut, the lake off Bendlikon and the Breitloo',
             specs: [
-              ['Occasion', isAug1 ? 'Swiss National Day (1. August)' : 'Silvester / New Year\'s Eve'],
-              ['Spectators', `${watcherSlots.length} Kilchberg residents`],
+              ['Occasion', isAug1 ? 'Swiss National Day' : 'New Year\'s Eve'],
+              ['Watching here', `${watcherSlots.length} people`],
             ],
           });
         }

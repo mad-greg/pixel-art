@@ -477,11 +477,10 @@ async function runTests(harness, test) {
       await sleep(180);
       const res = await trainTab.evaluate(`(() => ({
         title: window.__dioramaDebug.inspected?.title || '',
-        selectedBuilding: window.__dioramaDebug ? window.__dioramaDebug.selectedBuilding : null,
       }))()`);
       assert(
-        /SBB\s+(S8|S24|IC)/i.test(res.title) && res.selectedBuilding === null,
-        `Follow: Train center click at 2x missed train: title="${res.title}", selectedBuilding=${res.selectedBuilding}`,
+        /SBB\s+(S8|S24|IC)/i.test(res.title),
+        `Follow: Train center click at 2x missed train: title="${res.title}"`,
       );
       assert(trainTab.exceptions.length === 0, `T4.11 train exceptions: ${trainTab.exceptions.join('; ')}`);
     } finally {

@@ -525,9 +525,9 @@ export function createTrainsPlugin() {
           const serviceId = (spec && spec.id) || tr.id;
           const lineLabel = (spec && spec.line) || (tr.id === 'sbb_s8_south' ? 'S8' : 'IC');
           const trainTitle = (spec && spec.name)
-            || (isTrack0 ? 'SBB S8 · Seebahn Southbound' : 'SBB S24 / IC · Seebahn Northbound');
+            || (isTrack0 ? 'SBB S8 to Pfäffikon SZ' : 'SBB S24 to Zürich');
           const trainSub = trSt.isDwelling
-            ? 'Boarding at Bahnhof Kilchberg'
+            ? 'At Kilchberg station'
             : (spec && spec.origin && spec.destination
               ? `${spec.origin} → ${spec.destination}`
               : (isTrack0 ? 'Zürich HB → Kilchberg → Pfäffikon SZ' : 'Thalwil → Kilchberg → Zürich HB'));
@@ -542,9 +542,9 @@ export function createTrainsPlugin() {
             sub: trainSub,
             specs: [
               ['Service', `SBB ${lineLabel}`],
-              ['Status', trSt.isDwelling ? 'Station Dwell · Doors Open' : 'Cruising'],
+              ['Status', trSt.isDwelling ? 'At the station, doors open' : 'Driving'],
               ['Speed', `${Math.round(speedMps * trSt.speedRatio * 3.6)} km/h`],
-              ['Track', isTrack0 ? 'Gleis 2 (NW · Seebahn)' : 'Gleis 1 (SE · Seebahn)'],
+              ['Track', isTrack0 ? '2' : '1'],
             ],
           } : null;
           if (trainMeta && trSt.midFrac >= 0 && trSt.midFrac <= 1) {

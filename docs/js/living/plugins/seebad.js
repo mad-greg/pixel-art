@@ -120,13 +120,12 @@ export function createSeebadPlugin() {
             wx: seebadPool[0] * worldW,
             wy: seebadPool[1] * worldH,
             radiusCss: 14,
-            title: 'Seebad Kilchberg · Pool Lane Swimmers',
-            sub: 'Lap swimmers enjoying the heated lakeside pool at Seebad Kilchberg',
+            title: 'Swimmers in the pool',
+            sub: 'Swimming lanes at the Seebad',
             specs: [
-              ['Facility', 'Seebad Kilchberg (Schooren)'],
-              ['Activity', '25m Lane Swimming'],
-              ['Swimmers', `${poolSwimmerCount} Active Lanes`],
-              ['Season', leisure.season === 'summer' ? 'Lake & Pool Open' : 'Heated Pool Open'],
+              ['Place', 'Seebad Kilchberg'],
+                ['Swimmers', `${poolSwimmerCount}`],
+              ['Season', leisure.season === 'summer' ? 'Lake and pool open' : 'Only the pool is open'],
             ],
           });
 
@@ -222,35 +221,35 @@ export function createSeebadPlugin() {
 
         let diverU = boardTipU;
         let diverV = boardTipV;
-        let diverStage = 'Preparing on 3m Sprungturm';
+        let diverStage = 'Getting ready';
 
         const between = (u0, v0, u1, v1, p) => { diverU = u0 + (u1 - u0) * p; diverV = v0 + (v1 - v0) * p; };
         if (diveCycle < 0.10) {
           between(walkU, walkV, footU, footV, diveCycle / 0.10);
-          diverStage = 'Walking along the south jetty';
+          diverStage = 'Walking along the jetty';
         } else if (diveCycle < 0.19) {
           between(footU, footV, topU, topV, (diveCycle - 0.10) / 0.09);
-          diverStage = 'Climbing the diving tower';
+          diverStage = 'Climbing up';
         } else if (diveCycle < 0.28) {
           between(topU, topV, boardTipU, boardTipV, (diveCycle - 0.19) / 0.09);
-          diverStage = 'Walking out onto 3m diving board';
+          diverStage = 'Walking onto the board';
         } else if (diveCycle < 0.40) {
           diverU = boardTipU;
           diverV = boardTipV;
-          diverStage = 'Springboard bounce on 3m Sprungturm';
+          diverStage = 'About to jump';
         } else if (diveCycle < 0.56) {
           const p = (diveCycle - 0.40) / 0.16;
           diverU = boardTipU + (splashU - boardTipU) * p;
           diverV = boardTipV + (splashV - boardTipV) * p;
-          diverStage = 'Mid-air dive into Lake Zurich';
+          diverStage = 'Jumping';
         } else if (diveCycle < 0.78) {
           diverU = splashU;
           diverV = splashV;
-          diverStage = 'Splashdown in Lake Zurich';
+          diverStage = 'In the water';
         } else {
           const p = (diveCycle - 0.78) / 0.22;
           between(splashU, splashV, ladderU, ladderV, p);
-          diverStage = 'Swimming back to Seebad jetty';
+          diverStage = 'Swimming back';
         }
 
         inspectables.push({
@@ -259,13 +258,10 @@ export function createSeebadPlugin() {
           wx: diverU * worldW,
           wy: diverV * worldH,
           radiusCss: 13,
-          title: 'Seebad 3m Sprungturm Diver',
+          title: 'Jumping from the diving tower',
           sub: diverStage,
           specs: [
-            ['Platform', 'Seebad Kilchberg 3m Sprungturm'],
-            ['Phase', diverStage],
-            ['Water', 'Lake Zurich (406 m a.s.l.)'],
-            ['Safety', 'Open-water diving zone'],
+            ['Tower', '3 m high, Seebad Kilchberg'],
           ],
         });
 
@@ -377,13 +373,10 @@ export function createSeebadPlugin() {
                 wx,
                 wy,
                 radiusCss: 10,
-                title: 'Open-Lake Swimmer · Seebad Kilchberg',
-                sub: 'Swimming in Lake Zurich outside Seebad wooden jetty',
+                title: 'Swimmer in the lake',
+                sub: 'Swimming off the Seebad',
                 specs: [
-                  ['Location', 'Seebad Kilchberg Bay'],
-                  ['Activity', 'Open-Water Lake Swim'],
-                  ['Lake Temp', '21 °C (Summer)'],
-                  ['Zone', 'Buoyed Swimmer Area'],
+                  ['Water', '21 °C'],
                 ],
               });
             }

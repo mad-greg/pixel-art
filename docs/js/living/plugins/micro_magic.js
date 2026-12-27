@@ -482,12 +482,11 @@ export function createMicroMagicPlugin() {
               wx: spot.raftU * safeWorldW,
               wy: spot.raftV * safeWorldH,
               radiusCss: 14,
-              title: 'Seebad Kilchberg · Summer Diving Raft',
-              sub: 'Floating wooden Badi diving platform with 1m springboard on Lake Zürich',
+              title: 'Raft at the Seebad',
+              sub: 'A wooden raft with a diving board',
               specs: [
-                ['Location', 'Seebad Kilchberg (Lake Zürich)'],
-                ['Window', '13:00–18:00 (Hot Sunny Summer)'],
-                ['Stage', stage],
+                ['Place', 'Seebad Kilchberg'],
+                ['When', 'Hot summer days, 13:00 to 18:00'],
               ],
             });
 
@@ -613,12 +612,12 @@ export function createMicroMagicPlugin() {
               wx: birds[0].u * safeWorldW,
               wy: birds[0].v * safeWorldH,
               radiusCss: 14,
-              title: `${parade.name} · Dawn Duckling Parade`,
-              sub: 'Mother mallard leading 5 tiny ducklings in single file along Lake Zürich',
+              title: 'Duck with ducklings',
+              sub: 'On the way to the lake',
               specs: [
-                ['Location', parade.place],
-                ['Window', '05:45–07:30 (Calm Dawn)'],
-                ['Parade', `1 Mother + ${DUCKLING_COUNT} Ducklings`],
+                ['Place', parade.place],
+                ['When', 'Dry mornings, 05:45 to 07:30'],
+                ['Family', `A mother and ${DUCKLING_COUNT} ducklings`],
               ],
             });
 
@@ -701,12 +700,11 @@ export function createMicroMagicPlugin() {
               wx,
               wy,
               radiusCss: 14,
-              title: 'Lindt Home of Chocolate · Maître Chocolatier',
-              sub: 'White-toque master chocolatier enjoying a quick Swiss espresso break outside the café',
+              title: 'Chocolatier',
+              sub: 'Having a coffee break outside',
               specs: [
-                ['Location', 'Café by the factory'],
-                ['Breaks', '10:15–10:30 & 15:00–15:15'],
-                ['Stage', stage],
+                ['Place', 'Café by the chocolate factory'],
+                ['Breaks', '10:15 and 15:00'],
               ],
             });
 

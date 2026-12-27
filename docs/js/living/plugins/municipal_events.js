@@ -472,11 +472,11 @@ export function createMunicipalEventsPlugin() {
           wy: v.wy,
           radiusCss: 14,
           title: v.label,
-          sub: v.dwelling ? 'Currently stopped / servicing' : `On ${formatRoadName(v.roadId)}`,
+          sub: v.dwelling ? 'Stopped' : `On ${formatRoadName(v.roadId)}`,
           specs: [
             ['Type', v.kind.replace('_', ' ')],
             ['Route', formatRoadName(v.roadId)],
-            ['Status', v.dwelling ? 'Dwelling' : 'Active Patrol'],
+            ['Status', v.dwelling ? 'Stopped' : 'Driving'],
           ],
         });
 
@@ -753,13 +753,12 @@ export function createMunicipalEventsPlugin() {
             wx: midU * worldW,
             wy: midV * worldH,
             radiusCss: 24,
-            title: 'Kirchhügel Schlittelhang · Sledding Run',
-            sub: '6 Kilchberg kids on wooden Davoser Schlitten',
+            title: 'Sledding',
+            sub: 'Six children with wooden sledges',
             specs: [
-              ['Meadow', 'Kirchhügel Slope (SW of Friedhof)'],
-              ['Hours', 'Snowy Days 09:00–17:00'],
-              ['Sleds', 'Traditional Wooden Davoser Schlitten'],
-            ],
+              ['Place', 'The hill by the church'],
+              ['When', 'Days with snow, 09:00 to 17:00'],
+              ],
           });
 
           // Subtle twin compacted snow-runner grooves down the meadow

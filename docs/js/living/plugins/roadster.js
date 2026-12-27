@@ -891,12 +891,12 @@ export function createRoadsterPlugin() {
           wx: p.wx,
           wy: p.wy,
           radiusCss: 14,
-          title: 'Moon-Grey Mazda MX-5',
+          title: 'Mazda MX-5',
           sub: m.purpose,
           specs: [
-            ['Vehicle', 'Mazda MX-5 Roadster (Moon Grey)'],
-            ['Convertible Top', m.topDown ? 'Open (Top Down)' : `Closed Soft-Top (${m.topReason})`],
-            ['Status', m.state === 'parked_home' ? 'Parked' : (m.state === 'parked_dest' ? `Parked at ${m.destinationName}` : `Driving (${m.destinationName})`)],
+            ['Colour', 'Moon grey'],
+            ['Roof', m.topDown ? 'Open' : 'Closed'],
+            ['Status', m.state === 'parked_home' ? 'Parked' : (m.state === 'parked_dest' ? `Parked at ${m.destinationName}` : `Driving to ${m.destinationName}`)],
             ['Headlights', m.lightsOn ? 'On' : 'Off'],
           ],
         });
@@ -981,13 +981,13 @@ export function createRoadsterPlugin() {
           wx: p.wx,
           wy: p.wy,
           radiusCss: 12,
-          title: 'Cyclist on a two-hour ride',
+          title: 'Cyclist',
           sub: c.label,
           specs: [
-            ['Phase', c.state === 'riding_out' ? 'Outbound from Kilchberg' : 'On the way home'],
-            ['Departure', c.departTime],
-            ['Exact Return', c.returnTime],
-            ['Ride Progress', `${c.progressPct}%`],
+            ['Now', c.state === 'riding_out' ? 'Riding out of Kilchberg' : 'On the way home'],
+            ['Left at', c.departTime],
+            ['Back at', c.returnTime],
+            ['Done', `${c.progressPct}% of the ride`],
           ],
         });
 

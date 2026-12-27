@@ -146,12 +146,11 @@ export function createLandmarksPlugin() {
           wx: lindtAtrium[0] * worldW,
           wy: lindtAtrium[1] * worldH,
           radiusCss: 16,
-          title: 'Lindt Home of Chocolate · 9m Fountain',
-          sub: 'World-famous 9.3m golden chocolate fountain & Schokoladenplatz',
+          title: 'Lindt Home of Chocolate',
+          sub: 'The chocolate museum with its big chocolate fountain',
           specs: [
-            ['Architecture', 'Christ & Gantenbein (2020)'],
-            ['Atrium', '9.3m Flowing Chocolate Fountain'],
-            ['Plaza', 'Schokoladenplatz Café & Seating'],
+            ['Built', '2020, by Christ & Gantenbein'],
+            ['Fountain', '9.3 m high'],
           ],
         });
 

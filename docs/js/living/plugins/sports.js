@@ -43,13 +43,13 @@ function fieldAxesUV(field) {
 
 function humanizeSportsFieldName(fld, idx) {
   const id = String(fld.id || '').toLowerCase();
-  if (id.includes('gemeindehaus')) return 'Schulhaus Alte Landstrasse · Multisport Court';
-  if (id.includes('upper')) return 'Sportanlage Hochweid · Upper Pitch';
-  if (id.includes('brunnenmoos') && fld.kind === 'football') return 'Schulhaus Brunnenmoos · Football Field';
-  if (id.includes('brunnenmoos')) return 'Schulhaus Brunnenmoos · Multisport Court';
-  if (fld.kind === 'tennis') return `Kilchberg Clay Tennis Court #${idx + 1}`;
-  if (fld.kind === 'football') return `Kilchberg Community Football Pitch #${idx + 1}`;
-  return `Kilchberg Village Sports Court #${idx + 1}`;
+  if (id.includes('gemeindehaus')) return 'Sports ground at Schulhaus Alte Landstrasse';
+  if (id.includes('upper')) return 'Upper pitch at the Hochweid';
+  if (id.includes('brunnenmoos') && fld.kind === 'football') return 'Football pitch at Schulhaus Brunnenmoos';
+  if (id.includes('brunnenmoos')) return 'Sports ground at Schulhaus Brunnenmoos';
+  if (fld.kind === 'tennis') return `Tennis court ${idx + 1}`;
+  if (fld.kind === 'football') return `Football pitch ${idx + 1}`;
+  return `Sports ground ${idx + 1}`;
 }
 
 function isOutdoorSportsSuppressedByWeather(ctx) {
@@ -207,14 +207,11 @@ export function createSportsPlugin() {
               wx: ((tcSrc[0].sw[0] + tcSrc[0].ne[0]) * 0.5) * worldW,
               wy: ((tcSrc[0].sw[1] + tcSrc[0].ne[1]) * 0.5) * worldH,
               radiusCss: 15,
-              title: 'TC Kilchberg · Clay Court Tennis Match',
-              sub: 'Live singles rallies across 3 clay courts at Villa Spinnergut',
+              title: 'Tennis at TC Kilchberg',
+              sub: 'Singles on three clay courts',
               specs: [
-                ['Club', 'Tennisclub Kilchberg'],
-                ['Surface', 'Red Clay (3 Active Courts)'],
-                ['Activity', 'Live Singles Rallies'],
-                ['Spectators', 'Umpire & Sideline Guests'],
-              ],
+                  ['Courts', '3, clay'],
+                  ],
             });
           }
 
@@ -357,14 +354,12 @@ export function createSportsPlugin() {
               wx: fCU * worldW,
               wy: fCV * worldH,
               radiusCss: 18,
-              title: 'Sportplatz Hochweid · FC Kilchberg Match',
-              sub: 'Live village football match with sideline spectators & linesman',
+              title: 'Football at the Hochweid',
+              sub: 'A match on the main pitch',
               specs: [
                 ['Club', 'FC Kilchberg-Rüschlikon'],
-                ['Pitch', 'Sportanlage Hochweid Main'],
-                ['Players', '12 Active + Linesman'],
-                ['Lighting', '4 Night Floodlight Masts'],
-              ],
+                  ['Players', '12 and a linesman'],
+                ],
             });
 
             const blueKit = isSunset ? '#2e64b8' : '#2563eb';
@@ -454,11 +449,9 @@ export function createSportsPlugin() {
             wy: fld.v * worldH,
             radiusCss: 14,
             title: humanizeSportsFieldName(fld, fi),
-            sub: fld.kind === 'tennis' ? 'Live village tennis rally' : (fld.kind === 'football' ? 'Local training scrimmage' : 'Schoolyard multisport game'),
+            sub: fld.kind === 'tennis' ? 'Playing tennis' : (fld.kind === 'football' ? 'Football training' : 'Children playing'),
             specs: [
               ['Sport', fld.kind === 'tennis' ? 'Tennis' : (fld.kind === 'football' ? 'Football' : 'Multisport')],
-              ['Activity', 'Live Match'],
-              ['Location', 'Kilchberg ZH'],
             ],
           });
 

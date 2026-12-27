@@ -218,7 +218,7 @@ export function createRaebeliechtliPlugin() {
     const w = head || project(SCHOOL.x, SCHOOL.y, SCHOOL.z, {}), stage = head ? head.stage : 'none';
     const card = {
       kind: 'municipal_event', id: 'event:raebeliechtli', moves: true, wx: w.u * worldW, wy: w.v * worldH, radiusCss: 24, title: 'Räbeliechtliumzug',
-      sub: { wait: 'Meeting in the yard of the Stockengut', gather: 'Lining up', walk: 'On the way through the dark, two by two', arrive: 'Arriving on the school yard', sing: 'Singing on the school yard', home: 'On the way home', none: 'The stalls at the school are opening' }[stage],
+      sub: { wait: 'Meeting in the yard of the Stockengut', gather: 'Lining up', walk: 'Walking through the village', arrive: 'Arriving on the school yard', sing: 'Singing on the school yard', home: 'On the way home', none: 'The stalls at the school are opening' }[stage],
       specs: [['Way', `Stockengut to Schulhaus Brunnenmoos, ${Math.round(way.len / 10) * 10} m`], ['Off at', '18:30, singing until 19:45'], ['Lanterns', `${LANTERNS}, each cut from a turnip`], ['When', 'First Thursday of November']],
     };
     cards.push(card);

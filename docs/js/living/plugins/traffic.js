@@ -141,8 +141,8 @@ export function createTrafficPlugin() {
         const sig = c.signals; const fast = c.corridor === 'a3_motorway'; const big = c.vehicleClass === 'truck'; const van = c.vehicleClass === 'van';
         const street = fast ? 'A3 Motorway' : formatRoadName(c.roadId || 'Kilchberg');
         const about = () => ({
-          kind: 'car', radiusCss: big ? 13 : 10, title: c.tripLabel || `Local Traffic · ${street}`,
-          sub: sig.overtaking ? 'Overtaking with room to spare' : (sig.braking ? 'Braking / giving way' : `En route along ${street}`),
+          kind: 'car', radiusCss: big ? 13 : 10, title: c.tripLabel || 'Car',
+          sub: sig.overtaking ? 'Overtaking' : (sig.braking ? 'Braking' : `Driving along ${street}`),
           specs: [['Type', big ? 'Heavy Truck (LKW)' : (van ? 'Delivery Van' : 'Passenger Car')], ['Status', sig.overtaking ? 'Overtaking' : (sig.braking ? 'Yielding / Braking' : 'Cruising')],
             ['Speed', `${Math.round(sig.speedKmh)} km/h`], ['Street', street]],
         });
@@ -153,7 +153,7 @@ export function createTrafficPlugin() {
       for (const c of veh.citizenCars) {
         counts.cars++;
         put(c, 'car', (g, cm) => drawCar(g, cm, c.pos, c.colorIdx, wScale, mode, tSec, c.signals), () => ({
-          kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 11, title: c.tripLabel || `${c.name} (Car)`, sub: 'Driving in Kilchberg',
+          kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 11, title: c.tripLabel || c.name, sub: 'Driving in Kilchberg',
           specs: [['Driver', c.name], ['Mode', 'Private Car'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]],
         }));
       }
@@ -163,7 +163,7 @@ export function createTrafficPlugin() {
           counts.cyclists++;
           put(c, 'bike', (g, cm) => drawBicycle(g, cm, c.pos, c.colorIdx, wScale, mode, tSec), () => (c.citizenId
             ? { kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 10, title: c.tripLabel, sub: 'Cycling in Kilchberg', specs: [['Rider', c.name], ['Mode', 'Bicycle'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]] }
-            : { kind: 'cyclist', radiusCss: 9, title: 'Cyclist', sub: c.tripLabel || 'Riding through Kilchberg', specs: [['Mode', 'Bicycle'], ['Status', 'Active Ride'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]] }));
+            : { kind: 'cyclist', radiusCss: 9, title: 'Cyclist', sub: c.tripLabel || 'Riding through Kilchberg', specs: [['Mode', 'Bicycle'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]] }));
         }
       }
 

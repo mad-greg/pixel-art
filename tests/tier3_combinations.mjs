@@ -611,7 +611,7 @@ async function runTests(harness, test) {
       for (const { kind, zoom, times, minVehPx } of checks) {
         let best = null;
         for (const t of times) {
-          await tab.navigate(`/?mode=day&zoom=2&follow=${kind}&t=${t}`, { waitReady: true });
+          await tab.navigate(`/?mode=day&zoom=1&follow=${kind}&t=${t}`, { waitReady: true });
           await tab.waitForCameraSettled();
           if (zoom === 0.5) {
             await tab.clickSelector('#btn-zoom-05x');

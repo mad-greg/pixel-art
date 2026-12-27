@@ -56,36 +56,36 @@ const ART = {
 // ---- what there is to find: `date` is [month, day] or [month, weekday, which one of the month]; `is` tells by what was tapped, `seen` by what goes on -------
 const day = (id) => (x) => String(x.id || '').startsWith(id);
 export const FINDS = [
-  { id: 'bells', name: 'The bells of Kilchberg', hint: 'Every church tower has a voice. Touch one.', when: 'At any time', story: 'Tap a church tower and its bells begin to ring.', date: null, time: null, at: [0.2904, 0.314, 0.7] },
-  { id: 'minerva', name: 'The Minerva', hint: 'She was the first of her kind on the lake, and comes back on her birthday in June.', when: '20 June', date: [6, 20], time: '10:30', at: [0.62, 0.66, 0.5] },
-  { id: 'research_boat', name: 'Measuring the lake', hint: 'Someone lowers bottles into the deep and writes everything down.', when: 'On certain weekdays', at: [0.6, 0.7, 0.6] },
-  { id: 'paddle_steamer', name: 'The paddle steamer', hint: 'An old lady with two wheels and a brass engine. Look for her smoke in summer.', when: 'Spring to autumn', is: (x) => x.kind === 'boat' && /paddle/i.test(`${x.title} ${x.sub}`), date: [7, 12], time: '14:00', at: [0.6, 0.7, 0.4] },
-  { id: 'diver', name: 'Off the high board', hint: 'Three metres up, one deep breath. A summer day at the bathing place.', when: 'Summer days', is: day('seebad:sprungturm'), date: [7, 12], time: '15:00', at: [0.41, 0.72, 0.9] },
-  { id: 'ducklings', name: 'Duckling parade', hint: 'A family in single file, before the town is up.', when: 'Dry mornings from spring to autumn, 05:45 to 07:30', is: (x) => /duckling_parade/.test(x.id), date: [6, 12], time: '06:30', at: [0.67, 0.505, 0.9] },
-  { id: 'heron', name: 'The grey heron', hint: 'It stands so still in the reeds that you take it for a post.', when: 'By day, on the shore', is: day('heron:'), date: [6, 12], time: '09:00', at: [0.3349, 0.797, 0.9] },
-  { id: 'cow', name: 'Cowbells at the Stockengut', hint: 'Brown, patient, and never quite silent.', when: 'Spring to autumn', is: day('cow:'), date: [6, 12], time: '10:00', at: [0.62, 0.2, 0.8] },
-  { id: 'schwinget', name: 'Kilchberger Schwinget', hint: 'The strongest of the country meet in the sawdust, on a Saturday in early September.', when: 'First Saturday of September', date: [9, 6, 1], time: '10:00', at: [0.62, 0.2, 0.7] },
-  { id: 'chocolatier', name: 'The chocolatier', hint: 'White hat, brown spoon. Follow the sweet smell to the lake.', when: 'While the factory is open', is: (x) => /chocolatier/.test(x.id), date: [6, 12], time: '14:00', at: [0.36, 0.6, 0.9] },
-  { id: 'mx5', name: 'The little grey roadster', hint: 'Roof down whenever the sky allows it.', when: 'Several times a day', is: (x) => x.id === 'own_mx5' },
-  { id: 'cyclist', name: 'The rider with two hours', hint: 'Out of the village, up to the ridge, along the lake and home again.', when: 'Dry days', is: (x) => x.id === 'own_cyclist' },
-  { id: 'thomas_mann', name: 'A guest from another time', hint: 'Hat, cane, and a novel in his head. He looks at the lake when the sun goes down.', when: 'Every evening around sunset', is: (x) => /thomas_mann/.test(`${x.id} ${x.citizenId || ''}`), date: [6, 12], time: '21:20', at: [0.27779, 0.34261, 0.9] },
-  { id: 'meyer_lamp', name: 'The poet’s lamp', hint: 'One window stays lit until late, and the verses do not want to stay on the table.', when: 'Late evenings', at: [0.3, 0.4, 0.9] },
-  { id: 'plater', name: 'The king who never was', hint: 'In moonlight someone practises being crowned.', when: 'Nights with a bright moon', at: [0.8, 0.2, 0.9] },
-  { id: 'fox', name: 'The fox', hint: 'When the last bus is in, the streets belong to somebody else.', when: 'At night', is: day('fox:') },
-  { id: 'hedgehog', name: 'The hedgehog', hint: 'Small, busy and out late. Not in winter.', when: 'Nights from spring to autumn', is: day('hedgehog:') },
-  { id: 'owl', name: 'The tawny owl', hint: 'You hear it long before you see it.', when: 'At night', is: day('owl:') },
-  { id: 'umbrellas', name: 'Umbrellas open', hint: 'A dull day has its flowers too.', when: 'When it rains by day', seen: (s) => s.eggs.includes('umbrellas') && s.close, date: null, time: '12:10', weather: 'rain', at: [0.45, 0.38, 0.8] },
-  { id: 'meteor', name: 'Shooting stars', hint: 'Stay up late in August and look at the water as well.', when: 'Clear summer nights, most of them 11 to 13 August', seen: (s) => (s.eggs.includes('perseids') || s.eggs.includes('shootingStars')) && !s.eggs.includes('august1Reflections'), date: [8, 12], time: '23:30', weather: 'sunny', at: [0.6, 0.6, 0.16] },
-  { id: 'national_day', name: 'The First of August', hint: 'Three places, one dark sky, and the whole town on its feet.', when: '1 August, 21:15 to 23:15', seen: (s) => s.eggs.includes('august1Reflections'), date: [8, 1], time: '22:00', weather: 'sunny', at: [0.5, 0.52, 0.09] },
-  { id: 'raebeliechtli', name: 'Räbeliechtli', hint: 'Turnips can glow. A Thursday in November, when it is dark.', when: 'First Thursday of November, from 18:00', is: day('event:raebeliechtli'), date: [11, 4, 1], time: '18:45', weather: 'sunny', at: [0.55, 0.22, 0.8], meet: 'event:raebeliechtli' },
-  { id: 'samichlaus', name: 'Samichlaus is in town', hint: 'A red coat, a dark one, and a donkey. One night only, until midnight.', when: '6 December, from dusk to midnight', date: [12, 6], time: '18:30' },
-  { id: 'chlausmarkt', name: 'Chlausmarkt', hint: 'Lights, steam and gingerbread between small wooden houses.', when: 'Advent', is: day('event:chlausmarkt'), at: [0.29, 0.33, 0.9] },
-  { id: 'snowman', name: 'A snowman', hint: 'He has never seen a summer.', when: 'When there is snow', is: (x) => /snowman/i.test(x.title), date: [1, 14], time: '13:00', weather: 'snow' },
-  { id: 'snowball', name: 'Snowball fight', hint: 'Two against two. Ask at the school when the bell has rung.', when: 'School breaks in the snow', is: (x) => /snowball_/.test(x.id), weather: 'snow' },
-  { id: 'sledding', name: 'Down the church hill', hint: 'Old wood on fresh snow, below the church.', when: 'When there is snow', is: day('event:kirchhuegel'), weather: 'snow' },
-  { id: 'giacometti', name: 'Giacometti’s windows', hint: 'On a winter night the snow by the church is not white.', when: 'Winter evenings with snow', weather: 'snow', at: [0.29, 0.33, 0.9] },
-  { id: 'alpenglow', name: 'The Alps on fire', hint: 'For a few minutes on clear evenings the snow turns pink.', when: 'Clear evenings, just after sunset', seen: (s) => s.eggs.includes('alpenglow'), date: null, at: [0.6, 0.6, 0.12] },
-  { id: 'new_year', name: 'New Year over the lake', hint: 'Midnight, once a year. You know the day.', when: '31 December, 23:55 to 00:15', seen: (s) => s.eggs.includes('nyeFireworks'), date: [12, 31], time: '23:58', weather: 'sunny', at: [0.5, 0.52, 0.09] },
+  { id: 'bells', name: 'Church bells', hint: 'Tap a church tower and its bells will ring.', when: 'At any time', date: null, time: null, at: [0.2904, 0.314, 0.7] },
+  { id: 'minerva', name: 'The Minerva', hint: 'The first steamship on Lake Zurich. She sails here on 20 June, the day she was launched in 1835.', when: '20 June', date: [6, 20], time: '10:30', at: [0.62, 0.66, 0.5] },
+  { id: 'research_boat', name: 'Research boat', hint: 'A small boat from the university\'s lake station that takes water samples off Kilchberg.', when: 'On certain weekdays', at: [0.6, 0.7, 0.6] },
+  { id: 'paddle_steamer', name: 'Paddle steamer', hint: 'An old paddle steamer. It runs on the lake in the warm months.', when: 'Spring to autumn', is: (x) => x.kind === 'boat' && /paddle/i.test(`${x.title} ${x.sub}`), date: [7, 12], time: '14:00', at: [0.6, 0.7, 0.4] },
+  { id: 'diver', name: 'Diving tower', hint: 'Someone jumping from the 3 metre tower at the Seebad. Look on a summer day.', when: 'Summer days', is: day('seebad:sprungturm'), date: [7, 12], time: '15:00', at: [0.41, 0.72, 0.9] },
+  { id: 'ducklings', name: 'Duck family', hint: 'A duck walking her ducklings to the lake, early in the morning.', when: 'Dry mornings from spring to autumn, 05:45 to 07:30', is: (x) => /duckling_parade/.test(x.id), date: [6, 12], time: '06:30', at: [0.67, 0.505, 0.9] },
+  { id: 'heron', name: 'Grey heron', hint: 'A big grey bird that stands still in the reeds by the lake.', when: 'By day, on the shore', is: day('heron:'), date: [6, 12], time: '09:00', at: [0.3349, 0.797, 0.9] },
+  { id: 'cow', name: 'Cows with bells', hint: 'The cows at the Stockengut. You can hear their bells when you are close.', when: 'Spring to autumn', is: day('cow:'), date: [6, 12], time: '10:00', at: [0.62, 0.2, 0.8] },
+  { id: 'schwinget', name: 'Kilchberger Schwinget', hint: 'Swiss wrestling at the Stockengut, on the first Saturday of September.', when: 'First Saturday of September', date: [9, 6, 1], time: '10:00', at: [0.62, 0.2, 0.7] },
+  { id: 'chocolatier', name: 'Chocolatier', hint: 'A chocolatier at work by the chocolate factory.', when: 'While the factory is open', is: (x) => /chocolatier/.test(x.id), date: [6, 12], time: '14:00', at: [0.36, 0.6, 0.9] },
+  { id: 'mx5', name: 'Grey MX-5', hint: 'A small grey roadster that drives around Kilchberg. The roof is down when the weather is good.', when: 'Several times a day', is: (x) => x.id === 'own_mx5' },
+  { id: 'cyclist', name: 'Cyclist', hint: 'A cyclist on a two-hour ride around Kilchberg.', when: 'Dry days', is: (x) => x.id === 'own_cyclist' },
+  { id: 'thomas_mann', name: 'Thomas Mann', hint: 'The writer lived in Kilchberg. He walks to the church around sunset.', when: 'Every evening around sunset', is: (x) => /thomas_mann/.test(`${x.id} ${x.citizenId || ''}`), date: [6, 12], time: '21:20', at: [0.27779, 0.34261, 0.9] },
+  { id: 'meyer_lamp', name: 'C. F. Meyer\'s lamp', hint: 'The poet lived in Kilchberg. Look for a lit window late in the evening, with pages flying out of it.', when: 'Late evenings', at: [0.3, 0.4, 0.9] },
+  { id: 'plater', name: 'Count Plater', hint: 'A Polish count who lived in Kilchberg. He comes out when the moon is bright, with a paper crown.', when: 'Nights with a bright moon', at: [0.8, 0.2, 0.9] },
+  { id: 'fox', name: 'Fox', hint: 'Foxes walk through the streets at night.', when: 'At night', is: day('fox:') },
+  { id: 'hedgehog', name: 'Hedgehog', hint: 'Hedgehogs are out at night, but not in winter.', when: 'Nights from spring to autumn', is: day('hedgehog:') },
+  { id: 'owl', name: 'Tawny owl', hint: 'It sits in the trees at night. You will probably hear it first.', when: 'At night', is: day('owl:') },
+  { id: 'umbrellas', name: 'Umbrellas', hint: 'People open their umbrellas when it rains.', when: 'When it rains by day', seen: (s) => s.eggs.includes('umbrellas') && s.close, date: null, time: '12:10', weather: 'rain', at: [0.45, 0.38, 0.8] },
+  { id: 'meteor', name: 'Shooting stars', hint: 'You can see them on clear summer nights. Most of them come around 12 August.', when: 'Clear summer nights, most of them 11 to 13 August', seen: (s) => (s.eggs.includes('perseids') || s.eggs.includes('shootingStars')) && !s.eggs.includes('august1Reflections'), date: [8, 12], time: '23:30', weather: 'sunny', at: [0.6, 0.6, 0.16] },
+  { id: 'national_day', name: '1 August fireworks', hint: 'Fireworks for the Swiss National Day.', when: '1 August, 21:15 to 23:15', seen: (s) => s.eggs.includes('august1Reflections'), date: [8, 1], time: '22:00', weather: 'sunny', at: [0.5, 0.52, 0.09] },
+  { id: 'raebeliechtli', name: 'Räbeliechtli', hint: 'Children walk through the village with turnip lanterns, on the first Thursday of November.', when: 'First Thursday of November, from 18:00', is: day('event:raebeliechtli'), date: [11, 4, 1], time: '18:45', weather: 'sunny', at: [0.55, 0.22, 0.8], meet: 'event:raebeliechtli' },
+  { id: 'samichlaus', name: 'Samichlaus', hint: 'Samichlaus, Schmutzli and their donkey walk through the town on the evening of 6 December.', when: '6 December, from dusk to midnight', date: [12, 6], time: '18:30' },
+  { id: 'chlausmarkt', name: 'Chlausmarkt', hint: 'The Christmas market in Kilchberg.', when: 'Advent', is: day('event:chlausmarkt'), at: [0.29, 0.33, 0.9] },
+  { id: 'snowman', name: 'Snowman', hint: 'Children build snowmen when there is snow.', when: 'When there is snow', is: (x) => /snowman/i.test(x.title), date: [1, 14], time: '13:00', weather: 'snow' },
+  { id: 'snowball', name: 'Snowball fight', hint: 'Children throw snowballs at school during the break, when there is snow.', when: 'School breaks in the snow', is: (x) => /snowball_/.test(x.id), weather: 'snow' },
+  { id: 'sledding', name: 'Sledding', hint: 'Children sledding down the hill by the church, when there is snow.', when: 'When there is snow', is: day('event:kirchhuegel'), weather: 'snow' },
+  { id: 'giacometti', name: 'Giacometti windows', hint: 'The church windows by Augusto Giacometti light up the snow in colour on winter evenings.', when: 'Winter evenings with snow', weather: 'snow', at: [0.29, 0.33, 0.9] },
+  { id: 'alpenglow', name: 'Alpenglow', hint: 'The Alps turn pink after sunset on some clear evenings.', when: 'Clear evenings, just after sunset', seen: (s) => s.eggs.includes('alpenglow'), date: null, at: [0.6, 0.6, 0.12] },
+  { id: 'new_year', name: 'New Year fireworks', hint: 'Fireworks at midnight on 31 December.', when: '31 December, 23:55 to 00:15', seen: (s) => s.eggs.includes('nyeFireworks'), date: [12, 31], time: '23:58', weather: 'sunny', at: [0.5, 0.52, 0.09] },
 ];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -116,14 +116,14 @@ export function createAlbum({ storage = null, onNew = () => {} } = {}) {
     }
   }
 
-  const stamp = (f) => `<button class="stamp${got[f.id] ? ' is-got' : ''}" type="button" data-stamp="${f.id}"><span class="stamp-paper">${stampSvg(f.id, !!got[f.id])}</span><span class="stamp-name">${got[f.id] ? esc(f.name) : '?'}</span></button>`;
+  const stamp = (f) => `<button class="stamp${got[f.id] ? ' is-got' : ''}" type="button" data-stamp="${f.id}"><span class="stamp-paper">${stampSvg(f.id, !!got[f.id])}</span><span class="stamp-name">${esc(f.name)}</span></button>`;
   function page() {
     const n = count();
-    return { kind: 'album', id: 'album', title: 'Kilchberg album', sub: n ? `${n} of ${FINDS.length} stamps` : `${FINDS.length} stamps to find`, html: `<p class="lc-note">${n === FINDS.length ? 'Complete. You know this town better than most who live in it.' : 'Every stamp is something hidden in the diorama: a guest, an animal, a special day. Tap it when you see it. An empty place gives you a hint.'}</p><div class="stamps">${FINDS.map(stamp).join('')}</div>` };
+    return { kind: 'album', id: 'album', title: 'Kilchberg album', sub: n ? `${n} of ${FINDS.length} stamps` : `${FINDS.length} stamps to find`, html: `<p class="lc-note">${n === FINDS.length ? 'You have found them all. Well done!' : 'Things to find in the diorama. Tap one when you see it and you get its stamp. Tap an empty stamp for a hint.'}</p><div class="stamps">${FINDS.map(stamp).join('')}</div>` };
   }
   function one(id) {
     const f = byId.get(id), have = !!got[id];
-    return { kind: 'stamp', id, title: have ? f.name : 'Not found yet', sub: have ? f.when : 'A hint', go: have && f.at && f.time !== undefined, html: `<div class="stamp-big${have ? ' is-got' : ''}"><span class="stamp-paper">${stampSvg(id, have)}</span></div><p class="lc-note lc-story">${esc(f.hint)}</p>${have && typeof got[id] === 'string' ? `<p class="lc-note">Found on ${esc(got[id])}.</p>` : ''}` };
+    return { kind: 'stamp', id, title: f.name, sub: have ? f.when : `Not found yet · ${f.when}`, go: have && f.at && f.time !== undefined, html: `<div class="stamp-big${have ? ' is-got' : ''}"><span class="stamp-paper">${stampSvg(id, have)}</span></div><p class="lc-note lc-story">${esc(f.hint)}</p>${have && typeof got[id] === 'string' ? `<p class="lc-note">Found on ${esc(got[id])}.</p>` : ''}` };
   }
   return { found, tapped, look, page, one, count, has: (id) => !!got[id], get: (id) => byId.get(id), total: FINDS.length };
 }

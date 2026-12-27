@@ -112,8 +112,8 @@ export function createChristmasPlugin() {
         const lit = Math.max(on, 0.0);
         inspectables.push({
           kind: 'municipal_event', id: 'event:chlausmarkt_kilchberg', wx: M.u * worldW, wy: M.v * worldH, radiusCss: 22,
-          title: 'Kilchberg Chlausmarkt · Adventsmarkt',
-          sub: ev.chlausmarktLateGlow ? 'Evening Stall Lights (until 21:00)' : 'Glühwein, Heissi Maroni & Chlaus-Guetzli',
+          title: 'Chlausmarkt',
+          sub: ev.chlausmarktLateGlow ? 'Open until 21:00' : 'Christmas market with mulled wine, chestnuts and biscuits',
           specs: [['Location', 'School yard, Alte Landstrasse'], ['Hours', 'Advent weekends 14:00–20:00 (lights to 21:00)'], ['Stalls', `${STALLS.length} wooden stalls around the fir`]],
         });
         STALLS.forEach((s, i) => {

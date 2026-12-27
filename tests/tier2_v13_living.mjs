@@ -385,7 +385,6 @@ async function runTests(harness, test) {
         const insp = await fTab.evaluate(`(() => ({
           title: (window.__dioramaDebug.inspected?.title || '').trim(),
           sub: (window.__dioramaDebug.inspected?.sub || '').trim(),
-          selectedBuilding: window.__dioramaDebug ? window.__dioramaDebug.selectedBuilding : null,
           selectedEntity: window.__dioramaDebug ? window.__dioramaDebug.selectedEntity : null,
         }))()`);
         assert(

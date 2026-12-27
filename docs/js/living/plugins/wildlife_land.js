@@ -164,13 +164,13 @@ export function createWildlifeLandPlugin() {
             wx,
             wy,
             radiusCss: 9,
-            title: `Wasserfrosch (Green Pond Frogs) · ${pond.loc}`,
-            sub: (isNight || isSunset) ? 'Chorusing from floating lily pads at dusk' : 'Basking on lily pads & hopping into reed shallows',
+            title: 'Wasserfrosch (Green frogs)',
+            sub: (isNight || isSunset) ? 'Croaking in the pond' : 'Sitting on the lily pads',
             specs: [
-              ['Species', 'Pelophylax esculentus (Wasserfrosch)'],
-              ['Count', `${pond.count} Frogs`],
-              ['Season', 'Spring & Summer'],
-              ['Habitat', pond.loc],
+              ['Species', 'Pelophylax esculentus'],
+              ['Count', `${pond.count}`],
+              ['Season', 'Spring and summer'],
+              ['Place', pond.loc],
             ],
           });
 

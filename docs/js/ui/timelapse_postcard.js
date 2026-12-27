@@ -323,7 +323,7 @@ export function createTimelapseController(options = {}) {
       running = false;
       paused = false;
       computeProgress = 0.05;
-      prepStage = 'Directing 24h storyboard & camera beats…';
+      prepStage = 'Getting ready…';
       emitStateChange();
 
       const onPrepProgress = (frac, stageLabel) => {

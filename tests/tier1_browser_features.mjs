@@ -25,8 +25,6 @@ const REQUIRED_DEBUG_KEYS = [
   'audioState',
   'audioGains',
   'activeLandmark',
-  'selectedBuilding',
-  'searchResultCount',
 ];
 
 async function runTests(harness, test) {
@@ -136,7 +134,6 @@ async function runTests(harness, test) {
       assert(typeof dbg.u === 'number' && typeof dbg.v === 'number', `Invalid debug u/v: ${dbg.u}, ${dbg.v}`);
       assert(typeof dbg.dpr === 'number' && dbg.dpr >= 1, `Invalid debug.dpr: ${dbg.dpr}`);
       assert(typeof dbg.audioEnabled === 'boolean', `Invalid debug.audioEnabled: ${dbg.audioEnabled}`);
-      assert(typeof dbg.searchResultCount === 'number', `Invalid debug.searchResultCount: ${dbg.searchResultCount}`);
     });
 
     await test('T1.FA3.13', 'window.__dioramaDebug.simStats exposes v8.0 simulation telemetry with valid numeric fields', async () => {

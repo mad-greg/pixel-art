@@ -97,11 +97,11 @@ export function createAtmospherePlugin() {
             wx,
             wy,
             radiusCss: 10,
-            title: 'At work in the vines',
-            sub: 'Tending the rows above the lake',
+            title: 'Working in the vineyard',
+            sub: 'Taking care of the vines',
             specs: [
-              ['Activity', 'Tying up shoots, thinning leaves'],
-              ['Slope', 'Facing the lake and the morning sun'],
+              ['Doing', 'Tying up the vines'],
+              ['Wine', 'Grown here in Kilchberg'],
             ],
           });
 
