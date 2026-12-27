@@ -27,7 +27,7 @@ export const KINDS = {
   // a whole meadow, a whole wood
   leaves: ['wind', 58, 3], crickets: ['crickets', 73, 4], crickets_far: ['crickets', 67, 2], bumblebee: ['insects', 48, 1],
   // farm and garden; a big cowbell has been measured at some 100 dB right beside it
-  cow: ['cattle', 88, 2], cowbell: ['cattle', 84, 6], sheep: ['cattle', 86, 2], cat: ['cattle', 71, 1], frog: ['frogs', 77, 3],
+  cow: ['cattle', 88, 2], cowbell: ['cattle', 84, 6], hoofs: ['cattle', 50, 1], sheep: ['cattle', 86, 2], cat: ['cattle', 71, 1], frog: ['frogs', 77, 3],
   // birds
   blackbird: ['birds', 78, 4], blackbird_alarm: ['birds', 80, 2], robin: ['birds', 73, 3], great_tit: ['birds', 75, 3], blue_tit: ['birds', 70, 3], chaffinch: ['birds', 75, 3], goldfinch: ['birds', 68, 3], sparrow: ['birds', 70, 5],
   wren: ['birds', 78, 2], redstart: ['birds', 72, 2], crow: ['birds', 86, 3], magpie: ['birds', 81, 2], jackdaw: ['birds', 78, 4], pigeon: ['birds', 65, 3], wood_pigeon: ['birds', 75, 2], collared_dove: ['birds', 73, 2],

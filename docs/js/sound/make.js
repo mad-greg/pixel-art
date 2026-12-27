@@ -70,6 +70,8 @@ const MADE = {
   bang: () => [[0, 1].map((k) => { const n = Math.floor(RATE * 1.9), y = new Float32Array(n), r = seeded(41 + k); let l = 0, c = 0; for (let i = 0; i < n; i++) { const t = i / RATE; l = l * 0.985 + (r() * 2 - 1) * 0.015; if (t > 0.25 && r() < 0.0035 * Math.exp(-(t - 0.25) * 2.4)) c = 0.35 * r(); c *= 0.93; y[i] = Math.max(-1, Math.min(1, l * 9 * Math.exp(-t * 4.2) + c * (r() * 2 - 1))) * Math.min(1, i / 30); } return y; })],
   // a hammered bell of sheet metal: low, short, not in tune with itself
   cowbell: () => [[[1, 6], [1.17, 9], [0.86, 14]].map(([k, seed]) => partials(1.1, [[438 * k, 0.4, 5.5], [667 * k, 0.3, 7], [1012 * k, 0.2, 9], [1530 * k, 0.16, 12], [2380 * k, 0.1, 18]], 0.35, seed)), 0],
+  // the small unshod hooves of a donkey that walks on asphalt: four soft, dull knocks to a step, never quite even
+  hoofs: () => { const n = RATE * 8, y = new Float32Array(n), r = seeded(91); for (let k = 0; k < 32; k++) { const a = Math.floor((k + 0.12 * (r() - 0.5) + (k & 1 ? 0.06 : 0)) * 0.25 * RATE), f = 330 + 90 * (k & 1) + 40 * r(), v = 0.55 + 0.45 * r(), p = partials(0.09, [[f, 0.5 * v, 62], [f * 2.3, 0.2 * v, 95], [f * 4.1, 0.06 * v, 140]], 0.22 * v, 100 + k); for (let i = 0; i < p.length; i++) y[(a + i + n) % n] += p[i]; } return [[y], 1]; },
 };
 export const canMake = (name) => name in MADE;
 
