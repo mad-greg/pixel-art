@@ -733,7 +733,12 @@ export function createVesselSim(animData, specs = null) {
     return b.id < a.id;
   }
 
+  let guests = null;
+  /** Boats of other scenes, to which all but the ships of the timetable give way: a function of the second of the day. */
+  function setGuests(at) { guests = at || null; }
+
   function stepSim(dt, tCur, mode, depthMgr, profile, isLiveMode, zurichSec, recordTelemetry = true) {
+    const visitors = guests && zurichSec !== null ? guests(zurichSec) : null;
     // 1. Update ZSG steamers (priority 1) and active flags, then index all active vessels in spatialGrid
     spatialGrid.clear();
     for (let i = 0; i < vessels.length; i++) {
@@ -780,6 +785,7 @@ export function createVesselSim(animData, specs = null) {
           }
         }
       }
+      if (visitors) for (const q of visitors) if (Math.hypot(q.xM - a.xM, q.yM - a.yM) <= 260.0) nearby.push({ data: q });
       for (let j = 0; j < nearby.length; j++) {
         const b = nearby[j].data;
         if (!b || b === a || !b.visible) continue;
@@ -791,7 +797,7 @@ export function createVesselSim(animData, specs = null) {
         const rvx = b.vxM - a.vxM;
         const rvy = b.vyM - a.vyM;
         const rvSq = rvx * rvx + rvy * rvy;
-        const horizon = b.priorityClass === 1 ? 38.0 : 15.0;
+        const horizon = b.priorityClass <= 1 ? 38.0 : 15.0;
         const tCpa = rvSq > 1e-4 ? clamp(-(rx * rvx + ry * rvy) / rvSq, 0, horizon) : 0;
         let bCpaX = b.xM + b.vxM * tCpa;
         let bCpaY = b.yM + b.vyM * tCpa;
@@ -807,7 +813,7 @@ export function createVesselSim(animData, specs = null) {
         const aCpaY = a.yM + a.vyM * tCpa;
         const cpaDist = Math.hypot(bCpaX - aCpaX, bCpaY - aCpaY);
 
-        const margin = b.priorityClass === 1 ? 22.0 : 14.0;
+        const margin = b.priorityClass <= 1 ? 22.0 : 14.0;
         const safeClearance = a.hullRadiusM + b.hullRadiusM + margin;
 
         if (cpaDist < safeClearance || curDist < safeClearance) {
@@ -816,7 +822,7 @@ export function createVesselSim(animData, specs = null) {
           // Corridor-aware Tier 1: if already inside a ZSG ferry's track corridor and moving
           // forward along a.dir exits the corridor, keep moving rather than braking in front of the ferry.
           let exitingFerryCorridor = false;
-          if (b.priorityClass === 1) {
+          if (b.priorityClass <= 1) {
             const bStarX = b.dirY;
             const bStarY = -b.dirX;
             const crossDist = Math.abs(rx * bStarX + ry * bStarY);
@@ -1062,6 +1068,21 @@ export function createVesselSim(animData, specs = null) {
             collisionCount++;
           }
         }
+      }
+    }
+
+    // Whoever is still too near a boat of another scene is moved away from it, no faster than it can sail or paddle
+    if (visitors) for (let i = 0; i < vessels.length; i++) {
+      const y = vessels[i];
+      if (!y.visible || y.kind === 'zsg_steamer') continue;
+      for (const q of visitors) {
+        const dx = y.xM - q.xM, dy = y.yM - q.yM, dist = Math.hypot(dx, dy) || 1, want = y.hullRadiusM + q.hullRadiusM + 7;
+        if (dist >= want) continue;
+        const by = Math.min(want - dist, (y.kind === 'sup' ? 1.2 : 2.4) * dt), lat = y.latOffsetM, frac = y.frac, side = (dx * y.dirY - dy * y.dirX) / dist, on = (dx * y.dirX + dy * y.dirY) / dist;
+        const f = frac + ((y.schedule && y.schedule.mode === 'patrol' ? y.patrolDir : 1) * on * by) / Math.max(1, y.routeLenM);
+        y.latOffsetM = clamp(lat + side * by, -48, 48); y.frac = y.closed ? ((f % 1) + 1) % 1 : clamp(f, 0.02, 0.98);
+        syncVesselGeometry(y, tCur, isLiveMode, zurichSec);
+        if (!isHullInWater(y.xM, y.yM, y.dirX, y.dirY, y.hullLengthM, y.hullBeamM, depthMgr)) { y.latOffsetM = lat; y.frac = frac; syncVesselGeometry(y, tCur, isLiveMode, zurichSec); }
       }
     }
 
@@ -1463,5 +1484,7 @@ export function createVesselSim(animData, specs = null) {
     getVessels,
     getPierDockState,
     getTelemetry,
+    setGuests,
+    getGuests: () => (guests && lastZurichSec !== null ? guests(lastZurichSec) : []),
   };
 }

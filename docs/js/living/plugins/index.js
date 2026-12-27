@@ -18,6 +18,7 @@ import { createPedestriansPlugin } from './pedestrians.js?v=22.8';
 import { createMunicipalEventsPlugin } from './municipal_events.js?v=22.8';
 import { createChristmasPlugin } from './christmas.js?v=22.8';
 import { createRaebeliechtliPlugin } from './raebeliechtli.js?v=22.8';
+import { createLakeEventsPlugin } from './lake_events.js?v=22.8';
 import { createTrainsPlugin } from './trains.js?v=22.8';
 import { createLandmarksPlugin } from './landmarks.js?v=22.8';
 import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=22.8';
@@ -47,6 +48,7 @@ export function registerDefaultPlugins(engine) {
     createMunicipalEventsPlugin(), // 35
     createChristmasPlugin(),       // 36
     createRaebeliechtliPlugin(),   // 37
+    createLakeEventsPlugin(),      // 38
     createTrainsPlugin(),          // 40
     createLandmarksPlugin(),       // 40
     createEasterEggsBigPlugin(),   // 42

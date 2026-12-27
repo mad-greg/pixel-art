@@ -434,13 +434,13 @@ export function boat(kind, index, mode, variant = 0, tack = 0) {
   return s;
 }
 
-const water = (mode, a) => (mode === 'night' ? `rgba(150,190,232,${(a * 0.5).toFixed(3)})` : (mode === 'sunset' ? `rgba(255,232,208,${(a * 0.85).toFixed(3)})` : `rgba(236,250,255,${a.toFixed(3)})`));
+export const water = (mode, a) => (mode === 'night' ? `rgba(150,190,232,${(a * 0.5).toFixed(3)})` : (mode === 'sunset' ? `rgba(255,232,208,${(a * 0.85).toFixed(3)})` : `rgba(236,250,255,${a.toFixed(3)})`));
 
 /**
  * The trail of a moving boat: churned water behind the stern that calms down, and the crests of the bow wave, which lie
  * staggered along the two arms of the wake, each turned a little further out than the arm itself.
  */
-function drawWake(g, trail, f, sprite, strength, mode, tSec, wide) {
+export function drawWake(g, trail, f, sprite, strength, mode, tSec, wide) {
   const n = trail.length;
   if (n < 4) return;
   const b = sprite.beam * 0.42;
@@ -494,7 +494,7 @@ function drawWake(g, trail, f, sprite, strength, mode, tSec, wide) {
 }
 
 /** White water where the bow parts the lake, on one side. */
-function drawBow(g, f, sprite, strength, mode, tSec, s) {
+export function drawBow(g, f, sprite, strength, mode, tSec, s) {
   const h = sprite.half; const b = sprite.beam * 0.42;
   const wob = 0.10 * Math.sin(tSec * 5 + s);
   for (const [a, k] of [[0.34, 1], [0.62, 0.5]]) {
@@ -507,7 +507,7 @@ function drawBow(g, f, sprite, strength, mode, tSec, s) {
 }
 
 /** Swiss flag or pennant in the wind; two bends run along it. */
-function drawFlag(g, p, size, tSec, wind, mode, colour) {
+export function drawFlag(g, p, size, tSec, wind, mode, colour) {
   if (size < 1.6) return;
   const k = LIGHT[mode].amb; const s = LIGHT[mode].sun;
   const col = (rgb, d) => `rgb(${rgb.map((v, i) => Math.min(255, Math.round(v * (k[i] + s[i] * d)))).join(',')})`;
@@ -680,7 +680,7 @@ export function drawMoored(g, cam, wx, wy, idx, wScale, mode, tSec, windStrength
 }
 
 /** Trail straight behind a small craft. */
-function straightTrail(f, sprite, gx, gy, length) {
+export function straightTrail(f, sprite, gx, gy, length) {
   const out = [];
   for (let i = 0; i <= 8; i++) {
     const d = (i / 8) * length;

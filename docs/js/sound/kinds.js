@@ -14,7 +14,10 @@ export const KINDS = {
   car_tyre: ['town_traffic', 78, 7], car_wet: ['town_traffic', 81, 7], car_engine: ['town_traffic', 65, 4], car_door: ['town_traffic', 70, 2], car_start: ['town_traffic', 68, 2],
   bus_engine: ['bus', 79, 4], bus_door: ['bus', 67, 2], bus_air: ['bus', 76, 2], motorway: ['traffic', 68, 3], bike_wheel: ['town_traffic', 50, 3], bike_bell: ['town_traffic', 78, 1], mower: ['town_traffic', 84, 2], moto: ['town_traffic', 85, 2],
   // the lake: small waves on a gravel shore; a source stands for a stretch of it
-  shore: ['lake_waves', 64, 4], wave: ['lake_waves', 60, 3], boat_motor: ['boat', 80, 3], ship_engine: ['boat', 80, 2], ship_horn: ['boat', 106, 1], rigging: ['boat', 60, 3], splash: ['people', 72, 3], plop: ['waterfowl', 54, 2],
+  shore: ['lake_waves', 64, 4], wave: ['lake_waves', 60, 3], boat_motor: ['boat', 80, 3], ship_engine: ['boat', 80, 2], ship_horn: ['boat', 106, 1], rigging: ['boat', 60, 3],
+  // the paddle steamer of 1835 with her slow wheels, her bell; the oars of the Weidlinge
+  paddle_beat: ['boat', 74, 1], ship_steam: ['boat', 64, 1], ship_bell: ['boat', 90, 2], oar: ['boat', 56, 3],
+  splash: ['people', 72, 3], plop: ['waterfowl', 54, 2],
   // people; the whistle is a pure high tone, which pierces at any level: far below what it measures
   people: ['people', 66, 3], children: ['people', 74, 2], kids: ['people', 80, 3],
   // a class of 22 children that hums and sings along, in four recordings
