@@ -23,6 +23,13 @@ export const LAYER_ORDER = Object.freeze([
   'overlay',
 ]);
 
+/** How far what one taps reaches to the sides and up, in metres; the points of a finger come on top. */
+const REACH = {
+  bus: [6, 3], train: [12, 3.6], boat: [3.5, 2], car: [2.3, 1.4], postal: [1.8, 1.7], mx5: [2, 1.2], cyclist: [0.9, 1.7], own_cyclist: [0.9, 1.7],
+  citizen: [0.4, 1.7], pedestrian: [0.4, 1.7], wildlife: [0.4, 0.4], municipal_vehicle: [3.6, 3],
+};
+const NO_REACH = [0, 0], PER_M = 9.13;
+
 const SORTED_LAYERS = new Set(['water', 'ground_y', 'rail']);
 
 const STANDARD_LIVING_KEYS = [
@@ -365,33 +372,41 @@ export class LivingEngine {
     this._drawMs = nowMs() - t0;
   }
 
+  /** What is under the finger: the nearest of all things, measured by their own size; only where there is nothing else, the tower of a church. */
   hitTest(clientX, clientY, viewportRect, cam, wasFollowing, touch = false) {
     if (!cam || !viewportRect || this._inspectables.length === 0) return null;
-    const dpr = Math.max(1, cam.dpr || 1);
-    const effCssScale = (cam.scale * this._ctx.wScale) / dpr;
-    if (!wasFollowing && effCssScale < 0.35) return null;
+    const dpr = Math.max(1, cam.dpr || 1), px = (cam.scale * this._ctx.wScale) / dpr * PER_M;      // points of the screen per metre
+    if (!wasFollowing && px < 1) return null;
 
     const clickX = clientX - viewportRect.left;
     const clickY = clientY - viewportRect.top;
     let best = null;
     let bestDist = Infinity;
+    let tower = null;
 
     for (let i = 0; i < this._inspectables.length; i++) {
       const ent = this._inspectables[i];
       const sx = (cam.offsetX + ent.wx * cam.scale) / dpr;
       const sy = (cam.offsetY + ent.wy * cam.scale) / dpr;
-      const dist = Math.hypot(sx - clickX, sy - clickY);
+      if (ent.box) {                                                   // [to the sides, up, down] in points of the picture, and a little for the finger
+        const f = cam.scale / dpr, more = touch ? 9 : 3, [w, up, down] = ent.box;
+        if (Math.abs(sx - clickX) <= w * f + more && clickY >= sy - up * f - more && clickY <= sy + down * f + more) tower = ent;
+        continue;
+      }
+      const [wide, high] = ent.reach || REACH[ent.kind] || NO_REACH;
+      const dy = clickY - sy, rise = high * px, off = dy < -rise ? dy + rise : dy > 0 ? dy : 0;      // it stands on this point and is so high
+      const dist = Math.hypot(sx - clickX, off);
       const isFollowedKind = wasFollowing && ent.kind === wasFollowing;
-      const maxR = isFollowedKind ? Math.max(ent.radiusCss || 12, 32) : Math.max(ent.radiusCss || 12, touch ? 17 : 0);
-      if (dist <= maxR && dist < bestDist) {
-        bestDist = dist;
+      const maxR = Math.max(isFollowedKind ? 32 : 0, ent.radiusCss || 12, touch ? 20 : 0, wide * px + (touch ? 8 : 3));
+      if (dist <= maxR && dist / maxR < bestDist) {
+        bestDist = dist / maxR;
         best = ent;
       }
     }
-    return best;
+    return best || tower;
   }
 
-  getFollowTarget(kind, worldW, worldH) {
+  getFollowTarget(kind, worldW, worldH, near = null) {
     if (!kind) return null;
     if (worldW > 0) this._ctx.worldW = worldW;
     if (worldH > 0) this._ctx.worldH = worldH;
@@ -405,7 +420,18 @@ export class LivingEngine {
         }
       }
     }
-    return null;
+    return kind.startsWith('ent:') ? this.find(kind.slice(4), near) : null;
+  }
+
+  /** Something that can be tapped, by its name; of several with the same name (the carriages of a train) the one next to `near`. */
+  find(id, near = null) {
+    let best = null, bd = Infinity;
+    for (const e of this._inspectables) {
+      if (e.id !== id || !Number.isFinite(e.wx) || !Number.isFinite(e.wy)) continue;
+      const d = near ? Math.hypot(e.wx - near.wx, e.wy - near.wy) : 0;
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best;
   }
 
   getAudioSignals(worldW, worldH, tSec, mode) {

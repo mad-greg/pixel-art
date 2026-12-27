@@ -150,7 +150,7 @@ export function createNaturePlugin() {
     for (const k of Object.values(COUNTS)) counts[k] = 0;
     if (!ready || !wild || veil <= 0) return [];
     const { worldW, worldH, s, mode, isNight, isSunset, wScale, depthMgr, tSec } = ctx, out = [], env = wild.env, swarm = [];
-    const k = 4 * s, dpr = cam && cam.dpr > 0 ? cam.dpr : 1, zoom = cam && cam.scale > 0 ? cam.scale / dpr : 1, looking = !(cam && cam.moving) && zoom >= 0.35;
+    const k = 4 * s, dpr = cam && cam.dpr > 0 ? cam.dpr : 1, zoom = cam && cam.scale > 0 ? cam.scale / dpr : 1, looking = (!(cam && cam.moving) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
     const seen = (much, least) => Math.min(k * 2.4, Math.max(k * much, least * dpr)), kb = seen(1.55, 6), ks = seen(1.9, 8), kw = seen(1.3, 5);      // birds stay large enough to be seen; small ones a little more so
     const wet = (u, v) => !depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v);
     const behind = (wx, wy, d) => !!(depthMgr && depthMgr.isOccludedAt && depthMgr.isOccludedAt(wx, wy, d, worldW, worldH));

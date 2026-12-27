@@ -42,10 +42,13 @@ export function getFitScale(bounds) {
   return (Number.isFinite(fit) && fit > 1e-4) ? fit : 1e-4;
 }
 
+/** The closest one gets: so many points of the screen for one of the picture. */
+export const MAX_ZOOM = 2;
+
 export function clampScale(sc, bounds) {
   const safeBounds = sanitizeBounds(bounds);
   const minScale = getFitScale(safeBounds);
-  const rawMax = 1.0 * safeBounds.dpr;
+  const rawMax = MAX_ZOOM * safeBounds.dpr;
   const maxScale = Number.isFinite(rawMax) ? Math.max(minScale, rawMax) : Math.max(minScale, 1.0);
   if (typeof sc !== 'number' || Number.isNaN(sc)) return minScale;
   if (sc === Infinity) return maxScale;

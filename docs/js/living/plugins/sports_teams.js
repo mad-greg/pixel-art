@@ -1771,6 +1771,7 @@ export function createSportsTeamsPlugin() {
           const at = town.spot(leader, worldW, worldH);
           inspectables.push({
             id: 'sports_teams_lauftreff',
+            moves: true,
             kind: 'sports_team',
             title: `Lauftreff Kilchberg · ${sched.runningGroup.sessionLabel}`,
             sub: `${runners.length} runners · ${sched.runningGroup.paceKmh.toFixed(1)} km/h pace`,

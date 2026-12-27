@@ -373,6 +373,7 @@ export function createSeebadPlugin() {
               inspectables.push({
                 kind: 'vignette',
                 id: 'seebad:open_lake_swimmer',
+                moves: true,
                 wx,
                 wy,
                 radiusCss: 10,

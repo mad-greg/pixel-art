@@ -114,11 +114,16 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
 }
 
 /* ---- Top-left Kilchberg ZH Coat of Arms Brand Badge ---- */
-.brand-badge {
+.brand-row {
   position: absolute;
   top: 14px;
   left: 14px;
   z-index: 14;
+  display: flex;
+  gap: 7px;
+  pointer-events: none;
+}
+.brand-badge {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -840,9 +845,14 @@ body.cinema-mode .exit-cinema-btn {
 
 /* ---- Mobile Responsive ---- */
 @media (max-width: 760px) {
-  .brand-badge {
+  .brand-row {
     top: 10px;
     left: 10px;
+    gap: 5px;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .brand-badge {
     padding: 5px 6px;
   }
   .brand-name {
@@ -947,7 +957,7 @@ body.cinema-mode .exit-cinema-btn {
   }
 }
 
-/* ---- The card about somebody, a house or the whole town ---- */
+/* ---- The card about somebody, something or the whole town ---- */
 button.brand-badge {
   font: inherit;
   color: var(--text-primary);
@@ -967,9 +977,59 @@ button.brand-badge:focus-visible {
   color: var(--text-secondary);
 }
 @media (min-width: 761px) {
-  .brand-count:not(:empty)::after { content: ' in town'; }
+  .brand-count:not(.album-count):not(:empty)::after { content: ' in town'; }
 }
-.brand-count:not(:empty)::before {
+.album-icon {
+  width: 20px;
+  height: 22px;
+  display: block;
+  flex-shrink: 0;
+}
+#btn-album.is-new { animation: album-new 900ms ease-out 2; }
+@keyframes album-new {
+  30% { border-color: var(--accent-gold); box-shadow: 0 0 0 4px rgba(226, 180, 91, 0.35); transform: scale(1.08); }
+}
+/* ---- The album: stamps with their perforated edge ---- */
+.stamps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 12px 10px;
+  margin: 14px 0 4px;
+}
+.stamp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.stamp-paper {
+  display: block;
+  width: 100%;
+  padding: 7px;
+  background: #2a3446;
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 2.3px, #000 2.7px) -5px -5px / 10px 10px, linear-gradient(#000 0 0) center / calc(100% - 9px) calc(100% - 9px) no-repeat;
+  mask: radial-gradient(circle at 50% 50%, transparent 2.3px, #000 2.7px) -5px -5px / 10px 10px, linear-gradient(#000 0 0) center / calc(100% - 9px) calc(100% - 9px) no-repeat;
+}
+.is-got .stamp-paper { background: #f6efdf; }
+.stamp-art { display: block; width: 100%; aspect-ratio: 1; }
+.stamp-art.is-dark { filter: grayscale(1) brightness(0.36) contrast(0.55); opacity: 0.75; }
+.stamp-name { font-size: 11.5px; line-height: 1.25; text-align: center; }
+.stamp.is-got .stamp-name { color: var(--text-primary); }
+.stamp:hover .stamp-paper { filter: brightness(1.120); }
+.stamp:focus-visible { outline: 2px solid var(--accent-gold); outline-offset: 3px; }
+.stamp-big { width: 190px; max-width: 60%; margin: 10px auto 4px; }
+.toast .stamp-art { width: 40px; flex-shrink: 0; border: 3px solid #f6efdf; }
+.toast.has-stamp { top: 58px; bottom: auto; width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 8px; }
+@media (prefers-reduced-motion: reduce) {
+  #btn-album.is-new { animation: none; }
+}
+.brand-count:not(.album-count):not(:empty)::before {
   content: '';
   display: inline-block;
   width: 5px;
@@ -1331,4 +1391,7 @@ button.brand-badge:focus-visible {
   body.card-open .data-attribution {
     display: none;
   }
+}
+@media (max-width: 760px) {
+  .toast.has-stamp { top: 96px; }
 }

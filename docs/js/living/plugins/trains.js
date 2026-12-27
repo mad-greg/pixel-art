@@ -533,7 +533,7 @@ export function createTrainsPlugin() {
               : (isTrack0 ? 'Zürich HB → Kilchberg → Pfäffikon SZ' : 'Thalwil → Kilchberg → Zürich HB'));
           const speedMps = (spec && spec.periodicFallback && spec.periodicFallback.speedMps) || tr.speed_mps || 20;
 
-          const buildInspectables = !(cam && cam.moving);
+          const buildInspectables = !(cam && cam.moving) || !!(ctx.shared && ctx.shared.followedId);
           const trainMeta = buildInspectables ? {
             kind: 'train',
             id: serviceId,

@@ -14,8 +14,10 @@ const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const CHURCHES = [                                                     // belfry, and how high the bells are tuned
   { id: 'reformierte', u: 0.28999, v: 0.31105, bells: [0.62, 0.74, 0.83, 1] },
-  { id: 'elisabeth', u: 0.40667, v: 0.3425, bells: [0.78, 0.93, 1.17], late: 7 },
+  { id: 'elisabeth', u: 0.4116, v: 0.3330, bells: [0.78, 0.93, 1.17], late: 7 },
+  { id: 'ghei', u: 0.1754, v: 0.4976, bells: [1.05, 1.26], byHand: true },      // rings only when somebody taps the tower
 ];
+const PULL_SEC = 26;
 const SWING = [2.75, 2.4, 2.18, 1.92];                                 // a small bell swings faster than a big one
 const SCHOOLS = [[0.537, 0.3755], [0.476, 0.507], [0.376, 0.392]]; // Alte Landstrasse, Dorfstrasse, Brunnenmoos
 
@@ -27,7 +29,7 @@ const HARBOURS = (() => {
 })();
 
 export function createWorld() {
-  const was = new Map(), later = [], church = { at: null, next: [] };
+  const was = new Map(), pulled = new Map(), later = [], church = { at: null, next: [] };
   let lastT = null, lastSec = null, clockWas = null, wall = 0, first = true, road = null, roadOf = null, mown = null, mownDay = '';
 
   /** One pass of the clock: `now` runs evenly in seconds, `view` is what one sees, `facts` comes from the scenes. Returns { sources, still }. */
@@ -171,12 +173,27 @@ export function createWorld() {
     }
     if (w.wmoCode >= 95 || (wet && season === 'summer' && (w.precipMm || 0) > 6)) nowAndThen('sky:thunder', 26, () => out.push({ id: 'sky', sound: 'thunder', shot: true, level: 0.5 + 0.5 * part(now), ...all2, pan: part(now * 3) * 1.2 - 0.6 }));
 
+    // ---- bells that somebody rings by tapping the tower: one after another, then they swing out
+    for (const c of CHURCHES) {
+      const p = shared.bellPulls && shared.bellPulls[c.id], r = pulled.get(c.id);
+      if (p && (!r || r.no !== p.no) && Math.abs(tSec - p.at) < 3) pulled.set(c.id, { no: p.no, from: r && now - r.from < PULL_SEC ? r.from : now, end: now + PULL_SEC, next: r && now < r.end ? r.next : c.bells.map((_, i) => now + 0.05 + (c.bells.length - 1 - i) * 1.3) });
+      const q = pulled.get(c.id); if (!q) continue;
+      if (now > q.end) { pulled.delete(c.id); continue; }
+      out.push({ id: c.id, sound: 'bell', shot: true, told: true, u: c.u, v: c.v, level: 1 });
+      c.bells.forEach((rate, i) => {
+        if (now < q.next[i] || now > q.end - 3 - i) return;
+        const T = SWING[i + 4 - c.bells.length], left = clamp((q.end - now) / 9, 0.25, 1);
+        out.push({ id: `${c.id}:${i}`, sound: 'bell', shot: true, exact: true, always: true, u: c.u, v: c.v, level: 0.62 * left * (0.86 + 0.14 * part(`${c.id}${i}${q.next[i]}`)), rate });
+        q.next[i] = Math.max(now, q.next[i] + T * (0.99 + 0.02 * part(`${q.next[i]}${i}`)));
+      });
+    }
     // ---- bells: strokes of the clock, and ringing
     if (ctx.bell && ctx.bell.ringing) {
       const live = clock.clockMode === 'live' || clock.clockMode === 'manual', in60 = sec % 3600, minuteOf = ((sec / 60) % 15) * 60;
       const strikes = live && !(dow === 0 && hour >= 9.75 && hour < 10) && !(Math.floor(hour) === 11 && in60 < 200) && !(Math.floor(hour) === (season === 'winter' ? 17 : 18) && in60 < 200);
       const quarter = Math.floor(in60 / 900), from = clockWas;
       for (const c of CHURCHES) {
+        if (c.byHand || pulled.has(c.id)) continue;
         out.push({ id: c.id, sound: 'bell', shot: true, told: true, u: c.u, v: c.v, level: ctx.bell.envelope });
         if (strikes) {                                                 // one, two, three double strokes for the quarters; the hour is counted on the big bell
           const n = quarter ? quarter * 2 : ((Math.floor(hour) + 11) % 12) + 1;

@@ -79,7 +79,7 @@ export function createTrafficPlugin() {
       const dpr = cam && cam.dpr > 0 ? cam.dpr : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
       const zoom = cam && cam.scale > 0 ? cam.scale / dpr : s / Math.max(0.1, wScale || 1);
       const far = zoom < 0.25;                                         // seen from far away: hidden as a whole or not at all
-      const looking = !(cam && cam.moving) && zoom >= 0.35;
+      const looking = (!(cam && cam.moving) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
       const canCull = !!(cam && cam.scale > 0 && cam.width > 0 && cam.height > 0);
       const drawables = [];
       const inspectables = [];
@@ -171,8 +171,8 @@ export function createTrafficPlugin() {
         const van = p.pos && veh.postalVans.includes(p);
         counts.postal++; if (van) counts.cars++;
         put(p, van ? 'car' : 'scooter', (g, cm) => (van ? drawCar(g, cm, p.pos, 4, wScale, mode, tSec, p.signals) : drawPostScooter(g, cm, p.pos, wScale, mode, tSec, p.signals)), () => ({
-          kind: 'postal', radiusCss: 12, title: p.tripLabel || `Die Post · ${p.sector}`, sub: p.isDwelling ? `Delivering at ${p.currentStop}` : `En route to ${p.nextStop} (${p.sector})`,
-          specs: [['Operator', 'Die Post · Filiale 8802'], ['Vehicle', van ? 'Parcel Van (Paketwagen)' : 'KYBURZ DXP E-Scooter'], ['Sector', p.sector || 'Kilchberg'], ['Status', p.isDwelling ? 'Delivering' : 'On the round']],
+          kind: 'postal', radiusCss: 12, title: p.tripLabel || `Die Post · ${p.sector}`, sub: p.isDwelling ? 'Delivering' : 'On the round',
+          specs: [['Operator', 'Die Post · Filiale 8802'], ['Vehicle', van ? 'Parcel Van (Paketwagen)' : 'KYBURZ DXP E-Scooter'], ['Sector', p.sector || 'Kilchberg'], ['Speed', `${Math.round((p.signals && p.signals.speedKmh) || 0)} km/h`]],
         }));
       }
 
@@ -190,7 +190,7 @@ export function createTrafficPlugin() {
     },
 
     getFollowTarget(kind, ctx) {
-      if (!sim || (kind !== 'bus' && kind !== 'postal')) return null;
+      if (!sim || (kind !== 'bus' && kind !== 'postal' && !kind.startsWith('ent:'))) return null;
       return sim.getFollowTarget(kind, ctx.worldW, ctx.worldH);
     },
 

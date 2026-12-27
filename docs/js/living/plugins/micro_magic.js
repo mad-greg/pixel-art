@@ -609,6 +609,7 @@ export function createMicroMagicPlugin() {
             inspectables.push({
               kind: 'vignette',
               id: `micro_magic:${parade.id}`,
+              moves: true,
               wx: birds[0].u * safeWorldW,
               wy: birds[0].v * safeWorldH,
               radiusCss: 14,
@@ -703,7 +704,7 @@ export function createMicroMagicPlugin() {
               title: 'Lindt Home of Chocolate · Maître Chocolatier',
               sub: 'White-toque master chocolatier enjoying a quick Swiss espresso break outside the café',
               specs: [
-                ['Location', 'Schokoladenplatz 1 (East Café)'],
+                ['Location', 'Café by the factory'],
                 ['Breaks', '10:15–10:30 & 15:00–15:15'],
                 ['Stage', stage],
               ],

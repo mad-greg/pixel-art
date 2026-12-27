@@ -216,11 +216,13 @@ export function createRaebeliechtliPlugin() {
       for (const q of GUESTS) if (sec > q.from && sec < q.to) { const [x, y] = onYard(q.x, -q.y), a = Math.min(smooth((sec - q.from) / 5), smooth((q.to - sec) / 5)); put(x, y, S.z, 0.9, 2.2, (g, sx, sy) => { const was = g.globalAlpha; g.globalAlpha = was * a; drawMiniPersonV2(g, sx, sy, s * 0.93, { coatCol: shadeHex(q.coat, 1, mode), pantsCol: q.pants, hatCol: q.cap, hairCol: '#4a3426', facing: q.face, isNight, isChatting: true, phase: tSec * 1.2 + q.ph, canvasW: cam.width, canvasH: cam.height }); g.globalAlpha = was; }); }
     }
     const w = head || project(SCHOOL.x, SCHOOL.y, SCHOOL.z, {}), stage = head ? head.stage : 'none';
-    cards.push({
-      kind: 'municipal_event', id: 'event:raebeliechtli', wx: w.u * worldW, wy: w.v * worldH, radiusCss: 24, title: 'Räbeliechtliumzug',
+    const card = {
+      kind: 'municipal_event', id: 'event:raebeliechtli', moves: true, wx: w.u * worldW, wy: w.v * worldH, radiusCss: 24, title: 'Räbeliechtliumzug',
       sub: { wait: 'Meeting in the yard of the Stockengut', gather: 'Lining up', walk: 'On the way through the dark, two by two', arrive: 'Arriving on the school yard', sing: 'Singing on the school yard', home: 'On the way home', none: 'The stalls at the school are opening' }[stage],
       specs: [['Way', `Stockengut to Schulhaus Brunnenmoos, ${Math.round(way.len / 10) * 10} m`], ['Off at', '18:30, singing until 19:45'], ['Lanterns', `${LANTERNS}, each cut from a turnip`], ['When', 'First Thursday of November']],
-    });
+    };
+    cards.push(card);
+    if (!far) for (let i = 9; i < spots.length; i += 9) { const o = spots[i].at; if (!o || (o.alpha !== undefined && o.alpha < 0.5)) continue; project(o.x, o.y, o.z, P); cards.push({ ...card, wx: P.u * worldW, wy: P.v * worldH }); }      // whoever in the procession is tapped, the camera stays with that part of it
     return list;
   }
 

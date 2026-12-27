@@ -389,6 +389,7 @@ item.info = () => busInfo(v);
     getPostalTelemetry: () => roads.all.filter((v) => v.look.tour).map((v) => { const p = pos(v), s = v.look.tour.spec, next = v.halts[v.halt ? 1 : 0]; return { id: v.id, sector: s.sector, vehicleType: s.vehicleType, kind: s.vehicleType, roadId: v.path[v.k].obj.road ? v.path[v.k].obj.road.name : '', currentStop: v.halt ? v.halt.name : '', nextStop: next ? next.name : 'Post Kilchberg', frac: +(v.S / v.len).toFixed(4), u: +p.u.toFixed(5), v: +p.v.toFixed(5), dwell: v.halt ? Math.max(0, +(v.halt.done - time).toFixed(1)) : 0, isDwelling: !!v.halt, active: true }; }),
     getTransitTrafficTelemetry() { const s = stats(), by = { car: 0, van: 0, truck: 0 }; for (const v of roads.all) if (by[v.kind] !== undefined && v.look.group === 'cars') by[v.kind]++; const f = env().through; return { a3Count: s.a3Count, seestrasseCount: s.seestrasseCount, totalTransit: s.a3Count + s.seestrasseCount, byClass: by, volumeFactor: f, a3VolumeFactor: f, seestrasseVolumeFactor: f }; },
     getFollowTarget(kind, W, h) {
+      if (kind.startsWith('ent:')) { const id = kind.slice(4), v = roads.all.find((q) => q.id === id), p = v && v.alpha > 0.3 ? pos(v) : null; return p ? { wx: p.u * W, wy: p.v * h, id } : null; }
       const list = roads.all.filter((q) => (kind === 'postal' ? q.look.tour : q.look.group === 'buses') && q.alpha > 0.5);
       const v = kind === 'postal' ? list[0] : list.find((q) => q.id === followed) || list.find((q) => life.buses.inService(q) && !q.halt) || list[0];      // the same bus until it has left the town
       if (!v) return null;
@@ -414,14 +415,7 @@ item.info = () => busInfo(v);
   /** Whoever asks for numbers while the town is still being laid out gets the finished town. */
   function finish() { if (lastT !== null && clock && !det() && (job || settleAt || !ready)) { update(lastT, { patient: true }); } }
 
-  /** The place in space of a point in the picture, from how far away it is there. */
-  function pointAt(u, v, d16) {
-    const far = (z) => { unproject(u, v, z, Q); return project(Q.x, Q.y, z, P).d16; }, a = far(0), b = far(100), z = ((d16 - 10 - a) / (b - a || 1)) * 100;
-    unproject(u, v, z, Q);
-    return { e: Q.x + raw.origin[0], n: Q.y + raw.origin[1], z: z + raw.origin[2] };
-  }
-
-  return { raw, net, roads, walkers, life, story, pointAt, update, finish, trafficSim, pedSim, citizenSim, env, setExtras(list) { extras = list || []; }, get time() { return time; }, get share() { return w; }, get ready() { return ready; }, get veil() { return veil; }, get epoch() { return epoch; }, where, stand: standing, trail, asked: {}, spot: (p, W, h) => spotAt(p.x, p.y, p.z, p.tx, p.ty, 0, W, h, {}), stats, peopleStats };
+  return { raw, net, roads, walkers, life, story, update, finish, trafficSim, pedSim, citizenSim, env, setExtras(list) { extras = list || []; }, get time() { return time; }, get share() { return w; }, get ready() { return ready; }, get veil() { return veil; }, get epoch() { return epoch; }, where, stand: standing, trail, asked: {}, spot: (p, W, h) => spotAt(p.x, p.y, p.z, p.tx, p.ty, 0, W, h, {}), stats, peopleStats };
 }
 
 /** The one town of a page, shared by everything that draws or asks. */

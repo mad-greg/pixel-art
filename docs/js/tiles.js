@@ -11,6 +11,8 @@
 
 const LEAF_LOOK = { id: 'leaf', sets: [''], plain: '' };
 
+const CLOSE = 1.25;                                                    // closer than this the picture is enlarged smoothly: its single points and the traces of the compression are not shown
+
 export function createTileManager(opts = {}) {
   const assetVer = opts.assetVer || '22.8';
   const MAX_INFLIGHT = opts.maxInflight || 8;
@@ -472,7 +474,7 @@ export function createTileManager(opts = {}) {
       }
 
       const snapInt = !moving && scale >= 0.95 && Math.abs(scale - Math.round(scale)) < 0.02;
-      ctx.imageSmoothingEnabled = moving || smoothHold > 0.01 || cssZoom < 0.96 || scale < 0.98;
+      ctx.imageSmoothingEnabled = moving || smoothHold > 0.01 || cssZoom < 0.96 || cssZoom > CLOSE || scale < 0.98;
       ctx.imageSmoothingQuality = (live && (moving || smoothHold > 0.01)) ? 'medium' : 'high';
       paintLevel('l2', mf, rg, list, snapInt);
 
@@ -592,7 +594,7 @@ export function createTileManager(opts = {}) {
     }
     const eff = p.name === 'z1' ? scale * p.rg.sx : scale;
     const snap = eff >= (p.name === 'z1' ? 0.96 : 0.95) && Math.abs(eff - Math.round(eff)) < 0.02;
-    g.imageSmoothingEnabled = p.name === 'z1' && snap ? false : (cssZoom < 0.96 || eff < 0.98);
+    g.imageSmoothingEnabled = p.name === 'z1' && snap ? false : (cssZoom < 0.96 || cssZoom > CLOSE || eff < 0.98);
     if (p.name === 'z1' && eff >= 0.98 && !view.quick) g.imageSmoothingQuality = 'medium';
     for (const [e, c, r, alpha] of list) place(e, p.rg, c, r, snap, alpha);
   }

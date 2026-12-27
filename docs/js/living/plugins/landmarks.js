@@ -12,6 +12,14 @@ import {
   drawSwissOrMuniFlag,
 } from '../draw.js?v=22.8';
 
+/** The towers with bells in the picture: foot of the tower, how far it reaches to the sides, up and down in points of the picture, and where the bells hang. */
+const TOWERS = [
+  { church: 'reformierte', name: 'Reformierte Kirche Kilchberg', u: 0.28998, v: 0.3168, box: [38, 270, 125], bell: [0.29037, 0.3122] },
+  { church: 'elisabeth', name: 'Kirche St. Elisabeth', u: 0.41154, v: 0.3453, box: [40, 298, 4], bell: [0.41160, 0.3330] },
+  { church: 'ghei', name: 'Bell tower in the Ghei', u: 0.17540, v: 0.5112, box: [17, 203, 4], bell: [0.17540, 0.4976] },
+];
+const PULL_SEC = 26;                                            // so long the bells ring when somebody taps the tower
+
 export function createLandmarksPlugin() {
   let cachedInspectables = [];
 
@@ -52,22 +60,6 @@ export function createLandmarksPlugin() {
       const rkClock = (vig.reformierte_kirche && vig.reformierte_kirche.clock) || [0.29037, 0.31779];
       const rkSpire = (vig.reformierte_kirche && vig.reformierte_kirche.spire) || [0.29037, 0.30554];
       if (ctx.boxInView(rkClock[0] - 0.010, rkSpire[1] - 0.008, rkClock[0] + 0.006, rkClock[1] + 0.020)) {
-        inspectables.push({
-          kind: 'vignette',
-          id: 'landmark:reformierte_kirche_clock',
-          wx: rkClock[0] * worldW,
-          wy: rkClock[1] * worldH,
-          radiusCss: 14,
-          title: 'Reformierte Kirche Kilchberg · Tower Clock',
-          sub: bell && bell.ringing ? 'Church bells ringing across Kilchberg ridge' : 'Historic Swiss hilltop parish church (550.5 m spire)',
-          specs: [
-            ['Landmark', 'Reformierte Kirche Kilchberg'],
-            ['Bells', bell && bell.ringing ? 'Ringing (Acoustic Pulse)' : 'Silent'],
-            ['Spire', 'Gilded Wetterhahn Weathervane'],
-            ['Heritage', 'Thomas Mann & C.F. Meyer Memorials'],
-          ],
-        });
-
         drawables.push({
           layer: 'landmark',
           sortY: rkClock[1] * worldH,
@@ -80,6 +72,21 @@ export function createLandmarksPlugin() {
             }
           },
         });
+      }
+
+      // ── 1a. CHURCH TOWERS: a tap rings their bells ──
+      for (const t of TOWERS) if (ctx.boxInView(t.u - 0.004, t.v - 0.03, t.u + 0.004, t.v + 0.012)) inspectables.push({ kind: 'tower', id: `tower:${t.church}`, church: t.church, egg: 'bells', wx: t.u * worldW, wy: t.v * worldH, box: t.box, title: t.name });
+      const pulls = (ctx.shared && ctx.shared.bellPulls) || null;
+      if (pulls) for (const t of TOWERS) {
+        const p = pulls[t.church], age = p ? tSec - p.at : -1;
+        if (age < 0 || age > PULL_SEC) continue;
+        drawables.push({ layer: 'air', sortY: t.v * worldH, draw(g) {
+          const x = ctx.toX(t.bell[0]), y = ctx.toY(t.bell[1]), a = Math.min(1, age / 1.5, (PULL_SEC - age) / 5), was = g.globalAlpha;
+          if (!ctx.inView(x, y, 90 * s)) return;
+          g.strokeStyle = isSunset ? '#ffd89b' : '#fff3c4'; g.lineWidth = Math.max(1, 1.3 * s);
+          for (let i = 0; i < 3; i++) { const q = (age * 0.46 + i / 3) % 1, r = (5 + q * 40) * s; g.globalAlpha = was * (1 - q) * 0.5 * a; g.beginPath(); g.ellipse(x, y, r, r * 0.62, 0, 0, 6.2832); g.stroke(); }
+          g.globalAlpha = was;
+        } });
       }
 
       // ── 1b. SWISS CHURCH BELL ACOUSTIC RIPPLES (Air layer, synced to ctx.bell) ──
@@ -145,7 +152,6 @@ export function createLandmarksPlugin() {
             ['Architecture', 'Christ & Gantenbein (2020)'],
             ['Atrium', '9.3m Flowing Chocolate Fountain'],
             ['Plaza', 'Schokoladenplatz Café & Seating'],
-            ['Location', 'Schokoladenplatz 1, Kilchberg'],
           ],
         });
 

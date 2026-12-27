@@ -1,5 +1,6 @@
 import { createAudioEngine } from './js/sound/engine.js?v=22.8';
-import { createCameraController } from './js/camera.js?v=22.8';
+import { createCameraController, MAX_ZOOM } from './js/camera.js?v=22.8';
+import { createAlbum, stampSvg } from './js/ui/album.js?v=22.8';
 import { createTileManager } from './js/tiles.js?v=22.8';
 import { createDepthManager } from './js/render/depth.js?v=22.8';
 import { evalBellState } from './js/sim/schedule.js?v=22.8';
@@ -285,10 +286,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
   const DPR_CAP = 2;
   let dpr = 1;
   let activeLandmarkId = null;
-  let selectedBuilding = null;
   let selectedEntity = null;
   let pointerDownFollow = null;
-  let searchResultCount = 0;
 
   // Frame telemetry & unified 60fps rAF state
   const renderStamps = [];
@@ -558,10 +557,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
 
   function zoomPreset(cssZoom) {
     if (followTarget) {
-      camState.scale = clampScale(cssZoom * dpr);
-      camState.targetScale = camState.scale;
-      updateZoomReadout();
-      scheduleDraw();
+      animateCamera(clampScale(cssZoom * dpr), getCenterUV().u, getCenterUV().v, 340, true);
       return;
     }
     const c = getCenterUV();
@@ -627,7 +623,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       const cs = cssScale();
       let txt;
       if (cs >= 0.98) {
-        txt = '1×';
+        txt = `${Math.abs(cs - Math.round(cs)) < 0.02 ? Math.round(cs) : cs.toFixed(1)}×`;
       } else {
         txt = `${Math.round(cs * 100)}%`;
       }
@@ -1004,30 +1000,11 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       || groundComing || (zooming && keepGround);                                     // the picture at exactly this scale is still to come
   }
 
-  // Gold diamond reticle on inspected building, or teal tracking reticle on inspected moving entity.
+  // Teal reticle on what was tapped.
   function drawSelectionMarker(worldW, worldH) {
     const scale = camState.scale;
     const offsetX = camState.offsetX;
     const offsetY = camState.offsetY;
-    if (selectedBuilding) {
-      const sx = Math.round(offsetX + selectedBuilding.u * worldW * scale);
-      const sy = Math.round(offsetY + selectedBuilding.v * worldH * scale);
-      if (sx < -20 || sx > canvas.width + 20 || sy < -20 || sy > canvas.height + 20) return;
-      const r = Math.round(7 * dpr);
-      ctx.save();
-      ctx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
-      ctx.strokeStyle = '#0d1420';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - r - 1); ctx.lineTo(sx + (r + 1) * 1.6, sy); ctx.lineTo(sx, sy + r + 1); ctx.lineTo(sx - (r + 1) * 1.6, sy); ctx.closePath();
-      ctx.stroke();
-      ctx.strokeStyle = '#e2b45b';
-      ctx.lineWidth = Math.max(1, Math.round(dpr));
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r * 1.6, sy); ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r * 1.6, sy); ctx.closePath();
-      ctx.stroke();
-      ctx.restore();
-      return;
-    }
     if (selectedEntity && showAnimations) {
       const liveList = livingEngine._inspectables || [];
       let live = liveList.find((e) => e.id === selectedEntity.id) || selectedEntity;
@@ -1333,7 +1310,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     if (!width || !height) return;
     // Zoom closely so individual windows, roof tiles, trees & boats are crisp (target is CSS px per world px)
     const zoomCss = targetZoom !== null ? Math.min(1.0, targetZoom) : 0.75;
-    selectedBuilding = null;
     selectedEntity = null;
     setActiveLandmark(lm.id);
     animateCamera(zoomCss * dpr, lm.uv[0], lm.uv[1], instant ? 0 : 640);
@@ -1368,7 +1344,48 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
   // The card about whoever was tapped (js/ui/card.js); its words come from the town.
   const theTown = () => (livingInitialized && livingEngine._ctx.shared.town) || null;
   const busById = (id) => { const T = theTown(); return T ? T.roads.all.find((v) => v.id === id && v.look.group === 'buses') : null; };
+  const albumButton = document.getElementById('btn-album'), albumCount = document.getElementById('album-count');
+  const album = createAlbum({
+    storage: (() => { try { return window.localStorage; } catch { return null; } })(),
+    onNew(f, n, of) {
+      showToast(`New stamp: ${f.name} (${n} of ${of})`, stampSvg(f.id));
+      countStamps();
+      if (albumButton) { albumButton.classList.remove('is-new'); void albumButton.offsetWidth; albumButton.classList.add('is-new'); }
+    },
+  });
+  function countStamps() { if (albumCount) albumCount.textContent = `${album.count()}/${album.total}`; }
+  countStamps();
+  if (albumButton) albumButton.addEventListener('click', () => { if (lifeCard.view && lifeCard.view.kind === 'album') lifeCard.close(); else lifeCard.show({ kind: 'album', id: 'album' }); });
+  /** The day in the diorama, for the album. */
+  function dayText() { const q = livingRuntime.getClockSnapshot(getAnimTimeSec()); return `${q.dayOfMonth} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][q.month - 1]}, ${String(q.hours).padStart(2, '0')}:${String(q.minutes).padStart(2, '0')}`; }
+  /** Once a second: what cannot be tapped counts when one is there while it happens. */
+  if (fixedAnimTime === null) setInterval(() => {
+    if (document.hidden || !livingInitialized || timelapseCtrl.isRunning()) return;
+    const t = livingEngine._ctx.shared.easterEggsTelemetry;
+    album.look({ eggs: (t && t.activeEggs && t.activeEggs.activeList) || [], close: cssScale() >= 0.35 }, performance.now() / 1000, dayText());
+  }, 1000);
+  /** To the day, the hour and the place where something of the album happens. */
+  let meeting = 0;
+  function travelTo(f) {
+    const now = livingRuntime.getClockSnapshot(getAnimTimeSec());
+    if (followTarget) setFollowMode(null);
+    let shift = 0;
+    if (f.date) {
+      const [m, d, nth] = f.date, today = Date.UTC(now.year, now.month - 1, now.dayOfMonth);
+      const want = nth ? (() => { const first = new Date(Date.UTC(now.year, m - 1, 1)).getUTCDay(); return Date.UTC(now.year, m - 1, 1 + ((d - first + 7) % 7) + (nth - 1) * 7); })() : Date.UTC(now.year, m - 1, d);
+      shift = Math.round((want - today) / 86400000);
+    }
+    if (f.time) { const [h, m] = f.time.split(':').map(Number); weatherService.setWeatherOverride(f.weather || (f.date ? 'sunny' : 'live')); kilchbergClock.setPresetOverride('auto'); kilchbergClock.setManualMinutes(h * 60 + m + shift * 1440); syncClockMutation(true); }
+    if (f.at) camCtrl.flyTo(f.at[0], f.at[1], f.at[2] * dpr, { ms: 900 });
+    scheduleDraw();
+    if (!f.meet) return;
+    const mine = ++meeting, until = performance.now() + 9000;          // whoever moves about is looked for, and then followed
+    const look = () => { if (mine !== meeting || followTarget || isSingleDragging) return; const x = livingEngine.find(f.meet); if (x) { lifeCard.close(); selectEntity(x); } else if (performance.now() < until) setTimeout(look, 300); };
+    setTimeout(look, 1200);
+  }
+
   const lifeCard = createCard({
+    album,
     host: viewport,
     story: () => { const T = theTown(); return T ? T.story : null; },
     bus(id) {
@@ -1377,12 +1394,18 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       const late = i.lateSec === null ? '' : i.lateSec < 60 ? 'On time' : `${Math.round(i.lateSec / 60)} min late`;
       return { kind: 'bus', id, title: `Bus ${i.line}${i.destination ? ` to ${i.destination}` : ''}`, sub: i.inService ? 'ZVV, by the real timetable' : 'Not in service', now: i.currentStop ? `At ${i.currentStop}` : i.nextStop ? `Next stop ${i.nextStop}` : '', aboard: T.story.aboard(busById(id)), facts: late ? [['Timetable', late]] : [] };
     },
-    isFollowing: (kind, id) => (kind === 'bus' ? followTarget === 'bus' && followedBus === id : followTarget === `citizen:${id}`),
-    onFollow(kind, id, on) { if (!on) { setFollowMode(null); return; } if (kind === 'bus') { followedBus = id; theTown().trafficSim.followBus(id); setFollowMode('bus'); } else { selectedBuilding = null; selectedEntity = { id: `cit:${id}`, who: id }; setFollowMode(`citizen:${id}`); } },
-    onGoTo(kind, id) { goToSubject(kind, id); },
-    onChange(v) { if (!v) { selectedBuilding = null; selectedEntity = null; if (typeof followTarget === 'string' && followTarget.startsWith('citizen:')) setFollowMode(null); } scheduleDraw(); },
+    isFollowing: (kind, id) => (kind === 'bus' ? followTarget === 'bus' && followedBus === id : followTarget === (String(id).startsWith('ent:') ? id : `citizen:${id}`)),
+    onFollow(kind, id, on) {
+      if (!on) { setFollowMode(null); return; }
+      if (kind === 'bus') { followBus(id); return; }
+      if (String(id).startsWith('ent:')) { selectedEntity = { ...selectedEntity, id: id.slice(4) }; setFollowMode(id, { glide: true }); return; }
+      selectedEntity = { id: `cit:${id}`, who: id }; setFollowMode(`citizen:${id}`, { glide: true });
+    },
+    onGoTo(kind, id) { if (kind === 'stamp') { lifeCard.close(); travelTo(album.get(id)); } else goToSubject(kind, id); },
+    onChange(v) { if (!v) { selectedEntity = null; } scheduleDraw(); },
   });
   let followedBus = null;
+  function followBus(id) { followedBus = id; theTown().trafficSim.followBus(id); setFollowMode('bus', { glide: true }); }
   const townButton = document.getElementById('btn-town'), townCount = document.getElementById('town-count');
   if (townButton) townButton.addEventListener('click', () => { if (lifeCard.view && lifeCard.view.kind === 'town') lifeCard.close(); else lifeCard.show({ kind: 'town', id: 'town' }); });
   function countTown() { const T = theTown(); if (T && T.ready && townCount && T.life.people.length) townCount.textContent = T.story.town().here.toLocaleString('en-US'); }
@@ -1403,60 +1426,46 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     const T = theTown();
     if (!T) return;
     if (typeof followTarget === 'string') setFollowMode(null);
-    selectedBuilding = null; selectedEntity = null;
+    selectedEntity = null;
+    if (String(id).startsWith('ent:')) { const { width, height } = getWorldSize(), e = livingEngine.find(id.slice(4)); if (e) { selectedEntity = e; glideTo(e.wx / width, e.wy / height); } return; }
     if (kind === 'bus') { const v = busById(id), p = v && T.trafficSim.getBusTelemetry().find((q) => q.id === id); if (p) glideTo(p.u, p.v); return; }
     const d = T.citizenSim.getCitizenById(id);
     if (d) selectedEntity = { id: `cit:${id}`, who: id };
     if (d && d.seen) glideTo(d.u, d.v);
   }
-  /** The building under the finger: the picture knows how far away every point of it is, so the place in space is known. */
-  function buildingAt(u, v) {
-    const T = theTown(), m = depthMgr.getMasks();
-    if (!T || !m.depthU16 || !m.occMask) return null;
-    const i = Math.min(m.depthH - 1, Math.max(0, Math.floor(v * m.depthH))) * m.depthW + Math.min(m.depthW - 1, Math.max(0, Math.floor(u * m.depthW)));
-    if (!m.occMask[i] || m.depthU16[i] >= 65000) return null;
-    const p = T.pointAt(u, v, m.depthU16[i]);
-    let best = null, bd = 34;
-    for (const b of meta.buildings) {
-      const dx = b.e - p.e, dy = b.n - p.n, dz = p.z < b.zg - 3 ? b.zg - 3 - p.z : p.z > b.zr + 2 ? p.z - b.zr - 2 : 0, d = Math.hypot(dx, dy) + dz * 2;
-      if (d < bd) { bd = d; best = b; }
-    }
-    return best;
+  const MOVES = new Set(['car', 'cyclist', 'pedestrian', 'postal', 'mx5', 'own_cyclist', 'boat', 'train', 'wildlife', 'municipal_vehicle']);
+  /** By which name the camera follows something, or null when it stays where it is. */
+  function followKey(ent) {
+    if (ent.citizenId) return `citizen:${ent.citizenId}`;
+    if (ent.follow) return `citizen:${ent.follow}`;
+    return ent.id && !ent.still && (ent.moves || MOVES.has(ent.kind)) ? `ent:${ent.id}` : null;
   }
 
+  /** Something was tapped: a church tower rings, whatever moves is followed at once, and the card tells about it. */
   function selectEntity(ent) {
+    if (fixedAnimTime === null) album.tapped(ent, dayText());
+    if (ent.kind === 'tower') { ringBells(ent); return; }
     selectedEntity = ent;
-    selectedBuilding = null;
     const T = theTown();
     if (ent.citizenId && T && T.life.byId.has(ent.citizenId)) lifeCard.show({ kind: 'person', id: ent.citizenId });
     else if (ent.kind === 'bus' && busById(ent.id)) lifeCard.show({ kind: 'bus', id: ent.id });
-    else lifeCard.show({ kind: 'thing', id: ent.id || ent.title, title: ent.title, sub: ent.sub, specs: ent.specs, story: ent.story, live: ent.live, portrait: ent.portrait, follow: ent.follow });
+    else lifeCard.show({ kind: 'thing', id: ent.id || ent.title, title: ent.title, sub: ent.sub, specs: ent.specs, story: ent.story, live: ent.live || (followKey(ent) ? () => { const e = livingEngine.find(ent.id, followSeen); return e ? { title: e.title, sub: e.sub, specs: e.specs } : null; } : null), portrait: ent.portrait, follow: ent.follow || followKey(ent) });
     showInspector({
       title: ent.title,
       sub: ent.sub,
       specs: ent.specs,
     });
+    const key = followKey(ent);
+    if (ent.kind === 'bus' && busById(ent.id)) followBus(ent.id);
+    else if (key) setFollowMode(key, { glide: true, at: ent });
     scheduleDraw();
   }
 
-  function selectBuilding(best) {
-    selectedBuilding = best;
-    selectedEntity = null;
-    const lv95El = document.getElementById('coord-lv95');
-    if (lv95El) lv95El.textContent = `LV95 E ${best.e.toLocaleString('de-CH')} · N ${best.n.toLocaleString('de-CH')}`;
-    const elevEl = document.getElementById('coord-elev');
-    if (elevEl) elevEl.textContent = `Ground ${best.zg} m · Roof ${best.zr} m`;
-    showInspector({
-      title: best.addr || `${best.type} (${best.nb})`,
-      sub: `Neighbourhood: ${best.nb} · swisstopo LOD2 Class: ${best.type}`,
-      specs: [
-        ['Ground Elev.', `${best.zg.toFixed(1)} m a.s.l.`],
-        ['Roof Ridge', `${best.zr.toFixed(1)} m (+${best.h.toFixed(1)} m)`],
-        ['LV95 Coords', `${best.e}, ${best.n}`],
-        ['SWISSIMAGE RGB', `rgb(${best.rgb.join(', ')})`],
-      ],
-    });
-    lifeCard.show({ kind: 'house', id: best.addr || best.by || '', more: { nb: best.nb, also: best.also, facts: [['The house', `${best.h.toFixed(0)} m high, at ${best.zg.toFixed(0)} m above sea level`]] } });
+  /** The bells of a church, rung by hand. */
+  function ringBells(tower) {
+    const shared = livingEngine._ctx.shared, pulls = shared.bellPulls || (shared.bellPulls = {});
+    pulls[tower.church] = { at: getAnimTimeSec(), no: ((pulls[tower.church] || {}).no || 0) + 1 };
+    if (!audioEngine.isEnabled()) showToast('The bells are ringing. Switch the sound on to hear them.');
     scheduleDraw();
   }
 
@@ -1467,21 +1476,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     if (!best) return false;
     selectEntity(best);
     return true;
-  }
-
-  function hitTestBuilding(clientX, clientY) {
-    if (!meta) return;
-    if (cssScale() < 0.16) { lifeCard.close(); return; }                // too far away to mean one house
-    const { width, height } = getWorldSize();
-    const rect = viewport.getBoundingClientRect();
-    const mx = (clientX - rect.left) * dpr;
-    const my = (clientY - rect.top) * dpr;
-    const u = (mx - camState.offsetX) / (width * camState.scale);
-    const v = (my - camState.offsetY) / (height * camState.scale);
-    if (u < 0 || u > 1 || v < 0 || v > 1) return;
-
-    const best = buildingAt(u, v);
-    if (best) selectBuilding(best); else lifeCard.close();
   }
 
   // ---------------------------------------------------------------------------
@@ -1506,7 +1500,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       timelapseCtrl.stop({ returnToPresent: false });
       syncClockMutation(true);
     }
-    pointerDownFollow = followTarget;
+    if (activePointers.size === 0) pointerDownFollow = followTarget;
     if (followTarget) setFollowMode(null);
     e.preventDefault();
     viewport.focus({ preventScroll: true });
@@ -1614,6 +1608,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       if (isPinching) {
         isPinching = false;
         camCtrl.endPinch(nowMs);
+        if (pointerDownFollow) { camCtrl.cancelMotion(); setFollowMode(pointerDownFollow, { glide: true, keepZoom: true }); }      // two fingers only change how close one is
         scheduleDraw();
       } else if (isSingleDragging) {
         isSingleDragging = false;
@@ -1636,7 +1631,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
             const rect = getViewportRect();
             const cu = ((e.clientX - rect.left) * dpr - camState.offsetX) / (width * camState.scale);
             const cv = ((e.clientY - rect.top) * dpr - camState.offsetY) / (height * camState.scale);
-            camCtrl.flyTo(Math.min(1, Math.max(0, cu)), Math.min(1, Math.max(0, cv)), pendingScale() * 1.6, { ms: 280, noArc: true });
+            if (pointerDownFollow) { setFollowMode(pointerDownFollow, { glide: true, keepZoom: true }); animateCamera(clampScale(pendingScale() * 1.6), getCenterUV().u, getCenterUV().v, 280, true); } else camCtrl.flyTo(Math.min(1, Math.max(0, cu)), Math.min(1, Math.max(0, cv)), pendingScale() * 1.6, { ms: 280, noArc: true });
             updateZoomReadout();
             scheduleDraw();
             downTarget = null;
@@ -1650,7 +1645,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
           const idx = Number(pinEl.dataset.lmIdx);
           if (meta.landmarks[idx]) flyToLandmark(meta.landmarks[idx]);
         } else if (!hitTestEntity(e.clientX, e.clientY, pointerDownFollow, e.pointerType === 'touch')) {
-          hitTestBuilding(e.clientX, e.clientY);
+          lifeCard.close();
         }
       }
       downTarget = null;
@@ -1815,7 +1810,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     else if (e.key === 'm' || e.key === 'M') { const b = document.getElementById('btn-toggle-sound'); if (b) b.click(); }
     else if (e.key === ' ') { e.preventDefault(); }
     else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); setSidebarCollapsed(!sidebarCollapsed); }
-    else if (e.key === '/') { e.preventDefault(); const si = document.getElementById('search-input'); if (si) si.focus(); }
     else if (e.key === '[') { e.preventDefault(); cycleLandmark(-1); }
     else if (e.key === ']') { e.preventDefault(); cycleLandmark(1); }
     else if (e.key === 'Escape') {
@@ -2566,6 +2560,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
   if (btnZoom025x) btnZoom025x.addEventListener('click', () => zoomPreset(0.25));
   if (btnZoom05x) btnZoom05x.addEventListener('click', () => zoomPreset(0.5));
   if (btnZoom1x) btnZoom1x.addEventListener('click', () => zoomPreset(1.0));
+  const btnZoom2x = document.getElementById('btn-zoom-2x');
+  if (btnZoom2x) btnZoom2x.addEventListener('click', () => zoomPreset(MAX_ZOOM));
   if (btnZoomFit) btnZoomFit.addEventListener('click', () => fitToScreen());
 
   // Auto-hide minimal floating chrome while watching the present (paused when popover open or deterministic ?t=)
@@ -2636,7 +2632,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     getFacts: () => { const { width, height } = getWorldSize(); return livingEngine.getAudioSignals(width, height, getAnimTimeSec(), currentMode); },
   });
 
-  let followTarget = null; // null | 'train' | 'boat' | 'bus'
+  let followTarget = null; // null | 'train' | 'boat' | 'bus' | 'citizen:<id>' | 'ent:<id>' (anything that can be tapped and moves)
+  let followSeen = null, followLost = 0, glideUntil = 0;             // where it was last, since when it is gone, until when the camera is still on its way to it
   let cinemaMode = false;
 
   const FOLLOW_LABELS = {
@@ -2649,7 +2646,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     return fixedAnimTime !== null ? fixedAnimTime : liveAnimSec;
   }
 
-  function showFollowInspector(kind) {
+  function showFollowInspector(kind, card = true) {
+    if (!card || kind.startsWith('ent:')) return;
     if (kind.startsWith('citizen:')) {
       const id = kind.slice(8), T = theTown(), who = T && T.citizenSim.getCitizenById(id);
       if (who) { lifeCard.show({ kind: 'person', id }, { keep: !!lifeCard.view }); showInspector({ title: who.name, sub: who.activityLabel, specs: [['Camera', 'Follows this person']] }); }
@@ -2688,8 +2686,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     }
   }
 
-  function setFollowMode(mode) {
-    followTarget = (mode === 'train' || mode === 'boat' || mode === 'bus' || (typeof mode === 'string' && mode.startsWith('citizen:'))) ? mode : null;
+  /** `glide`: the camera moves over smoothly from where it is; `at`: what was tapped; `keepZoom`: as close as one is. */
+  function setFollowMode(mode, { glide = false, at = null, keepZoom = false } = {}) {
+    if (mode !== followTarget || at) followSeen = at ? { wx: at.wx, wy: at.wy } : null;
+    followTarget = (mode === 'train' || mode === 'boat' || mode === 'bus' || (typeof mode === 'string' && /^(citizen|ent):/.test(mode))) ? mode : null;
+    followLost = 0;
+    if (livingInitialized) livingEngine._ctx.shared.followedId = followTarget && followTarget.startsWith('ent:') ? followTarget.slice(4) : null;
     const btn = document.getElementById('btn-follow');
     if (btn) {
       btn.textContent = FOLLOW_LABELS[followTarget] || 'Follow: Off';
@@ -2701,11 +2703,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
         showAnimations = true;
         startAnimLoop();
       }
-      if (cssScale() < 0.75) {
+      if (!keepZoom && cssScale() < 0.75) {
         animateCamera(1.0 * dpr, getCenterUV().u, getCenterUV().v, 360, true);
       }
-      showFollowInspector(followTarget);
-      updateFollowCamera(getAnimTimeSec(), true, 0.016, true);
+      showFollowInspector(followTarget, !keepZoom);
+      if (glide && fixedAnimTime === null) glideUntil = performance.now() + 1100;
+      updateFollowCamera(getAnimTimeSec(), !glide || fixedAnimTime !== null, 0.016, true);
       scheduleDraw();
     }
   }
@@ -2724,13 +2727,17 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     if (stepSimIfNeeded) {
       livingEngine.update(tSec, dt, currentMode);
     }
-    const targetPos = livingEngine.getFollowTarget(followTarget, worldW, worldH);
-    if (!targetPos) return;
+    const targetPos = livingEngine.getFollowTarget(followTarget, worldW, worldH, followSeen);
+    if (!targetPos) {                                                  // gone: indoors, under water, out of Kilchberg
+      if (followTarget.startsWith('ent:')) { if (!followLost) followLost = performance.now(); else if (performance.now() - followLost > 2500) { setFollowMode(null); lifeCard.refresh(); } }
+      return;
+    }
+    followLost = 0; followSeen = { wx: targetPos.wx, wy: targetPos.wy };
     const b = beside();
     const desiredX = canvas.width * 0.5 + b.x - targetPos.wx * camState.scale;
     const desiredY = canvas.height * 0.5 + b.y - targetPos.wy * camState.scale;
     const jumpDist = Math.hypot(desiredX - camState.offsetX, desiredY - camState.offsetY);
-    if (snap || jumpDist > canvas.width * 0.8) {
+    if (snap || (jumpDist > canvas.width * 0.8 && performance.now() > glideUntil)) {
       camState.offsetX = desiredX;
       camState.offsetY = desiredY;
       clampOffsets();
@@ -2975,7 +2982,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
   resizeViewport();
 
   // ---------------------------------------------------------------------------
-  // Swiss cartographic chrome: collapsible inspector, address search, mixer, share & postcard
+  // Swiss cartographic chrome: collapsible inspector, mixer, share & postcard
   // ---------------------------------------------------------------------------
   let sidebarCollapsed = false;
   const btnSidebar = document.getElementById('btn-toggle-sidebar');
@@ -2996,140 +3003,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
 
   const toastEl = document.getElementById('toast');
   let toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, picture = '') {
     if (!toastEl) return;
     toastEl.textContent = msg;
+    toastEl.classList.toggle('has-stamp', !!picture);
+    if (picture) toastEl.insertAdjacentHTML('afterbegin', picture);
     toastEl.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
-  }
-
-  // ---- Instant address & landmark search (1,887 swisstopo addresses + 16 landmarks)
-  const searchInput = document.getElementById('search-input');
-  const searchList = document.getElementById('search-results');
-  let searchIndex = null;
-  let searchHits = [];
-  let searchCursor = -1;
-
-  function buildSearchIndex() {
-    if (searchIndex || !meta) return;
-    searchIndex = [];
-    (meta.landmarks || []).forEach((lm) => {
-      searchIndex.push({ kind: 'landmark', ref: lm, text: `${lm.name} ${lm.subtitle || ''} ${lm.category || ''}`.toLowerCase(), label: lm.name });
-    });
-    (meta.buildings || []).forEach((b) => {
-      if (!b.addr) return;
-      searchIndex.push({ kind: 'building', ref: b, text: `${b.addr} ${b.nb || ''}`.toLowerCase(), label: b.addr });
-    });
-  }
-
-  function rankSearch(entry, query) {
-    if (entry.text.startsWith(query)) return 0;
-    if (entry.text.includes(` ${query}`)) return 1;
-    return 2;
-  }
-
-  function runSearch(raw) {
-    const query = (raw || '').trim().toLowerCase();
-    searchHits = [];
-    searchCursor = -1;
-    if (query && meta) {
-      buildSearchIndex();
-      const tokens = query.split(/\s+/);
-      const hits = [];
-      for (const entry of searchIndex) {
-        if (tokens.every((t) => entry.text.includes(t))) hits.push(entry);
-      }
-      hits.sort((a, b) => (rankSearch(a, query) - rankSearch(b, query))
-        || ((a.kind === 'landmark' ? 0 : 1) - (b.kind === 'landmark' ? 0 : 1))
-        || (a.label.length - b.label.length)
-        || a.label.localeCompare(b.label, 'de'));
-      searchHits = hits;
-    }
-    searchResultCount = searchHits.length;
-    renderSearchResults(query);
-  }
-
-  function renderSearchResults(query) {
-    if (!searchList) return;
-    searchList.innerHTML = '';
-    if (!query) {
-      searchList.classList.add('hidden');
-      return;
-    }
-    if (!searchHits.length) {
-      const li = document.createElement('li');
-      li.className = 'search-empty';
-      li.textContent = 'No matching address or landmark';
-      searchList.appendChild(li);
-    }
-    searchHits.slice(0, 8).forEach((h, i) => {
-      const li = document.createElement('li');
-      li.setAttribute('role', 'option');
-      li.className = 'search-item';
-      li.dataset.idx = String(i);
-      const title = document.createElement('span');
-      title.className = 'search-item-title';
-      title.textContent = h.label;
-      const sub = document.createElement('span');
-      sub.className = 'search-item-sub';
-      sub.textContent = h.kind === 'landmark' ? 'Landmark' : `${h.ref.nb || 'Kilchberg'} · ${h.ref.type || 'Building'}`;
-      li.append(title, sub);
-      searchList.appendChild(li);
-    });
-    if (searchHits.length > 8) {
-      const li = document.createElement('li');
-      li.className = 'search-empty';
-      li.textContent = `+${searchHits.length - 8} more — keep typing to narrow`;
-      searchList.appendChild(li);
-    }
-    searchList.classList.remove('hidden');
-  }
-
-  function chooseSearchHit(hit) {
-    if (!hit) return;
-    if (followTarget) setFollowMode(null);
-    if (hit.kind === 'landmark') {
-      flyToLandmark(hit.ref);
-    } else {
-      setActiveLandmark(null);
-      selectBuilding(hit.ref);
-      animateCamera(1.0 * dpr, hit.ref.u, hit.ref.v, 640);
-    }
-    if (searchInput) searchInput.value = hit.label;
-    if (searchList) searchList.classList.add('hidden');
-    if (narrowQuery.matches) setSidebarCollapsed(true);
-  }
-
-  function highlightSearchCursor() {
-    if (!searchList) return;
-    [...searchList.querySelectorAll('.search-item')].forEach((el, i) => el.classList.toggle('active', i === searchCursor));
-  }
-
-  if (searchInput && searchList) {
-    searchInput.addEventListener('input', () => runSearch(searchInput.value));
-    searchInput.addEventListener('focus', () => { if (searchInput.value.trim()) renderSearchResults(searchInput.value.trim().toLowerCase()); });
-    searchInput.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      const shown = Math.min(8, searchHits.length);
-      if (e.key === 'ArrowDown') { e.preventDefault(); searchCursor = Math.min(shown - 1, searchCursor + 1); highlightSearchCursor(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); searchCursor = Math.max(0, searchCursor - 1); highlightSearchCursor(); }
-      else if (e.key === 'Enter') { e.preventDefault(); chooseSearchHit(searchHits[Math.max(0, searchCursor)]); }
-      else if (e.key === 'Escape') {
-        e.preventDefault();
-        searchInput.value = '';
-        runSearch('');
-        searchInput.blur();
-      }
-    });
-    searchList.addEventListener('mousedown', (e) => e.preventDefault());
-    searchList.addEventListener('click', (e) => {
-      const li = e.target.closest('.search-item');
-      if (li) chooseSearchHit(searchHits[Number(li.dataset.idx)]);
-    });
-    document.addEventListener('pointerdown', (e) => {
-      if (!e.target.closest('.search-wrap')) searchList.classList.add('hidden');
-    });
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), picture ? 3600 : 2200);
   }
 
   // Audio layer mixer UI is bound via audioEngine.bindUI()
@@ -3537,9 +3418,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
         audioGains: audioEngine.getGainReport(),
         audio: audioEngine.getDebugState ? audioEngine.getDebugState() : null,
         activeLandmark: activeLandmarkId,
-        selectedBuilding: selectedBuilding ? selectedBuilding.id : null,
         selectedEntity: selectedEntity ? selectedEntity.id : null,
-        searchResultCount,
         animTime: tNow,
         followTarget,
         showAnimations,
@@ -3551,6 +3430,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
         loading: bootLoader.getState(),
         inspected,
         card: lifeCard.view ? { ...lifeCard.view } : null,
+        probe: () => ({ engine: livingEngine, cam: getCamState() }),
         view: {                                                          // the tests steer the picture with these
           fly(which, zoom = null) {
             const lm = typeof which === 'number' ? meta.landmarks[which - 1] : meta.landmarks.find((l) => l.id === which);

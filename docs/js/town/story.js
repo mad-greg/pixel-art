@@ -1,5 +1,5 @@
 /**
- * What there is to tell about somebody, about a house or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
+ * What there is to tell about somebody or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
 import { townOfName } from './days.js?v=22.8';
@@ -125,32 +125,6 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     };
   }
 
-  // ---- a house ------------------------------------------------------------------------------------------------------------------------------------------------
-  let shops = null;
-  /** What is known by a name at an address: Coop, a school, the factory. */
-  function places() {
-    shops = new Map();
-    const add = (name, poi) => { if (!name) return; if (!shops.has(name)) shops.set(name, []); shops.get(name).push(poi); };
-    for (const [poi, p] of Object.entries(net.places)) if (!poi.startsWith('poi_res_')) for (const k of (p.doors || []).slice(0, 2)) add(net.doors[k] && net.doors[k].name, poi);
-    for (const d of net.doors) if (placeName(`@${d.name}`) !== 'Kilchberg') add(d.name, `@${d.name}`);
-  }
-  /** A house is only a house: nobody of this Kilchberg lives in it. Of a public place one hears how many people are there, never who. */
-  function house(addr, more = {}) {
-    if (!shops) places();
-    const all = [addr, ...(more.also || [])], pois = [...new Set(all.flatMap((a) => shops.get(a) || []))], at = new Set(pois), facts = [];
-    let crew = 0, busy = 0, guests = 0;
-    if (pois.length) for (const me of folk.all) {
-      const j = me.c.job, here = me.state === 'indoor' && at.has(me.place);
-      if (j && at.has(j.at)) { crew++; if (here) busy++; } else if (here) guests++;
-    }
-    if (crew) facts.push(['Work here', `${crew}, ${busy || 'none'} of them now`]);
-    if (guests) facts.push(['Others inside', String(guests)]);
-    return {
-      kind: 'house', id: addr, title: pois.length ? placeName(pois[0]) : addr || 'House', sub: [pois.length ? addr : '', all.length > 1 ? `also ${list(all.slice(1, 4).map((a) => a.replace(/^.* /, '')))}${all.length > 4 ? ' and others' : ''}` : '', more.nb || ''].filter(Boolean).join(' · '),
-      now: !pois.length ? '' : busy + guests ? `${busy + guests} ${busy + guests === 1 ? 'person' : 'people'} inside right now` : 'Nobody inside right now', plain: !pois.length, facts: [...facts, ...(more.facts || [])],
-    };
-  }
-
   // ---- the whole town ------------------------------------------------------------------------------------------------------------------------------------------------
   /** How many residents are where, every ten minutes of the day, by their plans. */
   let day = null, dayOf = NaN, dayPop = null;
@@ -206,5 +180,5 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     return out;
   }
 
-  return { now, person, house, town, aboard, plan };
+  return { now, person, town, aboard, plan };
 }

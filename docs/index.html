@@ -215,6 +215,7 @@
       <div id="pins-layer" class="pins-layer hidden" aria-hidden="true"></div>
       <button id="btn-exit-cinema" class="exit-cinema-btn" type="button" title="Exit Cinema Mode (H / Esc)">Exit Cinema</button>
 
+      <div class="brand-row">
       <button class="brand-badge viewport-ui chrome-auto" id="btn-town" type="button" title="Who is where in Kilchberg right now">
         <svg class="kilchberg-crest" viewBox="0 0 16 18" shape-rendering="crispEdges" role="img" aria-label="Coat of arms of Kilchberg ZH">
           <path fill="#0f1520" d="M0 0h16v12h-1v2h-1v1h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-1H1v-2H0z"/>
@@ -230,6 +231,11 @@
         <span class="brand-name">Kilchberg ZH</span>
         <span id="town-count" class="brand-count" aria-hidden="true"></span>
       </button>
+      <button class="brand-badge viewport-ui chrome-auto" id="btn-album" type="button" title="Kilchberg album: a stamp for everything hidden here" aria-label="Kilchberg album">
+        <svg class="album-icon" viewBox="0 0 20 22" aria-hidden="true"><path fill="#f3ead6" d="M1 1h18v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v5H1v-5a1 1 0 0 0 0-2v-3a1 1 0 0 0 0-2V6a1 1 0 0 0 0-2z"/><path fill="#7fb7d6" d="M4 4h12v14H4z"/><path fill="#5d8f4c" d="M4 14q6-3 12 0v4H4z"/><path fill="#b9b2a4" d="M8 9h4v7H8z"/><path fill="#8a4b36" d="M7.500 9 10 4.500 12.500 9z"/></svg>
+        <span id="album-count" class="brand-count album-count"></span>
+      </button>
+      </div>
 
       <div id="kilchberg-clock" class="kilchberg-clock viewport-ui chrome-auto" data-clock-hud role="region" aria-label="Kilchberg live time, weather and cinema controls">
         <div class="hud-pill-row">
@@ -348,7 +354,8 @@
         <button id="btn-zoom-fit" class="dock-btn preset-btn" type="button" title="Fit full municipality (0)">Fit</button>
         <button id="btn-zoom-025x" class="dock-btn preset-btn" type="button" title="0.25× Zoom">0.25×</button>
         <button id="btn-zoom-05x" class="dock-btn preset-btn" type="button" title="0.5× Zoom">0.5×</button>
-        <button id="btn-zoom-1x" class="dock-btn preset-btn" type="button" title="1× Native Pixel Art (max)">1×</button>
+        <button id="btn-zoom-1x" class="dock-btn preset-btn" type="button" title="1× Native Pixel Art">1×</button>
+        <button id="btn-zoom-2x" class="dock-btn preset-btn" type="button" title="2× (as close as it gets)">2×</button>
         <span class="dock-sep" aria-hidden="true"></span>
         <button id="btn-toggle-sound" class="dock-btn sound-btn" type="button" title="Toggle ambient soundscape (M)">Sound: Off</button>
       </div>

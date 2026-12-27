@@ -1,6 +1,6 @@
 /**
- * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a house, a bus with its passengers, or the
- * whole town at this moment. The residents are invented and have no address: a house never says who lives there, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
+ * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a bus with its passengers, a
+ * thing or an animal, or the whole town at this moment. The residents are invented: houses tell nothing, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
  */
 import { drawPerson } from '../living/people.js?v=22.8';
 import { PARTS, clockOf } from '../town/story.js?v=22.8';
@@ -11,7 +11,7 @@ const num = (n) => Math.round(n).toLocaleString('en-US');
 const ICON = { close: '<path d="M4 4l8 8M12 4l-8 8"/>', back: '<path d="M10 3L5 8l5 5"/>' };
 const icon = (k) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">${ICON[k]}</svg>`;
 
-export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, onChange }) {
+export function createCard({ host, story, bus, album, onFollow, isFollowing, onGoTo, onChange }) {
   const el = document.createElement('aside');
   el.className = 'life-card viewport-ui hidden';
   el.id = 'life-card';
@@ -30,7 +30,6 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
     const rows = d.plan.map((r) => `<li class="is-${r.state}${r.skipped ? ' is-open' : ''}"><time>${esc(r.at)}</time><div><b>${esc(r.what)}</b>${r.where ? ` <span>${esc(r.where)}</span>` : ''}<small>${esc([r.until ? `until ${r.until}` : '', r.how, r.company, r.skipped].filter(Boolean).join(' · '))}</small></div></li>`).join('');
     return `${nowLine(d.now, d.state)}<h3>Today</h3>${rows ? `<ol class="lc-plan">${rows}</ol>` : `<p class="lc-none">${d.note === 'ill' ? 'Ill today, and staying in bed.' : d.note === 'on holiday' ? 'Away on holiday all day.' : 'No plans. A day at home.'}</p>`}${d.family.length ? `<h3>${d.family.some((f) => f.rel === 'flatmate') ? 'Flatmates' : 'Family'}</h3>${d.family.map((f) => person(f, f.now, `<em>${esc(f.rel)}</em>`)).join('')}` : ''}<h3>About ${esc(d.first === 'Visitor' ? 'the visitor' : d.first)}</h3>${facts(d.facts)}${d.invented ? `<p class="lc-none">${esc(d.first)} is invented, like everybody in this Kilchberg.</p>` : ''}`;
   }
-  function houseHtml(d) { return `${nowLine(d.now)}${facts(d.facts)}${d.plain ? '<p class="lc-none">The house is real, the people of this Kilchberg are not. None of them has an address.</p>' : ''}`; }
 
   // ---- the course of the day as a picture ------------------------------------------------------------------------------------------------------------------
   const W = 312, H = 104;
@@ -55,10 +54,11 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
   function data() {
     const S = story();
     if (!view) return null;
+    if (view.kind === 'album') return album.page();
+    if (view.kind === 'stamp') return album.one(view.id);
     if (view.kind === 'thing') return { ...view, ...(view.live ? view.live() : null) };
     if (!S) return null;
     if (view.kind === 'person') return S.person(view.id);
-    if (view.kind === 'house') return S.house(view.id, view.more);
     if (view.kind === 'town') return S.town();
     if (view.kind === 'bus') return bus(view.id);
     return null;
@@ -79,9 +79,9 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
     if (!view) return;
     const d = data();
     if (!d) { if (view.kind !== 'thing' && story()) { if (past.length) goBack(); else close(); } return; }
-    const html = d.kind === 'person' ? personHtml(d) : d.kind === 'house' ? houseHtml(d) : d.kind === 'town' ? townHtml(d) : d.kind === 'bus' ? busHtml(d) : `${nowLine(d.now)}${facts(d.specs)}${d.story ? `<p class="lc-note lc-story">${esc(d.story)}</p>` : ''}`;
+    const html = d.html ? d.html : d.kind === 'person' ? personHtml(d) : d.kind === 'town' ? townHtml(d) : d.kind === 'bus' ? busHtml(d) : `${nowLine(d.now)}${facts(d.specs)}${d.story ? `<p class="lc-note lc-story">${esc(d.story)}</p>` : ''}`;
     const who = d.follow || d.id, moves = d.kind === 'person' || d.kind === 'bus' || !!d.follow, follow = moves && isFollowing(d.kind, who), can = d.kind === 'bus' || !!d.follow || (d.kind === 'person' && d.inTown && d.seen);
-    const end = moves ? `<button class="lc-act${follow ? ' is-on' : ''}" type="button" data-act="follow"${can || follow ? '' : ' disabled'}>${follow ? 'Stop following' : 'Follow'}</button><button class="lc-act" type="button" data-act="goto"${can ? '' : ' disabled'}>${d.kind === 'person' && !can ? (d.inTown ? 'Not outside' : 'Out of town') : 'Show on map'}</button>` : '';
+    const end = moves ? `<button class="lc-act${follow ? ' is-on' : ''}" type="button" data-act="follow"${can || follow ? '' : ' disabled'}>${follow ? 'Stop following' : 'Follow'}</button><button class="lc-act" type="button" data-act="goto"${can ? '' : ' disabled'}>${d.kind === 'person' && !can ? (d.inTown ? 'Not outside' : 'Out of town') : 'Show on map'}</button>` : d.go ? '<button class="lc-act" type="button" data-act="goto">Take me there</button>' : '';
     const key = `${d.title}|${d.sub}|${html}|${end}|${past.length}`;
     if (key === shown) return;
     shown = key;
@@ -121,6 +121,7 @@ export function createCard({ host, story, bus, onFollow, isFollowing, onGoTo, on
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || !view) return;
+    if (b.dataset.stamp) { show({ kind: 'stamp', id: b.dataset.stamp }, { keep: true }); return; }
     if (b.dataset.who) { const id = b.dataset.who; show({ kind: 'person', id }, { keep: true }); onGoTo('person', id); } else if (b.dataset.act === 'follow') { { const who = view.follow || view.id; onFollow(view.kind, who, !isFollowing(view.kind, who)); } refresh(); } else if (b.dataset.act === 'goto') onGoTo(view.kind, view.follow || view.id);
   });
   const move = (e) => { const c = e.target.closest && e.target.closest('.lc-chart'); if (!c) { if (probe !== null) { probe = null; refresh(); } return; } const r = c.getBoundingClientRect(); probe = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); refresh(); };

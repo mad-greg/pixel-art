@@ -144,6 +144,7 @@ export function createVesselsPlugin() {
             wx,
             wy,
             radiusCss: isSteamer ? 18 : 13,
+            reach: isSteamer ? [16, 6] : [4, 3],
             title: isSteamer ? steamerTitle : (v.name || 'Lake Zurich Vessel'),
             sub: isSteamer
               ? steamerSub
@@ -326,6 +327,7 @@ export function createVesselsPlugin() {
           const card = berthCards[i] || (berthCards[i] = {
             kind: 'boat',
             id: `berth:${i}`,
+            still: true,
             wx,
             wy,
             radiusCss: 8,

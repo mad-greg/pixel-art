@@ -52,7 +52,7 @@ export function createPedestriansPlugin() {
       if (!town || zoom < 0.25) return [];
 
       const { worldW, worldH, wScale, tSec, mode, depthMgr } = ctx;
-      const looking = !(cam && cam.moving) && zoom >= 0.35;
+      const looking = (!(cam && cam.moving) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
       const drawables = [];
       const put = (item) => {
         counts.roadPeds++;
