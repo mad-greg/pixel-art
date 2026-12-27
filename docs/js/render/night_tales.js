@@ -208,7 +208,10 @@ export function layLight(windows, box, step, depthMgr, W, H, gain) {
     for (const end = performance.now() + ms; row < h && performance.now() < end; row++) for (let i = 0; i < w; i++) {
       const px = box[0] + (i + 0.5) * step, py = box[1] + (row + 0.5) * step, z = depthMgr.groundAt(px / W, py / H) - 400; unproject(px / W, py / H, z, P); project(P.x, P.y, z, Q);
       let r = 0, g = 0, b = 0;
-      for (const q of windows) for (const [ax, ay, az] of rays) if (lightThrough(q, q.lamp[0] + ax * q.soft, q.lamp[1] + ay * q.soft, q.lamp[2] + az * q.soft, P.x, P.y, z, c)) { r += c[0]; g += c[1]; b += c[2]; }
+      for (const q of windows) {
+        const ox = P.x - q.c[0], oy = P.y - q.c[1]; if (ox * q.n[0] + oy * q.n[1] <= 0 || ox * ox + oy * oy > (q.near * 2.7) ** 2) continue;      // behind the wall or too far away
+        for (const [ax, ay, az] of rays) if (lightThrough(q, q.lamp[0] + ax * q.soft, q.lamp[1] + ay * q.soft, q.lamp[2] + az * q.soft, P.x, P.y, z, c)) { r += c[0]; g += c[1]; b += c[2]; }
+      }
       const top = Math.max(r, g, b) * gain / rays.length; if (top < 0.012) continue;
       let show = 1;
       if (m.occMask) {                                                 // what stands in front hides it, with a soft edge between the coarse cells

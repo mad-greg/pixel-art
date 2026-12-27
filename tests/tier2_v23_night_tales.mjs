@@ -17,6 +17,9 @@ const { project } = await load(`town/net.js${VER}`), { createLand, KIND } = awai
 const { fromFull, moonAt } = await load(`living/moon.js${VER}`), { KINDS } = await load(`sound/kinds.js${VER}`), { render } = await load(`sound/make.js${VER}`);
 const { KING, LAMP, PLAY, createNightTalesPlugin, flightAt, isKingsNight, kingAt, layFlight, pagesOf, visitorAt, windowHours } = await load(`living/plugins/night_tales.js${VER}`);
 
+// the scenes prepare small pictures; here nobody looks at them
+const pen = new Proxy({}, { get: (_, k) => (k === 'canvas' ? null : () => ({ addColorStop() {}, width: 1 })), set: () => true });
+globalThis.document = { createElement: () => ({ width: 1, height: 1, getContext: () => pen }) };
 let failed = 0;
 const check = (name, ok, more = '') => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${name}${more !== '' ? `  (${more})` : ''}`); if (!ok) failed++; };
 const land = createLand(read('kilchberg_nature.json')), H = 3600, W = 27971, HH = 12293;
@@ -69,7 +72,7 @@ console.log('the windows');
   const w = windowHours(2026, 1, 15), none = [windowHours(2026, 3, 1), windowHours(2026, 11, 30), windowHours(2026, 7, 1)], first = windowHours(2026, 12, 1), last = windowHours(2027, 2, 28);
   check('from dark to half past nine, December to February', none.every((q) => q === null) && first && last && w.from > 16.5 * H && w.from < 18.5 * H && w.to === 21.5 * H, `15 January from ${(w.from / H).toFixed(2)} h`);
   const day = dayNumber(2026, 1, 15); let calls = 0, wet = 0, jump = 0, off = 0, church = 0;
-  for (let i = 230; i < 300; i++) { let p = null, any = false; for (let t = 0; t < 260; t += 0.5) { const o = visitorAt(day, i, t, {}); if (!o) { if (p && p.alpha > 0.1) jump = 99; p = null; continue; } any = true; if ([KIND.LAKE, KIND.BAY].includes(land.kindAt(o.x, o.y))) wet++; off = Math.max(off, Math.abs(land.zAt(o.x, o.y) - o.z)); if (o.x > -398 && o.x < -366 && o.y > -613.2) church++; if (p) jump = Math.max(jump, Math.hypot(o.x - p.x, o.y - p.y)); p = { ...o }; } if (any) calls++; if (p) jump = 99; }
+  for (let i = 230; i < 300; i++) { let p = null, any = false; for (let t = 0; t < 260; t += 0.5) { const o = visitorAt(day, i, t, {}); if (!o) { if (p && p.alpha > 0.1) jump = 99; p = null; continue; } any = true; if ([KIND.LAKE, KIND.BAY].includes(land.kindAt(o.x, o.y))) wet++; off = Math.max(off, Math.abs(land.zAt(o.x, o.y) - o.z)); if (o.x > -398.5 && o.x < -366 && o.y > -610.6 - 0.224 * (o.x + 398)) church++; if (p) jump = Math.max(jump, Math.hypot(o.x - p.x, o.y - p.y)); p = { ...o }; } if (any) calls++; if (p) jump = 99; }
   check('now and then somebody stops in the colours', calls > 35 && calls < 65, `${calls} visitors in 70 stretches`);
   check('the visitor walks round the church and does not jump', wet === 0 && church === 0 && jump < 0.8 && off < 1.6, `${jump.toFixed(2)} m in half a second, ${off.toFixed(2)} m off the ground`);
 }

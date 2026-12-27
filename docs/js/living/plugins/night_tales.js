@@ -88,6 +88,7 @@ export const PLAY = (() => {
       list.push({ what, from: t, to: t + T, line, speed: x, yaw0: yaw }); t += T; at = q[q.length - 1]; line.at(line.len - 0.2, 0, o); yaw = Math.atan2(o.ty, o.tx);
     } else { list.push({ what, from: t, to: t + x, at, yaw0: yaw, yaw1: rest[0] }); t += x; yaw = rest[0]; }
   }
+  list[0].yaw0 = yaw;                                                  // the round closes
   return { list, period: t };
 })();
 const turnTo = (a, b, t) => { let d = (b - a) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; return a + d * t; };
@@ -98,9 +99,9 @@ export function kingAt(t, o = {}) {
   o.what = e.what; o.bow = o.wave = o.fix = o.reach = o.slip = 0; o.crown = !(s >= FELL && s < UP); o.roll = null;
   if (e.what === 'walk') {                                             // he sets off and stops gently; his steps follow the ground he covers
     const v = e.line.len / (T - 1.5), at = d < 1.5 ? (v * d * d) / 3 : d > T - 1.5 ? e.line.len - (v * (T - d) ** 2) / 3 : v * (d - 0.75); e.line.at(at, 0, o); o.gait = Math.min(1, d / 1.5, (T - d) / 1.5) * (v > 1.2 ? 1.7 : 1); o.step = at * (v > 1.2 ? 3.3 : 4.3);
-    const q = {}; e.line.at(Math.min(e.line.len, at + 0.6), 0, q); const w = {}; e.line.at(Math.max(0, at - 0.6), 0, w); o.yaw = turnTo(e.yaw0, Math.atan2(q.y - w.y, q.x - w.x), smooth(d / 1.3));
+    const q = {}; e.line.at(Math.min(e.line.len, at + 0.6), 0, q); const w = {}; e.line.at(Math.max(0, at - 0.6), 0, w); o.yaw = turnTo(e.yaw0, Math.atan2(q.y - w.y, q.x - w.x), smooth(d / 2));
   } else {
-    [o.x, o.y, o.z] = e.at; o.gait = 0; o.step = 0; o.yaw = turnTo(e.yaw0, e.yaw1, smooth(d / 1.4)); o.gait = 0.35 * Math.sin(Math.PI * clamp(d / 1.4)); o.step = d * 4;
+    [o.x, o.y, o.z] = e.at; o.gait = 0; o.step = 0; o.yaw = turnTo(e.yaw0, e.yaw1, smooth(d / 1.9)); o.gait = 0.35 * Math.sin(Math.PI * clamp(d / 1.9)); o.step = d * 4;
     const hold = (a, b, c = 1) => smooth((d - a) / c) * (1 - smooth((d - b) / c));
     if (e.what === 'wave') { o.wave = hold(1.2, T - 1.5, 0.9); o.bow = 0.16 * hold(T - 3, T - 1.4, 0.7); }
     if (e.what === 'bow') { o.bow = hold(1.4, 5.2, 1.3); o.fix = hold(6.2, 7.3, 0.6); }
@@ -239,11 +240,11 @@ export function createNightTalesPlugin() {
     if (housesOn && css > 1.4) {
       const a = smooth((css - 1.4) / 1);
       if (inBox(9960, 5370, 10140, 5520)) list.push({ layer: 'ground_y', sortY: (5480 / FULL_H) * worldH, draw(g) { drawDark(g, ctx, a); } });
-      if (lampOn && depthMgr && inBox(9700, 5300, 10500, 5800)) {
+      if (lampOn && inBox(9700, 5300, 10500, 5800)) {
         const f = flame(tSec);
-        if (!lamp || lamp.of !== depthMgr.getMasks().depthU16) lamp = layLight([{ c: [-52.95, -450.74], n: [1, 0], wide: 1.05, z0: 93.5, z1: 95.05, arch: 0, lamp: [-54.0, -450.5, 95.2], soft: 0.24, near: 8.5, power: 1, glass: (u, v) => (Math.abs(u) < 0.07 || Math.abs(v - 0.64) < 0.035 ? [0.2, 0.12, 0.05] : [1, 0.62, 0.26]) }], [9905, 5505, 10260, 5690], 2, depthMgr, FULL_W, FULL_H, 0.8);
-        lamp.work(2.5);
-        list.push({ layer: 'ground_y', sortY: (5500 / FULL_H) * worldH, draw(g) { placeLight(g, lamp, ctx.toX(lamp.box[0] / FULL_W), ctx.toY(lamp.box[1] / FULL_H), (ctx.toX(1) - ctx.toX(0)) / FULL_W, f * a, 0); } });
+        if (depthMgr && (!lamp || lamp.of !== depthMgr.getMasks().depthU16)) lamp = layLight([{ c: [-52.95, -450.74], n: [1, 0], wide: 1.05, z0: 93.5, z1: 95.05, arch: 0, lamp: [-54.0, -450.5, 95.2], soft: 0.24, near: 8.5, power: 1, glass: (u, v) => (Math.abs(u) < 0.07 || Math.abs(v - 0.64) < 0.035 ? [0.2, 0.12, 0.05] : [1, 0.62, 0.26]) }], [9905, 5505, 10260, 5690], 2, depthMgr, FULL_W, FULL_H, 0.8);
+        if (lamp) lamp.work(2.5);
+        if (lamp) list.push({ layer: 'ground_y', sortY: (5500 / FULL_H) * worldH, draw(g) { placeLight(g, lamp, ctx.toX(lamp.box[0] / FULL_W), ctx.toY(lamp.box[1] / FULL_H), (ctx.toX(1) - ctx.toX(0)) / FULL_W, f * a, 0); } });
         list.push({ layer: 'ground_y', sortY: (5481 / FULL_H) * worldH, draw(g) {
           const x = ctx.toX(STUDY.x / FULL_W), y = ctx.toY(STUDY.y / FULL_H); if (f > 0.02) { blitGlow(g, x, y, 5.2 * k, '255,170,84', 0.3 * f * a, 4.6 * k); blitGlow(g, x, y, 1.9 * k, '255,204,128', 0.42 * f * a); }
           drawStudy(g, ctx, tSec, a);
