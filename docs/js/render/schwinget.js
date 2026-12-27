@@ -91,7 +91,9 @@ export function drawRing(g, x, y, k, mode, no) {
 export function drawTrodden(g, x, y, k, mode, lines, box) {
   lay(g, picture('trodden', k, mode, box, (q, cx, cy, kk) => {
     q.lineCap = 'round'; q.lineJoin = 'round'; q.strokeStyle = tone([186, 178, 104], mode);
-    for (const [pts, wide] of lines) for (const f of [1, 0.72, 0.46]) { q.globalAlpha = 0.1; q.save(); q.translate(cx, cy); q.scale(1, 0.5); q.lineWidth = wide * f * kk; q.beginPath(); pts.forEach(([a, b], i) => (i ? q.lineTo(a * kk, b * kk) : q.moveTo(a * kk, b * kk))); q.stroke(); q.restore(); }
+    // each width in one go, so that nothing gets darker where two ways meet
+    const thick = [...new Set(lines.map((l) => l[1]))]; q.translate(cx, cy); q.scale(1, 0.5);
+    for (const [f, a] of [[1.2, 0.08], [0.85, 0.1], [0.5, 0.11]]) { const c = document.createElement('canvas'), o = c.getContext('2d'); c.width = q.canvas.width; c.height = q.canvas.height; o.translate(cx, cy); o.scale(1, 0.5); o.lineCap = o.lineJoin = 'round'; o.strokeStyle = q.strokeStyle; for (const w of thick) { o.lineWidth = w * f * kk; o.beginPath(); for (const [pts, l] of lines) if (l === w) pts.forEach(([a, b], i) => (i ? o.lineTo(a * kk, b * kk) : o.moveTo(a * kk, b * kk))); o.stroke(); } q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.globalAlpha = a; q.drawImage(c, 0, 0); q.restore(); c.width = 0; }
   }, 7), x, y, k);
 }
 
@@ -282,7 +284,7 @@ export function drawPrizes(g, x, y, k, mode) {
 /** A trough of a hollowed trunk with fresh water, where they wash off the sawdust. */
 export function drawTrough(g, x, y, k, mode, t) {
   lay(g, picture('trough', k, mode, [2, 2.4, 2.4, 1], (q, cx, cy, kk) => { const s = pen(q, cx, cy, kk, mode); s.shade(rect(0, 0, 1.5, 0.35), 0.8); s.box(-1.5, 1.5, -0.36, 0.36, 0.1, 0.7, [140, 104, 70], [168, 130, 90]); s.face([[-1.38, -0.26, 0.7], [1.38, -0.26, 0.7], [1.38, 0.26, 0.7], [-1.38, 0.26, 0.7]], [0, 0, 1], [92, 158, 190]); s.box(-1.75, -1.55, -0.1, 0.1, 0, 1.5, [122, 90, 60]); s.line([[-1.6, 0, 1.25], [-1.1, 0, 1.2]], [96, 98, 104], 0.07); }), x, y, k);
-  if (k > 6) { g.strokeStyle = mode === 'night' ? 'rgba(150,180,210,0.7)' : 'rgba(226,244,252,0.9)'; g.lineWidth = Math.max(0.6, 0.05 * k); g.beginPath(); g.moveTo(x - 1.1 * k, y - 1.2 * k); g.quadraticCurveTo(x - (1.0 - 0.02 * Math.sin(t * 9)) * k, y - 1.1 * k, x - 0.98 * k, y - 0.72 * k); g.stroke(); const f = (t * 0.9) % 1; g.globalAlpha *= 0.6 * (1 - f); g.beginPath(); g.ellipse(x - 0.95 * k, y - 0.7 * k, (0.08 + 0.3 * f) * k, (0.03 + 0.1 * f) * k, 0, 0, TAU); g.stroke(); g.globalAlpha /= Math.max(1e-3, 0.6 * (1 - f)); }
+  if (k > 6) { g.strokeStyle = mode === 'night' ? 'rgba(150,180,210,0.7)' : 'rgba(226,244,252,0.9)'; g.lineWidth = Math.max(0.6, 0.05 * k); g.beginPath(); g.moveTo(x - 1.1 * k, y - 1.2 * k); g.quadraticCurveTo(x - (1.0 - 0.02 * Math.sin(t * 9)) * k, y - 1.1 * k, x - 0.98 * k, y - 0.72 * k); g.stroke(); const f = (t * 0.9) % 1, was = g.globalAlpha; g.globalAlpha = was * 0.6 * (1 - f); g.beginPath(); g.ellipse(x - 0.95 * k, y - 0.7 * k, (0.08 + 0.3 * f) * k, (0.03 + 0.1 * f) * k, 0, 0, TAU); g.stroke(); g.globalAlpha = was; }
 }
 
 /** Bicycles leaning on a rail, side by side. */
