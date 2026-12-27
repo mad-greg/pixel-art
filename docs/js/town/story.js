@@ -2,9 +2,9 @@
  * What there is to tell about somebody, about a house or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
-import { townOfName } from './days.js?v=22.4';
-import { isHere } from './residents.js?v=22.4';
-import { dayInfo } from './calendar.js?v=22.4';
+import { townOfName } from './days.js?v=22.5';
+import { isHere } from './residents.js?v=22.5';
+import { dayInfo } from './calendar.js?v=22.5';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };

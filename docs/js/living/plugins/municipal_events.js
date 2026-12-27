@@ -16,13 +16,13 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=22.4';
-import { townOf } from '../../town/town.js?v=22.4';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.4';
-import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=22.4';
-import { shadeHex } from '../../render/vehicles.js?v=22.4';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=22.4';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.4';
+import { formatRoadName } from '../../sim/schedule.js?v=22.5';
+import { townOf } from '../../town/town.js?v=22.5';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.5';
+import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=22.5';
+import { shadeHex } from '../../render/vehicles.js?v=22.5';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=22.5';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.5';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 

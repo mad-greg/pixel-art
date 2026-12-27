@@ -17,12 +17,12 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.4';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=22.4';
-import { shadeHex } from '../../render/vehicles.js?v=22.4';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.4';
-import { townOf } from '../../town/town.js?v=22.4';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=22.4';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.5';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=22.5';
+import { shadeHex } from '../../render/vehicles.js?v=22.5';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.5';
+import { townOf } from '../../town/town.js?v=22.5';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=22.5';
 
 const DAY_SEC = 86400;
 
