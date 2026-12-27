@@ -19,6 +19,8 @@ export const KINDS = {
   people: ['people', 66, 3], children: ['people', 74, 2], kids: ['people', 80, 3],
   // a class of 22 children that hums and sings along, in four recordings
   humming0: ['people', 82, 4], humming1: ['people', 82, 4], humming2: ['people', 82, 4], humming3: ['people', 82, 4],
+  // three alphorns; and some thousand people who cheer at a throw, or clap
+  alphorn: ['people', 90, 2], crowd_cheer: ['people', 88, 3], crowd_clap: ['people', 82, 2],
   cheer: ['people', 76, 1], clap: ['people', 70, 1], ball: ['people', 66, 2], racket: ['people', 70, 3], whistle: ['people', 59, 1],
   dog_big: ['people', 88, 2], dog_small: ['people', 82, 2], hammer: ['people', 88, 2], bang: ['people', 122, 4], whoosh: ['people', 92, 2],
   fountain: ['fountain', 54, 3], bell: ['bells', 104, 14],
