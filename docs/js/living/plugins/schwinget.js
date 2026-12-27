@@ -44,7 +44,7 @@ const TAKE_DOWN = [9, 10, 7, 8, 5, 6, 3, 4, 1, 2, 0];                    // in t
 const SAYS = { in: 'Two wrestlers come in', shake: 'They shake hands', take: 'They take their grip', push: 'They are wrestling', circle: 'They are wrestling', wait: 'They are wrestling', try: 'One of them tries a throw', throw: 'A throw!', ground: 'They go on wrestling on the ground', hold: 'He is on his back, the bout is over', up: 'The winner helps the other one up', brush: 'The winner brushes the sawdust off the other one', thanks: 'They shake hands', stop: 'The bout ends in a draw', out: 'They go back to the bench' };
 
 export function createSchwingetPlugin() {
-  let town = null, ways = null, on = false, told = false, sec = 0, sec0 = 0, t0 = 0, pace = 1, pace0 = 1, cards = [], wet = false, next = 0, heard = 0, blown = 0, frame = 0, lastBull = null, crowd = 0;
+  let town = null, ways = null, on = false, told = false, sec = 0, sec0 = 0, t0 = 0, pace = 1, pace0 = 1, cards = [], wet = false, next = 0, heard = 0, blown = 0, frame = 0, lastBull = null, crowd = 0, paced = -1;
   const state = newState(), pair = [R.newBody(), R.newBody()], judge = R.newBody(), man = R.newBody(), bouts = [], events = [], O = {}, C = {}, M = {}, B = {}, walkers = [], rnd = mulberry32(0x5c77), BIG = [1.12, 1.12];
   const lookOf = (h) => (wet && part(h, 1, 63) < 0.85 ? R.DRY + Math.floor(part(h, 2, 63) * 5) : Math.floor(part(h, 3, 63) * R.DRY));
   const winnerLook = (add = 0) => { const b = D.finalBout(); return R.LOOKS[R.WRESTLER + ((b.win ? b.no * 5 + 3 : b.no * 3) + add) % 8]; };
@@ -77,6 +77,22 @@ export function createSchwingetPlugin() {
   /** Where the pair of a bout is, `t` seconds after its beginning. */
   const pairAt = (b, t) => { const l = b.list; let i = 0; while (i < l.length - 1 && t >= l[i + 1].t) i++; const s = l[i], f = ease((t - s.t) / s.len); return [s.x + (s.x1 - s.x) * f, s.y + (s.y1 - s.y) * f]; };
 
+  /** What lies flat on the meadow, painted into the kept ground of the app: the ways, the shadows of the stands, the rings. `key` tells when it looks different. */
+  function getGround(ctx) {
+    if (!on || !ways) return null;
+    const { mode, worldW, worldH, wScale } = ctx, L = places(), gone = sec > D.DOWN, swept = Math.round((gone ? Math.max(0, Math.min(1, 1 - (sec - D.DOWN - 4900) / 700)) : 1) * 20) / 20, up = L.stands.filter((st) => !gone || D.rowsLeft(st.block, sec) > 0);
+    return {
+      key: `schwinget${swept}/${up.length}`,
+      paint(g, scale, ox, oy, rect = null) {
+        const at = (o) => [ox + o.u * worldW * scale, oy + o.v * worldH * scale], k = 4 * wScale * scale, [mx, my] = at(L.trodden), was = g.globalAlpha;
+        if (rect && (mx + 75 * k < rect.x0 || mx - 75 * k > rect.x1 || my + 45 * k < rect.y0 || my - 45 * k > rect.y1)) return;
+        R.takeTime(99); R.drawTrodden(g, mx, my, k, mode, TREAD);
+        for (const st of up) R.drawStandShade(g, ...at(st.all[0].at), k, mode, st.all[0]);
+        g.globalAlpha = was * swept; if (swept > 0) L.rings.forEach((o, i) => R.drawRing(g, ...at(o), k, mode, i)); g.globalAlpha = was;
+      },
+    };
+  }
+
   function getDrawables(cam, ctx) {
     cards = [];
     if (!on || !ways) return [];
@@ -95,9 +111,7 @@ export function createSchwingetPlugin() {
     const people = k > 3.6, clear = sec >= D.DOWN, packing = (from) => (clear ? Math.max(0, Math.min(1, (D.DOWN + from - sec) / 40)) : 1);
 
     // the ground: trodden grass, the rings
-    { const o = L.trodden, sx = X(o), sy = Y(o); if (ctx.inView(sx, sy, 75 * k)) list.push({ layer: 'ground_y', sortY: -9e8, draw: (g) => R.drawTrodden(g, sx, sy, k, mode, TREAD) }); }
-    const swept = clear ? Math.max(0, 1 - (sec - D.DOWN - 4900) / 700) : 1;
-    L.rings.forEach((o, i) => put(o, 7.6, 0.2, veiled(swept, (g, x, y) => R.drawRing(g, x, y, k, mode, i)), { nudge: -9000, free: o }));
+    if (!ctx.groundKept) { const f = getGround(ctx); list.push({ layer: 'ground_y', sortY: -9e8, draw: (g) => f.paint(g, cam.scale, ctx.toX(0), ctx.toY(0)) }); }
 
     // the bouts
     D.eventsAt(sec, events); const busy = [false, false, false, false, false], goal = D.RINGS.map((r) => [r.p, r.q]), round = D.roundAt(sec) >= 0, late = clear || sec > W + 240;
@@ -134,7 +148,6 @@ export function createSchwingetPlugin() {
     for (const st of L.stands) {
       const n = clear ? D.rowsLeft(st.block, sec) : st.all.length, r = st.all[0]; if (st.n !== n) { st.n = n; st.rows = st.all.slice(0, n); for (const q of st.all.slice(n)) { q.pic = null; q.codes.fill(-2); } st.fresh = true; } if (!n) continue;
       const c = Math.abs(Math.sin(r.a)) * r.w * 0.5 + 5, s = Math.abs(Math.cos(r.a)) * r.w * 0.25 + 3, sx = X(r.at), sy = Y(r.at); if (!ctx.inView(sx, sy, Math.max(c, s) * k)) { if (st.pic && frame - st.seen > 400) { st.pic = null; for (const q of st.all) q.pic = null; } continue; }
-      list.push({ layer: 'ground_y', sortY: -8e8, draw: (g) => R.drawStandShade(g, sx, sy, k, mode, r) });
       st.seen = frame; seen.push(st);
       const wx = r.at.u * worldW, wy = r.at.v * worldH, bounds = { ex: c * m, eyUp: (s + 5) * m, eyDn: s * m };
       list.push({ layer: 'ground_y', sortY: wy, depthMasked: !!depthMgr && !depthMgr.neverCovered(st, wx, wy, bounds, r.at.d16, worldW, worldH), wx, wy, bounds, d16: r.at.d16, extraVertPx: 2, draw: (g) => R.drawStand(g, st, sx, sy, k) });
@@ -234,7 +247,8 @@ export function createSchwingetPlugin() {
   /** Paints the rows anew in which somebody has moved: a few in every picture, in turn, and puts their stands together again. */
   function paintCrowd(stands, k, mode, tSec) {
     const kk = R.sizeOf(k), rows = []; for (const st of stands) for (const r of st.rows) rows.push([r, st]);
-    const n = rows.length, end = performance.now() + 2; let left = rows.some(([r]) => !r.pic || r.pic.kk !== kk) ? 5 : 2, tries = 0;
+    const n = rows.length, end = performance.now() + 2; const first = rows.some(([r]) => !r.pic || r.pic.kk !== kk || r.pic.mode !== mode); let left = first ? 5 : 1, tries = 0;
+    if (!first && tSec >= paced && tSec < paced + 0.12) return; paced = tSec;
     while (left > 0 && tries++ < n) {
       const [r, st] = rows[next++ % n], stale = !r.pic || r.pic.kk !== kk || r.pic.mode !== mode || r.wet !== wet; if (!stale && (r.sec === sec || (tSec >= r.done && tSec - r.done < (r.lively ? 0.18 : 0.8)))) continue;
       let moved = stale; r.lively = events.some((v) => sec - v.t < v.long + 1.2 && Math.hypot(v.p - r.p, v.q - r.q) < v.big * 78);
@@ -267,7 +281,7 @@ export function createSchwingetPlugin() {
 
   return {
     id: 'schwinget', name: 'Kilchberger Schwinget', category: 'events', layers: ['ground_y', 'overlay'], priority: 38, enabledByDefault: true,
-    init() { town = null; ways = null; cards = []; }, update, getDrawables, getInspectables: () => cards, getAudioSignals,
+    init() { town = null; ways = null; cards = []; }, update, getDrawables, getGround, getInspectables: () => cards, getAudioSignals,
     getLivingCounts: () => ({ schwingetCrowd: on && ways ? crowd : 0 }),
     getFollowTarget: (kind) => { if (kind !== 'schwinget' || !on) return null; const o = places().middle; return { wx: o.u * 27971, wy: o.v * 12293 }; },
   };

@@ -423,6 +423,13 @@ export class LivingEngine {
     return kind.startsWith('ent:') ? this.find(kind.slice(4), near) : null;
   }
 
+  /** What plugins paint into the kept ground of the app (render/ground.js): [{ key, paint(g, scale, ox, oy, rect) }]. Such things lie flat and do not move. */
+  getGrounds() {
+    const out = [];
+    for (const p of this._pluginMap.values()) if (typeof p.getGround === 'function' && this._enabledMap.get(p.id)) { const q = p.getGround(this._ctx); if (q) out.push(q); }
+    return out;
+  }
+
   /** Something that can be tapped, by its name; of several with the same name (the carriages of a train) the one next to `near`. */
   find(id, near = null) {
     let best = null, bd = Infinity;

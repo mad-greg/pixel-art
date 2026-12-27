@@ -53,6 +53,8 @@ const MOST = 9e6;                                                      // canvas
 const kept = new Map();
 let sum = 0, turn = 0, spare = 0;
 export const sizeOf = (k) => { for (const s of SIZES) if (s >= k * 0.86) return s; return SIZES[SIZES.length - 1]; };
+/** Milliseconds for shapes that are painted for good, outside of the pictures. */
+export function takeTime(ms) { spare = ms; }
 /** At the start of each picture: milliseconds for shapes that are needed for the first time. */
 export function startPicture(ms) { turn++; spare = ms; if ((turn & 127) === 0 || sum > MOST) tidy(); }
 function tidy() { const old = [...kept].sort((a, b) => a[1].used - b[1].used); for (const [id, q] of old) { if (turn - q.used < 3 || (sum < MOST * 0.7 && turn - q.used < 900)) break; sum -= q.c.width * q.c.height; q.c.width = 0; kept.delete(id); } }

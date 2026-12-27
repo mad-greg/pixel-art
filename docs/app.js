@@ -666,6 +666,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
   }
 
   // --- the kept ground (render/ground.js): backdrop, overview, tiles and towns in one canvas ---------------------------
+  let groundExtras = [];           // what scenes paint on the ground (engine.getGrounds)
   let groundView = null;           // the tile view of the frame being drawn
   let groundOv = null;             // the overview the kept ground was painted from, and how many there were before
   let groundOvNo = 0;
@@ -703,6 +704,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       }
       tileMgr.paintPart(g, v, currentMode, ox, oy, rect);
       surroundingsRenderer.paintPart(g, v.scale, ox, oy, rect, quick);
+      for (const q of groundExtras) q.paint(g, v.scale, ox, oy, rect);
     },
     changed(scale, ox, oy, rect, fresh) {
       const v = { ...groundView, scale, lodScale: groundView.scale };
@@ -937,10 +939,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       ctx.globalAlpha = prevAlpha;
     }
     let groundComing = false;
+    if (livingEngine._ctx) livingEngine._ctx.groundKept = keepGround;
     if (keepGround) {
       groundView = zooming ? { ...tileView, atOnce: true } : tileView;
+      groundExtras = livingEngine.getGrounds();
       const cam = getCamState();
-      const what = `${tileMgr.levelAt(tileView, currentMode, scale)}|${surroundingsRenderer.getShown()}`;      // these may follow a moment later
+      const what = `${tileMgr.levelAt(tileView, currentMode, scale)}|${surroundingsRenderer.getShown()}|${groundExtras.map((q) => q.key).join()}`;      // these may follow a moment later
       const where = `${currentMode}|${look.id}|${groundOvNo}|${width}|${height}`;                               // these may not
       if (zooming) ground.zoom(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what, where, lastZoom.grown);
       else groundComing = ground.show(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what, where);
