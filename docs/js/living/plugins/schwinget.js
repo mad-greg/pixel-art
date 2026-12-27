@@ -36,10 +36,10 @@ function places() {
   return (PLACES = {
     rings, rows: D.ROWS, trodden: fixed(0, 10), tables: D.TABLES.map((t, i) => fixed(t.p, t.q, rings[i].z)), benches: D.BENCHES.map((t, i) => fixed(t.p, t.q, rings[i].z)), tent: at(D.TENT_AT), grill: at(D.GRILL_AT), prizes: at(D.PRIZES_AT), trough: at(D.TROUGH_AT), bikes: at(D.BIKES_AT), stack: at(D.STACK_AT),
     poles: D.POLES.map(at), out: D.TABLES_OUT.map(at), horns: D.HORNS.map((o) => fixed(o.p, o.q, rings[0].z)), thrower: fixed(D.THROWER_AT.p, D.THROWER_AT.q, rings[0].z), cooks: by(D.GRILL_AT, [[-1.9, -0.95], [-0.5, -1], [2, -0.9]]), queue: by(D.GRILL_AT, [[-1.6, 1.3], [-0.7, 1.7], [0.4, 1.35], [1.7, 1.2], [2.3, 1.9], [-2.4, 2.2]]), bar: by(D.TENT_AT, Array.from({ length: 9 }, (_, i) => [-4.2 + i * 1.05, 4.6 + (i % 3) * 0.45])),
-    middle: fixed(0, 0),
+    middle: fixed(0, 0), line: Array.from({ length: 9 }, (_, i) => fixed((i - 4) * 1.3, -8.2 + Math.abs(i - 4) * 0.25)), stands: D.STANDS.map((_, block) => { const all = D.ROWS.filter((r) => r.block === block); return { block, all, rows: all, n: all.length, pic: null, seen: -999, fresh: false }; }),
   });
 }
-const TREAD = [[[[0, 60], [0, 24]], 5], [[[20, 74], [29, 56], [32.6, 36], [36.4, 18], [36.6, 0], [34, -18], [25, -29.5]], 3.4], [[[20, 74], [12, 68], [-6, 52], [-26, 40], [-35.6, 20], [-37, 2], [-35.4, -14], [-27, -27]], 3.2], [[[27, 68], [38, 55], [44, 40], [48, 27]], 7], [[[-26, 41], [0, 43], [34, 50], [52, 40]], 6]].map(([l, w]) => [l.map(([p, q]) => [p, q - 10]), w]);
+const TREAD = [[[0, 60], [0, 24]], [[20, 74], [29, 56], [32.6, 36], [36.4, 18], [36.6, 0], [34, -18], [25, -29.5]], [[20, 74], [12, 68], [-6, 52], [-26, 40], [-35.6, 20], [-37, 2], [-35.4, -14], [-27, -27]], [[27, 68], [38, 55], [44, 40], [48, 27]], [[-26, 41], [0, 43], [34, 50], [52, 40]]].map((l) => l.map(([p, q]) => [p, q - 10]));
 const TAKE_DOWN = [9, 10, 7, 8, 5, 6, 3, 4, 1, 2, 0];                    // in this order the stands are taken down
 const SAYS = { in: 'Two wrestlers come in', shake: 'They shake hands', take: 'They take their grip', push: 'They are wrestling', circle: 'They are wrestling', wait: 'They are wrestling', try: 'One of them tries a throw', throw: 'A throw!', ground: 'They go on wrestling on the ground', hold: 'He is on his back, the bout is over', up: 'The winner helps the other one up', brush: 'The winner brushes the sawdust off the other one', thanks: 'They shake hands', stop: 'The bout ends in a draw', out: 'They go back to the bench' };
 
@@ -52,7 +52,7 @@ export function createSchwingetPlugin() {
   function update(_dt, ctx) {
     const c = ctx.clock || {};
     on = c.clockMode !== 'deterministic' && D.isSchwingetDay(c) && c.zurichSecOfDay >= D.OPENS && c.zurichSecOfDay < D.CLOSES;
-    if (!on) { if (told) { town.setExtras([]); told = false; } if (ways) { ways = null; walkers.length = 0; lastBull = null; R.forget(); for (const r of D.ROWS) r.pic = null; } return; }
+    if (!on) { if (told) { town.setExtras([]); told = false; } if (ways) { ways = null; walkers.length = 0; lastBull = null; R.forget(); for (const r of D.ROWS) r.pic = null; for (const st of places().stands) st.pic = null; } return; }
     const now = townOf(ctx); if (now !== town) { town = now; ways = null; } if (town && !ways) ways = D.layWays(town); if (!ways) return;
     pace = Number.isFinite(c.speedMultiplier) ? c.speedMultiplier : 1;
     if (pace !== pace0 || Math.abs(c.zurichSecOfDay - sec0 - (ctx.tSec - t0) * pace) > 1.2 * Math.max(1, Math.abs(pace))) { pace0 = pace; sec0 = c.zurichSecOfDay; t0 = ctx.tSec; }      // between two seconds of the clock everything goes on
@@ -95,7 +95,7 @@ export function createSchwingetPlugin() {
     const people = k > 3.6, clear = sec >= D.DOWN, packing = (from) => (clear ? Math.max(0, Math.min(1, (D.DOWN + from - sec) / 40)) : 1);
 
     // the ground: trodden grass, the rings
-    { const o = L.trodden, sx = X(o), sy = Y(o); if (ctx.inView(sx, sy, 75 * k)) list.push({ layer: 'ground_y', sortY: -9e8, draw: (g) => R.drawTrodden(g, sx, sy, k, mode, TREAD, [48, 32, 62, 38]) }); }
+    { const o = L.trodden, sx = X(o), sy = Y(o); if (ctx.inView(sx, sy, 75 * k)) list.push({ layer: 'ground_y', sortY: -9e8, draw: (g) => R.drawTrodden(g, sx, sy, k, mode, TREAD) }); }
     const swept = clear ? Math.max(0, 1 - (sec - D.DOWN - 4900) / 700) : 1;
     L.rings.forEach((o, i) => put(o, 7.6, 0.2, veiled(swept, (g, x, y) => R.drawRing(g, x, y, k, mode, i)), { nudge: -9000, free: o }));
 
@@ -131,13 +131,13 @@ export function createSchwingetPlugin() {
 
     // stands and crowd
     gaze(L.rows, busy, goal); const seen = [];
-    for (const r of L.rows) {
-      if (clear && r.i >= D.rowsLeft(r.block, sec)) { r.pic = null; r.codes.fill(-2); continue; }
-      const c = Math.abs(Math.sin(r.a)) * r.w * 0.5, s = Math.abs(Math.cos(r.a)) * r.w * 0.25, sx = X(r.at), sy = Y(r.at); if (!ctx.inView(sx, sy, (Math.max(c, s) + 4) * k)) { if (r.pic && frame - r.seen > 400) r.pic = null; continue; }
-      if (r.i === 0) list.push({ layer: 'ground_y', sortY: -8e8, draw: (g) => R.drawStandShade(g, sx, sy, k, mode, r) });
-      r.seen = frame; seen.push(r);
-      const wx = r.at.u * worldW, wy = r.at.v * worldH, bounds = { ex: (c + 1) * m, eyUp: (s + 5) * m, eyDn: (s + 1) * m };
-      list.push({ layer: 'ground_y', sortY: wy + r.i * 0.01, depthMasked: !!depthMgr && !depthMgr.neverCovered(r, wx, wy, bounds, r.at.d16, worldW, worldH), wx, wy, bounds, d16: r.at.d16, extraVertPx: 2, draw: (g) => R.drawRow(g, r, sx, sy, k) });
+    for (const st of L.stands) {
+      const n = clear ? D.rowsLeft(st.block, sec) : st.all.length, r = st.all[0]; if (st.n !== n) { st.n = n; st.rows = st.all.slice(0, n); for (const q of st.all.slice(n)) { q.pic = null; q.codes.fill(-2); } st.fresh = true; } if (!n) continue;
+      const c = Math.abs(Math.sin(r.a)) * r.w * 0.5 + 5, s = Math.abs(Math.cos(r.a)) * r.w * 0.25 + 3, sx = X(r.at), sy = Y(r.at); if (!ctx.inView(sx, sy, Math.max(c, s) * k)) { if (st.pic && frame - st.seen > 400) { st.pic = null; for (const q of st.all) q.pic = null; } continue; }
+      list.push({ layer: 'ground_y', sortY: -8e8, draw: (g) => R.drawStandShade(g, sx, sy, k, mode, r) });
+      st.seen = frame; seen.push(st);
+      const wx = r.at.u * worldW, wy = r.at.v * worldH, bounds = { ex: c * m, eyUp: (s + 5) * m, eyDn: s * m };
+      list.push({ layer: 'ground_y', sortY: wy, depthMasked: !!depthMgr && !depthMgr.neverCovered(st, wx, wy, bounds, r.at.d16, worldW, worldH), wx, wy, bounds, d16: r.at.d16, extraVertPx: 2, draw: (g) => R.drawStand(g, st, sx, sy, k) });
     }
     paintCrowd(seen, k, mode, tSec);
 
@@ -190,7 +190,7 @@ export function createSchwingetPlugin() {
           R.walker(0, 0, v ? a : a + PI * 0.86, way, v, 1.06, man, { load: v ? 0 : 0.6 }); const nx = X(b) - X(h) + Math.cos(a) * 1.7 * k, ny = Y(b) - Y(h) + (Math.sin(a) * 0.85 - 0.88) * k, hx = man[24] * k, hy = (man[25] * 0.5 - man[26] * R.RISE) * k;
           g.strokeStyle = mode === 'night' ? '#5a5244' : '#cdbb94'; g.lineWidth = Math.max(0.6, 0.035 * k); g.beginPath(); g.moveTo(x + nx, y + ny); g.quadraticCurveTo(x + (nx + hx) / 2, y + Math.max(ny, hy) + 0.25 * k, x + hx, y + hy); g.stroke(); R.drawPerson(g, man, x, y, k, R.FOLK.handler, mode, 1.06);
         }));
-        if (stage === 'prize') { const cheer = events.some((e) => e.no >= 970); put(side(0.2, 1.5), 1, 2.3, veiled(ease((since - 2) / 1.5), (g, x, y) => { R.walker(0, 0, 1.5, 0, 0, 1.12, man, { arm: cheer ? 0.8 + 0.2 * Math.sin(sec * 5) : 0 }); R.drawPerson(g, man, x, y, k, winnerLook(), mode, 1.12); }), { nudge: 0.2 }); }
+        if (stage === 'prize') { const cheer = events.some((e) => e.no >= 970); put(side(1.75, -0.8), 1, 2.3, veiled(ease((since - 2) / 1.5), (g, x, y) => { R.walker(0, 0, 1.5, 0, 0, 1.12, man, { arm: cheer ? 0.8 + 0.2 * Math.sin(sec * 5) : 0 }); R.drawPerson(g, man, x, y, k, winnerLook(), mode, 1.12); }), { nudge: 0.2 }); L.line.forEach((q, i) => put(q, 0.9, 2.1, veiled(ease((since - i * 0.4) / 1.5), (g, x, y) => R.drawGuest(g, x, y, k * 1.1, mode, R.WRESTLER + (i * 3 + 1) % 8, cheer && i % 3 ? (Math.floor(sec * 5 + i) & 1 ? R.SIT.clapA : R.SIT.clapB) : R.SIT.stand, PI / 2)), { free: q })); }
       }
       card(b, 'bull', 'The bull', { coming: 'On the way from the Stockengut', waiting: 'Standing next to the prizes', entering: 'Walking to the middle ring', prize: 'With the winner', leaving: 'Going home', home: 'Going home' }[stage], [['Prize for', 'The winner of the day']], 'The winner gets a bull with a wreath of flowers.', 24, true);
     }
@@ -231,17 +231,19 @@ export function createSchwingetPlugin() {
     if (s.dust > 0) { const f = s.dust, was = g.globalAlpha, z = Math.max(1, 0.045 * k); g.fillStyle = dust; g.globalAlpha = was * (1 - f * f); for (let i = 0; i < 7; i++) { const d = (part(i, Math.floor(t * 1.35), 73) - 0.5) * 0.5; g.fillRect(x + (lose[3] + d * (1 + f)) * k, y + (lose[4] * 0.5 - (1.15 - 0.25 * part(i, 1, 74)) * (1 - f * f) * R.RISE) * k, z, z); } g.globalAlpha = was; }
   }
 
-  /** Paints the rows anew in which somebody has moved: a few in every picture, in turn. */
-  function paintCrowd(rows, k, mode, tSec) {
-    const kk = R.sizeOf(k), n = rows.length, end = performance.now() + 7; let left = k < 3 ? 4 : 7, tries = 0;
+  /** Paints the rows anew in which somebody has moved: a few in every picture, in turn, and puts their stands together again. */
+  function paintCrowd(stands, k, mode, tSec) {
+    const kk = R.sizeOf(k), rows = []; for (const st of stands) for (const r of st.rows) rows.push([r, st]);
+    const n = rows.length, end = performance.now() + 2; let left = rows.some(([r]) => !r.pic || r.pic.kk !== kk) ? 5 : 2, tries = 0;
     while (left > 0 && tries++ < n) {
-      const r = rows[next++ % n], stale = !r.pic || r.pic.kk !== kk || r.pic.mode !== mode || r.wet !== wet; if (!stale && (r.sec === sec || (tSec >= r.done && tSec - r.done < (r.lively ? 0.13 : 0.6)))) continue;
-      let changed = stale; r.lively = events.some((v) => sec - v.t < v.long + 1.2 && Math.hypot(v.p - r.p, v.q - r.q) < v.big * 78);
-      for (let j = 0; j < r.codes.length; j++) { const c = D.mood(r, j, sec, events, R.SIT); if (c !== r.codes[j]) { r.codes[j] = c; changed = true; } }
-      r.done = tSec; r.sec = sec; r.wet = wet;
-      if (changed) { R.paintRow(r, k, mode, (i) => r.codes[i], (i) => { const w = r.who[i]; return wet && w.look < 0.85 ? R.DRY + Math.floor(w.hue * 5) : Math.floor(w.hue * R.DRY); }); left--; if (performance.now() > end) break; }
+      const [r, st] = rows[next++ % n], stale = !r.pic || r.pic.kk !== kk || r.pic.mode !== mode || r.wet !== wet; if (!stale && (r.sec === sec || (tSec >= r.done && tSec - r.done < (r.lively ? 0.18 : 0.8)))) continue;
+      let moved = stale; r.lively = events.some((v) => sec - v.t < v.long + 1.2 && Math.hypot(v.p - r.p, v.q - r.q) < v.big * 78);
+      for (let j = 0; j < r.codes.length; j++) { const c = D.mood(r, j, sec, events, R.SIT); if (c !== r.codes[j]) { r.codes[j] = c; moved = true; } }
+      r.done = tSec; r.sec = sec; r.wet = wet; if (!moved) continue;
+      R.paintRow(r, k, mode, (i) => r.codes[i], (i) => { const w = r.who[i]; return wet && w.look < 0.85 ? R.DRY + Math.floor(w.hue * 5) : Math.floor(w.hue * R.DRY); }); st.fresh = true; left--; if (performance.now() > end) break;
     }
-    crowd = 0; for (const r of rows) for (const c of r.codes) if (c >= 0) crowd++;
+    for (const st of stands) if (st.fresh) { st.fresh = false; R.joinRows(st, st.rows); }
+    crowd = 0; for (const st of stands) for (const r of st.rows) for (const c of r.codes) if (c >= 0) crowd++;
   }
 
   function getAudioSignals() {

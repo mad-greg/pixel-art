@@ -87,14 +87,12 @@ export function drawRing(g, x, y, k, mode, no) {
     q.restore();
   }), x, y, k);
 }
-/** Grass trodden down by hundreds of feet: soft pale patches along `lines` ([[p, q], …], width). */
-export function drawTrodden(g, x, y, k, mode, lines, box) {
-  lay(g, picture('trodden', k, mode, box, (q, cx, cy, kk) => {
-    q.lineCap = 'round'; q.lineJoin = 'round'; q.strokeStyle = tone([186, 178, 104], mode);
-    // each width in one go, so that nothing gets darker where two ways meet
-    const thick = [...new Set(lines.map((l) => l[1]))]; q.translate(cx, cy); q.scale(1, 0.5);
-    for (const [f, a] of [[1.2, 0.08], [0.85, 0.1], [0.5, 0.11]]) { const c = document.createElement('canvas'), o = c.getContext('2d'); c.width = q.canvas.width; c.height = q.canvas.height; o.translate(cx, cy); o.scale(1, 0.5); o.lineCap = o.lineJoin = 'round'; o.strokeStyle = q.strokeStyle; for (const w of thick) { o.lineWidth = w * f * kk; o.beginPath(); for (const [pts, l] of lines) if (l === w) pts.forEach(([a, b], i) => (i ? o.lineTo(a * kk, b * kk) : o.moveTo(a * kk, b * kk))); o.stroke(); } q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.globalAlpha = a; q.drawImage(c, 0, 0); q.restore(); c.width = 0; }
-  }, 7), x, y, k);
+/** Grass trodden down by hundreds of feet: soft pale lines along `lines` ([[p, q], …]), all in one stroke, so that nothing gets darker where two ways meet. */
+export function drawTrodden(g, x, y, k, mode, lines) {
+  const was = g.globalAlpha; g.save(); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = tone(mode === 'day' ? [186, 178, 104] : [138, 140, 84], mode); g.translate(x, y); g.scale(1, 0.5); g.beginPath();
+  for (const pts of lines) pts.forEach(([a, b], i) => (i ? g.lineTo(a * k, b * k) : g.moveTo(a * k, b * k)));
+  for (const [wide, a] of [[5.2, 0.07], [3.8, 0.09], [2.2, 0.09]]) { g.globalAlpha = was * a; g.lineWidth = wide * k; g.stroke(); }
+  g.restore();
 }
 
 // ---- the crowd ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -176,7 +174,7 @@ export const tread = (row, i) => 0.14 + i * row.rise;
 export function paintRow(row, k, mode, sits, looks) {
   const kk = sizeOf(k); let p = row.pic;
   if (!p || p.kk !== kk || p.mode !== mode) {
-    const c = Math.abs(Math.sin(row.a)) * row.w * 0.5, s = Math.abs(Math.cos(row.a)) * row.w * 0.25, l = Math.ceil((c + 0.9) * kk), u = Math.ceil((s + tread(row, row.i) + 2.5) * kk), base = document.createElement('canvas');
+    const c = Math.abs(Math.sin(row.a)) * row.w * 0.5, s = Math.abs(Math.cos(row.a)) * row.w * 0.25, l = Math.ceil((c + 0.9) * kk), u = Math.ceil((s + tread(row, row.i) + 2.3) * kk), base = document.createElement('canvas');
     base.width = 2 * l; base.height = u + Math.ceil((s + 0.6) * kk);
     const c2 = p ? p.c : document.createElement('canvas'); c2.width = base.width; c2.height = base.height;
     const g = base.getContext('2d'), last = row.i === row.rows - 1, back = Math.sin(row.a) < -0.3; wood(g, row, l, u, kk, mode); if (last && !back) rail(g, row, l, u, kk, mode);
@@ -188,10 +186,25 @@ export function paintRow(row, k, mode, sits, looks) {
   if (p.over) rail(g, row, l, u, kk, mode);
   return p;
 }
-export function drawRow(g, row, x, y, k) { const p = row.pic; if (!p) return; const f = k / p.kk; g.imageSmoothingEnabled = true; g.drawImage(p.c, x - p.l * f, y - p.u * f, p.c.width * f, p.c.height * f); }
-/** Shadow of a whole stand on the grass. */
+export function drawStand(g, st, x, y, k) { const p = st.pic; if (!p) return; const f = k / p.kk; g.imageSmoothingEnabled = f !== 1; g.drawImage(p.c, x - p.l * f, y - p.u * f, p.c.width * f, p.c.height * f); }
+/** Shadow of a whole stand on the grass: two shapes, worked out once. */
 export function drawStandShade(g, x, y, k, mode, row) {
-  lay(g, picture(`under${row.block}`, k, mode, [row.w * 0.5 + 6, row.w * 0.25 + 6, row.w * 0.5 + 6, row.w * 0.25 + 4], (q, cx, cy, kk) => { const s = pen(q, cx, cy, kk, mode, row.a - TAU / 4), L = row.w / 2, b = -PITCH * (row.rows - 0.5); s.shade([[-L, 0.42], [L, 0.42], [L, b], [-L, b]], row.rise * row.rows + 0.8); }, 12), x, y, k);
+  if (!row.dark || row.dark.mode !== mode) {
+    const list = []; let pts = []; const f = { beginPath() { pts = []; }, moveTo(a, b) { pts.push([a, b]); }, lineTo(a, b) { pts.push([a, b]); }, closePath() {}, fill() { list.push([this.fillStyle, pts]); } }, s = pen(f, 0, 0, 1, mode, row.a - TAU / 4), L = row.w / 2, b = -PITCH * (row.rows - 0.5);
+    s.shade([[-L, 0.42], [L, 0.42], [L, b], [-L, b]], row.rise * row.rows + 0.8); row.dark = { mode, list };
+  }
+  for (const [c, pts] of row.dark.list) { g.fillStyle = c; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(x + q[0] * k, y + q[1] * k) : g.moveTo(x + q[0] * k, y + q[1] * k))); g.closePath(); g.fill(); }
+}
+/**
+ * A whole stand as one picture, put together from its rows whenever one of them has changed. `rows` from the front to the back as far as they stand;
+ * dx, dy(row): where the middle of the row lies from the middle of the first one, in metres of the picture.
+ */
+export function joinRows(st, rows) {
+  const P = rows.map((r) => r.pic).filter(Boolean); if (!P.length) { st.pic = null; return; }
+  const kk = P[0].kk, on = rows.filter((r) => r.pic && r.pic.kk === kk && r.pic.mode === P[0].mode), at = (r) => [Math.round((r.p - rows[0].p) * kk), Math.round((r.q - rows[0].q) * 0.5 * kk)];
+  let l = 0, u = 0, e = 0, d = 0; for (const r of on) { const [x, y] = at(r), q = r.pic; l = Math.max(l, q.l - x); u = Math.max(u, q.u - y); e = Math.max(e, x + q.c.width - q.l); d = Math.max(d, y + q.c.height - q.u); }
+  let p = st.pic; if (!p || p.c.width !== l + e || p.c.height !== u + d) { const c = p ? p.c : document.createElement('canvas'); c.width = l + e; c.height = u + d; p = st.pic = { c, g: c.getContext('2d') }; } else p.g.clearRect(0, 0, l + e, u + d);
+  Object.assign(p, { l, u, kk }); for (const r of [...on].sort((a, b) => at(a)[1] - at(b)[1] || a.i - b.i)) { const [x, y] = at(r); p.g.drawImage(r.pic.c, l + x - r.pic.l, u + y - r.pic.u); }
 }
 
 // ---- things of wood and cloth ------------------------------------------------------------------------------------------------------------------------------

@@ -165,7 +165,7 @@ export function layWays(town) {
   ways.bull = path([[20, 79.5], [12, 66], [-2, 50], [-9, 41], [POST_AT.p + 1.9, POST_AT.q]], [...barn, ...yard]);
   ways.ring = path([[POST_AT.p + 1.9, POST_AT.q], [-6, 38], [-1, 33], [0, 27], [0, 18], [0.4, 10], [0.4, 4.5], [1.4, 1.8]]);
   ways.home = path([[1.4, 1.8], [2.4, 6], [0.4, 14], [0, 27], [4, 44], [14, 66], [20, 79.5]], []);
-  ways.back = path([[20, 79.5]], []); { const y = [...yard].reverse(), b = [...barn].reverse(), q = [[...toTown(14, 66), groundAt(14, 66)], ...y, ...b]; ways.back = new Line(...[0, 1, 2].map((k) => Float32Array.from(q, (p) => p[k]))); }
+  { const y = [...yard].reverse(), b = [...barn].reverse(), q = [[...toTown(20, 79.5), groundAt(20, 79.5)], ...y, ...b]; ways.back = new Line(...[0, 1, 2].map((k) => Float32Array.from(q, (p) => p[k]))); }
   const turn = (r, from, to, n) => Array.from({ length: n }, (_, i) => { const a = from + ((to - from) * i) / (n - 1); return [Math.cos(a) * r, Math.sin(a) * r]; });
   ways.march = path([[13, 62], [4, 46], [0, 34], [0, 22], [0, 14], ...turn(11.2, PI / 2 + 0.3, PI / 2 + TAU * 1.95, 46)]);
   ways.carry = path([[0.4, 0.6], [0, 6], ...turn(11, PI / 2 + 0.25, PI / 2 + TAU * 1.98, 46), [0, 7], [-1.4, 1.6]]);
