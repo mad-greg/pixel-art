@@ -7,14 +7,14 @@
  *
  * Everything follows from the clock: the same second of the same night always looks the same. Drawing: ../../render/night_tales.js, the moon: ../moon.js.
  */
-import { hashCoords, mulberry32 } from '../../sim/rng.js?v=22.8';
-import { dayNumber } from '../../town/buses.js?v=22.8';
-import { dayInfo } from '../../town/calendar.js?v=22.8';
-import { Line, project } from '../../town/net.js?v=22.8';
-import { drawPaperBird, drawRollingCrown, layLight, lightThrough, paintKing, placeKing, placeKingShadow, placeLight, smooth } from '../../render/night_tales.js?v=22.8';
-import { shadeHex } from '../../render/vehicles.js?v=22.8';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=22.8';
-import { fromFull, moonAt } from '../moon.js?v=22.8';
+import { hashCoords, mulberry32 } from '../../sim/rng.js?v=23.0';
+import { dayNumber } from '../../town/buses.js?v=23.0';
+import { dayInfo } from '../../town/calendar.js?v=23.0';
+import { Line, project } from '../../town/net.js?v=23.0';
+import { drawPaperBird, drawRollingCrown, layLight, lightThrough, paintKing, placeKing, placeKingShadow, placeLight, smooth } from '../../render/night_tales.js?v=23.0';
+import { shadeHex } from '../../render/vehicles.js?v=23.0';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=23.0';
+import { fromFull, moonAt } from '../moon.js?v=23.0';
 
 const FULL_W = 27971, FULL_H = 12293, HOUR = 3600, DAY = 86400;         // points of the full picture; a night runs on past 86400
 const mix = (a, b, t) => a + (b - a) * t, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -22,7 +22,7 @@ const hhmm = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${Str
 
 /* ------------------------------------------------------------ 1. Meyer's lamp */
 
-export const LAMP = { on: 22.75 * HOUR, off: 25.25 * HOUR, first: 22.82 * HOUR, last: 25.12 * HOUR };
+export const LAMP = { on: 22.75 * HOUR, off: 25.25 * HOUR, first: 23.02 * HOUR, last: 25.12 * HOUR };
 const STUDY = { x: 10050.1, y: 5470.5, at: [-52.6, -450.74, 94.3] };    // the window on the picture; and in metres east, north, above 400 m
 /** The other panes of the house as they are painted: x, y of the upper left corner, width, height, and how far the right side stands lower. */
 const FRONT = [[10075, 5413.4, 5.4, 6.8, -0.7], [10083.4, 5412.2, 5.6, 7, -0.7], [10054.7, 5437, 7.2, 12.2, -1], [10075, 5433.2, 14, 13, -1.8], [10102, 5431.4, 7, 11.2, -1], [10077.4, 5458.6, 9.6, 17, -1.2], [10108.9, 5455.2, 10, 14.6, -1.4],

@@ -3,9 +3,9 @@
  * the work boat of the lake station with its winch. A hull is painted once for each heading, light and size, in layers, so that people stand between the two
  * bulwarks; wheels, oars, foam, smoke, lines and people are drawn live.
  */
-import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=22.8';
-import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=22.8';
-import { drawFigure } from './lake_figures.js?v=22.8';
+import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=23.0';
+import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=23.0';
+import { drawFigure } from './lake_figures.js?v=23.0';
 
 const DARK = [44, 42, 48], OCHRE = [220, 186, 112], WOOD = [166, 122, 80], DECKS = [198, 162, 116], CREAM = [238, 230, 210], GREEN = [52, 84, 72];
 const SIZES = [1, 2, 4, 6];                                              // times the resolution of the picture
@@ -191,7 +191,7 @@ export function drawMinerva(g, f, q, index, t, mode, still, { whenAt, spot, far,
   const m = minerva(index, mode, q.near, f.k, still), k = f.k, sprite = { half: 14.2, beam: 5 }, near = q.near, bob = 0.05 * Math.sin(t * 1.1) * k;
   // the lake shows her upside down, in slices that sway; when she moves the wheels break the picture up
   if (k > 1.6) {
-    const c = m.mirror, z = k * c.mpp, n = k > 12 ? 34 : 22, a0 = g.globalAlpha, base = Math.round(c.cy - 5 / c.mpp), rows = (c.canvas.height - base) / n;
+    const c = m.mirror, z = k * c.mpp, n = 22, a0 = g.globalAlpha, base = Math.round(c.cy - 5 / c.mpp), rows = (c.canvas.height - base) / n;
     for (let i = 0; i < n; i++) { const d = i / n, sway = Math.sin(t * 1.5 + d * 25) * (0.05 + 0.3 * d) * k + Math.sin(t * 0.7 + d * 10) * 0.1 * k * d; g.globalAlpha = a0 * (mode === 'night' ? 0.17 : 0.27) * (1 - 0.72 * d) * (1 - 0.5 * q.r); g.drawImage(c.canvas, 0, base + i * rows, c.canvas.width, rows, f.ox - c.cx * z + sway, f.oy + (base + i * rows - c.cy) * z, c.canvas.width * z, rows * z + 0.6); }
     g.globalAlpha = a0;
   }
@@ -220,7 +220,7 @@ export function drawMinerva(g, f, q, index, t, mode, still, { whenAt, spot, far,
   if (q.r > 0.04 && k > 2) { const img = lump('foam', mode), a0 = g.globalAlpha; for (let i = 0; i < 6; i++) { const b = ((turn * 1.3 + i * 0.29) % 1 + 1) % 1, p = f.at(AXLE.l + 1.7 - b * 4.4, near * (3.75 + 0.2 * (i % 2)), 0), r = (0.55 + 0.4 * b) * k; g.globalAlpha = a0 * 0.8 * q.r * Math.min(1, 4 * b, 3 * (1 - b)); g.drawImage(img, p[0] - r, p[1] - r * 0.55, 2 * r, 1.1 * r); } g.globalAlpha = a0; }
   // smoke: each puff left the funnel where she was then, and drifts with the wind from the south-west
   if (k > 0.7) {
-    const img = lump('smoke', mode), a0 = g.globalAlpha, every = k > 14 ? 0.2 : k > 4 ? 0.3 : 0.7, thin = k > 14 ? 0.66 : 0.85, last = Math.floor(t / every), top = f.at(FUNNEL.l, 0, FUNNEL.z); g.imageSmoothingEnabled = true;
+    const img = lump('smoke', mode), a0 = g.globalAlpha, every = k > 4 ? 0.3 : 0.7, thin = 0.85, last = Math.floor(t / every), top = f.at(FUNNEL.l, 0, FUNNEL.z); g.imageSmoothingEnabled = true;
     for (let i = Math.ceil(19 / every); i >= 0; i--) {
       const n = last - i, age = t - n * every, u = age / 19; if (u >= 1 || age < 0) continue;
       const part = u < 0.18 ? 1 : n % 4 === 0 ? 1.55 : n % 4 === 2 && u < 0.4 ? 1.55 * (0.4 - u) / 0.22 : n % 2 ? Math.max(0, 1 - (u - 0.18) / 0.07) : 0; if (part < 0.02) continue;      // the wide old ones are few

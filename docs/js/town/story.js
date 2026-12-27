@@ -2,9 +2,9 @@
  * What there is to tell about somebody or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
-import { townOfName } from './days.js?v=22.8';
-import { isHere } from './residents.js?v=22.8';
-import { dayInfo } from './calendar.js?v=22.8';
+import { townOfName } from './days.js?v=23.0';
+import { isHere } from './residents.js?v=23.0';
+import { dayInfo } from './calendar.js?v=23.0';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };
@@ -56,7 +56,7 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     if (me.place !== 'home') { const act = leg && leg.to === me.place ? leg.act : 'work'; const at = whereabouts(me, { to: me.place }); return { state: 'inside', part: BUSY.has(act) ? 'busy' : 'out', text: `${ACT[act] || 'Indoors'}${at && !(ACT[act] || '').includes(at) ? `, ${at}` : ''}` }; }
     if (me.note === 'ill') return { state: 'home', part: 'home', text: 'Ill in bed at home' };
     if ((me.desk || []).some(([a, b]) => sec >= a * 60 && sec < b * 60)) return { state: 'home', part: 'home', text: 'Working from home' };
-    const next = me.legs.find((l) => l.at > sec), bed = (c.age < 7 ? 19.7 : c.age < 13 ? 20.7 : c.age > 75 ? 22 : 22.8 + (me.h % 90) / 60) * 3600, up = Math.min(next ? next.at - 2400 : DAY, (c.age < 13 ? 6.8 : 6.6 + (me.h % 80) / 60) * 3600);
+    const next = me.legs.find((l) => l.at > sec), bed = (c.age < 7 ? 19.7 : c.age < 13 ? 20.7 : c.age > 75 ? 22 : 23.0 + (me.h % 90) / 60) * 3600, up = Math.min(next ? next.at - 2400 : DAY, (c.age < 13 ? 6.8 : 6.6 + (me.h % 80) / 60) * 3600);
     return { state: 'home', part: 'home', text: sec > bed || sec < up ? 'Asleep at home' : 'At home' };
   }
   const going = (me, leg) => (leg.to === 'home' ? 'on the way home' : `to ${nameOf(me, leg.to)}`);

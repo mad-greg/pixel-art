@@ -5,12 +5,12 @@
  * Whatever keeps its shape is painted once per size and light and then only placed. The crowd is painted row by row: everybody on a bench is taken from a sheet with
  * all looks and postures, and a row is put together anew only when somebody in it moves. So hundreds of people cost some forty pictures.
  */
-import { blitGlow } from '../living/draw.js?v=22.8';
-import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=22.8';
-import { hashCoords, mulberry32 } from '../sim/rng.js?v=22.8';
-import { drawParts } from './animals.js?v=22.8';
-import { paintBody, paintShade, tone } from './schwing_body.js?v=22.8';
-import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=22.8';
+import { blitGlow } from '../living/draw.js?v=23.0';
+import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=23.0';
+import { hashCoords, mulberry32 } from '../sim/rng.js?v=23.0';
+import { drawParts } from './animals.js?v=23.0';
+import { paintBody, paintShade, tone } from './schwing_body.js?v=23.0';
+import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=23.0';
 
 const part = (a, b, c) => hashCoords(a, b, c) / 4294967296;             // 0..1, always the same for the same numbers
 const TAU = 6.2832, VIEW = [0, 0.8660254, 0.5], WOOD = [186, 148, 102], DARK = [128, 98, 66];

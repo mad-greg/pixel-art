@@ -2,8 +2,8 @@
  * People of the two lake scenes, in metres and with hands that hold something: passengers of 1835 in top hats and bonnets, boatmen, sailors, and the two
  * scientists of the lake station at their work. `x, y` are the feet (or the seat) on the canvas, `k` canvas points per metre.
  */
-import { shadeHex } from './vehicles.js?v=22.8';
-import { place } from './stamps.js?v=22.8';
+import { shadeHex } from './vehicles.js?v=23.0';
+import { place } from './stamps.js?v=23.0';
 
 const pick = (l, n) => l[((n % l.length) + l.length) % l.length];
 const COATS = ['#2f3b57', '#3d3a38', '#4a5a3c', '#5a3a2e', '#6b2f38', '#33505a', '#54436a', '#7a6446'], LEGS = ['#d8ccb0', '#8d8674', '#5c5a5e', '#b8a98c', '#403d42'], HATS = ['#26242a', '#26242a', '#3a332e', '#7c7a78', '#d6c8a8'];
@@ -108,9 +108,10 @@ export function paintFigure(g, x, y, k, o, p, mode) {
 
 /** Somebody who only stands, sits or walks: taken from the sheets of figures while small enough, else painted. */
 export function drawFigure(g, x, y, k, o, p, mode) {
-  if (!p.hands && !p.lean && !p.crouch) {
-    const step = p.walk === undefined ? -1 : ((Math.round((p.walk / 6.2832) * 8) % 8) + 8) % 8, key = `lake|${o.id}|${p.face < 0 ? 1 : 0}${p.sit ? 1 : 0}${p.bare ? 1 : 0}|${step}|${mode}`;
-    if (place(g, key, x, y, k, (kk) => [0.62 * kk, 2.0 * kk, 0.62 * kk, 0.36 * kk], (q, kk) => paintFigure(q, 0, 0, kk, o, { ...p, walk: step < 0 ? undefined : (step / 8) * 6.2832 }, mode))) return;
-  }
+  // hands and backs move in small steps, so that every pose is painted once only
+  const near = (v, by) => (v ? Math.round(v / by) * by : 0), hands = p.hands && p.hands.map((h) => h && h.map((v) => near(v, 0.07))), lean = near(p.lean, 0.06), crouch = near(p.crouch, 0.08);
+  const step = p.walk === undefined ? -1 : ((Math.round((p.walk / 6.2832) * 8) % 8) + 8) % 8, key = `lake|${o.id}|${p.face < 0 ? 1 : 0}${p.sit ? 1 : 0}${p.bare ? 1 : 0}|${step}|${mode}${hands || lean || crouch ? `|${hands ? hands.map((h) => (h ? h.map((v) => Math.round(v * 100)).join() : '')).join('/') : ''}|${Math.round(lean * 100)}|${Math.round(crouch * 100)}` : ''}`;
+  const pose = { ...p, walk: step < 0 ? undefined : (step / 8) * 6.2832 }; if (hands) pose.hands = hands; if (p.lean) pose.lean = lean; if (p.crouch) pose.crouch = crouch;
+  if (place(g, key, x, y, k, (kk) => [1.15 * kk, 2.3 * kk, 1.15 * kk, 0.36 * kk], (q, kk) => paintFigure(q, 0, 0, kk, o, pose, mode))) return;
   paintFigure(g, x, y, k, o, p, mode);
 }

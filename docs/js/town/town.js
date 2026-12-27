@@ -2,20 +2,20 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=22.8';
-import { createRoads, SIZES } from './roads.js?v=22.8';
-import { createWalkers } from './walkers.js?v=22.8';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=22.8';
-import { createStory } from './story.js?v=22.8';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=22.8';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=22.8';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=23.0';
+import { createRoads, SIZES } from './roads.js?v=23.0';
+import { createWalkers } from './walkers.js?v=23.0';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=23.0';
+import { createStory } from './story.js?v=23.0';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=23.0';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=23.0';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
 const WARM = 20;                       // seconds the town runs before it is shown
 
 const seeded = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
-const PRESET = { day: [14.36 * 3600, 0.85, 0.95, 0.9, 0], sunset: [20.2 * 3600, 0.6, 0.62, 0.45, 0.55], night: [22.8 * 3600, 0.24, 0.2, 0, 1] };
+const PRESET = { day: [14.36 * 3600, 0.85, 0.95, 0.9, 0], sunset: [20.2 * 3600, 0.6, 0.62, 0.45, 0.55], night: [23.0 * 3600, 0.24, 0.2, 0, 1] };
 
 const hhmm = (s) => `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
 

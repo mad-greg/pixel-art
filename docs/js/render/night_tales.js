@@ -2,8 +2,8 @@
  * What the quiet scenes of the night are drawn with (../living/plugins/night_tales.js): a sheet of paper that folds itself into a bird, a king of
  * moonlight with a crown of paper, and the light that falls through a window on the ground.
  */
-import { blitGlow } from '../living/draw.js?v=22.8';
-import { project, unproject } from '../town/net.js?v=22.8';
+import { blitGlow } from '../living/draw.js?v=23.0';
+import { project, unproject } from '../town/net.js?v=23.0';
 
 const RX = 0.2079, RY = 0.9781, DX = -0.9781, DY = 0.2079, SP = 0.5, CP = 0.866;      // the camera of the picture, as in ../town/net.js
 export const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
@@ -224,14 +224,34 @@ export function layLight(windows, box, step, depthMgr, W, H, gain) {
       if (e > 0.16 && (i * 7 + row * 13) % 11 === 0) spots.push([P.x, P.y, z]);
     }
     if (row < h) return false;
+    L.parts = partsOf(A.data, B.data, w, h); L.mix = canvas(w, h); L.mixed = -1;
     for (const [name, data] of [['a', A], ['b', B]]) { const q = canvas(w, h); q.getContext('2d').putImageData(data, 0, 0); L[name] = q; }
     return (L.ready = true);
   };
   return L;
 }
-/** Lays it on the picture, added to what is there. */
+/** The boxes in which there is any light, cut apart wherever a row or a column is dark: most of the field is. */
+function partsOf(a, b, w, h) {
+  const lit = (x, y) => a[(y * w + x) * 4 + 3] > 0 || b[(y * w + x) * 4 + 3] > 0, out = [];
+  const go = (x0, y0, x1, y1, deep) => {
+    const cols = [], rows = []; for (let x = x0; x < x1; x++) { let n = 0; for (let y = y0; y < y1 && !n; y++) if (lit(x, y)) n = 1; cols.push(n); } for (let y = y0; y < y1; y++) { let n = 0; for (let x = x0; x < x1 && !n; x++) if (lit(x, y)) n = 1; rows.push(n); }
+    const c0 = cols.indexOf(1), c1 = cols.lastIndexOf(1), r0 = rows.indexOf(1), r1 = rows.lastIndexOf(1); if (c0 < 0) return;
+    const gap = (list, from, to) => { let best = 0, at = -1, run = 0; for (let i = from; i <= to; i++) { run = list[i] ? 0 : run + 1; if (run > best) { best = run; at = i; } } return best > 3 ? at : -1; };
+    const c = deep < 5 ? gap(cols, c0, c1) : -1, r = deep < 5 && c < 0 ? gap(rows, r0, r1) : -1;
+    if (c >= 0) { go(x0 + c0, y0 + r0, x0 + c, y0 + r1 + 1, deep + 1); go(x0 + c, y0 + r0, x0 + c1 + 1, y0 + r1 + 1, deep + 1); } else if (r >= 0) { go(x0 + c0, y0 + r0, x0 + c1 + 1, y0 + r, deep + 1); go(x0 + c0, y0 + r, x0 + c1 + 1, y0 + r1 + 1, deep + 1); } else out.push([Math.max(0, x0 + c0 - 1), Math.max(0, y0 + r0 - 1), Math.min(w, x0 + c1 + 2), Math.min(h, y0 + r1 + 2)]);
+  };
+  go(0, 0, w, h, 0); return out;
+}
+/** Lays it on the picture, added to what is there. The two halves are mixed in their own small size, twelve times a second. */
 export function placeLight(g, L, x, y, s, a, t) {
   if (!L.ready || a <= 0.01) return;
-  const was = g.globalAlpha, op = g.globalCompositeOperation, b = 0.2 * Math.sin(t * 0.43) + 0.1 * Math.sin(t * 0.97 + 1), q = s * L.step; g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = true;
-  g.globalAlpha = Math.min(1, a * (0.72 + b)); g.drawImage(L.a, x, y, L.w * q, L.h * q); g.globalAlpha = Math.min(1, a * (0.72 - b)); g.drawImage(L.b, x, y, L.w * q, L.h * q); g.globalAlpha = was; g.globalCompositeOperation = op;
+  const was = g.globalAlpha, op = g.globalCompositeOperation, now = Math.floor(t * 12), q = s * L.step;
+  if (L.mixed !== now) {
+    const b = 0.2 * Math.sin((now / 12) * 0.43) + 0.1 * Math.sin((now / 12) * 0.97 + 1), m = L.mix.getContext('2d'); L.mixed = now;
+    m.globalCompositeOperation = 'source-over'; m.clearRect(0, 0, L.w, L.h); m.globalCompositeOperation = 'lighter';
+    for (const [x0, y0, x1, y1] of L.parts) for (const [img, f] of [[L.a, 0.72 + b], [L.b, 0.72 - b]]) { m.globalAlpha = Math.min(1, f); m.drawImage(img, x0, y0, x1 - x0, y1 - y0, x0, y0, x1 - x0, y1 - y0); }
+  }
+  g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = true; g.globalAlpha = Math.min(1, a);
+  for (const [x0, y0, x1, y1] of L.parts) g.drawImage(L.mix, x0, y0, x1 - x0, y1 - y0, x + x0 * q, y + y0 * q, (x1 - x0) * q, (y1 - y0) * q);
+  g.globalAlpha = was; g.globalCompositeOperation = op;
 }
