@@ -106,7 +106,7 @@ export function paint(shapes, a, k, mode, lamp = null) {
 }
 
 // ---- the sheets -----------------------------------------------------------------------------------------------------------------------------------------------
-const SHEET = 512, MOST = 14;                                            // 14 MB at most, whatever the zoom
+const SHEET = 256, MOST = 40;                                            // small ones: each change of a sheet costs its whole size; 10 MB at most
 let sheets = [], book = new Map(), open = null, turn = 0, spare = 0;
 export const stats = { painted: 0, ms: 0 };
 function room(w, h) {
