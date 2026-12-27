@@ -1,5 +1,6 @@
 import { createAudioEngine } from './js/sound/engine.js?v=22.8';
 import { createCameraController, MAX_ZOOM } from './js/camera.js?v=22.8';
+import { fromFull } from './js/living/moon.js?v=22.8';
 import { createAlbum, stampSvg } from './js/ui/album.js?v=22.8';
 import { createTileManager } from './js/tiles.js?v=22.8';
 import { createDepthManager } from './js/render/depth.js?v=22.8';
@@ -1370,7 +1371,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
     const now = livingRuntime.getClockSnapshot(getAnimTimeSec());
     if (followTarget) setFollowMode(null);
     let shift = 0;
-    if (f.date) {
+    if (f.date === 'full moon') { const n = Math.round(Date.UTC(now.year, now.month - 1, now.dayOfMonth) / 86400000); while (shift < 40 && Math.abs(fromFull(n + shift)) > 0.6) shift++; } else if (f.date) {
       const [m, d, nth] = f.date, today = Date.UTC(now.year, now.month - 1, now.dayOfMonth);
       const want = nth ? (() => { const first = new Date(Date.UTC(now.year, m - 1, 1)).getUTCDay(); return Date.UTC(now.year, m - 1, 1 + ((d - first + 7) % 7) + (nth - 1) * 7); })() : Date.UTC(now.year, m - 1, d);
       shift = Math.round((want - today) / 86400000);

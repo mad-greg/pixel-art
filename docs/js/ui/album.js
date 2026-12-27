@@ -53,7 +53,7 @@ const ART = {
   owl: () => sky('#161f3b') + NIGHT + moon(31, 9, 5) + r(0, 30, 40, 3, '#5b4330') + p('M6 33q4 3 3 7M30 33q-2 3 0 7', 'none', 'stroke="#5b4330" stroke-width="2"') + p('M12 30q-2-16 8-17 10 1 8 17Z', '#8a6a4c') + p('M15.5 30q-1-9 4.5-9.5 5.5.5 4.5 9.5Z', '#d9c3a0') + l('M17.5 25h1M21.5 25h1M19.5 27.5h1', '#8a6a4c', 0.9) + c(16.8, 17.5, 3, '#eadcc2') + c(23.2, 17.5, 3, '#eadcc2') + c(17, 17.5, 1.5, '#1c1a18') + c(23, 17.5, 1.5, '#1c1a18') + p('M19.2 18.5h1.6L20 21Z', '#d9a63c') + l('M17 30.5v1.5M19 30.5v1.5M21.5 30.5v1.5M23.5 30.5v1.5', '#d9a63c', 1),
 };
 
-// ---- what there is to find: `date` is [month, day] or [month, weekday, which one of the month]; `is` tells by what was tapped, `seen` by what goes on -------
+// ---- what there is to find: `date` is [month, day], [month, weekday, which one of the month] or 'full moon'; `is` tells by what was tapped, `seen` by what goes on -------
 const day = (id) => (x) => String(x.id || '').startsWith(id);
 export const FINDS = [
   { id: 'bells', name: 'Church bells', hint: 'Tap a church tower and its bells will ring.', when: 'At any time', date: null, time: null, at: [0.2904, 0.314, 0.7] },
@@ -70,7 +70,7 @@ export const FINDS = [
   { id: 'cyclist', name: 'Cyclist', hint: 'A cyclist on a two-hour ride around Kilchberg.', when: 'Dry days', is: (x) => x.id === 'own_cyclist' },
   { id: 'thomas_mann', name: 'Thomas Mann', hint: 'The writer lived in Kilchberg. He walks to the church around sunset.', when: 'Every evening around sunset', is: (x) => /thomas_mann/.test(`${x.id} ${x.citizenId || ''}`), date: [6, 12], time: '21:20', at: [0.27779, 0.34261, 0.9] },
   { id: 'meyer_lamp', name: 'C. F. Meyer\'s lamp', hint: 'The poet lived in Kilchberg. Look for a lit window late in the evening, with pages flying out of it.', when: 'Every night, 22:45 to 01:15', date: [10, 14], time: '23:05:20', weather: 'sunny', at: [0.3605, 0.4485, 1] },
-  { id: 'plater', name: 'Count Plater', hint: 'A Polish count who lived in Kilchberg. He comes out when the moon is bright, with a paper crown.', when: 'Clear nights around full moon, 23:15 to 01:30', date: [12, 23], time: '23:21:15', weather: 'sunny', at: [0.2965, 0.4845, 1], meet: 'egg:plater' },
+  { id: 'plater', name: 'Count Plater', hint: 'A Polish count who lived in Kilchberg. He comes out when the moon is bright, with a paper crown.', when: 'Clear nights around full moon, 23:15 to 01:30', date: 'full moon', time: '23:21:15', weather: 'sunny', at: [0.2965, 0.4845, 1], meet: 'egg:plater' },
   { id: 'fox', name: 'Fox', hint: 'Foxes walk through the streets at night.', when: 'At night', is: day('fox:') },
   { id: 'hedgehog', name: 'Hedgehog', hint: 'Hedgehogs are out at night, but not in winter.', when: 'Nights from spring to autumn', is: day('hedgehog:') },
   { id: 'owl', name: 'Tawny owl', hint: 'It sits in the trees at night. You will probably hear it first.', when: 'At night', is: day('owl:') },
