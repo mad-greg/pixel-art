@@ -28,6 +28,8 @@ shapes. No photograph is copied into the picture.
 - **Sound** comes from the things themselves: a train rolls in, brakes and opens its doors, each bird sings from its own tree. What
   is in view is heard clearly, what is outside grows fainter with every metre. The [recordings](docs/assets/sound/CREDITS.md) are
   by people who share them freely.
+- **Special days** have their own scenes: fireworks from three places on 1 August and at New Year, the Räbeliechtli procession on the first Thursday
+  of November, an Advent market.
 - **Rain, snow, fog and clouds** belong to the model: each drop falls onto its own spot on the ground.
 
 | | |

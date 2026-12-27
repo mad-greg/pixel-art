@@ -4,7 +4,7 @@
  * `n`: how many by season [spring, summer, autumn, winter]. `song`: how readily they sing by season (0..1), `call` likewise.
  * `shy`: metres at which a person, a dog or a cat makes them leave. Speeds in metres per second.
  */
-import { KIND } from './land.js?v=22.5';
+import { KIND } from './land.js?v=22.6';
 
 const { SHORE, BAY, LAKE, LAWN, MEADOW, WOOD } = KIND;
 
@@ -53,7 +53,7 @@ export const SKY = {
 
 /** On four feet. */
 export const FEET = {
-  cow: { name: 'Brown Swiss cow', de: 'Braunvieh', latin: 'Bos taurus', v: 0.55, home: [MEADOW], group: 9, n: [9, 9, 9, 0], call: 'cow', gap: [40, 130], shy: 0, size: 1.2 },
+  cow: { name: 'Brown Swiss cow', de: 'Braunvieh', latin: 'Bos taurus', v: 0.55, home: [MEADOW], group: 9, n: [9, 9, 9, 9], call: 'cow', gap: [40, 130], shy: 0, size: 1.2 },
   sheep: { name: 'Sheep', de: 'Schaf', latin: 'Ovis aries', v: 0.6, home: [MEADOW], group: 12, n: [12, 12, 12, 0], call: 'sheep', gap: [30, 90], shy: 6, size: 0.7 },
   deer: { name: 'Roe deer', de: 'Reh', latin: 'Capreolus capreolus', v: 0.9, run: 9, home: [MEADOW, LAWN], group: 3, n: [6, 6, 6, 8], shy: 32, size: 0.7, dusk: true, edge: true },
   fox: { name: 'Red fox', de: 'Rotfuchs', latin: 'Vulpes vulpes', v: 1.7, run: 8, home: [LAWN, MEADOW, WOOD], group: 1, n: [4, 4, 5, 5], shy: 18, size: 0.5, night: true },

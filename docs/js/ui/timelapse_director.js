@@ -10,7 +10,7 @@
  * parameters, and bounded camera-path tile pre-warming specs (<= 48 decoded tiles).
  */
 
-import { computeSolarElevationDeg, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG } from '../living/clock.js?v=22.5';
+import { computeSolarElevationDeg, KILCHBERG_LAT_DEG, KILCHBERG_LON_DEG } from '../living/clock.js?v=22.6';
 
 export const DEFAULT_TIMELAPSE_DURATION_SEC = 124;
 const MINUTES_PER_DAY = 1440;
@@ -21,7 +21,7 @@ export const DIRECTOR_LANDMARKS = Object.freeze({
   overview: { u: 0.515, v: 0.500, name: 'Kilchberg Panorama' },
   bendlikon_pier: { u: 0.5843, v: 0.5793, name: 'Bendlikon Bay & ZSG Pier' },
   bahnhof: { u: 0.5196, v: 0.5078, name: 'Bahnhof Kilchberg' },
-  lindenstrasse_26: { u: 0.2895, v: 0.6580, name: 'Lindenstrasse 26' },
+  boendler: { u: 0.2895, v: 0.6580, name: 'Böndler' },
   lindt: { u: 0.3787, v: 0.6545, name: 'Lindt Home of Chocolate' },
   schooren: { u: 0.4102, v: 0.6987, name: 'Schooren & Seebad' },
   hochweid: { u: 0.3134, v: 0.2281, name: 'Sportplatz Hochweid' },

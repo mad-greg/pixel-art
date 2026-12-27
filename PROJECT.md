@@ -178,6 +178,17 @@ and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's fi
 `docs/js/nature/`: `species.js` (numbers by season, homes, calls, shyness), `land.js` (habitats from `pipeline/habitats.py`), `wild.js`
 (what each animal does: feed, rest, preen, sing, flee, follow). `docs/js/living/plugins/nature.js` draws them and passes on their calls.
 
+## Occasions
+
+| When | What | Where |
+|---|---|---|
+| 1 August 21:15-23:15, New Year's Eve 23:55-00:15 | Fireworks from three places at once: the Sulzergut, a raft off the harbour of Bendlikon, the Breitloo. Nine kinds of shells of up to about 100 m in radius; they light the ground and are mirrored in the lake | `living/fireworks.js`, used by `plugins/easter_eggs_big.js` |
+| First Thursday of November, 18:00-20:05 | Räbeliechtli procession of 88 children with lanterns cut from turnips, from the Stockengut to the Schulhaus Brunnenmoos (812 m on the pavements), then singing and stalls | `plugins/raebeliechtli.js` |
+| Dry mornings except in winter, 05:45-07:30 | Two families of ducks, off the Navillepark and off the Sulzergut | `plugins/micro_magic.js` |
+
+People of such scenes are told to the town with `town.setExtras(list)`: vehicles stop for them like for anybody else. The roadster and the cyclist start
+at a place on the map; no address belongs to them. All of this is checked by `tests/tier2_v22_occasions.mjs`.
+
 ## Guardrails
 
 1. **Determinism**: `?t=<seconds>` gives the same picture every time, with no network calls and no `Math.random()`. `?t=` without

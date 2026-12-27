@@ -6,23 +6,21 @@
  *   1. Simultaneous Pixel Umbrella Bloom (rain) & 3px Snowmen + Recess Snowball Fights (snow)
  *   2. Rare 5-Minute Pink-Gold Swiss Alpenglow & Lake-Reflected Shooting Stars (Aug 11-13 Perseids)
  *   3. Thomas Mann's Evening Walk (Alte Landstrasse 39 -> Reformierte Kirche Kilchberg), there at sunset every day
- *   4. Lake-Reflected Fireworks + Dorfplatz & Lakefront Watchers (1. August & New Year's Eve 23:55-00:15)
+ *   4. Fireworks from three places (../fireworks.js) and those who watch them (1. August 21:15-23:15 & New Year's Eve 23:55-00:15)
  *
  * Coordination & Guardrails:
  *   - Deterministic seeded PRNG only (hashCoords / hashString / mulberry32; no unseeded RNG).
  *   - Pre-baked blitGlow sprites only (no per-frame radial gradient allocations).
- *   - ZERO double-draw on 1. August: municipal_events.js owns 1. August sky bursts; this plugin
- *     mirrors its exact 6-barge shell phases/palettes for upside-down Lake Zurich reflections + watchers.
- *   - On New Year's Eve (23:55-00:15), renders 7-barge sky bursts + upside-down reflections + watchers.
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.5';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=22.5';
-import { shadeHex } from '../../render/vehicles.js?v=22.5';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.5';
-import { townOf } from '../../town/town.js?v=22.5';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=22.5';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.6';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=22.6';
+import { shadeHex } from '../../render/vehicles.js?v=22.6';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.6';
+import { townOf } from '../../town/town.js?v=22.6';
+import { createFireworks, showAt } from '../fireworks.js?v=22.6';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=22.6';
 
 const DAY_SEC = 86400;
 
@@ -115,46 +113,7 @@ const NORMAL_METEOR_SLOTS = [
 // Feature E: Thomas Mann's evening walk, from his last home to the church (../thomas_mann.js)
 const mann = createThomasMann();
 
-// Feature F: 1. August barge candidates & palettes — 100% IDENTICAL to municipal_events.js
-const AUG1_FIREWORK_PALETTES = [
-  { core: '#ffffff', primary: '#e62626', secondary: '#ff7a7a', glow: 'red' },    // Swiss red & white
-  { core: '#fffbeb', primary: '#ffd84a', secondary: '#f59e0b', glow: 'gold' },   // Imperial gold
-  { core: '#ffffff', primary: '#e62626', secondary: '#ffd84a', glow: 'amber' },  // Swiss red & gold
-  { core: '#f0fdfa', primary: '#5ce1ff', secondary: '#ffffff', glow: 'cyan' },   // Alpine cyan & white
-];
-
-const AUG1_BARGE_CANDIDATES = [
-  [0.626, 0.592],
-  [0.654, 0.625],
-  [0.684, 0.602],
-  [0.712, 0.648],
-  [0.662, 0.678],
-  [0.736, 0.688],
-];
-
-const AUG1_BARGE_PERIODS = [4.6, 5.3, 6.1, 5.7, 4.9, 6.5];
-
-// Feature F: New Year's Eve 7-barge coordinates & festive palettes
-const NYE_FIREWORK_PALETTES = [
-  { core: '#ffffff', primary: '#fde68a', secondary: '#f59e0b', glow: 'gold' },   // Champagne gold
-  { core: '#ffffff', primary: '#e2e8f0', secondary: '#94a3b8', glow: 'white' },  // Silver-white
-  { core: '#f0f9ff', primary: '#38bdf8', secondary: '#2563eb', glow: 'blue' },   // Sapphire
-  { core: '#fff1f2', primary: '#fb7185', secondary: '#e11d48', glow: 'red' },    // Ruby
-  { core: '#ecfdf5', primary: '#34d399', secondary: '#10b981', glow: 'green' },  // Emerald
-];
-
-const NYE_BARGE_CANDIDATES = [
-  [0.618, 0.585],
-  [0.648, 0.618],
-  [0.678, 0.594],
-  [0.708, 0.638],
-  [0.658, 0.672],
-  [0.734, 0.678],
-  [0.762, 0.628],
-];
-
-const NYE_BARGE_PERIODS = [4.2, 4.9, 5.5, 4.7, 5.2, 5.9, 4.5];
-
+// Feature F: those who watch the fireworks (../fireworks.js)
 const WATCHER_SUMMER_COATS = ['#dc2626', '#f8fafc', '#2563eb', '#eab308', '#0d9488', '#ea580c', '#64748b', '#e11d48'];
 const WATCHER_WINTER_COATS = ['#1e3a8a', '#7f1d1d', '#14532d', '#334155', '#4c1d95', '#78350f', '#0f172a', '#9f1239'];
 const WATCHER_SCARVES = ['#dc2626', '#facc15', '#38bdf8', '#f8fafc', '#fb923c', '#34d399'];
@@ -216,16 +175,6 @@ function isLakeWaterUV(depthMgr, u, v) {
   }
   // Fallback open Lake Zürich UV polygon (SE side of Kilchberg shoreline)
   return u >= 0.44 && u <= 0.96 && v >= 0.34 && v <= 0.94 && (u + v * 0.65 >= 0.80);
-}
-
-function screenToUV(sx, sy, cam, worldW, worldH) {
-  const scale = (cam && Number.isFinite(cam.scale) && cam.scale > 0) ? cam.scale : 1;
-  const ox = (cam && Number.isFinite(cam.offsetX)) ? cam.offsetX : 0;
-  const oy = (cam && Number.isFinite(cam.offsetY)) ? cam.offsetY : 0;
-  return {
-    u: (sx - ox) / (worldW * scale),
-    v: (sy - oy) / (worldH * scale),
-  };
 }
 
 // =============================================================================
@@ -323,14 +272,7 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
   const nyeWindow = (month === 12 && dayOfMonth === 31 && sec >= (23 * 3600 + 55 * 60))
     || (month === 1 && dayOfMonth === 1 && sec < (15 * 60));
   const nyeActive = !august1Active && (override === 'nye' || nyeWindow);
-  const nyeFinale = nyeActive && (
-    override === 'nye'
-    || (month === 12 && dayOfMonth === 31 && sec >= (23 * 3600 + 59 * 60 + 45))
-    || (month === 1 && dayOfMonth === 1 && sec < (2 * 60))
-  );
-  const fireworkReflections = august1Active || nyeActive;
   const fireworkWatchers = august1Active || nyeActive;
-  const drawSkyBursts = nyeActive; // NEVER draw sky bursts on 1. August (municipal_events.js owns them)
 
   const activeList = [];
   if (umbrellas) activeList.push('umbrellas');
@@ -362,10 +304,7 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
     fireworks: {
       august1Active,
       nyeActive,
-      nyeFinale,
-      reflections: fireworkReflections,
       watchers: fireworkWatchers,
-      drawSkyBursts,
     },
     eggOverride: override,
     activeList,
@@ -446,6 +385,8 @@ const WATCHER_SPOTS = [
   ['Lakefront', 0.59800, 0.55130], ['Lakefront', 0.59868, 0.55290], ['Lakefront', 0.61686, 0.5389],
   ['Lakefront', 0.61673, 0.53812], ['Lakefront', 0.63950, 0.51690], ['Lakefront', 0.64040, 0.51650],
   ['Navillepark', 0.45035, 0.65209], ['Navillepark', 0.45047, 0.65095], ['Navillepark', 0.45124, 0.6515],
+  ['Sulzergut', 0.31245, 0.80293], ['Sulzergut', 0.31358, 0.79526], ['Sulzergut', 0.31427, 0.78483], ['Sulzergut', 0.32213, 0.76888], ['Sulzergut', 0.31220, 0.79557],
+  ['Breitloo', 0.67483, 0.12373], ['Breitloo', 0.68812, 0.11889], ['Breitloo', 0.68356, 0.11875], ['Breitloo', 0.67322, 0.12306], ['Breitloo', 0.66741, 0.09059], ['Breitloo', 0.66863, 0.08760],
   ['Seebad', 0.39700, 0.70160], ['Seebad', 0.39648, 0.69982], ['Seebad', 0.39553, 0.70001],
 ];
 
@@ -467,34 +408,6 @@ function buildWatcherSlots() {
   }));
 }
 
-function buildFireworkBarges(candidates, periods, palettes, prefix, depthMgr) {
-  const canCheckWater = Boolean(
-    depthMgr &&
-    typeof depthMgr.isWaterMaskReady === 'function' &&
-    depthMgr.isWaterMaskReady() &&
-    typeof depthMgr.isWaterUV === 'function',
-  );
-  const out = [];
-  for (let i = 0; i < candidates.length; i++) {
-    let bu = candidates[i][0];
-    let bv = candidates[i][1];
-    if (canCheckWater && !depthMgr.isWaterUV(bu, bv)) {
-      bu = Math.min(0.75, bu + 0.03);
-      bv = Math.min(0.71, bv + 0.03);
-    }
-    const periodSec = periods[i % periods.length];
-    out.push({
-      id: `${prefix}_${i}`,
-      u: bu,
-      v: bv,
-      periodSec,
-      phaseSec: (i * 1.13) % periodSec,
-      palette: palettes[i % palettes.length],
-    });
-  }
-  return out;
-}
-
 // =============================================================================
 // Pixel-Art Drawing Helpers
 // =============================================================================
@@ -502,112 +415,6 @@ function buildFireworkBarges(candidates, periods, palettes, prefix, depthMgr) {
 function drawSnowman(targetCtx, sx, sy, s, slot, mode) {
   const parts = snowman({ scarf: rgbOf(slot.scarfCol), hat: slot.hasHat ? [40, 40, 48] : null });
   drawParts(targetCtx, parts, sx, sy, slot.noseDir, 0.35, Math.max(4 * s, 3), mode, [0.36, 0.5]);
-}
-
-function drawFireworkReflection(targetCtx, shells, ctx, cam, worldW, worldH, s, tSec, depthMgr) {
-  for (let si = 0; si < shells.length; si++) {
-    const sh = shells[si];
-    if (sh.prog < 0.28) continue;
-    const burstP = (sh.prog - 0.28) / 0.72;
-    const fade = Math.max(0, 1 - burstP * 1.08);
-    if (fade <= 0.02) continue;
-
-    const bx = ctx.toX(sh.u);
-    const by = ctx.toY(sh.v);
-    const expand = 1 - Math.pow(1 - Math.min(1, burstP * 1.3), 2);
-    const maxR = (18 + (sh.seed % 14)) * s;
-    const gravity = burstP * burstP * 14 * s;
-    const reflCy = by + sh.peakLiftPx * 0.48;
-
-    // Verify center of reflection is on Lake Zürich water
-    const centerUV = screenToUV(bx, reflCy, cam, worldW, worldH);
-    if (isLakeWaterUV(depthMgr, centerUV.u, centerUV.v)) {
-      blitGlow(
-        targetCtx,
-        bx,
-        reflCy,
-        Math.max(10, maxR * 0.9),
-        sh.palette.glow,
-        0.26 * fade,
-        Math.max(5, maxR * 0.45),
-      );
-    }
-
-    // Upside-down inverted radial starburst sparks reflected in shimmering water
-    const rays = s >= 0.45 ? 16 : 10;
-    const pSz = Math.max(1.5, Math.round(1.8 * s));
-    targetCtx.globalAlpha = 0.52 * fade;
-    for (let r = 0; r < rays; r++) {
-      const ang = (r / rays) * Math.PI * 2 + (sh.seed & 7) * 0.1;
-      const dist = expand * maxR * (r % 2 === 0 ? 1.0 : 0.66);
-      const waveJitterX = Math.sin(tSec * 6.5 + r * 1.7 + si) * 2.2 * s;
-      const rx = bx + Math.cos(ang) * dist + waveJitterX;
-      // Minus signs produce true upside-down vertical reflection across lake surface
-      const ry = reflCy - Math.sin(ang) * dist * 0.50 - gravity * 0.42;
-
-      const spUV = screenToUV(rx, ry, cam, worldW, worldH);
-      if (!isLakeWaterUV(depthMgr, spUV.u, spUV.v)) continue;
-
-      targetCtx.fillStyle = burstP < 0.22
-        ? sh.palette.core
-        : (r % 2 === 0 ? sh.palette.primary : sh.palette.secondary);
-      targetCtx.fillRect(Math.round(rx - pSz * 0.5), Math.round(ry - pSz * 0.5), pSz, pSz);
-    }
-    targetCtx.globalAlpha = 1;
-  }
-}
-
-function drawNyeSkyBursts(targetCtx, shells, ctx, s) {
-  for (let si = 0; si < shells.length; si++) {
-    const sh = shells[si];
-    const bx = ctx.toX(sh.u);
-    const by = ctx.toY(sh.v);
-    if (sh.prog < 0.28) {
-      // Rising NYE rocket
-      const rp = sh.prog / 0.28;
-      const eased = 1 - (1 - rp) * (1 - rp);
-      const ry = by - eased * sh.peakLiftPx;
-      const sz = Math.max(2, Math.round(1.8 * s));
-      targetCtx.fillStyle = '#fef08a';
-      targetCtx.fillRect(Math.round(bx - sz * 0.5), Math.round(ry - sz * 0.5), sz, sz);
-      targetCtx.fillStyle = 'rgba(253, 224, 71, 0.55)';
-      for (let tr = 1; tr <= 3; tr++) {
-        targetCtx.fillRect(
-          Math.round(bx - 0.5),
-          Math.round(ry + tr * Math.max(2, 2.4 * s)),
-          Math.max(1, sz - 1),
-          Math.max(1, sz - 1),
-        );
-      }
-    } else {
-      // Festive NYE starburst explosion
-      const burstP = (sh.prog - 0.28) / 0.72;
-      const fade = Math.max(0, 1 - burstP * 1.08);
-      if (fade <= 0.02) continue;
-      const cx = bx;
-      const cy = by - sh.peakLiftPx;
-      const expand = 1 - Math.pow(1 - Math.min(1, burstP * 1.3), 2);
-      const maxR = (18 + (sh.seed % 14)) * s;
-      const gravity = burstP * burstP * 14 * s;
-
-      blitGlow(targetCtx, cx, cy, Math.max(12, maxR * 1.35), sh.palette.glow, 0.45 * fade);
-
-      const rays = s >= 0.45 ? 16 : 10;
-      const pSz = Math.max(1.5, Math.round(1.9 * s));
-      targetCtx.globalAlpha = fade;
-      for (let r = 0; r < rays; r++) {
-        const ang = (r / rays) * Math.PI * 2 + (sh.seed & 7) * 0.1;
-        const dist = expand * maxR * (r % 2 === 0 ? 1.0 : 0.66);
-        const px = cx + Math.cos(ang) * dist;
-        const py = cy + Math.sin(ang) * dist * 0.88 + gravity;
-        targetCtx.fillStyle = burstP < 0.22
-          ? sh.palette.core
-          : (r % 2 === 0 ? sh.palette.primary : sh.palette.secondary);
-        targetCtx.fillRect(Math.round(px - pSz * 0.5), Math.round(py - pSz * 0.5), pSz, pSz);
-      }
-      targetCtx.globalAlpha = 1;
-    }
-  }
 }
 
 // =============================================================================
@@ -618,7 +425,6 @@ export function createEasterEggsBigPlugin() {
   let eggOverride = null;
   let lastState = evalEasterEggsState(null, null, null, null);
   let cachedInspectables = [];
-  let initialized = false;
 
   // Rain umbrella bloom onset tracking
   let prevUmbrellasActive = false;
@@ -631,8 +437,7 @@ export function createEasterEggsBigPlugin() {
   const snowballArenas = buildSnowballArenas();
   const watcherSlots = buildWatcherSlots();
   const seenWalkerIds = new Set();
-  let aug1Barges = [];
-  let nyeBarges = [];
+  const show = createFireworks();
 
   let tmPose = null;                                                    // where he is in this frame, or null
   let tmClock = null;
@@ -643,7 +448,7 @@ export function createEasterEggsBigPlugin() {
     shootingStars: 0,
     thomasMannVisible: 0,
     fireworkWatchers: 0,
-    fireworkReflections: 0,
+    fireworkShells: 0,
   };
 
   function setEggOverride(val) {
@@ -653,12 +458,6 @@ export function createEasterEggsBigPlugin() {
 
   function getEggOverride() {
     return eggOverride;
-  }
-
-  function ensureBarges(depthMgr) {
-    aug1Barges = buildFireworkBarges(AUG1_BARGE_CANDIDATES, AUG1_BARGE_PERIODS, AUG1_FIREWORK_PALETTES, 'fw', depthMgr);
-    nyeBarges = buildFireworkBarges(NYE_BARGE_CANDIDATES, NYE_BARGE_PERIODS, NYE_FIREWORK_PALETTES, 'nye', depthMgr);
-    initialized = true;
   }
 
   function publishTelemetry(ctx) {
@@ -701,8 +500,6 @@ export function createEasterEggsBigPlugin() {
     },
 
     init(ctx) {
-      const depthMgr = ctx && ctx.depthMgr;
-      ensureBarges(depthMgr);
       const clockSnap = (ctx && (ctx.clock || ctx.clockSnap)) || null;
       const weatherSnap = (ctx && (ctx.weather || ctx.weatherSnap || (ctx.shared && ctx.shared.weather))) || null;
       const muniTelemetry = (ctx && ctx.shared && ctx.shared.municipalEventsTelemetry) || null;
@@ -719,14 +516,13 @@ export function createEasterEggsBigPlugin() {
         shootingStars: 0,
         thomasMannVisible: 0,
         fireworkWatchers: 0,
-        fireworkReflections: 0,
+        fireworkShells: 0,
       };
       publishTelemetry(ctx);
     },
 
     update(_dt, ctx) {
       if (!ctx) return;
-      if (!initialized) ensureBarges(ctx.depthMgr);
 
       const clockSnap = ctx.clock || ctx.clockSnap || null;
       const weatherSnap = ctx.weather || ctx.weatherSnap || (ctx.shared && ctx.shared.weather) || null;
@@ -761,6 +557,8 @@ export function createEasterEggsBigPlugin() {
       if (!mann.ready) mann.lay(townOf(ctx));
       tmPose = lastState.thomasMann ? mann.pose(clockSnap, extractSecOfDay(clockSnap), tSec, worldW, worldH, eggOverride === 'thomas_mann') : null;
       tmClock = clockSnap;
+      const { august1Active, nyeActive } = lastState.fireworks;
+      show.update(showAt(august1Active ? 'aug1' : nyeActive ? 'nye' : null, extractSecOfDay(clockSnap), eggOverride === 'nye'), tSec);
 
       counts = {
         umbrellas: activeWalkers.length,
@@ -769,9 +567,7 @@ export function createEasterEggsBigPlugin() {
         shootingStars: lastState.shootingStars.slotCount,
         thomasMannVisible: tmPose && tmPose.alpha > 0.02 ? 1 : 0,
         fireworkWatchers: lastState.fireworks.watchers ? watcherSlots.length : 0,
-        fireworkReflections: lastState.fireworks.august1Active
-          ? aug1Barges.length
-          : (lastState.fireworks.nyeActive ? nyeBarges.length : 0),
+        fireworkShells: show.shells.length,
       };
 
       publishTelemetry(ctx);
@@ -779,7 +575,6 @@ export function createEasterEggsBigPlugin() {
 
     getDrawables(cam, ctx) {
       if (!ctx || typeof ctx.toX !== 'function' || typeof ctx.toY !== 'function') return [];
-      if (!initialized) ensureBarges(ctx.depthMgr);
 
       const st = lastState;
       if (!st || st.activeList.length === 0) {
@@ -1302,62 +1097,14 @@ export function createEasterEggsBigPlugin() {
       }
 
       // ---------------------------------------------------------------------
-      // 4. LAKE-REFLECTED FIREWORKS + WATCHERS (1. August & New Year's Eve)
+      // 4. FIREWORKS + THOSE WHO WATCH (1. August & New Year's Eve)
       // ---------------------------------------------------------------------
-      if (st.fireworks.reflections || st.fireworks.watchers) {
+      if (st.fireworks.watchers) {
         const isAug1 = st.fireworks.august1Active;
         const isNye = st.fireworks.nyeActive;
-        const barges = isAug1 ? aug1Barges : nyeBarges;
-        const cadenceScale = (isNye && st.fireworks.nyeFinale) ? 0.68 : 1.0;
+        for (const d of show.getDrawables(ctx, effCam, worldW, worldH, wScale, depthMgr)) drawables.push(d);
 
-        if (st.fireworks.reflections && barges.length > 0) {
-          if (typeof ctx.boxInView !== 'function' || ctx.boxInView(0.56, 0.48, 0.82, 0.78)) {
-            // Compute exact shell states (100% identical formula to municipal_events.js for 1. August!)
-            const shells = [];
-            const seedSalt = isAug1 ? 0x801 : 0x1231;
-            for (let bi = 0; bi < barges.length; bi++) {
-              const b = barges[bi];
-              const effPeriod = b.periodSec * cadenceScale;
-              const shifted = tSec + b.phaseSec;
-              const cycleIdx = Math.floor(shifted / effPeriod);
-              const prog = wrapPos(shifted, effPeriod) / effPeriod;
-              const jHash = hashCoords(bi + 11, cycleIdx + 37, seedSalt);
-              const jitterU = (((jHash & 0xff) / 255) - 0.5) * 0.012;
-              const jitterV = ((((jHash >>> 8) & 0xff) / 255) - 0.5) * 0.010;
-              const peakLiftPx = (48 + (((jHash >>> 16) & 0xff) / 255) * 44) * s;
-              shells.push({
-                u: b.u + jitterU,
-                v: b.v + jitterV,
-                prog,
-                peakLiftPx,
-                palette: b.palette,
-                seed: jHash,
-              });
-            }
-
-            // Upside-down inverted starburst reflections on Lake Zürich (water_fx) — BOTH 1. August & NYE
-            drawables.push({
-              layer: 'water_fx',
-              sortY: 0,
-              draw(targetCtx) {
-                drawFireworkReflection(targetCtx, shells, ctx, cam || ctx.cam, worldW, worldH, s, tSec, depthMgr);
-              },
-            });
-
-            // Sky bursts on air layer — STRICTLY ONLY on NYE (NEVER on 1. August: municipal_events.js owns those!)
-            if (st.fireworks.drawSkyBursts && isNye && !isAug1) {
-              drawables.push({
-                layer: 'air',
-                sortY: 0,
-                draw(targetCtx) {
-                  drawNyeSkyBursts(targetCtx, shells, ctx, s);
-                },
-              });
-            }
-          }
-        }
-
-        // 24 Dorfplatz & Lakefront Firework Watchers (ground_y)
+        // Those who watch (ground_y)
         if (st.fireworks.watchers) {
           const isWinterWardrobe = isNye;
           for (let wi = 0; wi < watcherSlots.length; wi++) {
@@ -1423,8 +1170,8 @@ export function createEasterEggsBigPlugin() {
             wx: 0.595 * worldW,
             wy: 0.558 * worldH,
             radiusCss: 16,
-            title: isAug1 ? '1. August Lakefront Watchers' : 'New Year\'s Eve Lakefront Watchers',
-            sub: 'Dorfplatz, Bendlikon Pier & Navillepark',
+            title: isAug1 ? 'Fireworks on the 1st of August' : 'New Year\'s Eve fireworks',
+            sub: 'Let off at the Sulzergut, off Bendlikon and in the Breitloo',
             specs: [
               ['Occasion', isAug1 ? 'Swiss National Day (1. August)' : 'Silvester / New Year\'s Eve'],
               ['Spectators', `${watcherSlots.length} Kilchberg residents`],
@@ -1441,6 +1188,8 @@ export function createEasterEggsBigPlugin() {
       return cachedInspectables;
     },
 
+    getAudioSignals: () => show.facts(),
+
     getLivingCounts() {
       return {
         umbrellas: counts.umbrellas,
@@ -1454,8 +1203,6 @@ export function createEasterEggsBigPlugin() {
     },
 
     destroy() {
-      aug1Barges = [];
-      nyeBarges = [];
       seenWalkerIds.clear();
       cachedInspectables = [];
       prevUmbrellasActive = false;
@@ -1470,9 +1217,8 @@ export function createEasterEggsBigPlugin() {
         shootingStars: 0,
         thomasMannVisible: 0,
         fireworkWatchers: 0,
-        fireworkReflections: 0,
+        fireworkShells: 0,
       };
-      initialized = false;
     },
   };
 }

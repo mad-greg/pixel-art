@@ -2,13 +2,13 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=22.5';
-import { createRoads, SIZES } from './roads.js?v=22.5';
-import { createWalkers } from './walkers.js?v=22.5';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=22.5';
-import { createStory } from './story.js?v=22.5';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=22.5';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=22.5';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=22.6';
+import { createRoads, SIZES } from './roads.js?v=22.6';
+import { createWalkers } from './walkers.js?v=22.6';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=22.6';
+import { createStory } from './story.js?v=22.6';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=22.6';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=22.6';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -55,8 +55,8 @@ export function createTown(raw) {
   function one(e, second, dt = DT) {
     time += dt; steps++;
     roads.step(dt, time);
-    if (extras.length) for (const x of extras) roads.people.put(x, x.x, x.y);
     walkers.step(dt, time);
+    if (extras.length) for (const x of extras) roads.people.put(x, x.x, x.y);      // after the walkers, who begin the list anew
     if (steps % (dt > DT ? 5 : 10) === 0) life.tick(time, second, clockDay, e);
   }
 
@@ -228,10 +228,10 @@ item.info = () => busInfo(v);
     for (let i = 0; i < 6; i++) { unproject(u, v, z, Q); const k = net.nearPoint(Q.x, Q.y, 160); if (k < 0) return n; n = k; z = net.points.z[k]; }
     return n;
   }
-  /** A real way on foot between two places of the picture, as [u, v, 0, depth] every few metres. */
+  /** A real way on foot between two places of the picture, as [u, v, 0, depth, east, north, height, way] every few metres. */
   function trail(u0, v0, u1, v1) {
     const a = nodeAt(u0, v0), b = nodeAt(u1, v1), path = a >= 0 && b >= 0 ? walkers.route(a, b) : null, out = [], o = {};
-    for (const p of path || []) for (let s = 0; s < p.way.len; s += 2) { p.way.line.at(p.rev ? p.way.len - s : s, 0, o); project(o.x, o.y, o.z, P); out.push([P.u, P.v, 0, P.d16]); }
+    for (const p of path || []) for (let s = 0; s < p.way.len; s += 2) { p.way.line.at(p.rev ? p.way.len - s : s, 0, o); project(o.x, o.y, o.z, P); out.push([P.u, P.v, 0, P.d16, o.x, o.y, o.z, p.way]); }
     return { pts: out, len: path ? walkers.lengthOf(path) : 0 };
   }
 

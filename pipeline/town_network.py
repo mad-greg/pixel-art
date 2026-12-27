@@ -910,7 +910,7 @@ def box_free(room, e, n, a, l=CAR_L, w=CAR_W, need=0.3):
 ORIGIN = np.array([2683780.0, 1241890.0])
 NO_CARS = [(2684140.0, 1241412.0, 32.0),                                # the visitors' square of the chocolate factory (east, north, metres)
            (2683979.3, 1241786.7, 6.0)]                                 # right below the railing of the viaduct, where only a strip of roof would show
-PLACES_BY_HAND = [("Lindenstrasse 26", (350.9, -739.6), (351.4, -743.6))]
+PLACES_BY_HAND = [((350.9, -739.6), (351.4, -743.6))]                  # for the roadster, which has its own scene
 
 
 def drives(t: Town, segs, names):
@@ -1008,13 +1008,13 @@ def drives(t: Town, segs, names):
             out.append(dict(seg=int(I[i0]), s=float(S[i0]), pts=np.column_stack([own, smooth_pick(t.dem, own[:, 0], own[:, 1])]), door=d[0], bay=False))
             used.append((x, y))
             break
-    # places given by hand: (house, a point on the street in front, where the car stands)
-    for door, foot, stand in PLACES_BY_HAND:
+    # places given by hand: (a point on the street, where the car stands)
+    for foot, stand in PLACES_BY_HAND:
         i = tree.query(np.array(foot) + ORIGIN)[1]
         a, b = P[i, :2], np.array(stand) + ORIGIN
         line = resample(np.vstack([a, b]), 0.5)
         own = off_road(line)
-        out.append(dict(seg=int(I[i]), s=float(S[i]), pts=np.column_stack([own, smooth_pick(t.dem, own[:, 0], own[:, 1])]), door=door, bay=False))
+        out.append(dict(seg=int(I[i]), s=float(S[i]), pts=np.column_stack([own, smooth_pick(t.dem, own[:, 0], own[:, 1])]), door="", bay=False))
     homes = len(out)
     # free bays of the car parks
     from types import SimpleNamespace

@@ -7,7 +7,7 @@
  *   2. Kehrichtabfuhr (Garbage Trucks) — Tue & Fri 07:00–10:30 with collection dwells
  *   3. Wischmaschine (Street Sweepers) — Mon & Thu 07:30–10:00 with spinning brushes
  *   4. Lindt Home of Chocolate Tourist Coaches & Plaza Crowds — 10:00–18:00 (weekend boost)
- *   5. 1. August (Swiss National Day) Fireworks over Bendlikon Bay — Aug 1, 21:15–23:15
+ *   5. 1. August (Swiss National Day): when the fireworks are on, Aug 1, 21:15–23:15 (drawn by easter_eggs_big.js)
  *   6. December Advent / Christmas Lights & Village Tree — Dec dusk/night
  *   7. Weekend FC Kilchberg Match Day at Sportplatz Hochweid — Sat/Sun 10:00–18:00
  *
@@ -16,13 +16,13 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=22.5';
-import { townOf } from '../../town/town.js?v=22.5';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.5';
-import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=22.5';
-import { shadeHex } from '../../render/vehicles.js?v=22.5';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=22.5';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.5';
+import { formatRoadName } from '../../sim/schedule.js?v=22.6';
+import { townOf } from '../../town/town.js?v=22.6';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=22.6';
+import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=22.6';
+import { shadeHex } from '../../render/vehicles.js?v=22.6';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=22.6';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=22.6';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
@@ -35,22 +35,7 @@ const TOURIST_BAGS = ['#d4a017', '#eab308', '#b45309', '#dc2626', null];
 
 const FAN_COATS = ['#1d4ed8', '#2563eb', '#f8fafc', '#1e40af', '#334155', '#0f766e', '#dc2626', '#475569'];
 
-const FIREWORK_PALETTES = [
-  { core: '#ffffff', primary: '#e62626', secondary: '#ff7a7a', glow: 'red' },    // Swiss red & white
-  { core: '#fffbeb', primary: '#ffd84a', secondary: '#f59e0b', glow: 'gold' },   // Imperial gold
-  { core: '#ffffff', primary: '#e62626', secondary: '#ffd84a', glow: 'amber' },  // Swiss red & gold
-  { core: '#f0fdfa', primary: '#5ce1ff', secondary: '#ffffff', glow: 'cyan' },   // Alpine cyan & white
-];
 
-// Fallback Bendlikon Bay open-water launch coordinates (Lake Zürich off Bendlikon Pier)
-const BAY_BARGE_CANDIDATES = [
-  [0.626, 0.592],
-  [0.654, 0.625],
-  [0.684, 0.602],
-  [0.712, 0.648],
-  [0.662, 0.678],
-  [0.736, 0.688],
-];
 
 const kidColours = (kd) => ({ coat: rgbOf(kd.coat), trousers: rgbOf(kd.pants), scarf: rgbOf(kd.scarf), hat: rgbOf(kd.beanie) });
 
@@ -206,7 +191,6 @@ export function createMunicipalEventsPlugin() {
     touristBuses: 0,
     lindtVisitors: 0,
     matchSpectators: 0,
-    activeFireworks: 0,
   };
 
   // Cached scene geometry populated in init(ctx)
@@ -230,7 +214,6 @@ export function createMunicipalEventsPlugin() {
     ],
   };
   let matchSpectatorSlots = [];
-  let fireworkBarges = [];
   let initialized = false;
 
   function setEventOverride(val) {
@@ -318,30 +301,6 @@ export function createMunicipalEventsPlugin() {
       });
     }
 
-    // 5. Precompute Bendlikon Bay firework barge positions (verified against depthMgr.isWaterUV when ready)
-    const depthMgr = ctx && ctx.depthMgr;
-    const canCheckWater = !!(depthMgr && typeof depthMgr.isWaterMaskReady === 'function' && depthMgr.isWaterMaskReady() && typeof depthMgr.isWaterUV === 'function');
-    fireworkBarges = [];
-    const periods = [4.6, 5.3, 6.1, 5.7, 4.9, 6.5];
-    for (let i = 0; i < BAY_BARGE_CANDIDATES.length; i++) {
-      const [cu, cv] = BAY_BARGE_CANDIDATES[i];
-      let bu = cu;
-      let bv = cv;
-      if (canCheckWater && !depthMgr.isWaterUV(bu, bv)) {
-        // Nudge toward open lake center if candidate hits shore
-        bu = Math.min(0.75, bu + 0.03);
-        bv = Math.min(0.71, bv + 0.03);
-      }
-      fireworkBarges.push({
-        id: `fw_${i}`,
-        u: bu,
-        v: bv,
-        periodSec: periods[i % periods.length],
-        phaseSec: (i * 1.13) % periods[i % periods.length],
-        palette: FIREWORK_PALETTES[i % FIREWORK_PALETTES.length],
-      });
-    }
-
     initialized = true;
   }
 
@@ -421,7 +380,6 @@ export function createMunicipalEventsPlugin() {
         touristBuses: 0,
         lindtVisitors: 0,
         matchSpectators: 0,
-        activeFireworks: 0,
           };
       publishTelemetry(ctx);
     },
@@ -464,7 +422,6 @@ export function createMunicipalEventsPlugin() {
         touristBuses,
         lindtVisitors: lastActiveEvents.lindtTourism.active ? lastActiveEvents.lindtTourism.plazaCrowdCount : 0,
         matchSpectators: lastActiveEvents.fcKilchbergMatch ? matchSpectatorSlots.length : 0,
-        activeFireworks: lastActiveEvents.august1Fireworks ? fireworkBarges.length : 0,
       };
 
       publishTelemetry(ctx);
@@ -778,118 +735,7 @@ export function createMunicipalEventsPlugin() {
       }
 
       // ---------------------------------------------------------------------
-      // D. 1. AUGUST SWISS NATIONAL DAY FIREWORKS OVER BENDLIKON BAY (water_fx + air)
-      // ---------------------------------------------------------------------
-      if (ev.august1Fireworks && fireworkBarges.length > 0) {
-        if (typeof ctx.boxInView !== 'function' || ctx.boxInView(0.58, 0.50, 0.78, 0.75)) {
-          // Pre-evaluate active shell states once per frame for both water reflection and air burst
-          const shells = [];
-          for (let bi = 0; bi < fireworkBarges.length; bi++) {
-            const b = fireworkBarges[bi];
-            const cycleIdx = Math.floor((tSec + b.phaseSec) / b.periodSec);
-            const prog = (((tSec + b.phaseSec) % b.periodSec) + b.periodSec) % b.periodSec / b.periodSec;
-            const jHash = hashCoords(bi + 11, cycleIdx + 37, 0x801);
-            const jitterU = (((jHash & 0xff) / 255) - 0.5) * 0.012;
-            const jitterV = ((((jHash >>> 8) & 0xff) / 255) - 0.5) * 0.010;
-            const peakLiftPx = (48 + (((jHash >>> 16) & 0xff) / 255) * 44) * s;
-            shells.push({
-              u: b.u + jitterU,
-              v: b.v + jitterV,
-              prog,
-              peakLiftPx,
-              palette: b.palette,
-              seed: jHash,
-            });
-          }
-
-          // Lake Zürich water_fx shimmering reflections
-          drawables.push({
-            layer: 'water_fx',
-            sortY: 0,
-            draw(targetCtx) {
-              for (let si = 0; si < shells.length; si++) {
-                const sh = shells[si];
-                if (sh.prog < 0.28) continue;
-                const burstP = (sh.prog - 0.28) / 0.72;
-                const fade = Math.max(0, 1 - burstP * 1.12);
-                if (fade <= 0.02) continue;
-                const rx = ctx.toX(sh.u);
-                const ry = ctx.toY(sh.v) + 4 * s;
-                const rad = (14 + burstP * 26) * s;
-                blitGlow(targetCtx, rx, ry, rad * 1.3, sh.palette.glow, 0.34 * fade, rad * 0.35);
-                // Crisp horizontal shimmer ripples
-                const barCount = s >= 0.45 ? 5 : 3;
-                targetCtx.fillStyle = sh.palette.primary;
-                targetCtx.globalAlpha = 0.55 * fade;
-                for (let k = 0; k < barCount; k++) {
-                  const dy = k * Math.max(2, 2.8 * s);
-                  const bw = Math.max(4, (14 - k * 2.2) * s * (0.7 + 0.3 * Math.sin(tSec * 8 + k + si)));
-                  const ox = Math.sin(tSec * 5.5 + k * 2.1 + si) * 2.5 * s;
-                  targetCtx.fillRect(Math.round(rx + ox - bw * 0.5), Math.round(ry + dy), Math.round(bw), Math.max(1, Math.round(1.1 * s)));
-                }
-                targetCtx.globalAlpha = 1;
-              }
-            },
-          });
-
-          // Air layer: rising mortar trails + crisp pixel-art starburst shells
-          drawables.push({
-            layer: 'air',
-            sortY: 0,
-            draw(targetCtx) {
-              for (let si = 0; si < shells.length; si++) {
-                const sh = shells[si];
-                const bx = ctx.toX(sh.u);
-                const by = ctx.toY(sh.v);
-                if (sh.prog < 0.28) {
-                  // Rising golden mortar rocket
-                  const rp = sh.prog / 0.28;
-                  const eased = 1 - (1 - rp) * (1 - rp);
-                  const ry = by - eased * sh.peakLiftPx;
-                  const sz = Math.max(2, Math.round(1.8 * s));
-                  targetCtx.fillStyle = '#fef08a';
-                  targetCtx.fillRect(Math.round(bx - sz * 0.5), Math.round(ry - sz * 0.5), sz, sz);
-                  // Trail sparks
-                  targetCtx.fillStyle = 'rgba(251, 191, 36, 0.55)';
-                  for (let tr = 1; tr <= 3; tr++) {
-                    targetCtx.fillRect(Math.round(bx - 0.5), Math.round(ry + tr * Math.max(2, 2.4 * s)), Math.max(1, sz - 1), Math.max(1, sz - 1));
-                  }
-                } else {
-                  // Pixel-art starburst explosion
-                  const burstP = (sh.prog - 0.28) / 0.72;
-                  const fade = Math.max(0, 1 - burstP * 1.08);
-                  if (fade <= 0.02) continue;
-                  const cx = bx;
-                  const cy = by - sh.peakLiftPx;
-                  const expand = 1 - Math.pow(1 - Math.min(1, burstP * 1.3), 2);
-                  const maxR = (18 + ((sh.seed % 14))) * s;
-                  const gravity = burstP * burstP * 14 * s;
-
-                  // Soft sky flash halo (cached blitGlow)
-                  blitGlow(targetCtx, cx, cy, Math.max(12, maxR * 1.35), sh.palette.glow, 0.45 * fade);
-
-                  // Radial pixel sparks
-                  const rays = s >= 0.45 ? 16 : 10;
-                  const pSz = Math.max(1.5, Math.round(1.9 * s));
-                  targetCtx.globalAlpha = fade;
-                  for (let r = 0; r < rays; r++) {
-                    const ang = (r / rays) * Math.PI * 2 + (sh.seed & 7) * 0.1;
-                    const dist = expand * maxR * (r % 2 === 0 ? 1.0 : 0.66);
-                    const px = cx + Math.cos(ang) * dist;
-                    const py = cy + Math.sin(ang) * dist * 0.88 + gravity;
-                    targetCtx.fillStyle = burstP < 0.22
-                      ? sh.palette.core
-                      : (r % 2 === 0 ? sh.palette.primary : sh.palette.secondary);
-                    targetCtx.fillRect(Math.round(px - pSz * 0.5), Math.round(py - pSz * 0.5), pSz, pSz);
-                  }
-                  targetCtx.globalAlpha = 1;
-                }
-              }
-            },
-          });
-        }
-      }
-
+      // D. The fireworks of 1. August belong to easter_eggs_big.js
       // ---------------------------------------------------------------------
       // E1. KIRCHHÜGEL SCHLITTELN: Active downhill Davoser sledding run on open
       //     snowy meadow SW of Friedhof (daytime 09:00–17:00 in snow)
@@ -1068,11 +914,6 @@ export function createMunicipalEventsPlugin() {
       return cachedInspectables;
     },
 
-    getAudioSignals(ctx) {
-      if (!lastActiveEvents.august1Fireworks) return [];
-      return fireworkBarges.map((b, i) => ({ what: 'shell', id: `shell:${i}`, u: b.u, v: b.v, prog: ((((ctx.tSec + b.phaseSec) % b.periodSec) + b.periodSec) % b.periodSec) / b.periodSec }));
-    },
-
     getLivingCounts() {
       return {
         municipalVehicles: counts.snowplows + counts.garbageTrucks + counts.streetSweepers + counts.touristBuses,
@@ -1087,7 +928,6 @@ export function createMunicipalEventsPlugin() {
       cachedInspectables = [];
       lindtVisitorSlots = [];
       matchSpectatorSlots = [];
-      fireworkBarges = [];
       lastActiveEvents = null;
       counts = {
         snowplows: 0,
@@ -1096,7 +936,6 @@ export function createMunicipalEventsPlugin() {
         touristBuses: 0,
         lindtVisitors: 0,
         matchSpectators: 0,
-        activeFireworks: 0,
           };
       initialized = false;
     },

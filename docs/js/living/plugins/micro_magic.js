@@ -13,7 +13,7 @@
  *
  *   2. Dawn Duckling Parade (05:45–07:30, !winter, dry):
  *      - Mother mallard leading 5 tiny pixel ducklings in a smooth single-file line
- *        along the Navillepark cove shoreline (non-overlapping with wildlife.js),
+ *        along the Navillepark cove shoreline, and a second family along the Sulzergut (non-overlapping with wildlife.js),
  *        runtime-guarded by depthMgr.isWaterUV, with V-wake pixels & staggered ripples.
  *
  *   3. Lindt Home of Chocolate — Maître Chocolatier Espresso Break:
@@ -23,11 +23,11 @@
  *        steam wisp, and walks back inside (ground_y, depthMasked: true).
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=22.5';
-import { drawSpringboard } from '../../render/boats.js?v=22.5';
-import { drawFowl } from '../../render/animals.js?v=22.5';
-import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=22.5';
-import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=22.5';
+import { shadeHex } from '../../render/vehicles.js?v=22.6';
+import { drawSpringboard } from '../../render/boats.js?v=22.6';
+import { drawFowl } from '../../render/animals.js?v=22.6';
+import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=22.6';
+import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=22.6';
 
 // ── Time Windows (seconds of Europe/Zurich day) ────────────────────────────────
 const SEEBAD_START_SEC = 13 * 3600;                  // 13:00 (46800)
@@ -37,7 +37,7 @@ const DIVE_PERIOD_SEC = 14.0;
 
 const DUCKLING_START_SEC = 5 * 3600 + 45 * 60;       // 05:45 (20700)
 const DUCKLING_END_SEC = 7 * 3600 + 30 * 60;         // 07:30 (27000)
-const PARADE_PERIOD_SEC = 110.0;
+const PARADE_SPEED = 0.5;                            // metres a second: what the smallest can keep up with
 const DUCKLING_COUNT = 5;
 const DUCKLING_TRAIL_DT = 1.15;
 
@@ -70,6 +70,8 @@ const DUCKLING_PARADE_FALLBACK = [
   [0.49779, 0.64328],
   [0.50366, 0.63969],
 ];
+/** Along the shore of the Sulzergut, some eight metres off the stones. */
+const SULZERGUT_WAY = [[0.30860, 0.83080], [0.31246, 0.82690], [0.31648, 0.82360], [0.32022, 0.81970], [0.32425, 0.81640], [0.32800, 0.81300], [0.33150, 0.80930], [0.33500, 0.80550], [0.33810, 0.80170], [0.34060, 0.79750]];
 const SHORELINE_LAKE_OFFSET_U = 0.0036;
 const SHORELINE_LAKE_OFFSET_V = 0.0054;
 const WATER_NUDGE_U = 0.0014;
@@ -132,16 +134,26 @@ function buildParadePolyline(animData) {
     pts = DUCKLING_PARADE_FALLBACK;
   }
 
+  return measured(pts);
+}
+
+function measured(pts) {
   const cum = [0];
   let total = 0;
   for (let i = 1; i < pts.length; i++) {
-    const du = pts[i][0] - pts[i - 1][0];
-    const dv = pts[i][1] - pts[i - 1][1];
+    const du = (pts[i][0] - pts[i - 1][0]) * 3077;                     // metres: the picture is 3,077 wide and, on the level, 2,704 deep
+    const dv = (pts[i][1] - pts[i - 1][1]) * 2704;
     total += Math.hypot(du, dv);
     cum.push(total);
   }
-  return { pts, cum, total: Math.max(1e-6, total) };
+  total = Math.max(1e-6, total);
+  return { pts, cum, total, period: (total * Math.PI) / PARADE_SPEED };      // there and back
 }
+
+export const paradesOf = (animData) => [
+  { id: 'dawn_duckling_parade', name: 'Navillepark Shore', place: 'Navillepark Cove', way: buildParadePolyline(animData), late: 0 },
+  { id: 'duckling_parade_sulzergut', name: 'Sulzergut', place: 'Along the lawn of the Sulzergut', way: measured(SULZERGUT_WAY), late: 95 },
+];
 
 function samplePolyline(poly, frac) {
   const f = clamp01(frac);
@@ -159,12 +171,12 @@ function samplePolyline(poly, frac) {
   return pts[0];
 }
 
-function evalParadePos(poly, simSec) {
-  const phase = posMod(simSec / PARADE_PERIOD_SEC, 1);
+export function evalParadePos(poly, simSec) {
+  const phase = posMod(simSec / poly.period, 1);
   const frac = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
   const [u, v] = samplePolyline(poly, frac);
 
-  const phaseNext = posMod((simSec + 0.25) / PARADE_PERIOD_SEC, 1);
+  const phaseNext = posMod((simSec + 0.25) / poly.period, 1);
   const fracNext = 0.5 - 0.5 * Math.cos(phaseNext * Math.PI * 2);
   const [un, vn] = samplePolyline(poly, fracNext);
   const du = un - u;
@@ -342,7 +354,7 @@ function drawChocolatier(ctx, x, y, s, mode, stage, simSec, sipping) {
 
 // ── Plugin Factory ─────────────────────────────────────────────────────────────
 export function createMicroMagicPlugin() {
-  let paradePoly = null;
+  let parades = null;                                                  // two families, each along its own shore
   let lastState = evalMicroMagicState(null, null, 'day', 0);
   let lastCounts = { microMagicDivers: 0, microMagicDucklings: 0, microMagicChocolatier: 0 };
   let cachedInspectables = [];
@@ -391,22 +403,22 @@ export function createMicroMagicPlugin() {
     enabledByDefault: true,
 
     init(ctx) {
-      paradePoly = buildParadePolyline(ctx && ctx.animData);
+      parades = paradesOf(ctx && ctx.animData);
       lastState = evalMicroMagicState(null, null, 'day', 0);
       lastCounts = { microMagicDivers: 0, microMagicDucklings: 0, microMagicChocolatier: 0 };
       cachedInspectables = [];
     },
 
     update(_dt, ctx) {
-      if (!paradePoly && ctx && ctx.animData) {
-        paradePoly = buildParadePolyline(ctx.animData);
+      if (!parades && ctx && ctx.animData) {
+        parades = paradesOf(ctx.animData);
       }
       const { clockSnap, weatherSnap } = resolveClockAndWeather(ctx);
       const st = evalMicroMagicState(clockSnap, weatherSnap, ctx && ctx.mode, ctx && ctx.tSec);
       lastState = st;
       lastCounts = {
         microMagicDivers: st.seebadDivingActive ? 1 : 0,
-        microMagicDucklings: st.ducklingParadeActive ? (1 + DUCKLING_COUNT) : 0,
+        microMagicDucklings: st.ducklingParadeActive ? 2 * (1 + DUCKLING_COUNT) : 0,
         microMagicChocolatier: st.chocolatierOutside ? 1 : 0,
       };
       if (ctx && ctx.shared) {
@@ -419,8 +431,8 @@ export function createMicroMagicPlugin() {
         cachedInspectables = [];
         return [];
       }
-      if (!paradePoly) {
-        paradePoly = buildParadePolyline(ctx.animData);
+      if (!parades) {
+        parades = paradesOf(ctx.animData);
       }
 
       const { clockSnap, weatherSnap } = resolveClockAndWeather(ctx);
@@ -428,7 +440,7 @@ export function createMicroMagicPlugin() {
       lastState = st;
       lastCounts = {
         microMagicDivers: st.seebadDivingActive ? 1 : 0,
-        microMagicDucklings: st.ducklingParadeActive ? (1 + DUCKLING_COUNT) : 0,
+        microMagicDucklings: st.ducklingParadeActive ? 2 * (1 + DUCKLING_COUNT) : 0,
         microMagicChocolatier: st.chocolatierOutside ? 1 : 0,
       };
       if (ctx.shared) {
@@ -556,8 +568,8 @@ export function createMicroMagicPlugin() {
       }
 
       // ── 2. Dawn Duckling Parade (Mother Mallard + 5 Single-File Ducklings) ──
-      if (st.ducklingParadeActive) {
-        const mother = evalParadePos(paradePoly, st.simSec);
+      if (st.ducklingParadeActive) for (const parade of parades) {
+        const mother = evalParadePos(parade.way, st.simSec + parade.late);
         const birds = [];
         const addBirdIfWater = (pos, k) => {
           if (isStrictWater(depthMgr, pos.u, pos.v)) {
@@ -573,7 +585,7 @@ export function createMicroMagicPlugin() {
 
         addBirdIfWater(mother, 0);
         for (let k = 1; k <= DUCKLING_COUNT; k++) {
-          const dPos = evalParadePos(paradePoly, st.simSec - k * DUCKLING_TRAIL_DT);
+          const dPos = evalParadePos(parade.way, st.simSec + parade.late - k * DUCKLING_TRAIL_DT);
           addBirdIfWater(dPos, k);
         }
 
@@ -596,14 +608,14 @@ export function createMicroMagicPlugin() {
             const simSec = st.simSec;
             inspectables.push({
               kind: 'vignette',
-              id: 'micro_magic:dawn_duckling_parade',
+              id: `micro_magic:${parade.id}`,
               wx: birds[0].u * safeWorldW,
               wy: birds[0].v * safeWorldH,
               radiusCss: 14,
-              title: 'Navillepark Shore · Dawn Duckling Parade',
+              title: `${parade.name} · Dawn Duckling Parade`,
               sub: 'Mother mallard leading 5 tiny ducklings in single file along Lake Zürich',
               specs: [
-                ['Location', 'Navillepark Cove'],
+                ['Location', parade.place],
                 ['Window', '05:45–07:30 (Calm Dawn)'],
                 ['Parade', `1 Mother + ${DUCKLING_COUNT} Ducklings`],
               ],

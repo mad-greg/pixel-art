@@ -4,12 +4,12 @@
  *
  * Everything is at one scale: 2,000 of 9,528 residents, so also one of 4.76 of those who come from outside and of the cars that pass. Timetables are the real ones.
  */
-import { WAY } from './net.js?v=22.5';
-import { SIZES } from './roads.js?v=22.5';
-import { createBuses } from './buses.js?v=22.5';
-import { createFolk } from './folk.js?v=22.5';
-import { hash } from './residents.js?v=22.5';
-import { dayInfo } from './calendar.js?v=22.5';
+import { WAY } from './net.js?v=22.6';
+import { SIZES } from './roads.js?v=22.6';
+import { createBuses } from './buses.js?v=22.6';
+import { createFolk } from './folk.js?v=22.6';
+import { hash } from './residents.js?v=22.6';
+import { dayInfo } from './calendar.js?v=22.6';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];
@@ -272,8 +272,8 @@ export function createLife(net, roads, walkers, rnd) {
   }
 
   // ---- vehicles that follow somebody's own plan --------------------------------------------------------------------------------------
-  /** The driveway of a house, kept free for its own car. */
-  function ownDrive(name) { const d = (drivesOf.get(name) || [])[0]; if (d) { d.own = true; if (folk) folk.moveOut(d); d.owner = null; d.garage = false; d.car = null; } return d || null; }
+  /** The driveway at a place (metres), kept free for a car of its own. */
+  function ownDrive(x, y) { const d = drives.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a)); if (d) { d.own = true; if (folk) folk.moveOut(d); d.owner = null; d.garage = false; d.car = null; } return d || null; }
   /** A free place to park near a point, for a car that stays a while. */
   function parkNear(x, y, far = 260) {
     let best = null, bd = far;

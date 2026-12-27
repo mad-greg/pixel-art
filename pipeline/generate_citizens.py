@@ -28,7 +28,7 @@ YEAR = 2026
 TOTAL = 2000
 CARE_HOME = "Stockenstrasse 124"
 SENIOR_FLATS = ("Stockenstrasse 130", "Dorfstrasse 80", "Dorfstrasse 82")           # flats for the elderly
-NOT_HERE = {"Lindenstrasse 26"}                                                     # has its own scene, with its own people
+OWN_SCENE = (2684137, 1241135)                                                       # the house at this place has its own scene, with its own people
 WELL_KNOWN = {"Martin Suter", "Urs Fischer", "Gottfried Keller", "Urs Meier", "Daniel Koch", "Roger Schmid", "Thomas Meyer", "Peter Weber", "Max Huber"}
 
 
@@ -265,7 +265,9 @@ def main():
 
     # ---- flats: as many of the register as there are households, where they are, and of the sizes they have --------------------------------------
     doors = houses()
-    everywhere = [(a, *f) for a, fs in sorted(W["flats"].items()) if a != CARE_HOME and a not in NOT_HERE and a in doors for f in fs]
+    there = min(doors.values(), key=lambda b: (b["e"] - OWN_SCENE[0]) ** 2 + (b["n"] - OWN_SCENE[1]) ** 2)
+    not_here = {a for a, b in doors.items() if b is there}
+    everywhere = [(a, *f) for a, fs in sorted(W["flats"].items()) if a != CARE_HOME and a not in not_here and a in doors for f in fs]
     step = len(everywhere) / (len(households) - len(old))
     start = rng.random() * step
     flats = [everywhere[int(start + i * step)] for i in range(len(households) - len(old))]

@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=22.5';
-import { createWild } from '../../nature/wild.js?v=22.5';
-import { heading, project, unproject } from '../../town/net.js?v=22.5';
-import { stepTown, townOf } from '../../town/town.js?v=22.5';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=22.5';
-import { drawSplash } from '../../render/bathers.js?v=22.5';
-import { drawBird } from '../../render/birds.js?v=22.5';
-import { drawWaterRipples } from '../draw.js?v=22.5';
-import { facing } from '../../render/stamps.js?v=22.5';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=22.6';
+import { createWild } from '../../nature/wild.js?v=22.6';
+import { heading, project, unproject } from '../../town/net.js?v=22.6';
+import { stepTown, townOf } from '../../town/town.js?v=22.6';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=22.6';
+import { drawSplash } from '../../render/bathers.js?v=22.6';
+import { drawBird } from '../../render/birds.js?v=22.6';
+import { drawWaterRipples } from '../draw.js?v=22.6';
+import { facing } from '../../render/stamps.js?v=22.6';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
@@ -24,7 +24,20 @@ const DOES = {
   feet: { graze: 'Grazing', stand: 'Standing and looking about', walk: 'On its way', flee: 'Running away: somebody came too close', sit: 'Sitting in a good spot', climb: 'Climbing up a tree', stalk: 'Stalking a bird' },
   sky: { soar: 'Circling in rising air', glide: 'Gliding to the next thermal', air: 'On the wing', sit: 'Resting on the water' },
 };
+/** A cow's bell rings when she moves her head: how hard it does at this moment (0 = not). */
+export function ringing(bells, b, now) {
+  if (b.key !== 'cow' || (b.st !== 'graze' && b.st !== 'walk') || b.alpha <= 0.5) return 0;
+  const at = bells.get(b.id), walks = b.st === 'walk';
+  if (at === undefined || now < at - 9) { bells.set(b.id, now + (b.no % 7) * 0.4); return 0; }
+  if (now < at) return 0;
+  const h = Math.abs(Math.sin(b.no * 12.9 + at * 7.7));
+  bells.set(b.id, now + (walks ? 0.55 : 0.9) + h * h * (walks ? 0.5 : 3.4));
+  b.rang = now;
+  return Math.max(0.01, h);
+}
+
 function doing(b, now) {
+  if (b.key === 'cow' && (b.st === 'graze' || b.st === 'walk')) return b.st === 'graze' ? 'Grazing, and her bell rings with every bite' : 'On its way to better grass, the bell swinging';
   if (b.kind === 'bird') return b.st === 'fly' ? 'Flying to another place' : b.st === 'ground' ? 'Looking for food on the ground' : b.st === 'roost' ? 'Going to sleep' : b.sings ? 'Calling from its perch' : 'Sitting and watching';
   if (b.kind === 'water') {
     if (b.chick) return 'Swimming behind its mother';
@@ -93,7 +106,9 @@ export function createNaturePlugin() {
     return {
       season: s, light, dawn, dusk, people, shore, boats, wind, windX: (wa.dx || 0) * wind * 0.1, windY: -(wa.dy || 0) * wind * 0.1,
       wet: cond === 'rain' ? (w.precipitationMm > 3 ? 2 : 1) : cond === 'snow' ? 1 : 0, snow: w.snowCover || (cond === 'snow' ? 0.5 : 0),
-      pasture: s !== 3 && cond !== 'snow' && !(w.snowCover > 0.15) && (month === null || (month >= 5 && month <= 10)), bell: !!(ctx.bell && ctx.bell.ringing),
+      pasture: s !== 3 && cond !== 'snow' && !(w.snowCover > 0.15) && (month === null || (month >= 5 && month <= 10)),
+      // from November to April the herd lives in the barn and is let out for some hours around noon, on dry days without snow
+      outing: month !== null && (month < 5 || month > 10) && cond !== 'snow' && cond !== 'rain' && !(w.snowCover > 0.15) && c.zurichSecOfDay > 37800 && c.zurichSecOfDay < 55800, bell: !!(ctx.bell && ctx.bell.ringing),
     };
   }
 
@@ -191,11 +206,12 @@ export function createNaturePlugin() {
       if (k < (b.sp.size > 0.8 ? 1.4 : 2.2)) continue;
       const size = b.sp.size, moving = b.v > 0.05, step = moving ? 0.26 * Math.min(1, size + 0.2) : 0, phase = step ? (facing(((b.stride || 0) * 6.28) / (size * 1.5), 12) / 12) * 6.283185307 : 0;
       const graze = b.st === 'graze' ? 0.94 + 0.06 * few(Math.sin(tSec * 2.4 + b.no), 2) : 0, flick = Math.sin(tSec * 3.1 + b.no * 2.4) > 0.72 ? few(Math.sin(tSec * 14 + b.no), 3) * 0.22 : 0;
+      const rang = now - (b.rang || -9), ring = b.key === 'cow' && rang >= 0 && rang < 1 ? few(Math.sin(rang * 17) * (1 - rang), 2) : 0;
       const lamb = b.key === 'sheep' && env.season === 0 && b.slot > 7, small = b.key === 'deer' && env.season <= 1 && b.slot === 2 ? 0.7 : 1;
       const kk = Math.max(k, size > 0.8 ? 1.8 : 3.4) * small, sway = few(Math.sin(tSec * (b.key === 'cat' ? 1.6 : 4) + b.no), 3), coat = b.key === 'cow' ? b.no % COWS.length : b.key === 'cat' ? b.no % CATS.length : b.no % 5 === 0 ? 1 : 0;
-      const posture = `${b.key}|${coat}|${graze}|${flick}|${phase}|${step}|${lamb ? 1 : 0}${small < 1 ? 1 : 0}${b.v > 3 ? 1 : 0}${b.st === 'sit' ? 1 : 0}|${b.key === 'cat' || b.key === 'squirrel' ? sway : 0}|${env.season > 1 ? 1 : 0}`;
+      const posture = `${b.key}|${coat}|${graze}|${flick}|${ring}|${phase}|${step}|${lamb ? 1 : 0}${small < 1 ? 1 : 0}${b.v > 3 ? 1 : 0}${b.st === 'sit' ? 1 : 0}|${b.key === 'cat' || b.key === 'squirrel' ? sway : 0}|${env.season > 1 ? 1 : 0}`;
       const g0 = (g, make, shadow) => drawPose(g, posture, make, sx, sy, dx, dy, kk, mode, shadow);
-      const draw = b.key === 'cow' ? (g) => g0(g, () => cow({ coat: COWS[b.no % COWS.length], graze, tail: flick, phase, step }), [0.95, 0.75])
+      const draw = b.key === 'cow' ? (g) => g0(g, () => cow({ coat: COWS[b.no % COWS.length], graze, tail: flick, ring, phase, step }), [0.95, 0.75])
         : b.key === 'sheep' ? (g) => g0(g, () => sheep({ dark: b.no % 5 === 0, graze, phase, step, lamb }), [0.5, 0.5])
           : b.key === 'deer' ? (g) => g0(g, () => deer({ winter: env.season > 1, graze: graze > 0, fawn: small < 1 && !isNight, phase, step: moving ? (b.v > 3 ? 0.34 : 0.2) : 0 }), [0.55, 0.42])
             : b.key === 'fox' ? (g) => g0(g, () => fox({ phase, step: moving ? 0.12 : 0 }), [0.5, 0.3])
@@ -260,13 +276,9 @@ export function createNaturePlugin() {
     bed([KIND.MEADOW], 1, 70, 'bumblebee', (e.season === 1 || e.season === 0 ? 0.8 : 0) * dry * (e.light > 0.6 ? 1 : 0));
     const leaf = e.season === 3 ? 0.35 : 1;
     bed([KIND.WOOD], 3, 110, 'leaves', leaf * Math.min(1, 0.18 + e.wind / 45));
-    for (const b of wild.all) if (b.key === 'cow' && (b.st === 'graze' || b.st === 'walk') && b.alpha > 0.5) {      // the bell rings when she moves her head
-      const at = bells.get(b.id);
-      if (at === undefined || now < at - 9) { bells.set(b.id, now + (b.no % 7) * 0.4); continue; }
-      if (now < at) continue;
-      const h = Math.abs(Math.sin(b.no * 12.9 + at * 7.7));
-      bells.set(b.id, now + (b.st === 'walk' ? 0.55 : 0.9) + h * h * (b.st === 'walk' ? 0.5 : 3.4));
-      project(b.x, b.y, b.z, Q); out.push({ id: `bell:${b.id}`, sound: 'cowbell', shot: true, u: Q.u, v: Q.v, level: 0.45 + 0.55 * h, rate: 0.86 + (b.no % 5) * 0.07 });
+    for (const b of wild.all) {
+      const h = ringing(bells, b, now);
+      if (h) { project(b.x, b.y, b.z, Q); out.push({ id: `bell:${b.id}`, sound: 'cowbell', shot: true, u: Q.u, v: Q.v, level: 0.45 + 0.55 * h, rate: 0.86 + (b.no % 5) * 0.07 }); }
     }
     return out;
   }

@@ -1,19 +1,19 @@
-import { createAudioEngine } from './js/sound/engine.js?v=22.5';
-import { createCameraController } from './js/camera.js?v=22.5';
-import { createTileManager } from './js/tiles.js?v=22.5';
-import { createDepthManager } from './js/render/depth.js?v=22.5';
-import { evalBellState } from './js/sim/schedule.js?v=22.5';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=22.5';
-import { createWeatherService } from './js/living/weather.js?v=22.5';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=22.5';
-import { createPace } from './js/render/pace.js?v=22.5';
-import { createGround } from './js/render/ground.js?v=22.5';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=22.5';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=22.5';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=22.5';
-import { createCard } from './js/ui/card.js?v=22.5';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=22.5';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.5';
+import { createAudioEngine } from './js/sound/engine.js?v=22.6';
+import { createCameraController } from './js/camera.js?v=22.6';
+import { createTileManager } from './js/tiles.js?v=22.6';
+import { createDepthManager } from './js/render/depth.js?v=22.6';
+import { evalBellState } from './js/sim/schedule.js?v=22.6';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=22.6';
+import { createWeatherService } from './js/living/weather.js?v=22.6';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=22.6';
+import { createPace } from './js/render/pace.js?v=22.6';
+import { createGround } from './js/render/ground.js?v=22.6';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=22.6';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=22.6';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=22.6';
+import { createCard } from './js/ui/card.js?v=22.6';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=22.6';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.6';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -166,7 +166,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.5';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '22.5';
+  const ASSET_VER = '22.6';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -1971,14 +1971,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.5';
       ? cSnap.presetOverride
       : (explicitMode || null);
     const effMode = forcedPreset || (cSnap && cSnap.effectivePreset) || currentMode;
-    const wKey = `${snap.season}|${snap.condition}|${snap.seasonMode}|${snap.weatherMode}|${snap.source}|${Math.round(snap.temperatureC ?? 0)}|${effMode}|${forcedPreset || ''}`;
+    const wKey = `${snap.season}|${snap.condition}|${snap.seasonMode}|${snap.weatherMode}|${snap.source}|${Math.round(snap.temperatureC ?? 0)}|${effMode}|${forcedPreset || ''}|${cSnap && cSnap.zurichSecOfDay < 43200 ? 'am' : 'pm'}`;
     if (!force && wKey === lastWeatherHudKey) return;
     lastWeatherHudKey = wKey;
     if (weatherSeasonLabelEl) weatherSeasonLabelEl.textContent = SEASON_LABELS[snap.season] || snap.season;
     if (weatherCondLabelEl) {
       let condLabel = WEATHER_LABELS[snap.condition] || snap.condition;
       if (snap.condition === 'sunny') {
-        if (forcedPreset === 'sunset' || effMode === 'sunset') condLabel = 'Sunset';
+        if (forcedPreset === 'sunset' || effMode === 'sunset') condLabel = !forcedPreset && cSnap && cSnap.zurichSecOfDay < 43200 ? 'Sunrise' : 'Sunset';
         else if (forcedPreset === 'night' || effMode === 'night') condLabel = 'Clear Night';
         else if (forcedPreset === 'day') condLabel = 'Daylight';
       } else if (forcedPreset === 'sunset') {
@@ -3682,7 +3682,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.5';
         easterEggs: shared.easterEggsTelemetry || null,
         microMagic: shared.microMagicTelemetry || null,
         sportsTeams: shared.sportsTeams || null,
-        lindenstrasse26: shared.lindenstrasse26Telemetry || null,
+        roadster: shared.roadsterTelemetry || null,
         railTelemetry: livingRuntime.getRailTelemetry(),
         sportsTelemetry: livingRuntime.getSportsTelemetry(),
         vesselTelemetry: livingRuntime.getVesselTelemetry(),

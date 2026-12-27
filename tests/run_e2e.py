@@ -59,6 +59,7 @@ TIER_SUITES: dict[int, List[Tuple[str, List[str], Path]]] = {
         ("tier2_v15_reallife", ["node"], REPO_ROOT / "tests" / "tier2_v15_reallife.mjs"),
         ("tier2_v16_seasons_weather_visual", ["node"], REPO_ROOT / "tests" / "tier2_v16_seasons_weather_visual.mjs"),
         ("tier2_v18_timelapse_loading", ["node"], REPO_ROOT / "tests" / "tier2_v18_timelapse_loading.mjs"),
+        ("tier2_v22_occasions", ["node"], REPO_ROOT / "tests" / "tier2_v22_occasions.mjs"),
     ],
     3: [
         ("tier3_combinations", ["node"], REPO_ROOT / "tests" / "tier3_combinations.mjs"),

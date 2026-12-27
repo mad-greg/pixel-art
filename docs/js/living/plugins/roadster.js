@@ -1,5 +1,5 @@
 /**
- * Lindenstrasse 26: its cyclist and its moon-grey Mazda MX-5.
+ * A cyclist and a moon-grey Mazda MX-5 of the Böndler.
  *
  * - The cyclist leaves for a two-hour ride and comes home again; the roadster runs errands in the town (Coop only from Monday to
  *   Saturday, schools, Seebad, Bendlikon pier, village, Chez Fritz, Lindt) and otherwise stands in its place beside the house.
@@ -8,9 +8,9 @@
  * - The roof is open on dry, warm days and closed in rain, snow and cold.
  */
 
-import { townOf } from '../../town/town.js?v=22.5';
-import { unproject } from '../../town/net.js?v=22.5';
-import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=22.5';
+import { townOf } from '../../town/town.js?v=22.6';
+import { unproject } from '../../town/net.js?v=22.6';
+import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=22.6';
 
 const TWO_HOURS_SEC = 7200;
 const DAY_SEC = 86400;
@@ -18,15 +18,14 @@ const DEFAULT_WORLD_W = 27971;
 const DEFAULT_WORLD_H = 12293;
 const DEFAULT_WSCALE = 0.25 / 0.11;
 
-export const LINDENSTRASSE_26_HOME = Object.freeze({
-  buildingId: 1744,
+export const HOME = Object.freeze({
   neighborhood: 'Böndler',
   uv: Object.freeze([0.29014, 0.66012]),
   d16: 26850,
-  lv95: Object.freeze([2684137, 1241135]),
+  at: Object.freeze([351.4, -743.6]),                                  // where the car stands: metres east and north of the middle of the model
   drivewayUv: Object.freeze([0.2888, 0.6565]),
   drivewayD16: 26850,
-  drivewayHeadingRad: -1.318, // Aligned NE along Lindenstrasse toward Schoorenstrasse
+  drivewayHeadingRad: -1.318,
 });
 
 export const MX5_DESTINATIONS = Object.freeze({
@@ -329,7 +328,7 @@ export function isMx5TopDown(weatherSnap, clockSnap) {
 }
 
 /**
- * Pure deterministic schedule evaluator for the Lindenstrasse 26 Cyclist.
+ * Pure deterministic schedule evaluator for the cyclist.
  * Guarantees exact 2-hour (7200 s) away-and-back windows.
  *
  * @param {object} clockSnap
@@ -508,7 +507,7 @@ function resolveMx5DestKey(rawKey, clockNorm, topDown, weather) {
 }
 
 /**
- * Pure deterministic schedule evaluator for the Lindenstrasse 26 Moon-Grey Mazda MX-5.
+ * Pure deterministic schedule evaluator for the moon-grey Mazda MX-5.
  * Never schedules Coop on Sunday (Swiss retail closing).
  *
  * @param {object} clockSnap
@@ -620,7 +619,7 @@ export function evalMx5Schedule(clockSnap, weatherSnap, routeLengths = null) {
     }
   }
 
-  // Between trips: parked in the Lindenstrasse 26 driveway
+  // Between trips: parked at home
   let nextTrip = trips[0];
   for (let i = 0; i < trips.length; i++) {
     if (trips[i].startSec > sec) {
@@ -656,9 +655,9 @@ export function evalMx5Schedule(clockSnap, weatherSnap, routeLengths = null) {
 /**
  * Combined pure evaluator for tests and debug inspection.
  */
-export function evalLindenstrasse26State(clockSnap, weatherSnap) {
+export function evalRoadsterState(clockSnap, weatherSnap) {
   return {
-    home: LINDENSTRASSE_26_HOME,
+    home: HOME,
     cyclist: evalCyclistSchedule(clockSnap, weatherSnap),
     mx5: evalMx5Schedule(clockSnap, weatherSnap),
   };
@@ -683,7 +682,7 @@ export function draw3DMazdaMX5(targetCtx, cam, pos, wScale, mode, opts = {}) {
 }
 
 /** The road cyclist of the house: red jersey with a white band, white helmet. */
-export function draw3DLindenCyclist(targetCtx, cam, pos, wScale, mode, tSec, opts = {}) {
+export function draw3DOwnCyclist(targetCtx, cam, pos, wScale, mode, tSec, opts = {}) {
   if (!targetCtx || !isValidCam(cam) || !pos ||
       !Number.isFinite(pos.wx) || !Number.isFinite(pos.wy) ||
       !Number.isFinite(pos.tx) || !Number.isFinite(pos.ty)) return;
@@ -693,9 +692,9 @@ export function draw3DLindenCyclist(targetCtx, cam, pos, wScale, mode, tSec, opt
 }
 
 /**
- * Create the LivingEngine plugin for Lindenstrasse 26.
+ * Create the LivingEngine plugin for the two.
  */
-export function createLindenstrasse26Plugin() {
+export function createRoadsterPlugin() {
   let lastState = null;
   let cachedInspectables = [];
   let lastWorldW = DEFAULT_WORLD_W;
@@ -705,8 +704,8 @@ export function createLindenstrasse26Plugin() {
   let home = null;                                                      // the parking place of the house
   let car = null;                                                       // { at: where it stands, trip: { v }, goal }
   let bike = null;                                                      // { place: 'home' | 'away', trip: { v } }
-  const CAR = { group: 'own', id: 'lindenstrasse26_mx5', colorIdx: 0, label: 'Moon-Grey Mazda MX-5' };
-  const BIKE = { group: 'own', id: 'lindenstrasse26_cyclist', colorIdx: 0, label: 'Cyclist' };
+  const CAR = { group: 'own', id: 'own_mx5', colorIdx: 0, label: 'Moon-Grey Mazda MX-5' };
+  const BIKE = { group: 'own', id: 'own_cyclist', colorIdx: 0, label: 'Cyclist' };
   const spot = {};
 
   /** The parking place for an errand: a free bay near the goal. */
@@ -777,7 +776,7 @@ export function createLindenstrasse26Plugin() {
     const plan = evalMx5Schedule(effectiveClock, weatherSnap);
 
     const now = townOf(ctx);
-    if (now !== town) { town = now; home = town ? town.life.ownDrive('Lindenstrasse 26') : null; epoch = -1; }
+    if (now !== town) { town = now; home = town ? town.life.ownDrive(...HOME.at) : null; epoch = -1; }
     if (town && home && town.ready) {
       if (epoch !== town.epoch) { epoch = town.epoch; car = bike = null; }
       steerCar(plan);
@@ -800,9 +799,7 @@ export function createLindenstrasse26Plugin() {
 
     const telemetry = {
       home: {
-        buildingId: LINDENSTRASSE_26_HOME.buildingId,
-        uv: LINDENSTRASSE_26_HOME.uv,
-        lv95: LINDENSTRASSE_26_HOME.lv95,
+        uv: HOME.uv,
       },
       clockSecOfDay: clockNorm.secOfDay,
       mode: clockNorm.mode,
@@ -816,8 +813,8 @@ export function createLindenstrasse26Plugin() {
         departTime: cycSched.departTime,
         returnTime: cycSched.returnTime,
         progressPct: cycSched.progressPct,
-        u: cycPose ? cycPose.u : LINDENSTRASSE_26_HOME.uv[0],
-        v: cycPose ? cycPose.v : LINDENSTRASSE_26_HOME.uv[1],
+        u: cycPose ? cycPose.u : HOME.uv[0],
+        v: cycPose ? cycPose.v : HOME.uv[1],
       },
       mx5: {
         state: mx5Sched.state,
@@ -830,11 +827,11 @@ export function createLindenstrasse26Plugin() {
         purpose: mx5Sched.purpose,
         departTime: mx5Sched.departTime,
         returnTime: mx5Sched.returnTime,
-        u: mx5Pose ? mx5Pose.u : LINDENSTRASSE_26_HOME.drivewayUv[0],
-        v: mx5Pose ? mx5Pose.v : LINDENSTRASSE_26_HOME.drivewayUv[1],
+        u: mx5Pose ? mx5Pose.u : HOME.drivewayUv[0],
+        v: mx5Pose ? mx5Pose.v : HOME.drivewayUv[1],
       },
     };
-    if (ctx && ctx.shared) ctx.shared.lindenstrasse26Telemetry = telemetry;
+    if (ctx && ctx.shared) ctx.shared.roadsterTelemetry = telemetry;
 
     lastState = { clockNorm, cycSched, cycPose, mx5Sched, mx5Pose, telemetry };
     return lastState;
@@ -853,7 +850,7 @@ export function createLindenstrasse26Plugin() {
   }
 
   return {
-    id: 'lindenstrasse_26',
+    id: 'roadster',
     name: 'Cyclist & Moon-Grey Mazda MX-5',
     category: 'people',
     layers: ['ground_y'],
@@ -890,7 +887,7 @@ export function createLindenstrasse26Plugin() {
         const m = st.mx5Sched;
         inspectables.push({
           kind: 'mx5',
-          id: 'lindenstrasse26_mx5',
+          id: 'own_mx5',
           wx: p.wx,
           wy: p.wy,
           radiusCss: 14,
@@ -974,13 +971,13 @@ export function createLindenstrasse26Plugin() {
         }
       }
 
-      // 2. Lindenstrasse 26 Cyclist (only drawn when on-map during outbound/inbound phases)
+      // 2. The cyclist (only drawn when on-map during outbound/inbound phases)
       if (st.cycSched.onMap && st.cycPose) {
         const p = st.cycPose;
         const c = st.cycSched;
         inspectables.push({
-          kind: 'linden26_cyclist',
-          id: 'lindenstrasse26_cyclist',
+          kind: 'own_cyclist',
+          id: 'own_cyclist',
           wx: p.wx,
           wy: p.wy,
           radiusCss: 12,
@@ -1039,7 +1036,7 @@ export function createLindenstrasse26Plugin() {
                 draw(targetCtx, drawCam) {
                   const was = targetCtx.globalAlpha;
                   targetCtx.globalAlpha = was * p.alpha;
-                  draw3DLindenCyclist(targetCtx, drawCam, p, wScale, mode, cycSec, cycOpts);
+                  draw3DOwnCyclist(targetCtx, drawCam, p, wScale, mode, cycSec, cycOpts);
                   targetCtx.globalAlpha = was;
                 },
               });
@@ -1059,7 +1056,7 @@ export function createLindenstrasse26Plugin() {
     getFollowTarget(kind, ctx) {
       if (!lastState) evaluateFrame(ctx);
       if (!lastState) return null;
-      if (kind === 'mx5' || kind === 'lindenstrasse26_mx5') {
+      if (kind === 'mx5' || kind === 'own_mx5') {
         const p = lastState.mx5Pose;
         if (!p) return null;
         return {
@@ -1068,12 +1065,12 @@ export function createLindenstrasse26Plugin() {
           label: `Moon-Grey Mazda MX-5 (${lastState.mx5Sched.destinationName})`,
         };
       }
-      if (kind === 'linden26_cyclist' || kind === 'lindenstrasse26_cyclist') {
+      if (kind === 'own_cyclist') {
         const p = lastState.cycPose;
         if (!p) {
           return {
-            wx: LINDENSTRASSE_26_HOME.uv[0] * lastWorldW,
-            wy: LINDENSTRASSE_26_HOME.uv[1] * lastWorldH,
+            wx: HOME.uv[0] * lastWorldW,
+            wy: HOME.uv[1] * lastWorldH,
             label: lastState.cycSched.label,
           };
         }

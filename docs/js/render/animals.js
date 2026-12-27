@@ -5,7 +5,7 @@
  * colour with one lit side; the animal can face any way and its near leg always covers its far one.
  */
 
-import { facing, place } from './stamps.js?v=22.5';
+import { facing, place } from './stamps.js?v=22.6';
 
 const UP = 0.866;                                                     // a metre upwards on the screen; one towards the viewer is 0.5
 const TINT = { day: [1, 1, 1], sunset: [1, 0.85, 0.74], night: [0.40, 0.46, 0.64] };
@@ -253,12 +253,15 @@ function legs(colour, l, w, h, r, phase, step, back = 0) {
 export function cow(o = {}) {
   const c = o.coat || [142, 116, 90]; const dark = c.map((v) => v * 0.62); const g = o.graze || 0;
   const hz = 1.18 - 0.86 * g; const hf = 1.06 + 0.08 * g; const swing = o.tail || 0;
+  const nf = hf * 0.55 + 0.3; const nz = (1.08 + hz) / 2; const ring = o.ring || 0;      // the neck with its strap, and the bell that swings on it
   return [
     ...legs(dark, 0.56, 0.19, 0.72, 0.07, o.phase || 0, o.step || 0, 0.06),
     [c, [[-0.76, 0, 1.04, 0.25], [-0.3, 0, 0.98, 0.35], [0.2, 0, 0.98, 0.35], [0.58, 0, 1.04, 0.27]]],
     [[222, 178, 160], [[-0.42, 0, 0.62, 0.12]], -0.03],
     [dark, [[-0.98, 0, 1.12, 0.035], [-1.04, swing * 0.5, 0.78, 0.03], [-1.03, swing, 0.46, 0.055]], 0.01],
     [c, [[0.66, 0, 1.08, 0.22], [hf - 0.08, 0, hz, 0.16]], 0.05],
+    ...both([124, 44, 36], [[nf, 0.17, nz + 0.06, 0.04], [nf + 0.03, 0.1, nz - 0.18, 0.04]], 0.1),
+    [[226, 178, 74], [[nf + 0.04 + ring * 0.05, ring * 0.06, nz - 0.23, 0.07], [nf + 0.05 + ring * 0.1, ring * 0.12, nz - 0.36, 0.115]], 0.14],
     [dark, [[hf, 0, hz + 0.02, 0.15], [hf + 0.2, 0, hz - 0.15, 0.105]], 0.08],
     [[236, 226, 206], [[hf + 0.27, 0, hz - 0.2, 0.09]], 0.12],
     ...both([236, 230, 214], [[hf - 0.06, 0.1, hz + 0.15, 0.035], [hf - 0.02, 0.2, hz + 0.24, 0.025], [hf + 0.04, 0.2, hz + 0.32, 0.016]], 0.1),

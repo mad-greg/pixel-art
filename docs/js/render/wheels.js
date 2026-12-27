@@ -5,7 +5,7 @@
  * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
  */
 
-import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=22.5';
+import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=22.6';
 
 const HEADINGS = 128;
 const DARK = [44, 47, 56];
@@ -280,7 +280,7 @@ const BUILD = {
     if (st.near([1, 0, 0]) > 0) { body(); cab(); } else { cab(); body(); }
     return { half: h, w, lamp: 0.6, stop: 0.8, stopAt: -h, beacon: [0.7, 0, 1.96] };
   },
-  roadster(st, fair, v) {                                              // Mazda MX-5 of the house Lindenstrasse 26
+  roadster(st, fair, v) {                                              // Mazda MX-5
     const open = v !== 'closed'; const driver = v === 'driven';
     const rgb = [146, 153, 162]; const h = 1.98; const w = 0.865;
     const top = (l) => 0.80 - Math.max(0, l - 0.5) * 0.10 - Math.max(0, -0.9 - l) * 0.05;
@@ -567,7 +567,7 @@ export function drawPostScooter(g, cam, pos, wScale, mode, tSec = 0, signals = n
   drawVehicle(g, cam, pos, wScale, mode, 'scooter', 0, signals, tSec);
 }
 
-/** The roadster of Lindenstrasse 26. opts: { topDown, lightsOn, isDriving, braking }. */
+/** The moon-grey roadster. opts: { topDown, lightsOn, isDriving, braking }. */
 export function drawRoadster(g, cam, pos, wScale, mode, opts = {}) {
   const open = opts.topDown !== false;
   drawVehicle(g, cam, pos, wScale, mode, 'roadster', open ? (opts.isDriving ? 'driven' : 'open') : 'closed', { braking: !!opts.braking, overcast: !!opts.overcast }, 0, { lit: !!opts.lightsOn, parked: true });

@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.5';
-import { hashString } from '../sim/rng.js?v=22.5';
-import { KIND } from '../nature/land.js?v=22.5';
-import { project } from '../town/net.js?v=22.5';
-import { H_M, W_M } from './ear.js?v=22.5';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.6';
+import { hashString } from '../sim/rng.js?v=22.6';
+import { KIND } from '../nature/land.js?v=22.6';
+import { project } from '../town/net.js?v=22.6';
+import { H_M, W_M } from './ear.js?v=22.6';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -99,8 +99,9 @@ export function createWorld() {
         if (f.diver && p && p.dive < 0.56 && f.dive >= 0.56 && f.dive < 0.7) shot('diver', 'splash', f.du, f.dv, 1);
       } else if (f.what === 'shell') {                                 // fireworks: the light first, then the bang
         const lag = far(f.u, f.v) / 343 / 3;
-        if (p && p.prog < 0.02 && f.prog >= 0.02) shot(f.id, 'whoosh', f.u, f.v, 0.7);
-        if (p && p.prog < 0.28 && f.prog >= 0.28) after(lag, f.id, 'bang', f.u, f.v, 1);
+        const at = { x: f.x, y: f.y, z: f.z };
+        if (!f.burst && !(p && p.n === f.n)) shot(f.id, 'whoosh', f.u, f.v, 0.7, at);
+        if (f.burst && p && p.n === f.n && !p.burst) after(lag, f.id, 'bang', f.u, f.v, Math.min(1.1, 0.7 + 0.35 * f.big), { ...at, rate: 1.12 - 0.22 * f.big });
       } else if (f.what === 'fountain') loop(`fountain:${f.id}`, 'fountain', f.u, f.v, 1, 0.92 + 0.16 * part(f.id));
     }
 
