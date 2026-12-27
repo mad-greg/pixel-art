@@ -34,7 +34,7 @@ SS = 2
 TILE = 1024
 GUARD = 64
 QUALITY = "90"                                                       # masters
-WEB_QUALITY = "78"                                                   # as published: no visible difference, half the bytes
+WEB_QUALITY = "60"                                                   # as published: hardly a visible difference, two fifths of the bytes
 DEPTH_DS = 4
 DEPTH_MIN, DEPTH_MAX = -2400.0, 2400.0
 ASSETS = Path(os.environ.get("KILCHBERG_ASSETS_DIR", DOCS_DIR / "assets"))
@@ -293,7 +293,8 @@ def finish(draft: bool = False) -> None:
 def _publish_one(job: tuple[Path, Path]) -> int:
     src, dst = job
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if src.suffix != ".webp" or "class" in src.relative_to(TILES).parts[0]:
+    folder = src.relative_to(TILES).parts[0] if src.is_relative_to(TILES) else src.name
+    if src.suffix != ".webp" or "class" in folder:
         shutil.copyfile(src, dst)
         return dst.stat().st_size
     ppm = WORK / f"_{os.getpid()}.ppm"
@@ -318,7 +319,9 @@ def publish() -> None:
         size = sum(pool.imap_unordered(_publish_one, jobs, chunksize=8))
     data = Path(os.environ.get("KILCHBERG_DATA_DIR", DOCS_DIR / "data"))
     if ASSETS.resolve() != (DOCS_DIR / "assets").resolve():
-        for f in [*ASSETS.glob("diorama_*.webp"), *ASSETS.glob("kilchberg_*.png"), ASSETS / "surroundings_relief.webp"]:
+        for f in sorted(ASSETS.glob("diorama_*.webp")):
+            _publish_one((f, DOCS_DIR / "assets" / f.name))
+        for f in [*ASSETS.glob("kilchberg_*.png"), ASSETS / "surroundings_relief.webp"]:
             shutil.copyfile(f, DOCS_DIR / "assets" / f.name)
     if data.resolve() != (DOCS_DIR / "data").resolve():
         for name in ("kilchberg_lights.json", "kilchberg_surroundings.json"):
