@@ -192,6 +192,7 @@ and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's fi
 | 6 December, 16:45 to midnight | Samichlaus, Schmutzli, their donkey and two helpers walk 11.3 km through the village and stop at 60 places | `plugins/samichlaus.js`, `render/samichlaus.js` |
 | 20 June, 09:00-18:30 | The Minerva, first steamship on Lake Zurich (launched 20 June 1835), stops off Bendlikon at 09:20, 13:51, 15:04 and 17:51; rowing boats bring the passengers | `plugins/lake_events.js`, `sim/lake_events.js` |
 | Tuesday and Thursday, 08:15-11:35, not in a storm | Research boat of the Limnological Station takes water samples at three places | `plugins/lake_events.js` |
+| First Saturday of September, 06:00-19:50 | Kilchberger Schwinget on the meadow at the Stockengut: wrestling 08:10-15:40, last bout 16:30, prize giving 16:50 | `plugins/schwinget.js`, `sim/schwinget_day.js`, `sim/schwingen.js` |
 
 People of such scenes are told to the town with `town.setExtras(list)`: vehicles stop for them like for anybody else. The roadster and the cyclist start
 at a place on the map; no address belongs to them. All of this is checked by `tests/tier2_v22_occasions.mjs` and the `tests/tier2_v23_*.mjs`.
