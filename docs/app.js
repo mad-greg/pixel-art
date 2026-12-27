@@ -1,18 +1,19 @@
-import { createAudioEngine } from './js/sound/engine.js?v=22.1';
-import { createCameraController } from './js/camera.js?v=22.1';
-import { createTileManager } from './js/tiles.js?v=22.1';
-import { createDepthManager } from './js/render/depth.js?v=22.1';
-import { evalBellState } from './js/sim/schedule.js?v=22.1';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=22.1';
-import { createWeatherService } from './js/living/weather.js?v=22.1';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=22.1';
-import { createGround } from './js/render/ground.js?v=22.1';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=22.1';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=22.1';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=22.1';
-import { createCard } from './js/ui/card.js?v=22.1';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=22.1';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
+import { createAudioEngine } from './js/sound/engine.js?v=22.2';
+import { createCameraController } from './js/camera.js?v=22.2';
+import { createTileManager } from './js/tiles.js?v=22.2';
+import { createDepthManager } from './js/render/depth.js?v=22.2';
+import { evalBellState } from './js/sim/schedule.js?v=22.2';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=22.2';
+import { createWeatherService } from './js/living/weather.js?v=22.2';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=22.2';
+import { createPace } from './js/render/pace.js?v=22.2';
+import { createGround } from './js/render/ground.js?v=22.2';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=22.2';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=22.2';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=22.2';
+import { createCard } from './js/ui/card.js?v=22.2';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=22.2';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.2';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -165,7 +166,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '22.1';
+  const ASSET_VER = '22.2';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -330,8 +331,10 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
     try { window.history.replaceState(null, '', url); } catch (_) { /* sandboxed */ }
   }
 
+  const pace = createPace(() => resizeViewport());
+
   function getDeviceRatio() {
-    return Math.max(1, Math.min(DPR_CAP, window.devicePixelRatio || 1));
+    return Math.max(1, Math.min(DPR_CAP, window.devicePixelRatio || 1) * pace.share());
   }
 
   function getWorldSize() {
@@ -674,12 +677,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
   let wholePixels = false;         // this frame moves by whole pixels, everything on the ground with it
 
   /** Paints the part of the overview inside `rect`; it fills (x, y, w, h). */
-  function paintOverview(g, mode, img, x, y, w, h, rect) {
+  function paintOverview(g, mode, img, x, y, w, h, rect, quick = false) {
     const src = w <= 3700 ? getOverviewMip(mode, img) : img;
     const srcW = src.naturalWidth || src.width || 1;
     const srcH = src.naturalHeight || src.height || 1;
     g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = w < srcW * 0.72 ? 'high' : 'medium';
+    g.imageSmoothingQuality = quick ? 'low' : (w < srcW * 0.72 ? 'high' : 'medium');
     const x0 = Math.max(rect.x0, x);
     const y0 = Math.max(rect.y0, y);
     const x1 = Math.min(rect.x1, x + w);
@@ -689,8 +692,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
   }
 
   const ground = createGround({
-    paint(g, scale, ox, oy, rect) {
-      const v = { ...groundView, scale, lodScale: groundView.scale };
+    paint(g, scale, ox, oy, rect, quick) {
+      const v = { ...groundView, scale, lodScale: groundView.scale, quick };
       const under = tileMgr.underPart(v, currentMode, ox, oy, rect);
       if (under > 0) {
         g.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
@@ -699,10 +702,10 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
       if (under > 1 && v.overview) {
         // some pixels more than the part, so that its rim is not blended differently
         const wide = { x0: rect.x0 - 16, y0: rect.y0 - 16, x1: rect.x1 + 16, y1: rect.y1 + 16 };
-        paintOverview(g, currentMode, v.overview, ox, oy, v.worldW * v.scale, v.worldH * v.scale, wide);
+        paintOverview(g, currentMode, v.overview, ox, oy, v.worldW * v.scale, v.worldH * v.scale, wide, quick);
       }
       tileMgr.paintPart(g, v, currentMode, ox, oy, rect);
-      surroundingsRenderer.paintPart(g, v.scale, ox, oy, rect);
+      surroundingsRenderer.paintPart(g, v.scale, ox, oy, rect, quick);
     },
     changed(scale, ox, oy, rect, fresh) {
       const v = { ...groundView, scale, lodScale: groundView.scale };
@@ -936,12 +939,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
       });
       ctx.globalAlpha = prevAlpha;
     }
+    let groundComing = false;
     if (keepGround) {
       groundView = zooming ? { ...tileView, atOnce: true } : tileView;
       const cam = getCamState();
-      const what = `${currentMode}|${look.id}|${groundOvNo}|${width}|${height}|${tileMgr.levelAt(tileView, currentMode, scale)}|${surroundingsRenderer.getShown()}`;
-      if (zooming) ground.zoom(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what, lastZoom.grown);
-      else ground.show(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what);
+      const what = `${tileMgr.levelAt(tileView, currentMode, scale)}|${surroundingsRenderer.getShown()}`;      // these may follow a moment later
+      const where = `${currentMode}|${look.id}|${groundOvNo}|${width}|${height}`;                               // these may not
+      if (zooming) ground.zoom(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what, where, lastZoom.grown);
+      else groundComing = ground.show(ctx, canvas.width, canvas.height, cam.offsetX, cam.offsetY, scale, what, where);
       surroundingsRenderer.paintNames(ctx, cam, canvas.width, canvas.height);
     }
     const pendingSurroundings = fixedAnimTime === null && surroundingsRenderer.getPendingCollarChunks() > 0;
@@ -996,7 +1001,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
     while (renderStamps.length && nowStamp - renderStamps[0] > 1000) renderStamps.shift();
 
     return tileRes.crossfading || modeFading || pendingSurroundings || smoothSettleAlpha > 0.01 || seasonFading
-      || (zooming && keepGround);                                     // the picture at exactly this scale is still to come
+      || groundComing || (zooming && keepGround);                                     // the picture at exactly this scale is still to come
   }
 
   // Gold diamond reticle on inspected building, or teal tracking reticle on inspected moving entity.
@@ -2854,6 +2859,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
       window.__panProbe.push([lastWorkMs, lastTileStats.visible, lastTileStats.loaded, lastTileStats.deferred, camCtrl.isMoving() ? 1 : 0, lastSimMs, ...lastSeg]);
     }
     recordFrameTiming(frameMs);
+    if (fixedAnimTime === null && !timelapseCtrl.isRunning()) pace.note(frameMs, camCtrl.isMoving() || activePointers.size > 0);
 
     const keepRunning = (showAnimations && !!animData && fixedAnimTime === null)
       || timelapseCtrl.isRunning()
@@ -3631,6 +3637,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.1';
         },
         surroundings: surroundingsRenderer.getDebugState(),
         ground: ground.getStats(),
+        pace: pace.getState(),
         timelapse: {
           ...timelapseCtrl.getState(),
           start(opts) {

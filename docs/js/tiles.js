@@ -12,7 +12,7 @@
 const LEAF_LOOK = { id: 'leaf', sets: [''], plain: '' };
 
 export function createTileManager(opts = {}) {
-  const assetVer = opts.assetVer || '22.1';
+  const assetVer = opts.assetVer || '22.2';
   const MAX_INFLIGHT = opts.maxInflight || 8;
   const MAX_CACHED_TILES = opts.maxCached || 128;
   const MAX_BLOB_BYTES = opts.maxBlobBytes || 56e6;
@@ -579,7 +579,7 @@ export function createTileManager(opts = {}) {
         if (e) list.push([e, c, r, alpha]);
       }
     }
-    g.imageSmoothingQuality = 'high';
+    g.imageSmoothingQuality = view.quick ? 'low' : 'high';
     if (p.name === 'l2' && !whole && p.z1) {
       const under = p.range(p.z1);
       g.imageSmoothingEnabled = (scale * under.sx) < 0.98;
@@ -593,7 +593,7 @@ export function createTileManager(opts = {}) {
     const eff = p.name === 'z1' ? scale * p.rg.sx : scale;
     const snap = eff >= (p.name === 'z1' ? 0.96 : 0.95) && Math.abs(eff - Math.round(eff)) < 0.02;
     g.imageSmoothingEnabled = p.name === 'z1' && snap ? false : (cssZoom < 0.96 || eff < 0.98);
-    if (p.name === 'z1' && eff >= 0.98) g.imageSmoothingQuality = 'medium';
+    if (p.name === 'z1' && eff >= 0.98 && !view.quick) g.imageSmoothingQuality = 'medium';
     for (const [e, c, r, alpha] of list) place(e, p.rg, c, r, snap, alpha);
   }
 

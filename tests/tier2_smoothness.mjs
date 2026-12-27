@@ -450,6 +450,50 @@ async function runTests(harness, test) {
       );
     });
 
+    await test('T2.SM.06', 'Zooming never paints the whole ground in one picture and ends as finely as a view opened there', async () => {
+      if (!tab) tab = await harness.openTab('/?mode=day&zoom=1&u=0.35&v=0.40&weather=sunny', { width: 1280, height: 800, dpr: 2, blockFonts: true, waitReady: true });
+      else await tab.navigate('/?mode=day&zoom=1&u=0.35&v=0.40&weather=sunny', { waitReady: true });
+      await tab.waitForCameraSettled({ maxWaitMs: 950, settleMs: 140, pollMs: 60 });
+      await sleep(600);
+      const before = (await tab.getDebug()).ground;
+      await tab.evaluate(`(async () => {
+        const vp = document.getElementById('viewport');
+        const r = vp.getBoundingClientRect();
+        for (let i = 0; i < 24; i++) {
+          vp.dispatchEvent(new WheelEvent('wheel', { deltaY: i < 14 ? -60 : 45, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+          await new Promise((done) => setTimeout(done, 40));
+        }
+      })()`);
+      const settled = await tab.waitFor('window.__dioramaDebug.ground.exact === true', { timeoutMs: 6000, intervalMs: 60 });
+      const after = (await tab.getDebug()).ground;
+      assert(after.zooms > before.zooms, `The zoom was not drawn from the kept ground (${JSON.stringify(after)})`);
+      assert(after.slices > before.slices, 'No ground was painted for the new scale');
+      assert(after.full === before.full, `The whole ground was painted at once ${after.full - before.full} times during a zoom`);
+      assert(settled, 'The ground stayed coarse after the zoom had come to rest');
+    });
+
+    await test('T2.SM.07', 'A device too slow for the finest picture gets a coarser one, but only while that helps', async () => {
+      const seen = await tab.evaluate(`(async () => {
+        const src = performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/render/pace.js'));
+        const { createPace } = await import(src);
+        const run = (ms) => {
+          const set = [];
+          const p = createPace((share) => set.push(share));
+          for (let k = 0; k < 12; k++) {
+            const had = set.length;
+            for (let i = 0; i < 60; i++) p.note(ms(p.share()), true);
+            if (set.length !== had) set.push('changed while moving');
+            for (let i = 0; i < 60; i++) p.note(ms(p.share()), false);
+          }
+          return set;
+        };
+        return { quick: run(() => 16.7), slow: run((s) => 34 * s * s), capped: run(() => 33.3) };
+      })()`);
+      assert(seen.quick.length === 0, `A quick device was changed: ${seen.quick}`);
+      assert(JSON.stringify(seen.slow) === '[0.8]', `A slow device should settle at 0.8, got ${JSON.stringify(seen.slow)}`);
+      assert(JSON.stringify(seen.capped) === '[0.8,1]', `Where it does not help the fine picture must return, got ${JSON.stringify(seen.capped)}`);
+    });
+
     await test('T2.SM.05', 'Frame-pacing telemetry (frameStats) & non-stalling multi-tile pan at zoom=2', async () => {
       if (!tab) tab = await harness.openTab('/?mode=day&zoom=2&u=0.35&v=0.40', { width: 1280, height: 800, dpr: 2, blockFonts: true, waitReady: true });
       else await tab.navigate('/?mode=day&zoom=2&u=0.35&v=0.40', { waitReady: true });

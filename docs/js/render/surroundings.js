@@ -7,7 +7,7 @@
  * cut out of every piece. Here the finished pieces are kept and laid over the picture; moving the view only moves pieces.
  */
 
-import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=22.1';
+import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=22.2';
 
 // Kilchberg in normalized picture coordinates (clockwise, +u right, +v down); the camera stays inside it.
 export const KILCHBERG_BOUNDS_POLY = [
@@ -346,14 +346,14 @@ export function createSurroundingsRenderer() {
     }
   }
 
-  function paintPart(g, scale, ox, oy, rect) {
+  function paintPart(g, scale, ox, oy, rect, quick = false) {
     const far = shown && coarse.get(shown.name);
     if (!far) return;
     const { level } = shown;
     const cam = { scale, offsetX: ox, offsetY: oy };
     const e = ((PIECE + 1) << level) * scale;
     g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'medium';
+    g.imageSmoothingQuality = quick ? 'low' : 'medium';
     eachPart(ox, oy, scale, rect, (_key, c, cx, cy, s) => {
       if (c) g.drawImage(c, ox + cx * s, oy + cy * s, e, e);
       else if (c === undefined && level !== TOP) standIn(g, cam, far, level, { cx, cy });

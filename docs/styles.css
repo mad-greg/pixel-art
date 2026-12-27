@@ -123,8 +123,7 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   align-items: center;
   gap: 8px;
   padding: 5px 10px 5px 7px;
-  background: rgba(19, 25, 36, 0.84);
-  backdrop-filter: blur(8px);
+  background: rgba(19, 25, 36, 0.9);
   border: 1px solid rgba(140, 125, 98, 0.55);
   border-radius: 6px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
@@ -171,8 +170,7 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   align-items: center;
   gap: 6px;
   height: 34px;
-  background: rgba(19, 25, 36, 0.84);
-  backdrop-filter: blur(8px);
+  background: rgba(19, 25, 36, 0.9);
   border: 1px solid rgba(140, 125, 98, 0.55);
   border-radius: 6px;
   padding: 0 11px;
@@ -197,8 +195,7 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   gap: 6px;
   height: 34px;
   padding: 0 13px;
-  background: rgba(226, 180, 91, 0.18);
-  backdrop-filter: blur(8px);
+  background: linear-gradient(rgba(226, 180, 91, 0.2), rgba(226, 180, 91, 0.2)), rgba(19, 25, 36, 0.8);
   border: 1px solid var(--accent-gold);
   border-radius: 6px;
   color: #fff4d8;
@@ -211,7 +208,7 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   transition: background 0.15s, border-color 0.15s, transform 0.12s;
 }
 .cinema-pill-btn:hover {
-  background: rgba(226, 180, 91, 0.32);
+  background: linear-gradient(rgba(226, 180, 91, 0.32), rgba(226, 180, 91, 0.32)), rgba(19, 25, 36, 0.8);
   border-color: #f4cc7a;
 }
 .cinema-icon {
@@ -280,7 +277,6 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   flex-direction: column;
   gap: 8px;
   background: rgba(19, 25, 36, 0.94);
-  backdrop-filter: blur(10px);
   border: 1px solid var(--border-warm);
   border-radius: 7px;
   padding: 10px 12px;
@@ -458,8 +454,7 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   gap: 2px 5px;
   max-width: calc(100% - 410px);
   padding: 5px 9px;
-  background: rgba(19, 25, 36, 0.74);
-  backdrop-filter: blur(8px);
+  background: rgba(19, 25, 36, 0.84);
   border: 1px solid rgba(140, 125, 98, 0.36);
   border-radius: 5px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
@@ -525,8 +520,7 @@ body.cinema-mode .data-attribution {
   align-items: center;
   gap: 3px;
   padding: 4px 5px;
-  background: rgba(19, 25, 36, 0.84);
-  backdrop-filter: blur(8px);
+  background: rgba(19, 25, 36, 0.9);
   border: 1px solid rgba(140, 125, 98, 0.5);
   border-radius: 6px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.48);
@@ -579,8 +573,7 @@ body.cinema-mode .data-attribution {
   top: 14px;
   right: 14px;
   z-index: 40;
-  background: rgba(15, 22, 34, 0.78);
-  backdrop-filter: blur(8px);
+  background: rgba(15, 22, 34, 0.86);
   color: #e6edf7;
   border: 1px solid rgba(140, 125, 98, 0.5);
   border-radius: 6px;
@@ -727,7 +720,6 @@ body.cinema-mode .exit-cinema-btn {
   z-index: 26;
   width: min(460px, calc(100% - 28px));
   background: rgba(19, 25, 36, 0.92);
-  backdrop-filter: blur(8px);
   border: 1px solid var(--accent-gold);
   box-shadow: 0 0 0 1px rgba(19, 25, 36, 0.9), 0 8px 24px rgba(0, 0, 0, 0.6);
   border-radius: 4px;

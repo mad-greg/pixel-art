@@ -13,7 +13,7 @@
  * Layers: 'water_fx' lake glints; 'overlay' cloud shadows, haze, precipitation, clouds seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=22.1';
+import { stepsInTime } from '../../render/solid.js?v=22.2';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 
@@ -255,12 +255,16 @@ function fogGround(surfaceAt, ready) {
 
 let hazeCanvas = null;
 let veilCanvas = null;
+const kept = { c: null, scale: 0, ox: 0, oy: 0, sec: -1e9, look: '' };      // the finished fog, somewhat larger than the view
+const HAZE_RIM = 96;                 // by so many pixels on every side
+const HAZE_KEEP = 0.12;              // it drifts so slowly that a new one every so many seconds is enough
 
 /**
  * Drifting fog banks: put together small, then drawn large and soft. `tints` are even veils over everything ([r, g, b, a]),
- * laid under the fog in the small picture, so that the large one is covered only once.
+ * laid under the fog in the small picture, so that the large one is covered only once. The large one is kept for a moment and
+ * goes along with the world, so that most pictures only copy it; `afresh`: a frozen picture, which depends on nothing before it.
  */
-function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready, tints = []) {
+function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready, tints, afresh) {
   const tex = fogTexture();
   const ground = fogGround(surfaceAt, ready) || painted.get('ground0');
   if (!tex || !ground || strength <= 0.01) {
@@ -270,6 +274,28 @@ function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready, tints
     }
     return;
   }
+  const block = view.dpr >= 2 ? 2 : 1;                                  // pixels of the view for one of the kept picture
+  const look = `${rgb}|${view.width}|${view.height}|${block}|${ready}`;
+  const z = view.scale / kept.scale;
+  let x = view.ox - kept.ox * z;                                        // where its corner lies in the view
+  let y = view.oy - kept.oy * z;
+  if (afresh || kept.look !== look || tSec < kept.sec || tSec - kept.sec > HAZE_KEEP || x > 0 || y > 0
+    || x + kept.c.width * block * z < view.width || y + kept.c.height * block * z < view.height) {
+    const ox = Math.round(view.ox) + HAZE_RIM;
+    const oy = Math.round(view.oy) + HAZE_RIM;
+    paintHaze({ ...view, ox, oy, width: view.width + 2 * HAZE_RIM, height: view.height + 2 * HAZE_RIM }, block, tex, ground, tSec, windKmh, strength, rgb, tints);
+    kept.scale = view.scale; kept.ox = ox; kept.oy = oy; kept.sec = tSec; kept.look = look;
+    x = view.ox - ox;
+    y = view.oy - oy;
+  }
+  const f = view.scale / kept.scale;
+  g.save();
+  g.imageSmoothingEnabled = false;                                      // softly enlarged already
+  g.drawImage(kept.c, Math.round(x), Math.round(y), Math.ceil(kept.c.width * block * f), Math.ceil(kept.c.height * block * f));
+  g.restore();
+}
+
+function paintHaze(view, block, tex, ground, tSec, windKmh, strength, rgb, tints) {
   const k = 1 / (6 * view.dpr);
   const w = Math.max(8, Math.ceil(view.width * k));
   const h = Math.max(8, Math.ceil(view.height * k));
@@ -313,11 +339,15 @@ function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready, tints
   }
   q.globalAlpha = strength;
   q.drawImage(hazeCanvas, 0, 0);
-  g.save();
-  g.imageSmoothingEnabled = true;
-  g.imageSmoothingQuality = 'low';                                      // it only gets larger here
-  g.drawImage(veilCanvas, 0, 0, w / k, h / k);
-  g.restore();
+  const ww = Math.ceil(view.width / block);
+  const wh = Math.ceil(view.height / block);
+  if (!kept.c) kept.c = document.createElement('canvas');
+  if (kept.c.width !== ww || kept.c.height !== wh) { kept.c.width = ww; kept.c.height = wh; }
+  const l = kept.c.getContext('2d');
+  l.globalCompositeOperation = 'copy';
+  l.imageSmoothingEnabled = true;
+  l.imageSmoothingQuality = 'low';
+  l.drawImage(veilCanvas, 0, 0, w / k / block, h / k / block);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -366,40 +396,43 @@ const HAZE = { day: [222, 231, 240], sunset: [236, 204, 194], night: [96, 116, 1
 const PETAL_RGB = ['255, 238, 244', '252, 206, 224', '246, 176, 204'];
 const LEAF_RGB = ['236, 184, 52', '222, 134, 40', '194, 92, 38', '176, 56, 40', '204, 164, 66'];
 
-/** Collects many short lines and strokes them in one go. */
-class LineBatch {
-  constructor() {
-    this.data = new Float32Array(4096);
-    this.n = 0;
-  }
+const RING_MOST = 56;                  // the widest ring, in pixels from its middle to its rim
+let ringSheet = null;
 
-  begin() {
-    this.n = 0;
+/** Rings of every size from 1 to RING_MOST pixels, painted once on one sheet: a ring on the lake is then a small copy. */
+function ringsFor(mode, lineWidth) {
+  const key = `${mode}|${lineWidth}`;
+  if (ringSheet && ringSheet.key === key) return ringSheet;
+  const c = document.createElement('canvas');
+  const at = [];
+  let x = 0;
+  let y = 0;
+  let row = 0;
+  for (let r = RING_MOST; r >= 1; r--) {                                // the tallest first, row by row
+    const w = 2 * (r + Math.ceil(lineWidth) + 1);
+    const h = 2 * (Math.ceil(r / 2) + Math.ceil(lineWidth) + 1);
+    if (x + w > 1024) { x = 0; y += row; row = 0; }
+    at[r] = { x, y, w, h };
+    x += w;
+    row = Math.max(row, h);
   }
-
-  add(x0, y0, x1, y1) {
-    if (this.n + 4 > this.data.length) {
-      const more = new Float32Array(this.data.length * 2);
-      more.set(this.data);
-      this.data = more;
-    }
-    this.data[this.n++] = x0; this.data[this.n++] = y0; this.data[this.n++] = x1; this.data[this.n++] = y1;
-  }
-
-  stroke(g) {
-    const d = this.data;
+  c.width = 1024;
+  c.height = y + row;
+  const g = c.getContext('2d');
+  g.strokeStyle = `rgb(${RING_RGB[mode]})`;
+  g.lineWidth = lineWidth;
+  for (let r = 1; r <= RING_MOST; r++) {
+    const q = at[r];
     g.beginPath();
-    for (let i = 0; i < this.n; i += 4) {
-      g.moveTo(d[i], d[i + 1]);
-      g.lineTo(d[i + 2], d[i + 3]);
-    }
+    g.ellipse(q.x + q.w / 2, q.y + q.h / 2, r, r * 0.5, 0, 0, Math.PI * 2);
     g.stroke();
   }
+  ringSheet = { key, c, at };
+  return ringSheet;
 }
 
 export function createWeatherPlugin() {
   let counts = { weatherParticles: 0, weatherRipples: 0 };
-  const lines = new LineBatch();
 
   function drawRain(g, view, tSec, mode, windKmh, intensity, surfaceAt) {
     const slant = 0.07 + Math.min(0.26, windKmh * 0.0085);
@@ -407,12 +440,15 @@ export function createWeatherPlugin() {
     const { scale, ox, oy, dpr } = view;
     const zoomed = clamp01((view.cssZoom - 0.12) / 0.5);
     const rings = [];
-    g.lineCap = 'round';
     let n = 0;
     for (const [level, weight] of cellLevels(view.cssZoom)) {
       if (weight < 0.03) continue;
       const near = (2 ** level) * view.cssZoom / CELL_CSS;       // 0.5 .. 4: larger cells fall faster and look closer
-      lines.begin();
+      const wide = dpr * (0.72 + 0.26 * near);
+      g.fillStyle = `rgba(${RAIN_RGB[mode]}, ${((mode === 'night' ? 0.30 : 0.42) * weight * (0.7 + 0.3 * intensity)).toFixed(3)})`;
+      // all streaks fall along one slant: upright rectangles in a slanted picture, far quicker to paint than lines
+      g.save();
+      g.transform(1, 0, slant, 1, 0, 0);
       eachParticle(view, level, perCell, 4241, tSec, 0.52, 0.46, 1.7, slant, (lx, ly, up, since, own, size, id) => {
         n++;
         if (up > 0) {
@@ -422,17 +458,18 @@ export function createWeatherPlugin() {
           const y = oy + (ly - h) * scale;
           // the streak ends at the ground instead of sinking into it
           const l = Math.min(len, size * 1.7 - h) * scale;
-          lines.add(x, y, x - slant * l, y - l);
+          if (y < 0 || y - l > view.height || x < -wide || x - slant * l > view.width + wide) return;
+          g.fillRect(x - slant * y - wide / 2, y - l, wide, l);
         } else if (zoomed > 0) rings.push(lx, ly, since / 0.46, own, weight, id);
       });
-      g.strokeStyle = `rgba(${RAIN_RGB[mode]}, ${((mode === 'night' ? 0.30 : 0.42) * weight * (0.7 + 0.3 * intensity)).toFixed(3)})`;
-      g.lineWidth = dpr * (0.72 + 0.26 * near);
-      lines.stroke(g);
+      g.restore();
     }
     // where they land
     let ripples = 0;
     const zoomR = dpr * Math.min(2.4, 0.55 + view.cssZoom * 1.05);
-    g.lineWidth = Math.max(1, dpr * 0.9);
+    const sheet = rings.length ? ringsFor(mode, Math.max(1, dpr * 0.9)) : null;
+    const dark = mode === 'night' ? 0.7 : 1;
+    g.fillStyle = `rgb(${RING_RGB[mode]})`;
     for (let i = 0; i < rings.length; i += 6) {
       const x = ox + rings[i] * scale;
       const y = oy + rings[i + 1] * scale;
@@ -445,10 +482,9 @@ export function createWeatherPlugin() {
       const hard = code === 5 || code === 6 || code === 7 || code === 11 || code === 41 || code === 13 || code === 43;
       if (water || (hard && code !== 41)) {
         const r = (water ? 1.4 + age * 6.2 : 0.8 + age * 3.4) * (0.7 + 0.6 * rings[i + 3]) * zoomR;
-        g.strokeStyle = `rgba(${RING_RGB[mode]}, ${(a * (water ? 0.62 : 0.46) * (mode === 'night' ? 0.7 : 1)).toFixed(3)})`;
-        g.beginPath();
-        g.ellipse(x, y, r, r * 0.5, 0, 0, Math.PI * 2);
-        g.stroke();
+        const q = sheet.at[Math.max(1, Math.min(RING_MOST, Math.round(r)))];
+        g.globalAlpha = a * (water ? 0.62 : 0.46) * dark;
+        g.drawImage(sheet.c, q.x, q.y, q.w, q.h, Math.round(x) - q.w / 2, Math.round(y) - q.h / 2, q.w, q.h);
         ripples++;
       }
       if (hard && age < 0.55) {
@@ -456,13 +492,14 @@ export function createWeatherPlugin() {
         const q = age / 0.55;
         const hop = (q - q * q) * 4 * 3.1 * zoomR;
         const d = Math.max(1, dpr * 0.9);
-        g.fillStyle = `rgba(${RING_RGB[mode]}, ${(a * 0.8 * (mode === 'night' ? 0.7 : 1)).toFixed(3)})`;
+        g.globalAlpha = a * 0.8 * dark;
         for (let k = 0; k < 3; k++) {
           const dir = (k - 1) + (rnd(rings[i + 5], k, 3) - 0.5) * 0.7;
           g.fillRect(x + dir * q * 3.4 * zoomR - d / 2, y - hop * (0.6 + 0.6 * rnd(rings[i + 5], k, 4)) - d / 2, d, d);
         }
       }
     }
+    g.globalAlpha = 1;
     counts = { weatherParticles: n, weatherRipples: ripples };
   }
 
@@ -571,6 +608,7 @@ export function createWeatherPlugin() {
       const ready = !!(depthMgr && depthMgr.surfaceAt && depthMgr.isWaterMaskReady && depthMgr.isWaterMaskReady());
       const surfaceAt = ready ? depthMgr.surfaceAt : () => 1;
       const view = viewOf(cam, ctx);
+      const afresh = Number.isFinite(ctx.fixedAnimTime);
       const wetSky = condition === 'rain' || condition === 'snow';
       const drawables = [];
 
@@ -636,11 +674,11 @@ export function createWeatherPlugin() {
             const far = Number.isFinite(weather.visibilityM) ? weather.visibilityM : 350;
             const dense = Math.max(0.45, Math.min(1, 1 - (far - 200) / 1400));
             tints.push([...HAZE[mode], 0.20 * dense]);
-            drawHaze(g, view, tSec, windKmh, 0.86 * dense, HAZE[mode], surfaceAt, ready, tints);
+            drawHaze(g, view, tSec, windKmh, 0.86 * dense, HAZE[mode], surfaceAt, ready, tints, afresh);
           } else if (wetSky) {
-            drawHaze(g, view, tSec, windKmh, (condition === 'rain' ? 0.24 : 0.30) * (0.6 + 0.4 * intensity), HAZE[mode], surfaceAt, ready, tints);
+            drawHaze(g, view, tSec, windKmh, (condition === 'rain' ? 0.24 : 0.30) * (0.6 + 0.4 * intensity), HAZE[mode], surfaceAt, ready, tints, afresh);
           } else if (tints.length) {
-            drawHaze(g, view, tSec, windKmh, 0, HAZE[mode], surfaceAt, ready, tints);
+            drawHaze(g, view, tSec, windKmh, 0, HAZE[mode], surfaceAt, ready, tints, afresh);
           }
 
           if (condition === 'rain') drawRain(g, view, tSec, mode, windKmh, intensity, surfaceAt);

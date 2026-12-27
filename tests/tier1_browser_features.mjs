@@ -62,7 +62,7 @@ async function runTests(harness, test) {
 
       for (const m of modes) {
         await tab.view('light', m);
-        await tab.waitFor(`document.body.dataset.mode === ${JSON.stringify(m)} && window.__dioramaDebug.frameStats.tileInflight === 0`);
+        await tab.waitFor(`document.body.dataset.mode === ${JSON.stringify(m)} && !document.querySelector('.mode-switching') && window.__dioramaDebug.frameStats.tileInflight === 0`, { timeoutMs: 15000 });      // its pictures are there
         await sleep(300);
         bodyModes[m] = await tab.evaluate('document.body.dataset.mode');
         samples[m] = await tab.captureCanvasSample();
