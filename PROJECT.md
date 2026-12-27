@@ -86,7 +86,7 @@ drawn, decides ten times a second and is drawn smoothly in between.
 | `days.js` | The day of every household on any date: work, school, nursery, shopping, sport, visits, holidays; who takes the car, who minds the children |
 | `folk.js` | Carries the plans out: people walk, drive, wait for their bus or train, are away, come back |
 | `life.js` | What a town needs besides: post, refuse, coaches, through traffic, passengers |
-| `story.js` | Puts it into words for the cards in `docs/js/ui/card.js`: a person, a house, a bus, the whole town |
+| `story.js` | Puts it into words for the cards in `docs/js/ui/card.js`: a person, a bus, the whole town |
 | `town.js` | Keeps all of it in step with the clock and the weather, and hands it to the painters |
 
 ### One scale
@@ -108,7 +108,7 @@ look as if one knew who lives in it, so these rules hold, and `T1.V15.03` and `T
 - `kilchberg_citizens.json` names only the part of Kilchberg a household belongs to, one of nine with at least 40 households each.
 - Residents appear and disappear on the public way, never at a front door, and every day at another place of their part (`homeOf()` in `residents.js`,
   `homes` in `kilchberg_town.json`). Cars spend every night in another driveway or garage. Offices are only `~Horn/7`: somewhere in Horn.
-- The card of a house tells about the house. For shops, schools and other public places it also says how many people are inside, never who.
+- Houses have no card. Only what moves, and the scenes of the diorama, can be tapped.
 - Whoever is at home is not shown on the map. A parked car says nothing about its owner. There is no search for people.
 
 | | in reality | here |
@@ -186,8 +186,23 @@ and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's fi
 | First Thursday of November, 18:00-20:05 | Räbeliechtli procession of 88 children with lanterns cut from turnips, from the Stockengut to the Schulhaus Brunnenmoos (812 m on the pavements), then singing and stalls. They hum the traditional song on the way (`HUMMED`: one to three verses, pauses of 4 to 11 s, mostly together, sometimes class by class; notes rise over those who hum) and call or giggle in between (`kids.mp3`, a shuffled deck of 26) | `plugins/raebeliechtli.js`, `render/lantern_walkers.js` (one sheet with all looks and steps; `bounds.part` lets `drawDepthMasked` ask for the visible strips only, without reading pixels back), `sound/hum.js` |
 | Dry mornings except in winter, 05:45-07:30 | Two families of ducks, off the Navillepark and off the Sulzergut | `plugins/micro_magic.js` |
 
+| Every night, 22:45-01:15 | A lamp in Conrad Ferdinand Meyer's window; written pages fly out and turn into paper birds | `plugins/night_tales.js`, `render/night_tales.js` |
+| Clear nights within two days of full moon, 23:15-01:30 | Count Plater walks in the park of the Broelberg with a paper crown | `plugins/night_tales.js`, `living/moon.js` |
+| December to February, 18 minutes after dusk until 21:30 | The windows of the Reformed church colour the ground | `plugins/night_tales.js` |
+| 6 December, 16:45 to midnight | Samichlaus, Schmutzli, their donkey and two helpers walk 11.3 km through the village and stop at 60 places | `plugins/samichlaus.js`, `render/samichlaus.js` |
+
 People of such scenes are told to the town with `town.setExtras(list)`: vehicles stop for them like for anybody else. The roadster and the cyclist start
-at a place on the map; no address belongs to them. All of this is checked by `tests/tier2_v22_occasions.mjs`.
+at a place on the map; no address belongs to them. All of this is checked by `tests/tier2_v22_occasions.mjs` and the `tests/tier2_v23_*.mjs`.
+
+## Tapping, following, the album
+
+- `hitTest()` in `living/engine.js` finds what was tapped. A thing with `moves: true`, or of a kind in `MOVES` (`app.js`), is followed at once; the
+  camera keeps it in view until the visitor drags the map, closes it or it is gone for 2.5 s. Pinching only changes the zoom.
+- The closest zoom is 2x (`MAX_ZOOM` in `camera.js`). Above 1.25x the tiles are enlarged smoothly.
+- A tap on the tower of a church (`plugins/landmarks.js`) rings the bells of that church for 26 s (`shared.bellPulls`, played in `sound/world.js`).
+- `docs/js/ui/album.js` is the Kilchberg album. Each entry says what earns the stamp (`is`, `seen` or an inspectable with `egg`) and how to get back there
+  (`date`, `time`, `weather`, `at`, `meet`). What a visitor found is kept only in their own browser (`kilchberg.album` in the local storage).
+- **All texts for visitors are short, plain and factual.** No poetry, no riddles.
 
 ## Guardrails
 
