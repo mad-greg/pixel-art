@@ -600,10 +600,12 @@ async function runTests(harness, test) {
           if (address.test(text)) return { ok: false, reason: 'an address on the card of a person: ' + text.slice(0, 300) };
           if (me.state === 'indoor' && /^(home|~)/.test(me.place) && d.seen) return { ok: false, reason: 'shown in a house: ' + me.c.id };
         }
-        const names = new Set(T.life.people.map((me) => me.c.name));
-        for (const door of T.net.doors) {
-          const h = S.house(door.name), text = JSON.stringify(h);
-          if (h.flats || h.crew || h.guests || [...text.matchAll(/[A-Z][a-zäöüé]+ [A-Z][a-zäöüé]+/g)].some((m) => names.has(m[0]))) return { ok: false, reason: 'people on the card of a house: ' + text.slice(0, 300) };
+        // houses have no cards at all, and nothing that can be tapped names an address
+        if (S.house || window.__dioramaDebug.selectedBuilding) return { ok: false, reason: 'there is a card of a house again' };
+        const things = window.__dioramaDebug.probe().engine._inspectables; if (things.length < 5) return { ok: false, reason: 'hardly anything can be tapped: ' + things.length };
+        for (const o of things) {
+          const text = JSON.stringify([o.title, o.sub, o.specs, o.story]);
+          if (/building|house/i.test(o.kind) || address.test(text)) return { ok: false, reason: 'an address or a house can be tapped: ' + o.kind + ' ' + text.slice(0, 300) };
         }
 
         const first = cz.sample();
