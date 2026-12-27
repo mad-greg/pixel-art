@@ -57,12 +57,12 @@ export function pull(len, v, ramp) {
 
 export const OPEN = 9 * 3600, SHUT = 18.5 * 3600;
 export const STAY = 480;                                                 // seconds she lies off Bendlikon
-export const CALLS = [[9, 20, 1], [13, 50, -1], [15, 5, 1], [17, 50, -1]].map(([h, m, way], n) => ({ n, way, at: h * 3600 + m * 60, name: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` }));      // way 1: on to Rapperswil; -1: back to Zurich
+export const CALLS = [[9, 20, 1], [13, 51, -1], [15, 4, 1], [17, 51, -1]].map(([h, m, way], n) => ({ n, way, at: h * 3600 + m * 60, name: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` }));      // way 1: on to Rapperswil; -1: back to Zurich
 export const isMinervaDay = (c) => !!c && c.month === 6 && c.dayOfMonth === 20;
 
 const V = 3.1, SLOW = 85, PICK = 100;                                    // metres per second; seconds to stop and to get going
 const COMES = 1750, GOES = 2050;                                         // metres before and behind the stop where she fades in and out
-export const STOP = [1792, 2180], ALONG = [Math.cos(26 * TURN), Math.sin(26 * TURN)], LAKE = [Math.abs(ALONG[1]), Math.abs(ALONG[0])];      // where she stops, her course (towards Rapperswil), the side of the open lake
+export const STOP = [1747.5, 2113.5], ALONG = [Math.cos(26 * TURN), Math.sin(26 * TURN)], LAKE = [Math.abs(ALONG[1]), Math.abs(ALONG[0])];      // where she stops, her course (towards Rapperswil), the side of the open lake
 export const SHIP = { L: 30, B: 5 };
 
 const before = (way) => (way > 0 ? COMES : GOES), behind = (way) => (way > 0 ? GOES : COMES);
@@ -154,7 +154,8 @@ const EVERY = 11, STEP = 7;                                              // seco
 /** Places on the landing stage where people wait, and where they come from: points of the picture. */
 const at = (u, v) => [xOf(u), yOf(v)];
 const px = (x, y) => at(0.5385 + (x - 600) / 27971, 0.632 + (y - 400) / 12293);
-const WAIT = [[561, 422], [571, 417], [553, 416], [565, 410], [579, 413], [557, 407], [573, 406], [549, 409], [566, 402], [581, 418], [545, 402], [557, 398], [536, 402], [548, 394], [539, 396]].map((q) => px(...q)), GATE = px(531, 391), ROAD = px(515, 372);
+const WAIT = [[561, 422], [571, 417], [553, 416], [565, 410], [574, 412], [557, 407], [573, 406], [549, 409], [566, 402], [561, 415], [545, 402], [557, 398], [536, 402], [548, 394], [539, 396]].map((q) => px(...q)), GATE_AT = px(531, 391), ROAD = px(515, 372);
+export const GATE = GATE_AT;                                             // here the landing stage begins; nothing on it hides anybody
 /** Everybody who travels: [call, boat, `aboard`: from the shore to the ship, seat]. `look` is a number that the painter turns into a figure. */
 export const TRAVELLERS = (() => {
   const rnd = mulberry32(0x1835), list = [];
@@ -187,7 +188,7 @@ export function travellerAt(q, t, o = {}) {
   const seatAt = (when) => { const b = weidlingAt(q.i, when, Q); return onShip(b, q.seat[0], q.seat[1], A); };
   if (q.aboard) {
     if (t < q.comes || t > goes(q.c)) return null;
-    if (t < q.board) { o.alpha = smooth((t - q.comes) / 5); return path([ROAD, GATE, q.spot], (t - q.comes) * 1.0); }
+    if (t < q.board) { o.alpha = smooth((t - q.comes) / 5); return path([ROAD, GATE_AT, q.spot], (t - q.comes) * 1.0); }
     if (t < q.board + STEP) { const s = seatAt(p.leave - 1), f = (t - q.board) / STEP; line(q.spot, s, f); o.lift = f > 0.6 ? -0.75 * smooth((f - 0.6) / 0.4) : 0; return o; }
     if (t < q.climb) { o.where = 'boat'; o.l = q.seat[0]; o.w = q.seat[1]; o.sit = true; return o; }
     if (t < q.climb + STEP) { o.where = 'over'; o.f = (t - q.climb) / STEP; o.walk = 1; return o; }
@@ -199,7 +200,7 @@ export function travellerAt(q, t, o = {}) {
   if (t < q.land) { o.where = 'boat'; o.l = q.seat[0]; o.w = q.seat[1]; o.sit = true; return o; }
   const s = [...seatAt(p.home + 1)], u = t - q.land;
   if (u < STEP) { const f = u / STEP; line(s, q.spot, f); o.lift = f < 0.4 ? -0.75 * (1 - smooth(f / 0.4)) : 0; return o; }
-  path([q.spot, GATE, ROAD], (u - STEP) * 1.0); o.alpha = smooth((58 - u) / 6) * (o.walk ? 1 : smooth((44 - u) / 6)); return o.alpha > 0 ? o : null;
+  path([q.spot, GATE_AT, ROAD], (u - STEP) * 1.0); o.alpha = smooth((58 - u) / 6) * (o.walk ? 1 : smooth((44 - u) / 6)); return o.alpha > 0 ? o : null;
 }
 
 /** People of today who come to the shore to watch: the edge of the lake beside the landing stage. */
@@ -213,18 +214,18 @@ export const WATCHERS = (() => {
 
 export const isResearchDay = (c) => !!c && (c.dayOfWeek === 2 || c.dayOfWeek === 4);
 export const isStorm = (w) => !!w && (w.windSpeedKmh > 45 || w.wmoCode >= 95 || w.precipitationMm > 8);
-export const READY = 8 * 3600 + 900, SAILS = 8.5 * 3600, LEAVES = 11 * 3600 + 2100;      // 08:15 at the quay, 08:30 off, back a quarter past eleven, 11:35 the boat is put away
+export const READY = 8 * 3600 + 900, SAILS = 8.5 * 3600, LEAVES = 11 * 3600 + 2100;      // 08:15 at the quay, 08:30 off, back ten past eleven, 11:35 the boat is put away
 const BERTH = [1444.6, 1782.6], WALL = [0.878, -0.479], HOLD = [Math.cos(-5 * TURN), Math.sin(-5 * TURN)];      // HOLD: how the boat lies at a measuring point
-export const POINTS = [[1499, 2242], [1680, 2133], [1921, 1970]];
+export const POINTS = [[1480, 2160], [1660, 2045], [1890, 1885]];
 const FAST = 5.2, RAMP = 9;
 const LEGS = [
-  layWay([go(BERTH, [WALL, -4]), BERTH, [1463, 1777], [1485, 1786], [1505, 1803], [1518, 1840], [1514, 1920], [1482, 2190], [1480, 2232], [1488, 2246], POINTS[0], go(POINTS[0], [HOLD, 5])]),
+  layWay([go(BERTH, [WALL, -4]), BERTH, [1463, 1780], [1485, 1786], [1505, 1803], [1518, 1840], [1512, 1920], [1463, 2108], [1461, 2150], [1469, 2164], POINTS[0], go(POINTS[0], [HOLD, 5])]),
   layWay([go(POINTS[0], [HOLD, -5]), POINTS[0], go(POINTS[0], [HOLD, 15]), go(POINTS[1], [HOLD, -15]), POINTS[1], go(POINTS[1], [HOLD, 5])]),
   layWay([go(POINTS[1], [HOLD, -5]), POINTS[1], go(POINTS[1], [HOLD, 15]), go(POINTS[2], [HOLD, -15]), POINTS[2], go(POINTS[2], [HOLD, 5])]),
-  layWay([go(POINTS[2], [HOLD, -5]), POINTS[2], go(POINTS[2], [HOLD, 14]), [1954, 1946], [1948, 1926], [1915, 1920], [1600, 1900], [1545, 1882], [1518, 1840], [1504, 1803], [1486, 1787], [1466, 1775], BERTH, go(BERTH, [WALL, -4])]),
+  layWay([go(POINTS[2], [HOLD, -5]), POINTS[2], go(POINTS[2], [HOLD, 14]), [1923, 1861], [1917, 1841], [1884, 1835], [1600, 1890], [1545, 1882], [1518, 1840], [1504, 1803], [1486, 1790], [1466, 1780], BERTH, go(BERTH, [WALL, -4])]),
 ].map((way) => ({ way, go: pull(way.len, FAST, RAMP) }));
 
-export const DEPTHS = [1, 2, 3].map(() => [0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 40, 50, 60, 70, 80]);
+export const DEPTHS = [1, 2, 3].map(() => [0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 25, 30, 40, 50, 60, 80]);
 const LINE = 0.6, SECCHI = 5.6;                                         // metres of line in a second; how deep one still sees the white disc
 /** The work at one place as a list of steps: [what, seconds, depth]. */
 const castOf = (d) => [['fetch', 9], ['carry', 5], ['hook', 8], ['lower', 5 + d / LINE, d], ['wait', 18, d], ['haul', 6 + d / LINE, d], ['take', 7], ['back', 5], ['fill', 40, d], ['note', 12]];

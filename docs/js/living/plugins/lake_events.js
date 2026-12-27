@@ -5,7 +5,7 @@
  *   - On Tuesday and Thursday mornings the work boat of the lake station: from the Navillegut to three places, where two people take samples of the water.
  * Where everybody is follows from the time alone (../../sim/lake_events.js); the pictures are in ../../render/lake_events.js.
  */
-import { BEAT, BELLS, CALLS, DONE, LAKE, OPEN, POINTS, READY, SHUT, TRAVELLERS, WATCHERS, deckOf, depthOf, guestsAt, isMinervaDay, isResearchDay, isStorm, onShip, planOf, researchAt, run, shipAt, smooth, travellerAt, uOf, vOf, weidlingAt, whenAt } from '../../sim/lake_events.js?v=22.8';
+import { BEAT, BELLS, CALLS, DONE, GATE, LAKE, OPEN, POINTS, READY, SHUT, TRAVELLERS, WATCHERS, deckOf, depthOf, guestsAt, isMinervaDay, isResearchDay, isStorm, onShip, planOf, researchAt, run, shipAt, smooth, travellerAt, uOf, vOf, weidlingAt, whenAt } from '../../sim/lake_events.js?v=22.8';
 import { BRIDGE, deckHeight, drawCrew, drawMinerva, drawTackle, drawTub, drawWeidling, forget } from '../../render/lake_events.js?v=22.8';
 import { BOATMEN, CAPTAIN, SAILOR, crew, drawFigure, onlooker, passenger } from '../../render/lake_figures.js?v=22.8';
 import { RISE, frameOf, indexOf } from '../../render/solid.js?v=22.8';
@@ -53,9 +53,9 @@ export function createLakeEventsPlugin() {
     cards = [];
     if (!minerva && !research) return [];
     const { depthMgr, worldW, worldH, wScale, mode, tSec } = ctx, k = 4 * wScale * cam.scale, m = 4 * wScale, dpr = cam.dpr > 0 ? cam.dpr : 1, list = [], grow = Math.max(1, Math.min(2, 0.13 / Math.max(1e-4, cam.scale / dpr)));
-    const X = (x) => ctx.toX(uOf(x)), Y = (y) => ctx.toY(vOf(y)), masks = !!(depthMgr && depthMgr.evalWalkerD16), lakeD16 = (wx, wy) => (masks ? depthMgr.evalWalkerD16(wx, wy, 406.2, worldW, worldH, false) : 0), landD16 = (wx, wy) => (masks ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false) : 0);
+    const X = (x) => ctx.toX(uOf(x)), Y = (y) => ctx.toY(vOf(y)), masks = !!(depthMgr && depthMgr.evalWalkerD16), landD16 = (wx, wy) => (masks ? depthMgr.evalWalkerD16(wx, wy, null, worldW, worldH, false) : 0);
     const card = (o, x, y) => { o.wx = uOf(x) * worldW; o.wy = vOf(y) * worldH; cards.push(o); };
-    const ashore = (x, y, draw) => { const wx = uOf(x) * worldW, wy = vOf(y) * worldH; list.push({ layer: 'ground_y', sortY: wy, depthMasked: masks, wx, wy, d16: landD16(wx, wy), extraVertPx: 3, bounds: { ex: 0.9 * m, eyUp: 2.3 * m, eyDn: 0.5 * m }, draw }); };
+    const ashore = (x, y, draw, hides = true) => { const wx = uOf(x) * worldW, wy = vOf(y) * worldH; list.push({ layer: 'ground_y', sortY: wy, depthMasked: masks && hides, wx, wy, d16: landD16(wx, wy), extraVertPx: 3, bounds: { ex: 0.9 * m, eyUp: 2.3 * m, eyDn: 0.5 * m }, draw }); };
 
     if (minerva) {
       if (ship) {
@@ -98,7 +98,7 @@ export function createLakeEventsPlugin() {
           x = o.x; y = o.y; sub = p.aboard ? 'Waiting for the boat to the Minerva' : 'Just arrived with the Minerva'; const sx = X(x), sy = Y(y) - o.lift * RISE * k;
           if (k > 2 && ctx.inView(sx, sy, 3 * k)) {
             const face = o.walk ? (o.dx < 0 ? -1 : 1) : p.back < 0.6 ? 1 : -1, wave = !o.walk && !!ship && ship.stage !== 'comes' && Math.sin(tSec * 0.3 + i * 1.9) > 0.7, a = o.alpha;
-            ashore(x, y, (g) => faded(g, a, () => drawFigure(g, sx, sy, k, LOOKS[i], { face, walk: o.walk ? tSec * 6.2 + i : undefined, bare: o.lift < 0, hands: wave ? waving(tSec, i) : undefined }, mode)));
+            ashore(x, y, (g) => faded(g, a, () => drawFigure(g, sx, sy, k, LOOKS[i], { face, walk: o.walk ? tSec * 6.2 + i : undefined, bare: o.lift < 0, hands: wave ? waving(tSec, i) : undefined }, mode)), y < GATE[1] + 1);
           }
         } else return;
         card({ kind: 'boat', id: `minerva:guest:${p.id}`, moves: true, egg: 'minerva', radiusCss: 9, title: 'Passenger of the Minerva', sub, specs: [['Dressed as in', '1835'], ['Ship', `Minerva, ${p.c.name}`], ['Going to', p.aboard ? (p.c.way > 0 ? 'Rapperswil' : 'Zurich') : 'Bendlikon']] }, x, y);
@@ -120,7 +120,7 @@ export function createLakeEventsPlugin() {
             const rest = q.stage === 'harbour' && i !== 1, at = f.at(-3.1 - (o.rows ? o.sweep * 0.16 : 0), 0, rest ? 0.45 : 0.1), kk = f.k * BOATMEN[i].tall, to = (w) => { const p = f.at(-2.72 - o.sweep * 0.3, w, 1.22 - o.lift * 0.2); return [((p[0] - at[0]) / kk) * forward, (at[1] - p[1]) / kk]; };
             drawFigure(g, at[0], at[1], f.k, BOATMEN[i], rest ? { face: forward, sit: true, bare: true } : { face: forward, bare: true, lean: o.rows ? 0.22 - 0.2 * o.sweep : 0.05, hands: [to(0.2), to(-0.2)] }, mode);
           };
-          list.push({ layer: 'water', sortY, depthMasked: masks && f.k > 2 && (q.stage === 'harbour' || (q.stage !== 'ship' && q.r < 1)), wx, wy, d16: lakeD16(wx, wy), extraVertPx: 6, bounds: { ex: 9.5 * m, eyUp: 5 * m, eyDn: 5 * m }, draw: (g) => faded(g, q.alpha, () => drawWeidling(g, f, q, idx, tSec, mode, false, { people, man })) });
+          list.push({ layer: 'water', sortY, draw: (g) => faded(g, q.alpha, () => drawWeidling(g, f, q, idx, tSec, mode, false, { people, man })) });
           for (const [x, y, z, n, dx, u, b] of over) if (b === i && k > 2.4) { const sx = X(x), sy = Y(y) - z * RISE * k; list.push({ layer: 'water', sortY: sortY + 0.5, draw: (g) => drawFigure(g, sx, sy, k, LOOKS[n], { face: dx < 0 ? -1 : 1, bare: true, walk: u * 9, hands: [[0.42, 1.2], null] }, mode) }); }
         }
         const load = full ? ` with ${full} passenger${full > 1 ? 's' : ''}` : '';
@@ -138,7 +138,7 @@ export function createLakeEventsPlugin() {
 
     if (tub) {
       const q = tub, idx = indexOf(q.dx, q.dy), wx = uOf(q.x) * worldW, wy = vOf(q.y) * worldH, f = frameOf(cam, wx, wy, idx, wScale, grow), w = ctx.weather || {}, snow = q.kind === 'quay' && !!w.snowCover, wet = (w.precipitationMm || 0) > 0.05 || ['rain', 'drizzle'].includes(w.condition), cold = ['winter', 'late_autumn'].includes(w.season) || (Number.isFinite(w.temperatureC) && w.temperatureC < 9), looks = crew(cold, wet), deep = depthOf(q);
-      if (ctx.inView(f.ox, f.oy, 34 * f.k)) list.push({ layer: 'water', sortY: wy, depthMasked: q.kind === 'quay' && masks && f.k > 2, wx, wy, d16: lakeD16(wx, wy), extraVertPx: 6, bounds: { ex: 7 * m, eyUp: 6 * m, eyDn: 4.5 * m }, draw: (g) => faded(g, q.alpha * calm, () => drawTub(g, f, q, idx, tSec, mode, false, snow, { people: (c) => { if (f.k > 2.4) drawCrew(c, f, q, tSec, looks, mode); }, tackle: (c, bob) => drawTackle(c, f, q, tSec, mode, deep, bob) })) });
+      if (ctx.inView(f.ox, f.oy, 34 * f.k)) list.push({ layer: 'water', sortY: wy, draw: (g) => faded(g, q.alpha * calm, () => drawTub(g, f, q, idx, tSec, mode, false, snow, { people: (c) => { if (f.k > 2.4) drawCrew(c, f, q, tSec, looks, mode); }, tackle: (c, bob) => drawTackle(c, f, q, tSec, mode, deep, bob) })) });
       const s = q.step, d = s && s.depth !== undefined ? (s.depth ? `${s.depth} m deep` : 'the surface') : null;
       const sub = s ? { lower: `Lowering a bottle to take water from ${d}`, haul: `Pulling up water from ${d}` }[s.what] || STEPS[s.what] : q.kind === 'way' ? (q.q.leg > 2 ? 'On the way back' : `On the way to measuring point ${q.q.leg + 1}`) : q.q.home ? 'Back at the Navillegut' : 'Getting ready at the Navillegut, leaves at 08:30';
       card({ kind: 'boat', id: 'event:research_boat', moves: true, egg: 'research_boat', radiusCss: Math.max(14, Math.min(34, (3.4 * k) / dpr)), title: 'Research boat', sub, specs: [['From', 'Limnological Station, University of Zurich'], ...(s ? [['Measuring point', `${q.q.i + 1} of ${POINTS.length}`]] : []), ...(d ? [['Water from', d]] : []), ['Goes out', 'Tuesday and Thursday mornings']], story: 'The Limnological Station has been in Kilchberg since 1977, in the Navillegut at the lake. Two people take water samples and check how clear the lake is.' }, q.x, q.y);

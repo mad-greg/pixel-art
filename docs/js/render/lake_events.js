@@ -50,7 +50,7 @@ export const deckHeight = deck;
 export const BRIDGE = 3.72;
 
 function paintMinerva(layer, fine, heading, mode, near) {
-  const size = { back: { up: 9, down: 6.4 }, mid: { up: 17.5, down: 4.5 }, front: { up: 17.5, down: 6.6 }, box: { up: 5.4, down: 5 }, mirror: { up: 5, down: 17 } }[layer], reach = layer === 'box' ? 5.4 : 18.4;
+  const size = { back: { up: 9, down: 6.4 }, mid: { up: 12.8, down: 4.2 }, front: { up: 15.4, down: 6 }, box: { up: 4.6, down: 4.4 }, mirror: { up: 5, down: 15.4 } }[layer], reach = { box: 5, mid: 13 }[layer] || 16.2;      // no larger than needed at her two courses
   const st = makeStage({ reach, height: 12, ...size }, heading, mode, 0, fine), { g } = st;
   const ring = (l, z, r) => Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * 6.2832; return [l + Math.cos(a) * r, Math.sin(a) * r, z]; });
   const tube = (l, z0, z1, r0, r1, rgb) => { const p = ring(l, z0, r0), q = ring(l, z1, r1); for (let i = 0; i < 14; i++) { const a = ((i + 0.5) / 14) * 6.2832; st.face([p[i], p[(i + 1) % 14], q[(i + 1) % 14], q[i]], [Math.cos(a), Math.sin(a), 0], rgb); } };
@@ -59,9 +59,9 @@ function paintMinerva(layer, fine, heading, mode, near) {
   const outer = [[0, 0.13, [118, 50, 40]], [0.13, 0.6, DARK], [0.6, 0.665, OCHRE], [0.665, 0.93, [54, 50, 56]], [0.93, 1, [150, 106, 66]]];
   if (layer === 'mirror') {                                              // everything the lake shows upside down
     sides(st, raise(WATER, 0), raise(LINE, (l) => -rail(l)), outer, null, 'outer');
-    const w = near * BOX.w1; st.path(arc(w).map(([l, q, z]) => [l, q, -z])); g.closePath(); g.fillStyle = st.lit(CREAM, [0, 0.8, 0.2]); g.fill();
+    const w = near * BOX.w1; st.path(arc(w).map(([l, q, z]) => [l, q, -z])); g.closePath(); g.fillStyle = st.lit([172, 166, 150], [0, 0.6, 0.2]); g.fill();
     st.line([[FUNNEL.l, 0, -2.4], [FUNNEL.l, 0, -FUNNEL.z]], [34, 34, 38], 0.72); st.line([[MAST.l, 0, -2], [MAST.l, 0, -MAST.z]], WOOD, 0.2);
-    st.path([[-13, near * 2.1, -3.8], [-4, near * 2.1, -3.8], [-4, near * 2.1, -4.4], [-13, near * 2.1, -4.4]]); g.closePath(); g.fillStyle = st.lit(CREAM, [0, 0.8, 0.2]); g.fill();
+    for (let i = 0; i < 12; i++) { const l = -13.3 + i * 0.8; st.path([[l, near * 2.05, -3.6], [l + 0.8, near * 2.05, -3.6], [l + 0.8, 0, -4.45], [l, 0, -4.45]]); g.closePath(); g.fillStyle = st.lit(i % 2 ? [96, 122, 146] : [190, 186, 172], [0, 0.6, 0.2]); g.fill(); }
     return st.done();
   }
   /** Paddle box: half a drum beside the hull on its beams. */
@@ -191,14 +191,14 @@ export function drawMinerva(g, f, q, index, t, mode, still, { whenAt, spot, far,
   const m = minerva(index, mode, q.near, f.k, still), k = f.k, sprite = { half: 14.2, beam: 5 }, near = q.near, bob = 0.05 * Math.sin(t * 1.1) * k;
   // the lake shows her upside down, in slices that sway; when she moves the wheels break the picture up
   if (k > 1.6) {
-    const c = m.mirror, z = k * c.mpp, n = 26, a0 = g.globalAlpha, base = Math.round(c.cy - 5 / c.mpp), rows = (c.canvas.height - base) / n;
-    for (let i = 0; i < n; i++) { const d = i / n, sway = Math.sin(t * 1.5 + i * 0.95) * (0.05 + 0.34 * d) * k + Math.sin(t * 0.7 + i * 0.4) * 0.1 * k * d; g.globalAlpha = a0 * (mode === 'night' ? 0.2 : 0.34) * (1 - 0.72 * d) * (1 - 0.5 * q.r); g.drawImage(c.canvas, 0, base + i * rows, c.canvas.width, rows, f.ox - c.cx * z + sway, f.oy + (base + i * rows - c.cy) * z, c.canvas.width * z, rows * z + 0.6); }
+    const c = m.mirror, z = k * c.mpp, n = k > 12 ? 34 : 22, a0 = g.globalAlpha, base = Math.round(c.cy - 5 / c.mpp), rows = (c.canvas.height - base) / n;
+    for (let i = 0; i < n; i++) { const d = i / n, sway = Math.sin(t * 1.5 + d * 25) * (0.05 + 0.3 * d) * k + Math.sin(t * 0.7 + d * 10) * 0.1 * k * d; g.globalAlpha = a0 * (mode === 'night' ? 0.17 : 0.27) * (1 - 0.72 * d) * (1 - 0.5 * q.r); g.drawImage(c.canvas, 0, base + i * rows, c.canvas.width, rows, f.ox - c.cx * z + sway, f.oy + (base + i * rows - c.cy) * z, c.canvas.width * z, rows * z + 0.6); }
     g.globalAlpha = a0;
   }
   if (q.r > 0.03) drawWake(g, straightTrail(f, sprite, q.dx, q.dy, 52), f, sprite, q.r * 0.8, mode, t, 1.3);
   // two streets of foam from the wheels: each lump stays where a float has thrown it, spreads and fades
   if (k > 0.9) {
-    const img = lump('foam', mode), a0 = g.globalAlpha, step = k > 5 ? 0.9 : 2.7, last = Math.floor((q.s + AXLE.l - 1.3) / step), long = Math.ceil((k > 5 ? 74 : 90) / step);
+    const img = lump('foam', mode), a0 = g.globalAlpha, step = k > 5 ? 1.5 : 2.7, last = Math.floor((q.s + AXLE.l - 1.3) / step), long = Math.ceil((k > 5 ? 74 : 90) / step);
     for (let i = 0; i < long; i++) {
       const n = last - i, s = n * step, age = t - whenAt(s + 1.2); if (age < 0 || age > 34) continue;
       const u = age / 34, a = Math.min(1, age * 3) * (1 - u) ** 1.7 * (0.55 + 0.45 * hash(n)); if (a < 0.02) continue;
@@ -220,12 +220,13 @@ export function drawMinerva(g, f, q, index, t, mode, still, { whenAt, spot, far,
   if (q.r > 0.04 && k > 2) { const img = lump('foam', mode), a0 = g.globalAlpha; for (let i = 0; i < 6; i++) { const b = ((turn * 1.3 + i * 0.29) % 1 + 1) % 1, p = f.at(AXLE.l + 1.7 - b * 4.4, near * (3.75 + 0.2 * (i % 2)), 0), r = (0.55 + 0.4 * b) * k; g.globalAlpha = a0 * 0.8 * q.r * Math.min(1, 4 * b, 3 * (1 - b)); g.drawImage(img, p[0] - r, p[1] - r * 0.55, 2 * r, 1.1 * r); } g.globalAlpha = a0; }
   // smoke: each puff left the funnel where she was then, and drifts with the wind from the south-west
   if (k > 0.7) {
-    const img = lump('smoke', mode), a0 = g.globalAlpha, every = k > 4 ? 0.42 : 0.9, last = Math.floor(t / every), top = f.at(FUNNEL.l, 0, FUNNEL.z); g.imageSmoothingEnabled = true;
+    const img = lump('smoke', mode), a0 = g.globalAlpha, every = k > 14 ? 0.2 : k > 4 ? 0.3 : 0.7, thin = k > 14 ? 0.66 : 0.85, last = Math.floor(t / every), top = f.at(FUNNEL.l, 0, FUNNEL.z); g.imageSmoothingEnabled = true;
     for (let i = Math.ceil(19 / every); i >= 0; i--) {
       const n = last - i, age = t - n * every, u = age / 19; if (u >= 1 || age < 0) continue;
-      const lazy = q.r < 0.05 ? 0.55 : 1, h = hash(n), px = q.sAt(n * every) - q.s, gust = 1 + 0.25 * Math.sin(n * 0.21);
-      const x = top[0] + (f.c * px + 2.1 * gust * age + 0.7 * Math.sin(n * 1.7) * u) * k, y = top[1] + (f.s * px * 0.5 - 0.32 * age - 4.6 * (1 - Math.exp(-age / 2.2)) - (h - 0.5) * 1.4 * u) * k, r = (0.42 + 2.9 * u ** 0.75 + 0.5 * h * u) * k;
-      g.globalAlpha = a0 * lazy * 0.66 * (1 - u) ** 1.35 * Math.min(1, age * 5) * (0.7 + 0.3 * h); if (x + r < 0 || x - r > view[0] || y + r < 0 || y - r > view[1]) continue; g.drawImage(img, x - r, y - r, 2 * r, 2 * r);
+      const part = u < 0.18 ? 1 : n % 4 === 0 ? 1.55 : n % 4 === 2 && u < 0.4 ? 1.55 * (0.4 - u) / 0.22 : n % 2 ? Math.max(0, 1 - (u - 0.18) / 0.07) : 0; if (part < 0.02) continue;      // the wide old ones are few
+      const lazy = q.r < 0.05 ? 0.55 : 1, h = hash(n), px = q.sAt(n * every) - q.s, gust = 1 + 0.05 * Math.sin(n * every * 0.5);
+      const x = top[0] + (f.c * px + 2.1 * gust * age + 0.7 * Math.sin(n * 1.7) * u) * k, y = top[1] + (f.s * px * 0.5 - 0.32 * age - 4.6 * (1 - Math.exp(-age / 2.2)) - (h - 0.5) * 1.4 * u) * k, r = (0.55 + 2.9 * u ** 0.75 + 0.5 * h * u) * k;
+      g.globalAlpha = a0 * lazy * thin * 0.66 * part * (1 - u) ** 1.35 * Math.min(1, age * 5) * (0.7 + 0.3 * h); if (x + r < 0 || x - r > view[0] || y + r < 0 || y - r > view[1]) continue; g.drawImage(img, x - r, y - r, 2 * r, 2 * r);
     }
     g.globalAlpha = a0;
     if (q.steam > 0) { g.globalAlpha = a0 * q.steam; for (let i = 0; i < 6; i++) { const b = (t * 0.55 + i / 6) % 1, p = f.at(1.1, near * 0.4, 2.8 + 2.6 * b), r = (0.2 + 0.8 * b) * k; g.globalAlpha = a0 * q.steam * 0.6 * (1 - b); g.drawImage(lump('foam', mode), p[0] + b * 1.2 * k - r, p[1] - r, 2 * r, 2 * r); } g.globalAlpha = a0; }
