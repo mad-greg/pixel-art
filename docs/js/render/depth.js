@@ -145,7 +145,7 @@ export function createDepthManager() {
       };
       timerId = setTimeout(() => finish(null), 15000);
       try {
-        worker = new Worker(new URL('./depth_worker.js?v=22.7', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./depth_worker.js?v=22.8', import.meta.url), { type: 'module' });
         worker.onmessage = (ev) => finish(ev.data && ev.data.ok ? ev.data.result : null);
         worker.onerror = () => finish(null);
         worker.postMessage({ url: new URL(relUrl, document.baseURI).href, kind });
@@ -156,7 +156,7 @@ export function createDepthManager() {
   }
 
   /** Depth of everything that can hide a vehicle or a person: with trees in leaf, or (bare) seen through the branches. */
-  function loadDepthMap(assetVer = '22.7', bare = false) {
+  function loadDepthMap(assetVer = '22.8', bare = false) {
     if (depthBare === bare) return Promise.resolve();
     depthBare = bare;
     return readPicture(`assets/kilchberg_depth${bare ? '_bare' : ''}.png?v=${assetVer}`, 'depth').then((d) => {
@@ -169,7 +169,7 @@ export function createDepthManager() {
   }
 
   /** What the picture shows at every point (surface codes of the renderer: 0 outside, 5 street, 9 lake, ...). */
-  function loadSurface(assetVer = '22.7') {
+  function loadSurface(assetVer = '22.8') {
     return readPicture(`assets/kilchberg_surface.png?v=${assetVer}`, 'surface').then((s) => {
       if (!s) return;
       surface = s.codes;
@@ -187,7 +187,7 @@ export function createDepthManager() {
   }
 
   /** Height of the ground at every point of the picture, one value for 32 x 32 of its pixels. */
-  function loadGround(assetVer = '22.7') {
+  function loadGround(assetVer = '22.8') {
     return readPicture(`assets/kilchberg_ground.png?v=${assetVer}`, 'ground').then((g) => { if (g) ground = g; });
   }
 
@@ -572,11 +572,12 @@ export function createDepthManager() {
       }
     }
     if (hx1 < 0) { drawFn(ctx); return; }                                // the coarse check above was too careful
-    if (!still && invWorldScaleX > CELL_FINE && invWorldScaleY > CELL_FINE) {
-      // From far away the cells are as fine as the canvas: what is left to see is cut out of the drawing itself, without
+    if (!still && (boundsOrPadW.part || (invWorldScaleX > CELL_FINE && invWorldScaleY > CELL_FINE))) {
+      // From far away the cells are as fine as the canvas (and a crowd in the dark needs no softer edge): what is left to see is cut out of the drawing itself, without
       // copying points out of a canvas and back.
-      ctx.save();
-      ctx.beginPath();
+      // Whoever can draw a `part` of itself (x, y, w, h) is asked for the strips that show; for the others they become a clip.
+      const part = boundsOrPadW.part;
+      if (!part) { ctx.save(); ctx.beginPath(); }
       const px = (i) => Math.round(offsetX + (gx0 + i) / invWorldScaleX); const py = (j) => Math.round(offsetY + (gy0 + j) / invWorldScaleY);
       for (let i = 0; i < gw;) {                                        // upright strips of the box, columns alike taken together
         let n = i + 1;
@@ -586,11 +587,12 @@ export function createDepthManager() {
           if (hidden[j * gw + i]) { j++; continue; }
           let m = j + 1; while (m < gh && !hidden[m * gw + i]) m++;
           const y = j === 0 ? cy0 : py(j); const h = (m === gh ? cy1 : py(m)) - y;
-          if (h > 0) ctx.rect(x, y, w, h);
+          if (h > 0) { if (part) part(ctx, x, y, w, h); else ctx.rect(x, y, w, h); }
           j = m;
         }
         i = n;
       }
+      if (part) return;
       ctx.clip();
       drawFn(ctx);
       ctx.restore();

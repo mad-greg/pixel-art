@@ -7,7 +7,7 @@
  *   - Pure vector/pixel geometry (all building signage is baked via pipeline/signage.py)
  */
 
-import { facing, place } from '../render/stamps.js?v=22.7';
+import { facing, place } from '../render/stamps.js?v=22.8';
 
 const GLOW_SPRITE_SIZE = 64;
 const GLOW_CACHE_MAX = 32;
@@ -173,7 +173,8 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   paintPerson(ctx, x, y, p, opts);
 }
 
-function paintPerson(ctx, x, y, p, opts) {
+/** The figure itself, painted anew; for pictures that are kept. */
+export function paintPerson(ctx, x, y, p, opts) {
 
   const isNight = !!opts.isNight;
   const isSunset = !!opts.isSunset;

@@ -5,12 +5,12 @@
  * A source is { id, sound, u, v, level, rate, loop | shot, wide }, on the ground there or, with { x, y, z } in metres, in the air; `shot` plays once, `wide` fills the whole room (rain, wind). The mixer works on any
  * audio context, also on one that only computes: that is how the mix is measured.
  */
-import { earOf, hear, placeOf } from './ear.js?v=22.7';
-import { KINDS, strength } from './kinds.js?v=22.7';
-import { echo } from './make.js?v=22.7';
+import { earOf, hear, placeOf } from './ear.js?v=22.8';
+import { KINDS, strength } from './kinds.js?v=22.8';
+import { echo } from './make.js?v=22.8';
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
-const LATE = { depart: 1, station_chime: 2, ship_horn: 3, bell: 1.2, train_door: 1.5, thunder: 4, cheer: 2 };      // seconds these may wait for their file
+const LATE = { depart: 1, station_chime: 2, ship_horn: 3, bell: 1.2, train_door: 1.5, thunder: 4, cheer: 2, humming0: 4, humming1: 4, humming2: 4, humming3: 4 };      // seconds these may wait for their file
 
 export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
   const out = ctx.createGain(), stop = ctx.createDynamicsCompressor(), end = ctx.createGain(), sum = ctx.createGain(), wet = room ? ctx.createConvolver() : null;
@@ -124,10 +124,11 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
         quiet(faint, now, 0.05); shots.splice(shots.indexOf(faint), 1);
       }
       const turn = hash(`${s.id}|${serial++}`), rate = (s.rate || 1) * (s.exact ? 1 : 0.965 + 0.07 * turn), v = voice(it, s.sound, s.id, rate, s.variant === undefined ? Math.floor(turn * 9973) : s.variant);
-      const wait = s.wait || 0;                                         // seconds until it begins: music has to be in time
-      v.at = { u: s.u, v: s.v, x: s.x, y: s.y, z: s.z, wide: s.wide, pan: s.pan, loud: s.loud }; v.level = level; v.rate = rate; v.since = now; v.follow = s.follow || null; v.until = now + wait + v.len / rate + 0.1;
-      set(v, h, g, rate, now, 0);
-      v.src.start(now + wait, v.from, v.len);
+      // music has to be in time: it begins in `wait` seconds, and what should have begun already joins in where the others are
+      const due = s.wait === undefined ? 0 : s.wait - (now - at), wait = Math.max(0, due), skip = Math.max(0, -due) * rate; if (v.len - skip < 0.8 && skip) continue;
+      v.at = { u: s.u, v: s.v, x: s.x, y: s.y, z: s.z, wide: s.wide, pan: s.pan, loud: s.loud }; v.level = level; v.rate = rate; v.since = now; v.follow = s.follow || null; v.until = now + wait + (v.len - skip) / rate + 0.1;
+      set(v, h, skip ? 0 : g, rate, now, 0); if (skip) set(v, h, g, rate, now, 0.08);
+      v.src.start(now + wait, v.from + skip, v.len - skip);
       shots.push(v);
       calls[k[0]] = Math.min(1, Math.max(calls[k[0]] || 0, power(s, k, h, level)));
     }

@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.7';
-import { hashString } from '../sim/rng.js?v=22.7';
-import { KIND } from '../nature/land.js?v=22.7';
-import { project } from '../town/net.js?v=22.7';
-import { H_M, W_M } from './ear.js?v=22.7';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.8';
+import { hashString } from '../sim/rng.js?v=22.8';
+import { KIND } from '../nature/land.js?v=22.8';
+import { project } from '../town/net.js?v=22.8';
+import { H_M, W_M } from './ear.js?v=22.8';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -54,7 +54,7 @@ export function createWorld() {
     const dow = Number.isFinite(clock.dayOfWeek) ? clock.dayOfWeek : 3, season = w.season || clock.season || 'summer', dry = !wet && !snowing && snow < 0.1;
 
     for (const f of facts) {
-      if (f.sound) { if (!f.shot || !rush) out.push(f); continue; }
+      if (f.sound) { if (!f.shot || !rush || f.always) out.push(f); continue; }
       const p = f.what === 'shore' ? null : before(`${f.what}:${f.id}`, { ...f });
 
       if (f.what === 'train') {

@@ -8,13 +8,14 @@
  * Everybody's place is worked out from the time of day: waiting in the farmyard, two by two on the pavements the residents use as well, in a half
  * circle on the school yard, on the way home. Vehicles see them like anybody else and stop.
  */
-import { drawStall, drawTable } from '../../render/christmas.js?v=22.7';
-import { mulberry32 } from '../../sim/rng.js?v=22.7';
-import { BEAT, BEATS, LEAD, STARTS, TAKES } from '../../sound/hum.js?v=22.7';
-import { Line, WAY, project } from '../../town/net.js?v=22.7';
-import { townOf } from '../../town/town.js?v=22.7';
-import { shadeHex } from '../../render/vehicles.js?v=22.7';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=22.7';
+import { drawStall, drawTable } from '../../render/christmas.js?v=22.8';
+import { mulberry32 } from '../../sim/rng.js?v=22.8';
+import { BEAT, BEATS, LEAD, LONG, STARTS, TAKES } from '../../sound/hum.js?v=22.8';
+import { Line, WAY, project } from '../../town/net.js?v=22.8';
+import { townOf } from '../../town/town.js?v=22.8';
+import { shadeHex } from '../../render/vehicles.js?v=22.8';
+import { HUES, STAND, STRIDE, lookOf, note, placeLight, placeWalker, startPicture } from '../../render/lantern_walkers.js?v=22.8';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=22.8';
 
 const OPENS = 18 * 3600, MEET = 65400, OFF = 66600, HOME = 71100, CLOSES = 72300;      // 18:00 stalls, 18:10, 18:30, 19:45, 20:05
 const PACE = 0.85, ROW = 1.35;
@@ -26,6 +27,7 @@ const CAPS = ['#e8483f', '#f4c542', '#4aa3df', '#f2f0e8', '#7bbf5a', '#c05fb0'],
 export const isRaebeliechtliDay = (c) => !!c && c.month === 11 && c.dayOfWeek === 4 && c.dayOfMonth <= 7;
 /** So many metres to the right in the picture and away from the eye, from the middle of the school yard. */
 const onYard = (a, b) => [SCHOOL.x + 0.2079 * a - 0.9781 * b, SCHOOL.y + 0.9781 * a + 0.2079 * b];
+const turnOf = (a, n) => ((Math.floor((a / 6.2832) * n) % n) + n) % n;
 const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 
 /** Who takes part, in the order of the column: `back` metres behind the head, `side` metres to the right. */
@@ -55,8 +57,8 @@ const GUESTS = (() => { const rnd = mulberry32(0x77a1), pick = (l) => l[Math.flo
 const STALLS = [{ x: -7, y: -13.2, kind: 0 }, { x: -1.6, y: -13.6, kind: 2 }, { x: 3.8, y: -13.4, kind: 3 }], TABLES = [[-5, -10.8], [0.4, -11], [5.4, -10.6]];
 
 /**
- * What is hummed, and when: one, two or three verses, then a pause of 7 to 30 seconds; sometimes all classes together, sometimes only one or two of
- * them. Every phrase of every class is one entry: { t: second of the day at which its recording begins, c: class, part, rate, level }.
+ * What is hummed, and when: one, two or three verses, then a pause of 4 to 11 seconds; mostly all classes together, sometimes only one or two of
+ * them. Every phrase of every class is one entry: { t, end: seconds of the day at which its recording begins and its last note ends, c: class, take, part, rate, level }.
  */
 export const HUMMED = (() => {
   const r = mulberry32(0x50f1), list = []; let t = OFF + 12, n = 0;
@@ -64,17 +66,22 @@ export const HUMMED = (() => {
     const rate = 0.96 + 0.08 * r(), verses = 1 + Math.floor(r() * 3), lead = Math.floor(r() * 4), many = r();
     for (let v = 0; v < verses; v++, n++) {
       for (let c = 0; c < 4; c++) {
-        if (c !== lead && !(many < 0.5 || (many < 0.8 && (c + lead) % 2 === 1 && v > 0))) continue;
+        if (c !== lead && !(many < 0.65 || (many < 0.9 && (c + lead) % 2 === 1 && v > 0))) continue;
         const take = (n + c) % TAKES, late = (r() - 0.5) * 0.09, level = c === lead ? 1 : 0.55 + 0.35 * r();
-        STARTS.forEach((b, k) => { if (c === lead || r() > 0.08) list.push({ t: t + (b * BEAT) / rate + late - LEAD / rate, c, part: take * 4 + k, rate, level }); });
+        STARTS.forEach((b, k) => { if (c === lead || r() > 0.08) list.push({ t: t + (b * BEAT) / rate + late - LEAD / rate, c, take, part: k, rate, level, end: t + ((b + LONG[k]) * BEAT) / rate }); });
       }
       t += (BEATS * BEAT) / rate;
     }
-    t += 7 + 23 * r();
+    t += 4 + 7 * r();
   }
   return list.sort((a, b) => a.t - b.t);
 })();
-const AHEAD = 0.4, CALLS = 26;                                           // seconds that a phrase is announced before it begins; different calls in kids.mp3
+const AHEAD = 0.7, CALLS = 26;                                           // seconds that a phrase is announced before it begins; different calls in kids.mp3
+/** Number of the first phrase that begins after `t`. */
+const after = (t) => { let a = 0, b = HUMMED.length; while (a < b) { const m = (a + b) >> 1; if (HUMMED[m].t > t) b = m; else a = m + 1; } return a; };
+/** Which classes hum at `t`, one bit each. */
+export const humming = (t) => { let on = 0; for (let i = after(t) - 1; i >= 0 && HUMMED[i].t > t - 6.5; i--) if (HUMMED[i].end > t) on |= 1 << HUMMED[i].c; return on; };
+
 
 /** The way as one smooth line in metres, and where along it a street is crossed. */
 export function layWay(town) {
@@ -123,31 +130,18 @@ export function placeOf(p, sec, way, o = {}) {
   return o;
 }
 
-/** A lantern on its stick: a hollowed turnip, purple on top, with a star cut into it. (x, y) are the feet of who carries it. */
-function lantern(g, x, y, s, dir, hue, sway, a) {
-  const tx = x + dir * 2.3 * s, ty = y - 4.1 * s, lx = tx + sway * 0.7 * s, ly = ty + 1.75 * s, r = 0.72 * s;
-  g.strokeStyle = '#5d4630'; g.lineWidth = Math.max(0.6, 0.22 * s); g.beginPath(); g.moveTo(x + dir * 1.1 * s, y - 2.7 * s); g.lineTo(tx, ty); g.lineTo(lx, ly - r); g.stroke();
-  blitGlow(g, lx, ly, 3.6 * s, hue, 0.62 * a);
-  if (r < 1.2) { const d = Math.max(1.6, r * 2); g.fillStyle = `rgb(${hue})`; g.fillRect(lx - d / 2, ly - d / 2, d, d); return; }
-  g.fillStyle = `rgb(${hue})`; g.beginPath(); g.arc(lx, ly, r, 0, 6.2832); g.fill();
-  g.fillStyle = '#8c4a7e'; g.beginPath(); g.arc(lx, ly, r, 3.5, 5.92); g.closePath(); g.fill();
-  g.fillStyle = '#fff3c4';
-  if (r < 3) { g.fillRect(lx - r * 0.35, ly - r * 0.1, r * 0.7, r * 0.7); return; }
-  g.beginPath(); for (let i = 0; i < 10; i++) { const b = (i / 10) * 6.2832 - 1.5708, q = r * (i % 2 ? 0.24 : 0.58); g.lineTo(lx + Math.cos(b) * q, ly + r * 0.18 + Math.sin(b) * q); } g.closePath(); g.fill();
-}
-
 /** The cart of the Kindergarten: a wooden handcart with a hill of lanterns, somebody pulling it. */
 function cart(g, x, y, s, dir, t) {
   const bx = x - dir * 5.2 * s;
-  blitGlow(g, bx, y, 13 * s, LIGHTS[0], 0.42, 6 * s);
+  blitGlow(g, bx, y, 13 * s, HUES[0], 0.42, 6 * s);
   g.strokeStyle = '#6b4c30'; g.lineWidth = Math.max(0.7, 0.3 * s); g.beginPath(); g.moveTo(x - dir * 0.9 * s, y - 2.4 * s); g.lineTo(bx + dir * 2.6 * s, y - 1.8 * s); g.stroke();
   g.fillStyle = '#7a5636'; g.fillRect(bx - 2.7 * s, y - 2.6 * s, 5.4 * s, 1.1 * s); g.fillStyle = '#533a24'; g.fillRect(bx - 2.7 * s, y - 1.6 * s, 5.4 * s, 0.35 * s);
   for (const d of [-1.7, 1.7]) { g.fillStyle = '#2c2522'; g.beginPath(); g.arc(bx + d * s, y - 0.95 * s, 0.95 * s, 0, 6.2832); g.fill(); g.fillStyle = '#8a6a48'; g.beginPath(); g.arc(bx + d * s, y - 0.95 * s, 0.4 * s, 0, 6.2832); g.fill(); }
-  [5, 4, 3, 1].forEach((n, row) => { for (let i = 0; i < n; i++) { const lx = bx + (i - (n - 1) / 2) * 1.12 * s, ly = y - (3.15 + row * 1.02) * s, h = LIGHTS[(i + row) % 4], r = 0.6 * s; blitGlow(g, lx, ly, 2.2 * s, h, 0.5 + 0.1 * Math.sin(t * 5 + i * 2 + row)); g.fillStyle = `rgb(${h})`; g.beginPath(); g.arc(lx, ly, r, 0, 6.2832); g.fill(); g.fillStyle = '#8c4a7e'; g.fillRect(lx - r * 0.7, ly - r, r * 1.4, r * 0.45); g.fillStyle = '#fff3c4'; g.fillRect(lx - r * 0.35, ly - r * 0.15, r * 0.7, r * 0.7); } });
+  [5, 4, 3, 1].forEach((n, row) => { for (let i = 0; i < n; i++) { const lx = bx + (i - (n - 1) / 2) * 1.12 * s, ly = y - (3.15 + row * 1.02) * s, h = HUES[(i + row) % 4], r = 0.6 * s; blitGlow(g, lx, ly, 2.2 * s, h, 0.5 + 0.1 * Math.sin(t * 5 + i * 2 + row)); g.fillStyle = `rgb(${h})`; g.beginPath(); g.arc(lx, ly, r, 0, 6.2832); g.fill(); g.fillStyle = '#8c4a7e'; g.fillRect(lx - r * 0.7, ly - r, r * 1.4, r * 0.45); g.fillStyle = '#fff3c4'; g.fillRect(lx - r * 0.35, ly - r * 0.15, r * 0.7, r * 0.7); } });
 }
 
 export function createRaebeliechtliPlugin() {
-  let town = null, way = null, on = false, sec = 0, sec0 = 0, t0 = 0, cards = [], told = false, heardAt = 0, deck = [], last = -1;
+  let town = null, way = null, on = false, sec = 0, sec0 = 0, t0 = 0, cards = [], told = false, heardAt = 0, sung = 0, tune = 0, pace = 1, pace0 = 1, deck = [], last = -1;
   const rnd = mulberry32(0x5eed1);
   const spots = COLUMN.map((p) => ({ p, at: null, o: {}, x: 0, y: 0, z: 0, tx: 1, ty: 0, v: 0, on: false, gone: false, car: -9, tight: -9, aside: -9, look: {} })), P = {};
 
@@ -158,8 +152,10 @@ export function createRaebeliechtliPlugin() {
     if (now !== town) { town = now; way = null; told = false; }
     if (on && town && !way) way = layWay(town);
     if (!on || !way) { if (told) { town.setExtras([]); told = false; } return; }
-    if (Math.abs(c.zurichSecOfDay - sec0 - (ctx.tSec - t0)) > 1.2) { sec0 = c.zurichSecOfDay; t0 = ctx.tSec; }      // between two seconds of the clock they keep walking
-    sec = sec0 + ctx.tSec - t0;
+    pace = Number.isFinite(c.speedMultiplier) ? c.speedMultiplier : 1;
+    if (pace !== pace0 || Math.abs(c.zurichSecOfDay - sec0 - (ctx.tSec - t0) * pace) > 1.2 * Math.max(1, Math.abs(pace))) { pace0 = pace; sec0 = c.zurichSecOfDay; t0 = ctx.tSec; }      // between two seconds of the clock they keep walking
+    sec = sec0 + (ctx.tSec - t0) * pace;
+    tune = Math.abs(pace - 1) < 0.1 ? sec : OFF + 12 + (ctx.tSec % 4000);      // when time runs faster the song does not
     const out = [];
     for (const q of spots) { q.at = placeOf(q.p, sec, way, q.o); if (q.at) { q.x = q.at.x; q.y = q.at.y; q.z = q.at.z; q.tx = q.at.tx; q.ty = q.at.ty; q.v = q.at.v; q.on = q.at.on; out.push(q); } }
     town.setExtras(out); keepFree(way, sec, town.time); told = true;
@@ -168,12 +164,13 @@ export function createRaebeliechtliPlugin() {
   function getDrawables(cam, ctx) {
     cards = [];
     if (!on || !way) return [];
-    const { depthMgr, worldW, worldH, wScale, mode, tSec, s } = ctx, k = 4 * wScale * cam.scale, m = 4 * wScale, list = [], isNight = mode === 'night', far = k < 1.25, dots = [];
-    const put = (x, y, z, r, up, draw) => {
+    const { depthMgr, worldW, worldH, wScale, mode, tSec, s } = ctx, k = 4 * wScale * cam.scale, m = 4 * wScale, list = [], isNight = mode === 'night', far = k < 4, dots = [];
+    startPicture();
+    const put = (x, y, z, r, up, draw, part = false, mask = true) => {
       project(x, y, z, P);
       const { u, v, d16 } = P, sx = ctx.toX(u), sy = ctx.toY(v);
       if (!ctx.inView(sx, sy, (r + up) * k)) return;
-      list.push({ layer: 'ground_y', sortY: v * worldH, depthMasked: !!depthMgr, wx: u * worldW, wy: v * worldH, bounds: { ex: r * m, eyUp: up * m, eyDn: r * 0.6 * m }, d16, extraVertPx: 2, draw: (g) => draw(g, sx, sy) });
+      list.push({ layer: 'ground_y', sortY: v * worldH, depthMasked: mask && !!depthMgr, wx: u * worldW, wy: v * worldH, bounds: { ex: r * m, eyUp: up * m, eyDn: r * 0.6 * m, part: part && ((g, x0, y0, w, h) => draw(g, sx, sy, x0, y0, w, h)) }, d16, extraVertPx: 2, draw: (g) => draw(g, sx, sy) });
     };
     let head = null;
     for (const q of spots) {
@@ -181,19 +178,36 @@ export function createRaebeliechtliPlugin() {
       if (!o) continue;
       if (!head) { project(o.x, o.y, o.z, P); head = { u: P.u, v: P.v, stage: o.stage }; }
       if (far) { if (p.lamp || p.cart) { project(o.x, o.y, o.z, P); dots.push([P.u, P.v, P.d16, p.hue, p.cart ? 2 : 1, o.alpha]); } continue; }
-      const right = o.tx * 0.2079 + o.ty * 0.9781, dir = right < -0.05 ? -1 : 1, walking = o.v > 0.05, phase = walking ? sec * (p.child ? 6.4 : 4.6) + p.ph : 0, sz = s * p.tall * 0.95, sway = Math.sin(sec * 2.3 + p.ph) * (walking ? 0.8 : 0.25), a = o.alpha, hop = o.sings ? Math.max(0, Math.sin(sec * 1.9 + p.ph * 0.15)) * 0.25 * s : 0;
-      put(o.x, o.y, o.z, p.cart ? 4.2 : 1.9, p.cart ? 3 : 2.4, (g, x, y) => {
-        const was = g.globalAlpha; g.globalAlpha = was * a;
-        if (p.lamp) blitGlow(g, x + dir * 2 * s, y, 6.5 * s, p.hue, 0.3 * a, 3.2 * s);      // light on the ground
-        if (p.cart) cart(g, x, y, s, dir, tSec);
-        drawMiniPersonV2(g, x, y - hop, sz, { coatCol: shadeHex(p.coat, 1, mode), pantsCol: p.pants, hatCol: p.child || p.no % 3 ? p.cap : null, hairCol: '#4a3426', scarfCol: p.no % 2 ? CAPS[p.no % 6] : null, facing: dir, isNight, phase, canvasW: cam.width, canvasH: cam.height });
-        if (p.lamp) lantern(g, x, y - hop, sz * 1.12, dir, p.hue, sway, a);
-        g.globalAlpha = was;
-      });
+      const right = o.tx * 0.2079 + o.ty * 0.9781, dir = right < -0.05 ? -1 : 1, walking = o.v > 0.05, a = o.alpha, sz = s * p.tall * 0.95, hop = o.sings ? Math.max(0, Math.sin(sec * 1.9 + p.ph * 0.15)) * 0.25 * s : 0;
+      const pose = walking ? turnOf(sec * (p.child ? 6.4 : 4.6) + p.ph, STRIDE) : STRIDE + turnOf(sec * 2.3 + p.ph, STAND);
+      const look = lookOf(p), bright = (g, f) => { const was = g.globalAlpha; g.globalAlpha = was * a; f(); g.globalAlpha = was; };
+      if (p.lamp && p.no % 3 === 0) {                                    // light on the ground, one for three lanterns; so soft that it needs no cut edge
+        project(o.x, o.y, o.z, P); const x = ctx.toX(P.u), y = ctx.toY(P.v);
+        if (ctx.inView(x, y, 3 * k) && !(depthMgr && depthMgr.isOccludedAt && depthMgr.isOccludedAt(P.u * worldW, P.v * worldH, P.d16, worldW, worldH))) list.push({ layer: 'ground_y', sortY: P.v * worldH - 3, draw: (g) => bright(g, () => placeLight(g, x + dir * 2 * s, y, s, look)) });
+      }
+      if (p.cart) put(o.x, o.y, o.z, 4.2, 3, (g, x, y) => bright(g, () => cart(g, x, y, s, dir, tSec)));
+      let mask = true;
+      if (k < 10 && depthMgr && depthMgr.isOccludedAt) {                 // a few points tall: a look at feet, side and head tells nearly always whether one sees all or nothing
+        project(o.x, o.y, o.z, P); const wx = P.u * worldW, wy = P.v * worldH, hid = (dx, up) => (depthMgr.isOccludedAt(wx + dx * m, wy - up * m, P.d16, worldW, worldH) ? 1 : 0), n = hid(0, 0.2) + hid(dir * 0.6, 0.8) + hid(0, 1.4);
+        if (n === 3) continue; mask = n > 0;
+      }
+      put(o.x, o.y, o.z, k < 10 ? 1.1 : 1.9, 2.1, (g, x, y, ...part) => bright(g, () => placeWalker(g, x, y - hop, sz, look, dir, pose, !!p.lamp, mode, ...part)), true, mask);
     }
+    // one sees that they sing: over every class that hums notes go up
+    const now = humming(tune), u = Math.max(1, 0.18 * k), all = [];
+    if (now) for (const q of spots) {
+      if (!q.at || !q.p.child || !(now & (1 << q.p.c)) || q.p.no % 5) continue;
+      const beat = tune / 2.6 + q.p.ph, f = beat % 1; if ((Math.floor(beat) * 5 + q.p.no) % 3) continue;      // each of them now and then
+      project(q.at.x, q.at.y, q.at.z, P); const x = ctx.toX(P.u) + (2 + Math.sin(f * 5 + q.p.ph) * 1.6) * u, y = ctx.toY(P.v) - (2.1 + 2.6 * f) * Math.max(k, 3); if (ctx.inView(x, y, 9 * u)) all.push([x, y, Math.min(1, f * 6, (1 - f) * 2.5), q.p.no & 1]);
+    }
+    if (all.length) list.push({ layer: 'overlay', sortY: 3, draw(g) {
+      const was = g.globalAlpha;
+      for (const [x, y, a, two] of all) { g.globalAlpha = a; note(g, x, y, u, two); }
+      g.globalAlpha = was;
+    } });
     if (far && dots.length) list.push({ layer: 'overlay', sortY: 2, draw(g) {      // from high above a chain of small lights
       const z = Math.max(1.6, 1.1 * k);
-      for (const [u, v, d16, hue, big, a] of dots) { const x = ctx.toX(u), y = ctx.toY(v) - 0.8 * k; if (!ctx.inView(x, y, 10) || (depthMgr && depthMgr.isOccludedAt && depthMgr.isOccludedAt(u * worldW, v * worldH, d16, worldW, worldH))) continue; blitGlow(g, x, y, (3 + 3 * k) * big, hue, 0.45 * a); g.fillStyle = `rgba(${hue},${a.toFixed(2)})`; g.fillRect(x - (z * big) / 2, y - (z * big) / 2, z * big, z * big); }
+      let i = 0; for (const [u, v, d16, hue, big, a] of dots) { i++; const x = ctx.toX(u), y = ctx.toY(v) - 0.8 * k; if (!ctx.inView(x, y, 10) || (depthMgr && depthMgr.isOccludedAt && depthMgr.isOccludedAt(u * worldW, v * worldH, d16, worldW, worldH))) continue; if (big > 1 || i % 3 === 0) blitGlow(g, x, y, (4.5 + 4 * k) * big, hue, 0.6 * a); g.fillStyle = a > 0.98 ? `rgb(${hue})` : `rgba(${hue},${a.toFixed(2)})`; g.fillRect(x - (z * big) / 2, y - (z * big) / 2, z * big, z * big); }
     } });
     if (!far && sec >= OPENS) {
       const S = SCHOOL;
@@ -210,19 +224,23 @@ export function createRaebeliechtliPlugin() {
     return list;
   }
 
-  function getAudioSignals({ clock } = {}) {
+  function getAudioSignals() {
     if (!on || !way) return [];
     const out = [];
-    const pace = (clock && clock.speedMultiplier) || 1, step = sec - heardAt, runs = step > 0 && step < 1.5 && pace > 0.9 && pace < 1.1; heardAt = sec;
+    const step = tune - heardAt, jump = step < -3 || step > 3; heardAt = tune;
     const groups = CLASSES.map((_, c) => spots.filter((q) => q.p.c === c && q.at)), put = (q, o) => { project(q.x, q.y, q.z, P); out.push({ u: P.u, v: P.v, x: q.x, y: q.y, z: q.z + 1, ...o }); };
-    groups.forEach((g, c) => { if (g.length > 9) put(g[g.length >> 1], { id: `raebe:${c}`, sound: 'humming', soon: true }); });      // where each class is; also for what it is humming
-    if (!runs) return out;
-    for (const h of HUMMED) {                                            // whoever hums begins on the beat, however often one asks
-      if (h.t < sec || h.t >= sec + AHEAD || h.t < sec - step + AHEAD) continue;
-      const g = groups[h.c]; if (g.length > 9) put(g[g.length >> 1], { id: `raebe:${h.c}`, follow: `raebe:${h.c}`, sound: 'humming', shot: true, exact: true, wait: h.t - sec, variant: h.part, rate: h.rate, level: h.level });
+    groups.forEach((g, c) => { if (g.length > 9) put(g[g.length >> 1], { id: `raebe:${c}`, sound: `humming${c}`, soon: true }); });      // where each class is; also for what it is humming
+    if (pace <= 0 || pace > 12) return out;
+    if (jump) sung = tune - 6;                                           // whoever comes later still hears the phrase that is being hummed
+    for (let i = after(sung); i < HUMMED.length && HUMMED[i].t <= tune + AHEAD; i++) {      // each phrase once, in time, however seldom one asks
+      const h = HUMMED[i], g = groups[h.c];
+      if (g.length > 9) put(g[g.length >> 1], { id: `raebe:${h.c}`, follow: `raebe:${h.c}`, sound: `humming${h.take}`, shot: true, always: true, exact: true, wait: h.t - tune, variant: h.part, rate: h.rate, level: h.level });
     }
+    sung = Math.max(sung, tune + AHEAD);
+    if (jump || step <= 0) return out;
+    const hums = humming(tune);
     groups.forEach((g, c) => {                                           // and in between somebody calls, giggles, tells something: never the same one twice in a row
-      if (g.length < 5 || rnd() > Math.min(1, step) * (HUMMED.some((h) => h.c === c && sec > h.t && sec < h.t + 6) ? 0.03 : 0.085)) return;
+      if (g.length < 5 || rnd() > Math.min(1, step) * (hums & (1 << c) ? 0.03 : 0.085)) return;
       const q = g[Math.floor(rnd() * g.length)]; if (!deck.length) deck = Array.from({ length: CALLS }, (_, i) => [rnd() + (i === last ? 1 : 0), i]).sort((a, b) => a[0] - b[0]).map((d) => d[1]).reverse();
       put(q, { id: `raebe:${c}:${q.p.no}`, sound: 'kids', shot: true, exact: true, variant: (last = deck.pop()), rate: 0.9 + 0.24 * rnd(), level: 0.22 + 0.6 * rnd() * rnd() });
     });

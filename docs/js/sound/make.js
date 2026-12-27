@@ -1,6 +1,6 @@
 /** Sounds that are made here because no good free recording was found: wind, leaves, a cowbell, a plop, ball, racket and whistle, humming children (hum.js); and the echo of the slope. */
 
-import { choir } from './hum.js?v=22.7';
+import { choir } from './hum.js?v=22.8';
 
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const RATE = 24000;
@@ -51,7 +51,7 @@ function motors(sec = 14) {
 }
 
 const MADE = {
-  humming: () => [choir(RATE, seeded)],
+  humming0: () => [choir(RATE, seeded, 0)], humming1: () => [choir(RATE, seeded, 1)], humming2: () => [choir(RATE, seeded, 2)], humming3: () => [choir(RATE, seeded, 3)],
   leaves: () => [[swell(noise(RATE * 8, 1400, 7000, 11), [1, 2, 3, 5, 7, 11], 1.15, 3)], 1],
   // the town from high above: many streets, far away, none of them to be told apart
   hum: () => { const low = noise(RATE * 16, 70, 330, 51), mid = swell(noise(RATE * 16, 260, 1100, 52), [1, 2, 3, 5, 8], 0.5, 53); for (let i = 0; i < low.length; i++) low[i] = low[i] * 0.8 + mid[i] * 0.34; return [[swell(low, [1, 2, 3], 0.18, 54)], 1]; },
