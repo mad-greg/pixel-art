@@ -13,7 +13,9 @@ const LIVE = '/?weather=sunny&sidebar=0&date=2026-09-08';
 const NEAR = (test) => `(() => { const { engine, cam } = window.__dioramaDebug.probe(); let best = null, bd = 1e9;
   for (const e of engine._inspectables) { if (!(${test})(e)) continue; const x = (cam.offsetX + e.wx * cam.scale) / cam.dpr, y = (cam.offsetY + e.wy * cam.scale) / cam.dpr;
     if (x < 390 || x > 1200 || y < 90 || y > 690) continue; const d = Math.hypot(x - 640, y - 400); if (d < bd) { bd = d; best = { x, y, id: e.id, kind: e.kind }; } } return best; })()`;
-const WHERE = (id) => `(() => { const { engine, cam } = window.__dioramaDebug.probe(), p = engine.getFollowTarget('ent:${id}', cam.worldW || 0, 0) || engine.find('${id}'); return p ? { x: (cam.offsetX + p.wx * cam.scale) / cam.dpr, y: (cam.offsetY + p.wy * cam.scale) / cam.dpr } : null; })()`;
+/** Taps it in the same moment: a bird does not wait until the message has gone to the browser and back. */
+const TAP = (test) => `(() => { const at = ${NEAR(test).replace(/;$/, '')}; if (!at) return null; const v = document.elementFromPoint(at.x, at.y - 2), o = { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y - 2, button: 0, buttons: 1 };
+  v.dispatchEvent(new PointerEvent('pointerdown', o)); v.dispatchEvent(new PointerEvent('pointerup', { ...o, buttons: 0 })); return at; })()`;
 const until = async (tab, code, ms = 15000) => { const end = Date.now() + ms; let v = null; while (!v && Date.now() < end) { v = await tab.evaluate(code); if (!v) await sleep(250); } return v; };
 
 async function runTests(harness, test) {
@@ -21,11 +23,10 @@ async function runTests(harness, test) {
     const tab = await harness.openTab(`${LIVE}&time=08:00&u=0.45&v=0.38&zoom=0.4`, { width: 1280, height: 800, dpr: 1, waitReady: true });
     try {
       for (const [name, kinds] of [['animal', ['wildlife']], ['vehicle', ['car', 'postal', 'cyclist']]]) {
-        const at = await until(tab, NEAR(`(e) => ${JSON.stringify(kinds)}.includes(e.kind) && !/^(heron|cormorant|frog):/.test(e.id)`));
+        const at = await until(tab, TAP(`(e) => ${JSON.stringify(kinds)}.includes(e.kind) && !/^(heron|cormorant|frog):/.test(e.id)`));
         assert(at, `no ${name} in view`);
-        await tab.clickPoint(at.x, at.y - 2);
         const mode = await tab.evaluate('window.__dioramaDebug.followTarget');
-        assert(mode && mode.startsWith('ent:'), `${name}: nothing is followed after the tap, got ${mode}`);
+        assert(mode && mode.startsWith('ent:'), `${name}: nothing is followed after the tap on ${JSON.stringify(at)}, got ${mode}, card ${await tab.evaluate("document.getElementById(\"insp-title\").textContent")}`);
         await sleep(2600);
         const q = await tab.evaluate('(() => { const d = window.__dioramaDebug, { cam, engine } = d.probe(), p = engine.find(d.followTarget.slice(4)); return p && { x: (cam.offsetX + p.wx * cam.scale) / cam.dpr, y: (cam.offsetY + p.wy * cam.scale) / cam.dpr, card: !document.getElementById("life-card").classList.contains("hidden") }; })()');
         assert(q && q.x > 420 && q.x < 1100 && q.y > 200 && q.y < 600, `${name}: not kept in view, ${JSON.stringify(q)}`);

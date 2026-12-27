@@ -1375,7 +1375,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.8';
       const want = nth ? (() => { const first = new Date(Date.UTC(now.year, m - 1, 1)).getUTCDay(); return Date.UTC(now.year, m - 1, 1 + ((d - first + 7) % 7) + (nth - 1) * 7); })() : Date.UTC(now.year, m - 1, d);
       shift = Math.round((want - today) / 86400000);
     }
-    if (f.time) { const [h, m] = f.time.split(':').map(Number); weatherService.setWeatherOverride(f.weather || (f.date ? 'sunny' : 'live')); kilchbergClock.setPresetOverride('auto'); kilchbergClock.setManualMinutes(h * 60 + m + shift * 1440); syncClockMutation(true); }
+    if (f.time) { const [h, m, sec = 0] = f.time.split(':').map(Number); weatherService.setWeatherOverride(f.weather || (f.date ? 'sunny' : 'live')); kilchbergClock.setPresetOverride('auto'); kilchbergClock.setManualMinutes(h * 60 + m + sec / 60 + shift * 1440); syncClockMutation(true); }
     if (f.at) camCtrl.flyTo(f.at[0], f.at[1], f.at[2] * dpr, { ms: 900 });
     scheduleDraw();
     if (!f.meet) return;
