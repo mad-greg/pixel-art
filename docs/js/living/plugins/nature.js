@@ -37,16 +37,16 @@ export function ringing(bells, b, now) {
 }
 
 function doing(b, now) {
-  if (b.key === 'cow' && (b.st === 'graze' || b.st === 'walk')) return b.st === 'graze' ? 'Grazing, and her bell rings with every bite' : 'On its way to better grass, the bell swinging';
-  if (b.kind === 'bird') return b.st === 'fly' ? 'Flying to another place' : b.st === 'ground' ? 'Looking for food on the ground' : b.st === 'roost' ? 'Going to sleep' : b.sings ? 'Calling from its perch' : 'Sitting and watching';
+  if (b.key === 'cow' && (b.st === 'graze' || b.st === 'walk')) return b.st === 'graze' ? 'Grazing' : 'Walking';
+  if (b.kind === 'bird') return b.st === 'fly' ? 'Flying to another place' : b.st === 'ground' ? 'Looking for food on the ground' : b.st === 'roost' ? 'Going to sleep' : b.sings ? 'Singing' : 'Sitting and watching';
   if (b.kind === 'water') {
     if (b.chick) return 'Swimming behind its mother';
     if (b.under > 0) return 'Diving';
     if (b.st === 'feed') return b.sp.feed === 'dive' ? 'Diving for food' : 'Dabbling for water plants';
-    if (b.st === 'swim' && b.begs > now) return 'Hoping for bread from the people on the shore';
+    if (b.st === 'swim' && b.begs > now) return 'Looking for bread';
     if (b.hurry && b.st === 'swim') return 'Getting out of the way';
   }
-  if (b.kind === 'sky') { if (b.follows > now - 3) return 'Following the ship'; if (b.mobbed > now) return 'Chased by a crow'; if (b.sp.low) return b.sp.swarm ? 'Dancing in the swarm before the night' : 'Hunting insects'; }
+  if (b.kind === 'sky') { if (b.follows > now - 3) return 'Following the ship'; if (b.mobbed > now) return 'Chased by a crow'; if (b.sp.low) return b.sp.swarm ? 'Flying in a big flock' : 'Hunting insects'; }
   return (DOES[b.kind] || {})[b.st] || 'On its way';
 }
 

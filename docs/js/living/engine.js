@@ -427,7 +427,7 @@ export class LivingEngine {
   find(id, near = null) {
     let best = null, bd = Infinity;
     for (const e of this._inspectables) {
-      if (e.id !== id || !Number.isFinite(e.wx) || !Number.isFinite(e.wy)) continue;
+      if ((id instanceof RegExp ? !id.test(e.id) : e.id !== id) || !Number.isFinite(e.wx) || !Number.isFinite(e.wy)) continue;
       const d = near ? Math.hypot(e.wx - near.wx, e.wy - near.wy) : 0;
       if (d < bd) { bd = d; best = e; }
     }

@@ -613,7 +613,7 @@ export function createMicroMagicPlugin() {
               wy: birds[0].v * safeWorldH,
               radiusCss: 14,
               title: 'Duck with ducklings',
-              sub: 'On the way to the lake',
+              sub: 'Swimming along the shore',
               specs: [
                 ['Place', parade.place],
                 ['When', 'Dry mornings, 05:45 to 07:30'],
