@@ -19,14 +19,14 @@
  * Counts are reported under livingCounts (seebadDivers, seebadSwimmers), NEVER simStats.pedestrians.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=22.6';
-import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=22.6';
+import { shadeHex } from '../../render/vehicles.js?v=22.7';
+import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=22.7';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawWaterRipples,
-} from '../draw.js?v=22.6';
-import { drawDiver, drawParasol, drawSplash, drawSwimmer } from '../../render/bathers.js?v=22.6';
+} from '../draw.js?v=22.7';
+import { drawDiver, drawParasol, drawSplash, drawSwimmer } from '../../render/bathers.js?v=22.7';
 
 const COATS = ['#d9382e', '#2563eb', '#0d9488', '#d97706', '#7c3aed', '#e11d48'];
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];

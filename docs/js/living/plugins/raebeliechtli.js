@@ -3,15 +3,18 @@
  * Stockengut down to the Schulhaus Brunnenmoos, where they sing and there is something warm to eat. Off at 18:30 and there from a quarter to seven,
  * like the real one of the school.
  *
+ * On the way they hum the song of the lanterns (../../sound/hum.js), class by class or all together, and chatter in between.
+ *
  * Everybody's place is worked out from the time of day: waiting in the farmyard, two by two on the pavements the residents use as well, in a half
  * circle on the school yard, on the way home. Vehicles see them like anybody else and stop.
  */
-import { drawStall, drawTable } from '../../render/christmas.js?v=22.6';
-import { mulberry32 } from '../../sim/rng.js?v=22.6';
-import { Line, WAY, project } from '../../town/net.js?v=22.6';
-import { townOf } from '../../town/town.js?v=22.6';
-import { shadeHex } from '../../render/vehicles.js?v=22.6';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=22.6';
+import { drawStall, drawTable } from '../../render/christmas.js?v=22.7';
+import { mulberry32 } from '../../sim/rng.js?v=22.7';
+import { BEAT, BEATS, LEAD, STARTS, TAKES } from '../../sound/hum.js?v=22.7';
+import { Line, WAY, project } from '../../town/net.js?v=22.7';
+import { townOf } from '../../town/town.js?v=22.7';
+import { shadeHex } from '../../render/vehicles.js?v=22.7';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=22.7';
 
 const OPENS = 18 * 3600, MEET = 65400, OFF = 66600, HOME = 71100, CLOSES = 72300;      // 18:00 stalls, 18:10, 18:30, 19:45, 20:05
 const PACE = 0.85, ROW = 1.35;
@@ -50,6 +53,28 @@ const LENGTH = Math.max(...COLUMN.map((p) => p.back));
 export const LANTERNS = COLUMN.filter((p) => p.lamp).length;
 const GUESTS = (() => { const rnd = mulberry32(0x77a1), pick = (l) => l[Math.floor(rnd() * l.length)]; return Array.from({ length: 16 }, (_, i) => ({ x: -8 + (i % 8) * 2.1 + rnd(), y: i < 8 ? -9.9 - rnd() * 1.8 : 5 + rnd() * 1.6, coat: pick(GROWN), cap: i % 3 ? null : pick(CAPS), pants: pick(TROUSERS), ph: rnd() * 6.283, from: OPENS + rnd() * 2100, to: CLOSES - 60 - rnd() * 700, face: rnd() < 0.5 ? -1 : 1 })); })();
 const STALLS = [{ x: -7, y: -13.2, kind: 0 }, { x: -1.6, y: -13.6, kind: 2 }, { x: 3.8, y: -13.4, kind: 3 }], TABLES = [[-5, -10.8], [0.4, -11], [5.4, -10.6]];
+
+/**
+ * What is hummed, and when: one, two or three verses, then a pause of 7 to 30 seconds; sometimes all classes together, sometimes only one or two of
+ * them. Every phrase of every class is one entry: { t: second of the day at which its recording begins, c: class, part, rate, level }.
+ */
+export const HUMMED = (() => {
+  const r = mulberry32(0x50f1), list = []; let t = OFF + 12, n = 0;
+  while (t < HOME - 30) {
+    const rate = 0.96 + 0.08 * r(), verses = 1 + Math.floor(r() * 3), lead = Math.floor(r() * 4), many = r();
+    for (let v = 0; v < verses; v++, n++) {
+      for (let c = 0; c < 4; c++) {
+        if (c !== lead && !(many < 0.5 || (many < 0.8 && (c + lead) % 2 === 1 && v > 0))) continue;
+        const take = (n + c) % TAKES, late = (r() - 0.5) * 0.09, level = c === lead ? 1 : 0.55 + 0.35 * r();
+        STARTS.forEach((b, k) => { if (c === lead || r() > 0.08) list.push({ t: t + (b * BEAT) / rate + late - LEAD / rate, c, part: take * 4 + k, rate, level }); });
+      }
+      t += (BEATS * BEAT) / rate;
+    }
+    t += 7 + 23 * r();
+  }
+  return list.sort((a, b) => a.t - b.t);
+})();
+const AHEAD = 0.4, CALLS = 26;                                           // seconds that a phrase is announced before it begins; different calls in kids.mp3
 
 /** The way as one smooth line in metres, and where along it a street is crossed. */
 export function layWay(town) {
@@ -122,7 +147,8 @@ function cart(g, x, y, s, dir, t) {
 }
 
 export function createRaebeliechtliPlugin() {
-  let town = null, way = null, on = false, sec = 0, sec0 = 0, t0 = 0, cards = [], told = false;
+  let town = null, way = null, on = false, sec = 0, sec0 = 0, t0 = 0, cards = [], told = false, heardAt = 0, deck = [], last = -1;
+  const rnd = mulberry32(0x5eed1);
   const spots = COLUMN.map((p) => ({ p, at: null, o: {}, x: 0, y: 0, z: 0, tx: 1, ty: 0, v: 0, on: false, gone: false, car: -9, tight: -9, aside: -9, look: {} })), P = {};
 
   function update(_dt, ctx) {
@@ -184,10 +210,22 @@ export function createRaebeliechtliPlugin() {
     return list;
   }
 
-  function getAudioSignals() {
+  function getAudioSignals({ clock } = {}) {
     if (!on || !way) return [];
     const out = [];
-    for (let c = 0; c < 4; c++) { const g = spots.filter((q) => q.p.c === c && q.at), mid = g[Math.floor(g.length / 2)]; if (!mid) continue; project(mid.x, mid.y, mid.z, P); out.push({ id: `raebe:${c}`, sound: 'children', u: P.u, v: P.v, x: mid.x, y: mid.y, z: mid.z, level: (mid.o.sings ? 0.6 : 0.4) * Math.min(1, g.length / 12), rate: 1, moves: true }); }
+    const pace = (clock && clock.speedMultiplier) || 1, step = sec - heardAt, runs = step > 0 && step < 1.5 && pace > 0.9 && pace < 1.1; heardAt = sec;
+    const groups = CLASSES.map((_, c) => spots.filter((q) => q.p.c === c && q.at)), put = (q, o) => { project(q.x, q.y, q.z, P); out.push({ u: P.u, v: P.v, x: q.x, y: q.y, z: q.z + 1, ...o }); };
+    groups.forEach((g, c) => { if (g.length > 9) put(g[g.length >> 1], { id: `raebe:${c}`, sound: 'humming', soon: true }); });      // where each class is; also for what it is humming
+    if (!runs) return out;
+    for (const h of HUMMED) {                                            // whoever hums begins on the beat, however often one asks
+      if (h.t < sec || h.t >= sec + AHEAD || h.t < sec - step + AHEAD) continue;
+      const g = groups[h.c]; if (g.length > 9) put(g[g.length >> 1], { id: `raebe:${h.c}`, follow: `raebe:${h.c}`, sound: 'humming', shot: true, exact: true, wait: h.t - sec, variant: h.part, rate: h.rate, level: h.level });
+    }
+    groups.forEach((g, c) => {                                           // and in between somebody calls, giggles, tells something: never the same one twice in a row
+      if (g.length < 5 || rnd() > Math.min(1, step) * (HUMMED.some((h) => h.c === c && sec > h.t && sec < h.t + 6) ? 0.03 : 0.085)) return;
+      const q = g[Math.floor(rnd() * g.length)]; if (!deck.length) deck = Array.from({ length: CALLS }, (_, i) => [rnd() + (i === last ? 1 : 0), i]).sort((a, b) => a[0] - b[0]).map((d) => d[1]).reverse();
+      put(q, { id: `raebe:${c}:${q.p.no}`, sound: 'kids', shot: true, exact: true, variant: (last = deck.pop()), rate: 0.9 + 0.24 * rnd(), level: 0.22 + 0.6 * rnd() * rnd() });
+    });
     if (sec >= OPENS) { project(SCHOOL.x, SCHOOL.y, SCHOOL.z, P); out.push({ id: 'raebe:guests', sound: 'people', u: P.u, v: P.v, level: 0.7, rate: 1 }); }
     return out;
   }

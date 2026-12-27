@@ -16,7 +16,7 @@ export const KINDS = {
   // the lake: small waves on a gravel shore; a source stands for a stretch of it
   shore: ['lake_waves', 64, 4], wave: ['lake_waves', 60, 3], boat_motor: ['boat', 80, 3], ship_engine: ['boat', 80, 2], ship_horn: ['boat', 106, 1], rigging: ['boat', 60, 3], splash: ['people', 72, 3], plop: ['waterfowl', 54, 2],
   // people; the whistle is a pure high tone, which pierces at any level: far below what it measures
-  people: ['people', 66, 3], children: ['people', 74, 2], cheer: ['people', 76, 1], clap: ['people', 70, 1], ball: ['people', 66, 2], racket: ['people', 70, 3], whistle: ['people', 59, 1],
+  people: ['people', 66, 3], children: ['people', 74, 2], kids: ['people', 71, 3], humming: ['people', 71, 8], cheer: ['people', 76, 1], clap: ['people', 70, 1], ball: ['people', 66, 2], racket: ['people', 70, 3], whistle: ['people', 59, 1],
   dog_big: ['people', 88, 2], dog_small: ['people', 82, 2], hammer: ['people', 88, 2], bang: ['people', 122, 4], whoosh: ['people', 92, 2],
   fountain: ['fountain', 54, 3], bell: ['bells', 104, 14],
   // at the ear; `hum` is the town from high above

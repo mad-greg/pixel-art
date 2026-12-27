@@ -169,7 +169,7 @@ their shadows on the ground they are over; fog lies on the lake and in the low g
 `docs/js/sound/`: `engine.js` (on and off, ten beats a second), `world.js` (what can be heard now: trains, vehicles, boats, bells,
 weather), `ear.js` (the observer's place in space, distance to them in metres, 6 dB less with every doubling of it, direction, echo and high notes), `mixer.js` (voices for the best heard), `bank.js`
 (fetches recordings when something near the view needs them, forgets old ones), `kinds.js` (real loudness in dB(A) at two metres; recordings are corrected by their measured `db`),
-`make.js` (the town's hum, the motors of the S-Bahn, wind, cowbells and others that are computed, in the worker `maker.js`). Scenes report facts through `getAudioSignals`: `{ what: 'train', … }`
+`make.js` (the town's hum, the motors of the S-Bahn, wind, cowbells, the humming children of `hum.js` and others that are computed, in the worker `maker.js`). Scenes report facts through `getAudioSignals`: `{ what: 'train', … }`
 or a finished source `{ id, sound, u, v, level, shot? }`. Recordings: `docs/assets/sound/`, made by `pipeline/soundscape.py`, only CC0
 and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's first click.
 
@@ -183,7 +183,7 @@ and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's fi
 | When | What | Where |
 |---|---|---|
 | 1 August 21:15-23:15, New Year's Eve 23:55-00:15 | Fireworks from three places at once: the Sulzergut, a raft off the harbour of Bendlikon, the Breitloo. Nine kinds of shells of up to about 100 m in radius; they light the ground and are mirrored in the lake | `living/fireworks.js`, used by `plugins/easter_eggs_big.js` |
-| First Thursday of November, 18:00-20:05 | Räbeliechtli procession of 88 children with lanterns cut from turnips, from the Stockengut to the Schulhaus Brunnenmoos (812 m on the pavements), then singing and stalls | `plugins/raebeliechtli.js` |
+| First Thursday of November, 18:00-20:05 | Räbeliechtli procession of 88 children with lanterns cut from turnips, from the Stockengut to the Schulhaus Brunnenmoos (812 m on the pavements), then singing and stalls. They hum the traditional song on the way (`HUMMED`: one to three verses, pauses of 7 to 30 s, class by class or together) and call or giggle in between (`kids.mp3`, a shuffled deck of 26) | `plugins/raebeliechtli.js`, `sound/hum.js` |
 | Dry mornings except in winter, 05:45-07:30 | Two families of ducks, off the Navillepark and off the Sulzergut | `plugins/micro_magic.js` |
 
 People of such scenes are told to the town with `town.setExtras(list)`: vehicles stop for them like for anybody else. The roadster and the cyclist start

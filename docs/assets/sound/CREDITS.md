@@ -123,3 +123,18 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | fieldfare | [bird_4.wav](https://freesound.org/s/431746/) | 0b111 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | fieldfare | [bird_2.wav](https://freesound.org/s/431748/) | 0b111 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | s_bahn | [S-Bahn Train passing close 2](https://freesound.org/s/380681/) | simgo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [ahaha.wav](https://freesound.org/s/36938/) | yacou | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [child laughing.wav](https://freesound.org/s/135387/) | ashjenx | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [sh_Child_Chuckling_at_Something_Two_Sets.wav](https://freesound.org/s/140220/) | shall555 | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| kids | [Young Female Child Laughing](https://freesound.org/s/184616/) | kim.headlee | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [children1.mp3](https://freesound.org/s/190894/) | yacou | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [Kids Long.wav](https://freesound.org/s/244331/) | staikov | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [Kid Short.wav](https://freesound.org/s/244332/) | staikov | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [child laughs](https://freesound.org/s/273152/) | Hoerspielwerkstatt_HEF | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| kids | [chatter.wav](https://freesound.org/s/330847/) | thatjeffcarter | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| kids | [Åh jag har inga fötter - Oh I have no feet.wav](https://freesound.org/s/346220/) | gis_sweden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [Kids in classroom](https://freesound.org/s/361400/) | laserlife | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [Child Giggle.MP3](https://freesound.org/s/367493/) | FunWithSound | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [D2_kidslaughing.mp3](https://freesound.org/s/371342/) | Iamgiorgio | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| kids | [BarCan_Schaumal.WAV](https://freesound.org/s/379750/) | HakMan73 | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| kids | [Kids laugh.wav](https://freesound.org/s/430815/) | Ben Keaton | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

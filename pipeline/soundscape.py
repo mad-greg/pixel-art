@@ -83,6 +83,7 @@ SHOTS = {
     "cheer": dict(src=[267247, 101319], n=2, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=40),
     "clap": dict(src=[432329], n=1, ends=1.5, sec=(3, 6), band=(200, 9000), sr=32000, kb=40),
     "hammer": dict(src=[419186], n=4, sec=(0.2, 1.6), band=(150, 9000), sr=32000, kb=40),
+    "kids": dict(src=[379750, 36938, 244332, 135387, 367493, 430815, 244331, 361400, 346220, 330847, 190894, 184616, 273152, 140220, 371342], n=26, sec=(0.5, 2.6), voice=0.5, band=(260, 9000), sr=22050, kb=40),
     "cat": dict(src=[334434, 432759, 200336], n=4, sec=(0.25, 1.4), band=(250, 9000), sr=32000, kb=48),
     "dog_big": dict(src=[390805, 410555, 155309], n=5, sec=(0.15, 1.6), band=(150, 8000), sr=22050, kb=40),
     "dog_small": dict(src=[418154, 170015, 420448], n=5, sec=(0.12, 1.6), band=(250, 9000), sr=32000, kb=48),
@@ -198,6 +199,19 @@ def one_loop(cid, o):
     return y[:n]
 
 
+def voiced(y):
+    """How much of a noise is a voice: the share of its moments with a clear pitch of a child between 200 and 800 Hz."""
+    z, n, got = signal.resample_poly(y, 160, 441), 800, []             # 16 kHz, 50 ms
+    top = np.sqrt(np.mean(z * z))
+    for a in range(0, len(z) - n, 400):
+        w = z[a:a + n] * np.hanning(n)
+        if np.sqrt(np.mean(z[a:a + n] ** 2)) < top * 0.4:
+            continue
+        r = np.fft.irfft(np.abs(np.fft.rfft(w, 2048)) ** 2)
+        got.append(r[20:80].max() / max(r[0], 1e-12))
+    return float(np.mean(np.array(got) > 0.55)) if got else 0.0
+
+
 def calls(cid, o):
     x = band(fetch(cid), *o["band"])
     if o.get("clean"):
@@ -305,6 +319,8 @@ def main(only=()):
                 h = heard(y, o["species"]) if "species" in o else None
                 if h is not None and h < 0.12:
                     continue
+                if voiced(y) < o.get("voice", 0):
+                    continue
                 found.append((rank - (h or 0) * 2, c, y, h))
         found.sort(key=lambda q: q[0])
         found = found[: o["n"]]
@@ -325,7 +341,7 @@ def main(only=()):
         index[name]["db"] = loudness(name, index[name])
     u.write_text(json.dumps(used))
     f.write_text(json.dumps(index, separators=(",", ":")) + "\n")
-    credits(used)
+    credits({k: v for k, v in used.items() if k in index})
 
 
 def credits(used):

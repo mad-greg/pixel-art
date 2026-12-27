@@ -5,9 +5,9 @@
  * A source is { id, sound, u, v, level, rate, loop | shot, wide }, on the ground there or, with { x, y, z } in metres, in the air; `shot` plays once, `wide` fills the whole room (rain, wind). The mixer works on any
  * audio context, also on one that only computes: that is how the mix is measured.
  */
-import { earOf, hear, placeOf } from './ear.js?v=22.6';
-import { KINDS, strength } from './kinds.js?v=22.6';
-import { echo } from './make.js?v=22.6';
+import { earOf, hear, placeOf } from './ear.js?v=22.7';
+import { KINDS, strength } from './kinds.js?v=22.7';
+import { echo } from './make.js?v=22.7';
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 const LATE = { depart: 1, station_chime: 2, ship_horn: 3, bell: 1.2, train_door: 1.5, thunder: 4, cheer: 2 };      // seconds these may wait for their file
@@ -116,7 +116,7 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
       waiting.splice(i, 1);
       if (!it || late) continue;
       const same = shots.filter((v) => v.sound === s.sound && !v.ended);
-      if (same.some((v) => now - v.since < (s.sound === 'bell' ? 0 : 0.05)) || shots.length > most) continue;
+      if (same.some((v) => now - v.since < (s.sound === 'bell' || (s.exact && v.id !== s.id) ? 0 : 0.05)) || shots.length > most) continue;
       const level = s.level === undefined ? 1 : s.level, h = listen(s), g = power(s, k, h, level) * (trim ? trim(k[0]) : 1);
       if (g < 0.0016) continue;
       if (same.length >= k[2] && s.sound !== 'bell') {                  // as many as may be: one that is much nearer takes the place of the faintest
@@ -124,9 +124,10 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
         quiet(faint, now, 0.05); shots.splice(shots.indexOf(faint), 1);
       }
       const turn = hash(`${s.id}|${serial++}`), rate = (s.rate || 1) * (s.exact ? 1 : 0.965 + 0.07 * turn), v = voice(it, s.sound, s.id, rate, s.variant === undefined ? Math.floor(turn * 9973) : s.variant);
-      v.at = { u: s.u, v: s.v, x: s.x, y: s.y, z: s.z, wide: s.wide, pan: s.pan, loud: s.loud }; v.level = level; v.rate = rate; v.since = now; v.follow = s.follow || null; v.until = now + v.len / rate + 0.1;
+      const wait = s.wait || 0;                                         // seconds until it begins: music has to be in time
+      v.at = { u: s.u, v: s.v, x: s.x, y: s.y, z: s.z, wide: s.wide, pan: s.pan, loud: s.loud }; v.level = level; v.rate = rate; v.since = now; v.follow = s.follow || null; v.until = now + wait + v.len / rate + 0.1;
       set(v, h, g, rate, now, 0);
-      v.src.start(now, v.from, v.len);
+      v.src.start(now + wait, v.from, v.len);
       shots.push(v);
       calls[k[0]] = Math.min(1, Math.max(calls[k[0]] || 0, power(s, k, h, level)));
     }

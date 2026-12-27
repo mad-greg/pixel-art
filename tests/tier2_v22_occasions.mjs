@@ -16,7 +16,7 @@ const VER = /\?v=([\d.]+)/.exec(fs.readFileSync(path.join(DOCS, 'js/town/town.js
 const { createTown } = await load(`town/town.js${VER}`), { project, unproject, WAY } = await load(`town/net.js${VER}`);
 const { createLand, KIND, LAKE_Z } = await load(`nature/land.js${VER}`), { createWild } = await load(`nature/wild.js${VER}`);
 const { LAUNCH_SITES, shellsAt, showAt, createFireworks } = await load(`living/fireworks.js${VER}`);
-const { CLASSES, COLUMN, LANTERNS, keepFree, isRaebeliechtliDay, layWay, placeOf } = await load(`living/plugins/raebeliechtli.js${VER}`);
+const { CLASSES, COLUMN, HUMMED, LANTERNS, keepFree, isRaebeliechtliDay, createRaebeliechtliPlugin, layWay, placeOf } = await load(`living/plugins/raebeliechtli.js${VER}`);
 const { paradesOf, evalParadePos } = await load(`living/plugins/micro_magic.js${VER}`);
 const { ringing } = await load(`living/plugins/nature.js${VER}`), { evalEasterEggsState } = await load(`living/plugins/easter_eggs_big.js${VER}`);
 const { computeDiurnalActivity } = await load(`living/clock.js${VER}`), { openResidents } = await load(`town/residents.js${VER}`);
@@ -114,6 +114,43 @@ console.log('Räbeliechtli');
   busy(63090, (v, i) => { town.roads.body(v); const c = v.box; for (const q of row) { const dx = q.x - c.x, dy = q.y - c.y, al = Math.abs(dx * c.tx + dy * c.ty) - c.l, ac = Math.abs(dx * c.ty - dy * c.tx) - c.w; if (i > 60 && al < -0.15 && ac < -0.15 && v.v > 0.1) touched.add(v.id); if (al < 9 && ac < 3 && v.v < 0.1) stood.add(v.id); } });
   check('vehicles wait for a row of children on a busy zebra', stood.size > 0 && touched.size === 0, `${stood.size} wait, ${touched.size} touch somebody`);
   town.setExtras([]); let still = 0; busy(63180, (v, i) => { if (i === 895 && stood.has(v.id) && v.still > 60) still++; }); check('and go on afterwards', still === 0, `${still} still there`);
+}
+
+console.log('what the children hum');
+{
+  const { BEAT, BEATS, LEAD, STARTS, TAKES } = await load(`sound/hum.js${VER}`), { render } = await load(`sound/make.js${VER}`), { parts, db } = render('humming'), RATE = 24000;
+  check('four phrases in several takes', parts.length === TAKES * STARTS.length && db.every((v) => v > -20 && v < -8), `${parts.length} parts`);
+  // the song in half tones above its keynote, [phrase, beat of the phrase, tone]
+  const song = [[0, 0.5, 7], [0, 1.5, 7], [0, 2.5, 4], [0, 3.5, 0], [0, 4.5, 7], [0, 6.5, 4], [0, 7.5, 0], [1, 1, 7], [1, 3, 9], [1, 5, 7], [2, 0.6, 7], [2, 1.5, 12], [2, 3.5, 11], [2, 5.5, 9], [2, 7.5, 7], [3, 0.5, 9], [3, 2.5, 11], [3, 5, 12]];
+  let worst = 0;
+  for (let take = 0; take < TAKES; take++) for (const [p, beat, tone] of song) {
+    const y = parts[take * 4 + p], at = Math.floor((LEAD + beat * BEAT) * RATE) - 1800; let best = 0, heard = 0;
+    for (let c = -2; c <= 14; c += 0.1) {                                // which tone between b and high e is the strongest there?
+      const f = 293.66 * 2 ** (c / 12); let a = 0, b = 0;
+      for (let i = 0; i < 3600; i += 2) { const w = 1 - Math.cos((6.2832 * i) / 3600), v = y[at + i] * w; a += v * Math.cos((6.2832 * f * i) / RATE); b += v * Math.sin((6.2832 * f * i) / RATE); }
+      if (a * a + b * b > best) { best = a * a + b * b; heard = c; }
+    }
+    const off = Math.abs(heard - tone); worst = Math.max(worst, Math.min(off, Math.abs(off - 12)));      // the grown-up hums an octave lower
+  }
+  check('every note of the song is there and in tune', worst < 0.75, `at most ${worst.toFixed(2)} half tones off`);
+  const verses = []; for (const h of HUMMED) { const v = verses.at(-1); if (v && h.t - v.end < 6.5) { v.end = h.t; v.who.add(h.c); } else verses.push({ from: h.t, end: h.t, who: new Set([h.c]) }); }
+  const long = verses.map((v) => Math.round(v.end - v.from)), gaps = verses.slice(1).map((v, i) => Math.round(v.from - verses[i].end));
+  check('only on the way and on the yard', HUMMED[0].t > 66600 && HUMMED.at(-1).t + 10 < 71100);
+  check('with pauses, never the same rhythm of song and quiet', verses.length > 25 && Math.max(...gaps) < 45 && new Set(gaps).size > 12 && new Set(long).size > 3, `${verses.length} times, pauses ${Math.min(...gaps)} to ${Math.max(...gaps)} s`);
+  check('sometimes one class, sometimes all', verses.some((v) => v.who.size === 1) && verses.some((v) => v.who.size === 4));
+  // ten minutes of the way as the mixer hears them: no loop, every phrase once, and calls that do not follow a pattern
+  const s = createRaebeliechtliPlugin(), calls = [], sung = new Set(); let twice = 0, loops = 0, wrong = 0;
+  for (let sec = 66700; sec < 67300; sec += 0.13) {
+    const ctx = { tSec: sec, shared: { town }, townData: town.raw, clock: { clockMode: 'manual', zurichSecOfDay: Math.floor(sec), month: 11, dayOfMonth: 5, dayOfWeek: 4, speedMultiplier: 1 } }; s.update(0.13, ctx);
+    for (const q of s.getAudioSignals(ctx)) {
+      if (q.id === 'raebe:guests' || q.soon) continue;
+      if (!q.shot) loops++; else if (q.sound === 'kids') calls.push([sec, q.variant]); else { const k = `${q.id}|${q.variant}|${(sec + q.wait).toFixed(1)}`; if (sung.has(k)) twice++; sung.add(k); if (q.wait < 0 || q.wait > 0.5) wrong++; }
+    }
+  }
+  s.update(0.1, { tSec: 0, shared: { town }, townData: town.raw, clock: {} });
+  const want = HUMMED.filter((h) => h.t > 66700.6 && h.t < 67299).length;
+  check('nothing goes round in a loop; every phrase begins once and in time', loops === 0 && twice === 0 && wrong === 0 && Math.abs(sung.size - want) < 6, `${sung.size} of ${want} phrases`);
+  check('calls and giggles come by chance, all different ones', calls.length > 60 && calls.length < 600 && new Set(calls.map((c) => c[1])).size === 26 && calls.every((c, i) => !i || c[1] !== calls[i - 1][1]), `${calls.length} in ten minutes`);
 }
 
 console.log('the roadster');
