@@ -11,7 +11,7 @@ export const KINDS = {
   s_bahn: ['train', 73, 3], emu: ['train', 58, 3], depart: ['train', 68, 2], door_beep: ['train', 62, 1], train_roll: ['train', 80, 2], train_brake: ['train', 62, 2], train_air: ['train', 62, 2], train_door: ['train', 60, 3], station_chime: ['train', 66, 1],
   // streets
   car_tyre: ['town_traffic', 68, 7], car_wet: ['town_traffic', 71, 7], car_engine: ['town_traffic', 55, 4], car_door: ['town_traffic', 61, 2], car_start: ['town_traffic', 59, 2],
-  bus_engine: ['bus', 69, 4], bus_door: ['bus', 59, 2], bus_air: ['bus', 66, 2], motorway: ['traffic', 73, 3], bike_wheel: ['town_traffic', 43, 3], bike_bell: ['town_traffic', 66, 1], mower: ['town_traffic', 72, 2], moto: ['town_traffic', 76, 2],
+  bus_engine: ['bus', 69, 4], bus_door: ['bus', 59, 2], bus_air: ['bus', 66, 2], motorway: ['traffic', 57, 3], bike_wheel: ['town_traffic', 43, 3], bike_bell: ['town_traffic', 66, 1], mower: ['town_traffic', 72, 2], moto: ['town_traffic', 76, 2],
   // the lake
   shore: ['lake_waves', 57, 4], wave: ['lake_waves', 60, 4], boat_motor: ['boat', 69, 3], ship_engine: ['boat', 68, 2], ship_horn: ['boat', 95, 1], rigging: ['boat', 51, 3], splash: ['people', 62, 3], plop: ['waterfowl', 44, 2],
   // people

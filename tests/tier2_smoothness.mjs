@@ -494,6 +494,28 @@ async function runTests(harness, test) {
       assert(JSON.stringify(seen.capped) === '[0.8,1]', `Where it does not help the fine picture must return, got ${JSON.stringify(seen.capped)}`);
     });
 
+    await test('T2.SM.08', 'Small figures are painted once and then only placed; what is placed does not depend on what came before', async () => {
+      const seen = await tab.evaluate(`(async () => {
+        const src = performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('/render/stamps.js'));
+        const { place, newStamps, forgetStamps, stampStats } = await import(src);
+        const show = (first) => {
+          forgetStamps(); newStamps(Infinity);
+          const c = document.createElement('canvas'); c.width = 60; c.height = 60; const g = c.getContext('2d', { willReadFrequently: true });
+          const ball = (name, colour, x, k) => place(g, name, x, 30.4, k, (q) => [q, q, q, q], (s, q) => { s.fillStyle = colour; s.beginPath(); s.arc(0, 0, q, 0, 7); s.fill(); });
+          if (first) for (let i = 0; i < 300; i++) ball('other' + i, '#248', 200, 3 + (i % 9));
+          return [ball('ball', '#c42', 20.3, 7.7), ball('ball', '#c42', 40.6, 7.7), ball('huge', '#c42', 30, 200), c.toDataURL()];
+        };
+        const a = show(false); const b = show(true);
+        forgetStamps(); newStamps(0);
+        const g = document.createElement('canvas').getContext('2d');
+        const late = place(g, 'late', 5, 5, 4, () => [4, 4, 4, 4], () => {});
+        return { same: a[3] === b[3], small: a[0] && a[1], huge: a[2], late, sheets: stampStats().sheets };
+      })()`);
+      assert(seen.same, 'A figure looks different after others were painted');
+      assert(seen.small && !seen.huge, `Small figures come from the sheet, huge ones do not: ${JSON.stringify(seen)}`);
+      assert(!seen.late, 'A picture without time to spare painted a new figure all the same');
+    });
+
     await test('T2.SM.05', 'Frame-pacing telemetry (frameStats) & non-stalling multi-tile pan at zoom=2', async () => {
       if (!tab) tab = await harness.openTab('/?mode=day&zoom=2&u=0.35&v=0.40', { width: 1280, height: 800, dpr: 2, blockFonts: true, waitReady: true });
       else await tab.navigate('/?mode=day&zoom=2&u=0.35&v=0.40', { waitReady: true });

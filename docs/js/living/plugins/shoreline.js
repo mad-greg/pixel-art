@@ -4,8 +4,8 @@
  * Layer: 'water_fx' (100% depthMgr.isWaterUV-strict, zero land bleed, zero per-frame array allocations).
  */
 
-import { drawReeds, plantReeds } from '../../render/reeds.js?v=22.2';
-import { hashCoords } from '../../sim/rng.js?v=22.2';
+import { drawReeds, plantReeds } from '../../render/reeds.js?v=22.3';
+import { hashCoords } from '../../sim/rng.js?v=22.3';
 
 const N_WAVE_SUB = 8;
 const waveBufX = new Float64Array(N_WAVE_SUB + 1);
@@ -81,6 +81,28 @@ const CAUSTIC_ZONES = [
   { u: 0.428, v: 0.726, ru: 0.026, rv: 0.018, count: 14 }, // Seebad Kilchberg cove
   { u: 0.678, v: 0.525, ru: 0.024, rv: 0.016, count: 10 }, // Morfanlage / Sulzergut shallows
 ];
+
+/** A line of whole pixels along the points of the wave, with gaps; pixels beside each other are one stroke. */
+function dashes(g, start, n, cadence, u, offX, offY) {
+  let x = 0; let y = 0; let len = 0; let way = 0;                       // the stroke so far: its first pixel, how many, which way it runs
+  for (let k = 0; k < n - 1; k++) {
+    if (((k + cadence) & 3) === 2) continue;
+    const i = start + k; const x0 = waveBufX[i]; const y0 = waveBufY[i]; const dx = waveBufX[i + 1] - x0; const dy = waveBufY[i + 1] - y0;
+    const steps = Math.min(12, Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / u)));
+    for (let j = 0; j <= steps; j++) {
+      const f = j / steps;
+      const px = Math.round((x0 + dx * f) / u) * u + offX; const py = Math.round((y0 + dy * f) / u) * u + offY;
+      if (len > 0 && py === y) {
+        const d = px - (x + (len - 1) * way * u);
+        if (d === 0) continue;
+        if (Math.abs(d) === u && (way === 0 || d === way * u)) { way = Math.sign(d); len++; continue; }
+      }
+      if (len > 0) g.fillRect(way < 0 ? x - (len - 1) * u : x, y, len * u, u);
+      x = px; y = py; len = 1; way = 0;
+    }
+  }
+  if (len > 0) g.fillRect(way < 0 ? x - (len - 1) * u : x, y, len * u, u);
+}
 
 export function createShorelinePlugin() {
   let cachedLen = 0;
@@ -259,55 +281,15 @@ export function createShorelinePlugin() {
               for (let ri = 0; ri < runCount; ri++) {
                 const rStart = waveRunStart[ri];
                 const rLen = waveRunLen[ri];
-                // 1px dark-teal offshore trough shadow behind breaking foam crests for crisp 90s pixel-art relief
+                // dark-teal trough on the lake side of a breaking crest
                 if (isBreaking) {
                   targetCtx.globalAlpha = Math.min(0.28, alpha * 0.26);
                   targetCtx.fillStyle = troughHex;
-                  let prevTx = -99999;
-                  let prevTy = -99999;
-                  for (let k = 0; k < rLen - 1; k++) {
-                    const idx = rStart + k;
-                    if (((k + i) & 3) === 2) continue;
-                    const x0 = waveBufX[idx];
-                    const y0 = waveBufY[idx];
-                    const x1 = waveBufX[idx + 1];
-                    const y1 = waveBufY[idx + 1];
-                    const steps = Math.min(12, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / uPx)));
-                    for (let stp = 0; stp <= steps; stp++) {
-                      const f = stp / steps;
-                      const px = Math.round((x0 + (x1 - x0) * f) / uPx) * uPx + offX;
-                      const py = Math.round((y0 + (y1 - y0) * f) / uPx) * uPx + offY;
-                      if (px === prevTx && py === prevTy) continue;
-                      prevTx = px;
-                      prevTy = py;
-                      targetCtx.fillRect(px, py, uPx, uPx);
-                    }
-                  }
+                  dashes(targetCtx, rStart, rLen, i, uPx, offX, offY);
                 }
-
                 targetCtx.globalAlpha = waveA;
                 targetCtx.fillStyle = isBreaking ? foamHex : swellHex;
-                // Rasterize segment-by-segment into integer pixel-snapped 1-CSS-px horizontal runs
-                let prevPx = -99999;
-                let prevPy = -99999;
-                for (let k = 0; k < rLen - 1; k++) {
-                  const idx = rStart + k;
-                  if (((k + i) & 3) === 2) continue; // subtle broken-dash cadence
-                  const x0 = waveBufX[idx];
-                  const y0 = waveBufY[idx];
-                  const x1 = waveBufX[idx + 1];
-                  const y1 = waveBufY[idx + 1];
-                  const steps = Math.min(12, Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / uPx)));
-                  for (let stp = 0; stp <= steps; stp++) {
-                    const f = stp / steps;
-                    const px = Math.round((x0 + (x1 - x0) * f) / uPx) * uPx;
-                    const py = Math.round((y0 + (y1 - y0) * f) / uPx) * uPx;
-                    if (px === prevPx && py === prevPy) continue;
-                    prevPx = px;
-                    prevPy = py;
-                    targetCtx.fillRect(px, py, uPx, uPx);
-                  }
-                }
+                dashes(targetCtx, rStart, rLen, i, uPx, 0, 0);
               }
             }
           }

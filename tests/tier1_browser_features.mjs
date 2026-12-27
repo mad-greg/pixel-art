@@ -216,6 +216,8 @@ async function runTests(harness, test) {
       assert(bell[3] / bell[1] > (b / edge) * 1.5, `A bell must carry farther than a car: ${bell}`);
       assert(order.every((v, i) => !i || v > order[i - 1] * 1.2), `Loudness does not follow nature: ${order}`);
       assert(gone === 0, `A sound far away is still heard: ${gone}`);
+      const quiet = await audioTab.evaluate(`import('./js/sound/kinds.js').then(({ KINDS, strength }) => 20 * Math.log10(strength(KINDS.car_tyre[1]) / strength(KINDS.motorway[1])))`);
+      assert(quiet > 6, `The motorway must stay in the background, well below a car that passes by: ${quiet} dB`);
     });
 
   } finally {

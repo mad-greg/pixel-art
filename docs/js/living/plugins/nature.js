@@ -2,16 +2,18 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=22.2';
-import { createWild } from '../../nature/wild.js?v=22.2';
-import { heading, project, unproject } from '../../town/net.js?v=22.2';
-import { stepTown, townOf } from '../../town/town.js?v=22.2';
-import { cat, cow, deer, drawDabbler, drawFowl, drawParts, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=22.2';
-import { drawSplash } from '../../render/bathers.js?v=22.2';
-import { drawBird } from '../../render/birds.js?v=22.2';
-import { drawWaterRipples } from '../draw.js?v=22.2';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=22.3';
+import { createWild } from '../../nature/wild.js?v=22.3';
+import { heading, project, unproject } from '../../town/net.js?v=22.3';
+import { stepTown, townOf } from '../../town/town.js?v=22.3';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=22.3';
+import { drawSplash } from '../../render/bathers.js?v=22.3';
+import { drawBird } from '../../render/birds.js?v=22.3';
+import { drawWaterRipples } from '../draw.js?v=22.3';
+import { facing } from '../../render/stamps.js?v=22.3';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
+const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
 const WARM = 20, STRETCH = 12;                                         // seconds: as the town does it for frozen moments
 const COWS = [[150, 128, 106], [132, 108, 86], [164, 146, 126], [116, 92, 72], [142, 116, 90], [172, 156, 138], [124, 100, 78], [156, 136, 116], [108, 86, 68]];
 const CATS = [[[206, 140, 78], [246, 236, 222]], [[52, 48, 52], [236, 232, 226]], [[138, 128, 118], [226, 220, 210]], [[236, 230, 220], [250, 248, 244]], [[104, 84, 66], [198, 178, 152]], [[62, 58, 62], [70, 66, 70]]];
@@ -167,7 +169,7 @@ export function createNaturePlugin() {
       if (b.kind === 'water' || b.kind === 'sky') {                     // afloat
         if (!wet(u, v)) continue;
         const wake = Math.max(0, Math.min(1, b.v / 0.5)), bob = Math.sin(tSec * 1.7 + b.no) * 0.02 * k;
-        if (b.kind === 'sky') put('water', (g) => { drawParts(g, gull({ big: !!b.sp.big, winter: env.season > 1 }), sx, sy + bob, dx, dy, k > 2 ? kb : 3.4, mode, [0.3, 0.3]); });
+        if (b.kind === 'sky') put('water', (g) => { drawPose(g, `gull|${b.sp.big ? 1 : 0}${env.season > 1 ? 1 : 0}`, () => gull({ big: !!b.sp.big, winter: env.season > 1 }), sx, sy + bob, dx, dy, k > 2 ? kb : 3.4, mode, [0.3, 0.3]); });
         else if (b.key === 'mallard' && b.down && !b.chick) put('water', (g) => { drawWaterRipples(g, sx, sy, 0.6 * s, tSec * 0.8 + b.no, { count: 1, speed: 0.8, minR: 0.8, maxR: 2.6, isNight, isSunset, alpha: 0.4 }); drawDabbler(g, b.slot ? 'hen' : 'drake', sx, sy, k > 2 ? kb : k, mode); });
         else {
           const kind = b.chick ? (b.key === 'swan' ? 'cygnet' : 'duckling') : b.key === 'swan' ? 'swan' : b.key === 'mallard' ? (b.slot ? 'hen' : 'drake') : b.key === 'tufted' ? (b.no % 2 ? 'tuftedHen' : 'tuftedDrake') : b.key;
@@ -180,24 +182,26 @@ export function createNaturePlugin() {
       if (b.kind === 'bird') {
         if (k * b.sp.size < 3.2 || behind(wx, wy, d16)) continue;
         const sing = now - (b.voiceAt || -9) < 1.4 && b.st === 'perch' ? 0.5 + 0.5 * Math.sin(tSec * 24) : 0, peck = b.st === 'ground' && now - (b.peck || -9) < 0.5 ? 1 : 0, hop = b.hop > 0 && b.st === 'ground' && b.sp.size <= 1 ? Math.abs(Math.sin(tSec * 13)) * 0.08 * k : 0;
-        const o = { sing, peck, size: b.sp.size, hen: b.slot % 2 || (!b.sp.group && b.no % 2) };
-        put(b.st === 'ground' ? 'ground_y' : 'air', (g) => drawParts(g, songbird(b.sp.look, o), sx, sy - hop, dx, dy, b.sp.size > 1 ? kb : ks, mode, b.st === 'ground' ? [0.2 * b.sp.size, 0.16 * b.sp.size] : null));
+        const o = { sing: few(sing, 3), peck, size: b.sp.size, hen: !!(b.slot % 2 || (!b.sp.group && b.no % 2)) };
+        put(b.st === 'ground' ? 'ground_y' : 'air', (g) => drawPose(g, `bird|${b.sp.look}|${o.sing}|${peck}|${o.size}|${o.hen ? 1 : 0}|${b.st === 'ground' ? 1 : 0}`, () => songbird(b.sp.look, o), sx, sy - hop, dx, dy, b.sp.size > 1 ? kb : ks, mode, b.st === 'ground' ? [0.2 * b.sp.size, 0.16 * b.sp.size] : null));
         card(8);
         continue;
       }
       // on four feet: masked by what stands in front of them
       if (k < (b.sp.size > 0.8 ? 1.4 : 2.2)) continue;
-      const size = b.sp.size, moving = b.v > 0.05, phase = ((b.stride || 0) * 6.28) / (size * 1.5), step = moving ? 0.26 * Math.min(1, size + 0.2) : 0;
-      const graze = b.st === 'graze' ? 0.94 + 0.06 * Math.sin(tSec * 2.4 + b.no) : 0, flick = Math.sin(tSec * 3.1 + b.no * 2.4) > 0.72 ? Math.sin(tSec * 14 + b.no) * 0.22 : 0;
+      const size = b.sp.size, moving = b.v > 0.05, step = moving ? 0.26 * Math.min(1, size + 0.2) : 0, phase = step ? (facing(((b.stride || 0) * 6.28) / (size * 1.5), 12) / 12) * 6.283185307 : 0;
+      const graze = b.st === 'graze' ? 0.94 + 0.06 * few(Math.sin(tSec * 2.4 + b.no), 2) : 0, flick = Math.sin(tSec * 3.1 + b.no * 2.4) > 0.72 ? few(Math.sin(tSec * 14 + b.no), 3) * 0.22 : 0;
       const lamb = b.key === 'sheep' && env.season === 0 && b.slot > 7, small = b.key === 'deer' && env.season <= 1 && b.slot === 2 ? 0.7 : 1;
-      const kk = Math.max(k, size > 0.8 ? 1.8 : 3.4) * small, g0 = (g, parts, shadow) => drawParts(g, parts, sx, sy, dx, dy, kk, mode, shadow);
-      const draw = b.key === 'cow' ? (g) => g0(g, cow({ coat: COWS[b.no % COWS.length], graze, tail: flick, phase, step }), [0.95, 0.75])
-        : b.key === 'sheep' ? (g) => g0(g, sheep({ dark: b.no % 5 === 0, graze, phase, step, lamb }), [0.5, 0.5])
-          : b.key === 'deer' ? (g) => g0(g, deer({ winter: env.season > 1, graze: graze > 0, fawn: small < 1 && !isNight, phase, step: moving ? (b.v > 3 ? 0.34 : 0.2) : 0 }), [0.55, 0.42])
-            : b.key === 'fox' ? (g) => g0(g, fox({ phase, step: moving ? 0.12 : 0 }), [0.5, 0.3])
-              : b.key === 'hedgehog' ? (g) => g0(g, hedgehog(), [0.16, 0.2])
-                : b.key === 'squirrel' ? (g) => g0(g, squirrel({ up: b.st === 'sit', tail: Math.sin(tSec * 4 + b.no) * 0.03 }), [0.14, 0.18])
-                  : (g) => g0(g, cat({ coat: CATS[b.no % CATS.length][0], belly: CATS[b.no % CATS.length][1], tail: Math.sin(tSec * 1.6 + b.no) * 0.12 }), [0.24, 0.24]);
+      const kk = Math.max(k, size > 0.8 ? 1.8 : 3.4) * small, sway = few(Math.sin(tSec * (b.key === 'cat' ? 1.6 : 4) + b.no), 3), coat = b.key === 'cow' ? b.no % COWS.length : b.key === 'cat' ? b.no % CATS.length : b.no % 5 === 0 ? 1 : 0;
+      const posture = `${b.key}|${coat}|${graze}|${flick}|${phase}|${step}|${lamb ? 1 : 0}${small < 1 ? 1 : 0}${b.v > 3 ? 1 : 0}${b.st === 'sit' ? 1 : 0}|${b.key === 'cat' || b.key === 'squirrel' ? sway : 0}|${env.season > 1 ? 1 : 0}`;
+      const g0 = (g, make, shadow) => drawPose(g, posture, make, sx, sy, dx, dy, kk, mode, shadow);
+      const draw = b.key === 'cow' ? (g) => g0(g, () => cow({ coat: COWS[b.no % COWS.length], graze, tail: flick, phase, step }), [0.95, 0.75])
+        : b.key === 'sheep' ? (g) => g0(g, () => sheep({ dark: b.no % 5 === 0, graze, phase, step, lamb }), [0.5, 0.5])
+          : b.key === 'deer' ? (g) => g0(g, () => deer({ winter: env.season > 1, graze: graze > 0, fawn: small < 1 && !isNight, phase, step: moving ? (b.v > 3 ? 0.34 : 0.2) : 0 }), [0.55, 0.42])
+            : b.key === 'fox' ? (g) => g0(g, () => fox({ phase, step: moving ? 0.12 : 0 }), [0.5, 0.3])
+              : b.key === 'hedgehog' ? (g) => g0(g, () => hedgehog(), [0.16, 0.2])
+                : b.key === 'squirrel' ? (g) => g0(g, () => squirrel({ up: b.st === 'sit', tail: sway * 0.03 }), [0.14, 0.18])
+                  : (g) => g0(g, () => cat({ coat: CATS[coat][0], belly: CATS[coat][1], tail: sway * 0.12 }), [0.24, 0.24]);
       put('ground_y', draw, { depthMasked: true, wx, wy, d16, extraVertPx: 1.4 * size + 0.6, bounds: { ex: (5 * size + 2.5) * wScale, eyUp: (5 * size + 2) * wScale, eyDn: (2.6 * size + 1.4) * wScale } });
       card(9);
     }

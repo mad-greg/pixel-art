@@ -7,6 +7,8 @@
  *   - Pure vector/pixel geometry (all building signage is baked via pipeline/signage.py)
  */
 
+import { facing, place } from '../render/stamps.js?v=22.3';
+
 const GLOW_SPRITE_SIZE = 64;
 const GLOW_CACHE_MAX = 32;
 const glowSpriteCache = new Map();
@@ -158,6 +160,20 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   const canvasH = opts.canvasH != null ? opts.canvasH : 4096;
   const pad = 20 * p;
   if (x < -pad || x > canvasW + pad || y < -pad || y > canvasH + pad) return;
+  if (_snapPersonPixels) { x = Math.round(x); y = Math.round(y); }
+
+  // far away each step of each person is painted once and then only placed
+  if (p <= 3.2 && !opts.isWaving && !opts.isChatting) {
+    const o = opts; const at = Number.isFinite(o.phase) ? o.phase : (Number.isFinite(o.stridePhase) ? o.stridePhase : 0);
+    const step = facing(at, 16); const side = o.sitting ? Math.round((Number.isFinite(o.side) ? o.side : 1) * 4) / 4 : 0;
+    const tall = !!(o.umbrellaCol || o.parasolCol);
+    const key = `person|${step}|${o.coatCol}|${o.pantsCol}|${o.hairCol}|${o.hatCol}|${o.scarfCol}|${o.sweatbandCol}|${o.bagCol || o.bag}|${o.umbrellaCol || o.parasolCol}|${o.isNight ? 1 : 0}${o.isSunset ? 1 : 0}${o.overcast ? 1 : 0}${o.isJogger ? 1 : 0}${o.facing < 0 ? 1 : 0}${o.sitting ? 1 : 0}|${side}`;
+    if (place(ctx, key, x, y, p, (k) => [(tall ? 3.3 : 2.2) * k, (tall ? 10 : 7.4) * k, 3.7 * k, 1 * k], (g, k) => paintPerson(g, 0, 0, k, { ...o, phase: (step / 16) * 6.283185307, side: o.sitting ? side : o.side }))) return;
+  }
+  paintPerson(ctx, x, y, p, opts);
+}
+
+function paintPerson(ctx, x, y, p, opts) {
 
   const isNight = !!opts.isNight;
   const isSunset = !!opts.isSunset;
@@ -172,8 +188,7 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   const skin = isNight ? '#a88c72' : '#ecc29c';
 
   const swing = Math.sin(phase);
-  const px = _snapPersonPixels ? Math.round(x) : x;
-  const py = _snapPersonPixels ? Math.round(y) : y;
+  const px = x; const py = y;
   const up = Math.abs(swing) * (jogging ? 0.55 : 0.2) * p;                // the body rises between two steps
   const reach = swing * (jogging ? 1.15 : 0.8) * p;
   const line = (x0, y0, x1, y1, w, colour) => {

@@ -31,6 +31,9 @@ export function unpackPicture(rgba, w, h, kind) {
   return { u16, occ, w, h };
 }
 
+/** From so many cells of the depth picture to a canvas point, their own edges are smooth enough to cut along. */
+const CELL_FINE = 0.45;
+
 export function createDepthManager() {
   let animData = null;
   let depthBare = null;   // which depth map is loaded: trees in leaf (false) or bare (true)
@@ -142,7 +145,7 @@ export function createDepthManager() {
       };
       timerId = setTimeout(() => finish(null), 15000);
       try {
-        worker = new Worker(new URL('./depth_worker.js?v=22.2', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./depth_worker.js?v=22.3', import.meta.url), { type: 'module' });
         worker.onmessage = (ev) => finish(ev.data && ev.data.ok ? ev.data.result : null);
         worker.onerror = () => finish(null);
         worker.postMessage({ url: new URL(relUrl, document.baseURI).href, kind });
@@ -153,7 +156,7 @@ export function createDepthManager() {
   }
 
   /** Depth of everything that can hide a vehicle or a person: with trees in leaf, or (bare) seen through the branches. */
-  function loadDepthMap(assetVer = '22.2', bare = false) {
+  function loadDepthMap(assetVer = '22.3', bare = false) {
     if (depthBare === bare) return Promise.resolve();
     depthBare = bare;
     return readPicture(`assets/kilchberg_depth${bare ? '_bare' : ''}.png?v=${assetVer}`, 'depth').then((d) => {
@@ -166,7 +169,7 @@ export function createDepthManager() {
   }
 
   /** What the picture shows at every point (surface codes of the renderer: 0 outside, 5 street, 9 lake, ...). */
-  function loadSurface(assetVer = '22.2') {
+  function loadSurface(assetVer = '22.3') {
     return readPicture(`assets/kilchberg_surface.png?v=${assetVer}`, 'surface').then((s) => {
       if (!s) return;
       surface = s.codes;
@@ -184,7 +187,7 @@ export function createDepthManager() {
   }
 
   /** Height of the ground at every point of the picture, one value for 32 x 32 of its pixels. */
-  function loadGround(assetVer = '22.2') {
+  function loadGround(assetVer = '22.3') {
     return readPicture(`assets/kilchberg_ground.png?v=${assetVer}`, 'ground').then((g) => { if (g) ground = g; });
   }
 
@@ -213,6 +216,20 @@ export function createDepthManager() {
   }
 
   /** Depth of somebody whose feet are at (wx, wy). `z`: height they stand at; null for the ground there. */
+  const open = new WeakMap();
+  /** For `thing` that never leaves its place: true if nothing in the model can ever cover any of it. Looked up once per depth picture. */
+  function neverCovered(thing, wx, wy, bounds, d16, worldW, worldH) {
+    if (!depthU16 || !occMask) return false;
+    const old = open.get(thing);
+    if (old && old.of === depthU16 && old.worldW === worldW) return old.free;
+    const kx = depthW / worldW; const ky = depthH / worldH; let free = true;
+    const x0 = Math.max(0, Math.floor((wx - bounds.ex) * kx) - 4); const x1 = Math.min(depthW - 1, Math.ceil((wx + bounds.ex) * kx) + 4);
+    const y0 = Math.max(0, Math.floor((wy - bounds.eyUp) * ky) - 4); const y1 = Math.min(depthH - 1, Math.ceil((wy + bounds.eyDn) * ky) + 4);
+    for (let y = y0; y <= y1 && free; y++) for (let x = x0; x <= x1; x++) if (occMask[y * depthW + x] && depthU16[y * depthW + x] < d16 + 2) { free = false; break; }
+    open.set(thing, { of: depthU16, worldW, free });
+    return free;
+  }
+
   function evalWalkerD16(wx, wy, z, worldW, worldH, onElevatedDeck = false) {
     const dc = cachedDepthConstants;
     const zGnd = z === null ? groundAt(wx / Math.max(1, worldW), wy / Math.max(1, worldH)) : z;
@@ -536,9 +553,6 @@ export function createDepthManager() {
     const scratchScale = Math.min(1.0, worldDensityCap, MAX_SCRATCH / Math.max(cbw, cbh));
     const sw = Math.min(MAX_SCRATCH, Math.max(2, Math.ceil(cbw * scratchScale)));
     const sh = Math.min(MAX_SCRATCH, Math.max(2, Math.ceil(cbh * scratchScale)));
-    const slot = getScratchSlot(sw, sh);
-    const sCanvas = slot.canvas;
-    const sCtx = slot.ctx;
 
     if (!body) for (let j = 0; j < gh; j++) {
       const dy = gy0 + j;
@@ -557,6 +571,34 @@ export function createDepthManager() {
         }
       }
     }
+    if (hx1 < 0) { drawFn(ctx); return; }                                // the coarse check above was too careful
+    if (!still && invWorldScaleX > CELL_FINE && invWorldScaleY > CELL_FINE) {
+      // From far away the cells are as fine as the canvas: what is left to see is cut out of the drawing itself, without
+      // copying points out of a canvas and back.
+      ctx.save();
+      ctx.beginPath();
+      const px = (i) => Math.round(offsetX + (gx0 + i) / invWorldScaleX); const py = (j) => Math.round(offsetY + (gy0 + j) / invWorldScaleY);
+      for (let i = 0; i < gw;) {                                        // upright strips of the box, columns alike taken together
+        let n = i + 1;
+        same: for (; n < gw; n++) for (let j = hy0; j <= hy1; j++) if (hidden[j * gw + n] !== hidden[j * gw + i]) break same;
+        const x = i === 0 ? cx0 : px(i); const w = (n === gw ? cx1 : px(n)) - x;
+        for (let j = 0; j < gh && w > 0;) {
+          if (hidden[j * gw + i]) { j++; continue; }
+          let m = j + 1; while (m < gh && !hidden[m * gw + i]) m++;
+          const y = j === 0 ? cy0 : py(j); const h = (m === gh ? cy1 : py(m)) - y;
+          if (h > 0) ctx.rect(x, y, w, h);
+          j = m;
+        }
+        i = n;
+      }
+      ctx.clip();
+      drawFn(ctx);
+      ctx.restore();
+      return;
+    }
+    const slot = getScratchSlot(sw, sh);
+    const sCanvas = slot.canvas;
+    const sCtx = slot.ctx;
     const invScratch = 1 / scratchScale;
     const stepX = invScratch * invWorldScaleX;
     const stepY = invScratch * invWorldScaleY;
@@ -728,6 +770,7 @@ export function createDepthManager() {
     guardGroundWalkerD16,
     getDepthConstants,
     evalWalkerD16,
+    neverCovered,
     isOccludedAt,
     bodyBetween,
     resetDepthStats,

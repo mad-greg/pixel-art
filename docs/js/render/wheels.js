@@ -5,7 +5,7 @@
  * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
  */
 
-import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=22.2';
+import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=22.3';
 
 const HEADINGS = 128;
 const DARK = [44, 47, 56];
@@ -429,11 +429,13 @@ function drawVehicle(g, cam, pos, wScale, mode, kind, variant, signals, tSec, ex
   const index = indexOf(gx, gy, HEADINGS);
   const f = frameOf(cam, pos.wx, pos.wy, index, wScale, 1, HEADINGS);
   if (!seen(f, cam, 9 * f.k + 20)) return null;
-  const s = vehicle(kind, variant, f.k < 1.5 ? (index & ~7) : index, mode, !(signals && signals.overcast)); // tiny from afar: eight times fewer
+  const tiny = f.k < 2.4;                                              // a few pixels from afar: fewer directions and one body for most cars
+  const s = vehicle(kind, tiny && kind === 'car' && variant[0] !== 'suv' ? ['hatch', variant[1]] : variant, f.k < 1.5 ? (index & ~7) : tiny ? (index & ~1) : index, mode, !(signals && signals.overcast));
   if (!s) return null;
   const o = { ...options(signals), ...extra };
-  lightsBelow(g, f, s, mode, o);
+  if (!tiny || mode !== 'day') lightsBelow(g, f, s, mode, o);
   blit(g, s, f);
+  if (tiny && mode === 'day') return { f, s, o };
   lightsAbove(g, f, s, mode, o, tSec);
   if (o.wetness > 0.35 && !o.braking && o.lit && !(signals && (signals.isDwelling || signals.speedKmh < 8)) && !extra.parked) spray(g, f, s, mode, tSec, o.wetness, extra.seed || 0);
   return { f, s, o };

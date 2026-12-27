@@ -152,7 +152,8 @@ async function runTests(harness, test) {
       await tab.view('zoom', 1);
       await tab.waitForCameraSettled();
       await sleep(350);
-      const dayGains = (await tab.getDebug()).audioGains;
+      let dayGains = (await tab.getDebug()).audioGains;                 // a village in summer may be without a bird for 3.2 s
+      for (let i = 0; i < 20 && !(readGainValue(dayGains, 'birds') > readGainValue(dayGains, 'crickets')); i++) { await sleep(200); dayGains = (await tab.getDebug()).audioGains; }
       const dayBirds = readGainValue(dayGains, 'birds');
       const dayCrickets = readGainValue(dayGains, 'crickets');
       const dayBells = readGainValue(dayGains, 'bells');

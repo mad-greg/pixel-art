@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.2';
-import { hashString } from '../sim/rng.js?v=22.2';
-import { KIND } from '../nature/land.js?v=22.2';
-import { project } from '../town/net.js?v=22.2';
-import { H_M, W_M } from './ear.js?v=22.2';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.3';
+import { hashString } from '../sim/rng.js?v=22.3';
+import { KIND } from '../nature/land.js?v=22.3';
+import { project } from '../town/net.js?v=22.3';
+import { H_M, W_M } from './ear.js?v=22.3';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -113,7 +113,7 @@ export function createWorld() {
       if (v.kind === 'bike') { loop(id, 'bike_wheel', u, q, clamp(r * 1.6, 0, 1) * a, 0.7 + r * 0.7, true); if (p && push < -1.2 && fast > 1.5) nowAndThen(`${id}:bell`, 40, () => shot(id, 'bike_bell', u, q, 0.9)); return; }
       const heavy = v.kind === 'truck' ? 1.35 : v.kind === 'van' ? 1.1 : 1, highway = item.corridor === 'a3_motorway';
       if (v.kind === 'moped') { loop(id, 'car_tyre', u, q, 0.2 * r * a, 1.2, true); if (!item.sector) loop(id, 'moto', u, q, (0.35 + 0.5 * r) * a, 0.72 + 0.5 * r, true); return; }
-      loop(id, tyre, u, q, (highway ? 0.75 : 1) * heavy * Math.pow(r, 1.5) * a, clamp(0.72 + 0.3 * r, 0.7, 1.35) / Math.sqrt(heavy), true, highway ? { group: 'traffic' } : null);
+      loop(id, tyre, u, q, (highway ? 0.11 : 1) * heavy * Math.pow(r, 1.5) * a, clamp(0.72 + 0.3 * r, 0.7, 1.35) / Math.sqrt(heavy), true, highway ? { group: 'traffic' } : null);
       if (bus) {
         loop(id, 'bus_engine', u, q, (0.42 + 0.3 * r + 0.45 * Math.max(0, push)) * a, 0.78 + 0.3 * r + 0.1 * Math.max(0, push), true);
         if (p && v.halt && !p.halt) { shot(id, 'bus_air', u, q, 0.9); after(0.9, id, 'bus_door', u, q, 1); } else if (p && !v.halt && p.halt) { shot(id, 'bus_door', u, q, 0.9); after(1.0, id, 'bus_air', u, q, 0.5); }
@@ -167,7 +167,7 @@ export function createWorld() {
     const busy = hour >= 6.5 && hour < 20 ? (dow === 0 ? 0.7 : 1) : hour >= 5.5 && hour < 23 ? 0.6 : 0.32, hush = snow > 0.35 ? 0.65 : 1;
     if (aloft > 0) {
       loop('sky:hum', 'hum', cx, cy, aloft * busy * hush, 1, false, all2);
-      loop('sky:roads', 'motorway', cx, cy, aloft * busy * hush, 0.82, false, { ...all2, loud: 54, cut: 950, group: 'hum' });
+      loop('sky:roads', 'motorway', cx, cy, aloft * busy * hush, 0.82, false, { ...all2, loud: 46, cut: 750, group: 'hum' });
       loop('sky:lake', 'shore', cx, cy, aloft, 0.8, false, { ...all2, loud: 47, cut: 1100, group: 'hum' });
       if (hour > 7 && hour < 21.5 && !wet) loop('sky:voices', 'people', cx, cy, aloft * busy, 0.9, false, { ...all2, loud: season === 'winter' ? 42 : 47, cut: 1300, group: 'hum' });
     }

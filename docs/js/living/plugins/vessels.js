@@ -13,14 +13,16 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBerthed, readBerths } from '../../render/berths.js?v=22.2';
-import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=22.2';
-import { shadeHex } from '../../render/vehicles.js?v=22.2';
-import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=22.2';
-import { createVesselSim } from '../../sim/vessel_sim.js?v=22.2';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=22.2';
+import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=22.3';
+import { UNIT } from '../../render/solid.js?v=22.3';
+import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=22.3';
+import { shadeHex } from '../../render/vehicles.js?v=22.3';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=22.3';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=22.3';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=22.3';
 
 const BERTHS = readBerths(HARBOUR_BOATS);
+const berthCards = [];
 
 export function createVesselsPlugin() {
   let counts = { ships: 0, sups: 0 };
@@ -311,6 +313,8 @@ export function createVesselsPlugin() {
       const winter = !!ctx.weather && ctx.weather.season === 'winter';
       const snow = !!(ctx.weather && (Number(ctx.weather.snowCover) > 0.35 || ctx.weather.condition === 'snow'));
       const pad = 90 * (cam.dpr > 0 ? cam.dpr : 1);
+      const zoom = cam.scale / (cam.dpr > 0 ? cam.dpr : 1); const looking = !cam.moving && zoom >= 0.3;
+      const tiny = (cam.scale * wScale) / UNIT < TINY; const small = [];   // seen from far away they are painted together
       for (let i = 0; i < BERTHS.length; i++) {
         const b = BERTHS[i];
         if (winter && !b.allYear) continue;
@@ -318,27 +322,41 @@ export function createVesselsPlugin() {
         const wy = b.v * worldH;
         const x = cam.offsetX + wx * cam.scale; const y = cam.offsetY + wy * cam.scale;
         if (x < -pad || x > cam.width + pad || y < -pad || y > cam.height + pad * 2) continue;
-        inspectables.push({
-          kind: 'boat',
-          id: `berth:${i}`,
-          wx,
-          wy,
-          radiusCss: 8,
-          title: b.kind === 'sail' ? 'Sailing Boat · Sails Stowed' : (b.kind === 'open' ? 'Motorboat' : 'Boat under its Cover'),
-          sub: b.berth ? 'At its berth in the harbour' : 'At its buoy on the lake',
-          specs: [
-            ['Length', `${b.length.toFixed(1)} m`],
-            ['Place', b.berth ? 'Harbour berth' : 'Buoy field'],
-            ['Season', b.allYear ? 'All year' : 'April to October'],
-            ['Waters', 'Lake Zurich'],
-          ],
-        });
+        if (looking) {
+          const card = berthCards[i] || (berthCards[i] = {
+            kind: 'boat',
+            id: `berth:${i}`,
+            wx,
+            wy,
+            radiusCss: 8,
+            title: b.kind === 'sail' ? 'Sailing Boat · Sails Stowed' : (b.kind === 'open' ? 'Motorboat' : 'Boat under its Cover'),
+            sub: b.berth ? 'At its berth in the harbour' : 'At its buoy on the lake',
+            specs: [
+              ['Length', `${b.length.toFixed(1)} m`],
+              ['Place', b.berth ? 'Harbour berth' : 'Buoy field'],
+              ['Season', b.allYear ? 'All year' : 'April to October'],
+              ['Waters', 'Lake Zurich'],
+            ],
+          });
+          card.wx = wx; card.wy = wy;
+          inspectables.push(card);
+        }
+        if (tiny) { small.push(b, wx, wy); continue; }
         const d16 = depthMgr && depthMgr.evalWalkerD16 ? depthMgr.evalWalkerD16(wx, wy, 406.2, worldW, worldH, false) : 0;
         drawables.push({
           layer: 'water',
           sortY: wy,
           draw(targetCtx, drawCam) {
             drawBerthed(targetCtx, depthMgr, drawCam, b, wx, wy, d16, worldW, worldH, wScale, mode, safeTSec, windStrength, snow);
+          },
+        });
+      }
+      if (small.length) {
+        drawables.push({
+          layer: 'water',
+          sortY: small[2],
+          draw(targetCtx, drawCam) {
+            for (let i = 0; i < small.length; i += 3) drawBerthed(targetCtx, depthMgr, drawCam, small[i], small[i + 1], small[i + 2], 0, worldW, worldH, wScale, mode, safeTSec, windStrength, snow);
           },
         });
       }

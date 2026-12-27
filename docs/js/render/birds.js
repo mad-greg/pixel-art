@@ -5,6 +5,8 @@
  * turning, banking and beating wings come from the geometry, not from a second drawing. Curves are laid out once.
  */
 
+import { facing, place } from './stamps.js?v=22.3';
+
 const HX = 1; const HY = 0.5; const UP = 0.866;                       // a metre across, towards the viewer and upwards on the screen
 
 /** Points along a half outline; three numbers pairs [cx, cy, x, y] are a curve, [x, y] a straight line. */
@@ -112,17 +114,30 @@ export function drawBird(g, kind, x, y, dx, dy, s, t, phase, mode = 'day', o = {
   const b = KINDS[kind];
   const span = b.shape.reduce((m, p) => Math.max(m, p[1]), 0);
   const k = Math.max(4 * s, (o.least || 2.2) / span);
-  const a = Math.atan2(dy * 2, dx); const c = Math.cos(a); const sn = Math.sin(a);
-  const wave = b.rate && !o.glide ? Math.sin(t * b.rate + phase) : 0;
-  const lift = 0.12 + b.beat * wave;
-  const col = b[mode] || b.sunset;
+  const a = Math.atan2(dy * 2, dx);
+  const few = k * span < 8; const ways = few ? 24 : 48;               // small birds: fewer directions and beats told apart
+  const wave = b.rate && !o.glide ? Math.round(Math.sin(t * b.rate + phase) * (few ? 3 : 5)) / (few ? 3 : 5) : 0;
+  const colour = o.colour || ''; const way = facing(a, ways); const to = (way / ways) * 6.283185307;
+  const box = (kk) => { if (!b.reach) b.reach = b.shape.reduce((m, p) => Math.max(m, Math.hypot(p[0], p[1])), 0); const r = b.reach * kk; return [r, r * 1.3, r, r * 1.1]; };
   if (o.shadow) {
-    g.fillStyle = 'rgba(16,24,44,0.20)';
-    g.beginPath();
-    trace(g, b.shape, x - 1.2 * k, y + o.shadow * UP * k, c, sn, k, 0, false); trace(g, b.shape, x - 1.2 * k, y + o.shadow * UP * k, c, sn, k, 0, true);
-    g.fill();
+    const sy = y + o.shadow * UP * k; const sx = x - 1.2 * k;
+    if (!place(g, `shade|${kind}|${way}/${ways}`, sx, sy, k, box, (q, kk) => shade(q, b, 0, 0, to, kk))) shade(g, b, sx, sy, a, k);
   }
-  g.fillStyle = o.colour || col[0];
+  if (!place(g, `${kind}|${way}/${ways}|${wave}|${mode}|${colour}`, x, y, k, box, (q, kk) => paint(q, b, 0, 0, to, kk, wave, mode, colour, span))) paint(g, b, x, y, a, k, wave, mode, colour, span);
+}
+
+function shade(g, b, x, y, a, k) {
+  const c = Math.cos(a); const sn = Math.sin(a);
+  g.fillStyle = 'rgba(16,24,44,0.20)';
+  g.beginPath();
+  trace(g, b.shape, x, y, c, sn, k, 0, false); trace(g, b.shape, x, y, c, sn, k, 0, true);
+  g.fill();
+}
+
+function paint(g, b, x, y, a, k, wave, mode, colour, span) {
+  const c = Math.cos(a); const sn = Math.sin(a);
+  const lift = 0.12 + b.beat * wave; const col = b[mode] || b.sunset;
+  g.fillStyle = colour || col[0];
   g.beginPath();
   trace(g, b.shape, x, y, c, sn, k, lift, false); trace(g, b.shape, x, y, c, sn, k, lift, true);
   g.fill();

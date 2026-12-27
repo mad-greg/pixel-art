@@ -4,9 +4,12 @@
  * sails stowed, an open motorboat. Painted once per kind, colour, heading and light.
  */
 
-import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=22.2';
-import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=22.2';
+import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=22.3';
+import { place } from './stamps.js?v=22.3';
+import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=22.3';
 
+/** Below so many canvas pixels to the metre a boat is a hull and its cover. */
+export const TINY = 1.3;
 const L = 6.4;                                                         // the model; boats are painted in five sizes of it
 const SIZES = [0.78, 0.92, 1.06, 1.24, 1.46];
 const WHITE = [242, 240, 234];
@@ -148,14 +151,17 @@ export function drawBerthed(g, depthMgr, cam, b, wx, wy, d16, worldW, worldH, wS
   const own = L * b.size;
   const reach = 0.62 * own * m;
   if (f.ox < -reach || f.ox > cam.width + reach || f.oy < -reach || f.oy > cam.height + reach + 9 * f.k) return;
-  if (f.k < 1.3) {                                                     // from far away: a hull and its cover
-    const [cx, cy] = [f.ox, f.oy - 0.4 * f.k];
-    const turn = Math.atan2(f.s * 0.5, f.c);
-    const long = Math.max(0.9, 0.5 * own * m * Math.hypot(f.c, f.s * 0.5)); const wide = Math.max(0.6, 0.85 * b.size * m);
-    const dim = mode === 'night' ? 0.32 : (mode === 'sunset' ? 0.84 : 0.96);
-    const css = (c) => `rgb(${c.map((q) => Math.round(q * dim)).join(',')})`;
-    g.fillStyle = css(WHITE); g.beginPath(); g.ellipse(cx, cy, long, wide, turn, 0, 7); g.fill();
-    if (b.colour > 1 && !snow) { g.fillStyle = css(COLOURS[b.colour]); g.beginPath(); g.ellipse(cx, cy, long * 0.8, wide * 0.7, turn, 0, 7); g.fill(); }
+  if (f.k < TINY) {                                                    // from far away: a hull and its cover
+    const paint = (g, cx, cy, m) => {
+      const turn = Math.atan2(f.s * 0.5, f.c);
+      const long = Math.max(0.9, 0.5 * own * m * Math.hypot(f.c, f.s * 0.5)); const wide = Math.max(0.6, 0.85 * b.size * m);
+      const dim = mode === 'night' ? 0.32 : (mode === 'sunset' ? 0.84 : 0.96);
+      const css = (c) => `rgb(${c.map((q) => Math.round(q * dim)).join(',')})`;
+      g.fillStyle = css(WHITE); g.beginPath(); g.ellipse(cx, cy, long, wide, turn, 0, 7); g.fill();
+      if (b.colour > 1 && !snow) { g.fillStyle = css(COLOURS[b.colour]); g.beginPath(); g.ellipse(cx, cy, long * 0.8, wide * 0.7, turn, 0, 7); g.fill(); }
+    };
+    const box = (kk) => { const r = Math.max(1, 0.5 * own * kk); return [r, r, r, r]; };
+    if (!place(g, `berth|${index}|${b.size}|${b.colour}|${mode}|${snow ? 1 : 0}`, f.ox, f.oy - 0.4 * f.k, m, box, (q, kk) => paint(q, 0, 0, kk))) paint(g, f.ox, f.oy - 0.4 * f.k, m);
     return;
   }
   const s = sprite(b.kind, b.colour, b.size, index, mode, snow);
@@ -163,7 +169,7 @@ export function drawBerthed(g, depthMgr, cam, b, wx, wy, d16, worldW, worldH, wS
   const u = f.k / cam.scale;                                            // picture pixels per metre of the model
   const bounds = { ex: own * 0.66 * u, eyUp: (s.top * 1.02 + own * 0.36) * u, eyDn: own * 0.38 * u };
   const bob = Math.sin(tSec * (1.3 + 0.5 * b.h) + b.h * 50) * 0.05 * m * (0.5 + wind);
-  depthMgr.drawDepthMasked(g, cam, wx, wy, bounds, d16, worldW, worldH, (t) => {
+  const show = (t) => {
     if (m > 3.2) {
       const [wood, cap] = POST[mode];
       const post = (l, w, h) => {
@@ -182,5 +188,7 @@ export function drawBerthed(g, depthMgr, cam, b, wx, wy, d16, worldW, worldH, wS
       }
     }
     blit(t, s, f, bob);
-  }, 6.0);
+  };
+  if (depthMgr.neverCovered && depthMgr.neverCovered(b, wx, wy, bounds, d16, worldW, worldH)) show(g);
+  else depthMgr.drawDepthMasked(g, cam, wx, wy, bounds, d16, worldW, worldH, show, 6.0);
 }

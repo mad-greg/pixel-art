@@ -8,8 +8,9 @@
  * and NEVER feeds into simulation state or PRNG seeds.
  */
 
-import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=22.2';
-import { newPicture } from '../render/solid.js?v=22.2';
+import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=22.3';
+import { newPicture } from '../render/solid.js?v=22.3';
+import { newStamps } from '../render/stamps.js?v=22.3';
 
 export const LAYER_ORDER = Object.freeze([
   'water_fx',
@@ -237,6 +238,7 @@ export class LivingEngine {
     const t0 = nowMs();
     // milliseconds for new shapes: a still picture shows everything at once, a moving view keeps its pace
     newPicture(fixedAnimTime !== null ? Infinity : (cam && cam.moving ? 2 : 5));
+    newStamps(fixedAnimTime !== null ? Infinity : 12);
     updateContextFrame(this._ctx, {
       cam,
       worldW,

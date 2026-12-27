@@ -5,6 +5,8 @@
  * colour with one lit side; the animal can face any way and its near leg always covers its far one.
  */
 
+import { facing, place } from './stamps.js?v=22.3';
+
 const UP = 0.866;                                                     // a metre upwards on the screen; one towards the viewer is 0.5
 const TINT = { day: [1, 1, 1], sunset: [1, 0.85, 0.74], night: [0.40, 0.46, 0.64] };
 
@@ -62,6 +64,27 @@ export function drawParts(g, parts, x, y, dx, dy, k, mode = 'day', shadow = null
     if (!big) continue;
     g.fillStyle = css(colour, mode, 1.04);
     chain(g, pts, 0.76, -0.13, -0.2);
+  }
+}
+
+/** How far these parts reach from the foot, in canvas points: left, up, right, down. */
+function reach(parts, a, k, shadow) {
+  const c = Math.cos(a); const n = Math.sin(a);
+  const s = shadow ? (shadow[0] + shadow[1] * 1.4) * k : 0; const b = [s, s * 0.6, s, s * 0.6];
+  for (const part of parts) if (part) for (const [f, w, z, r0] of part[1]) {
+    const r = Math.max(r0 * k, 0.32); const x = (f * c - w * n) * k; const y = ((f * n + w * c) * 0.5 - z * UP) * k;
+    b[0] = Math.max(b[0], r - x); b[1] = Math.max(b[1], r - y); b[2] = Math.max(b[2], r + x); b[3] = Math.max(b[3], r + y);
+  }
+  return b;
+}
+
+const waysAt = (k) => (k < 8 ? 24 : 48);                              // directions told apart; fewer when it is only a few pixels long
+
+/** Like drawParts, but each pose is painted only once: `key` names it, `make` gives its parts. */
+export function drawPose(g, key, make, x, y, dx, dy, k, mode = 'day', shadow = null) {
+  const a = Math.atan2(dy * 2, dx); const ways = waysAt(k); const way = facing(a, ways); const to = (way / ways) * 6.283185307;
+  if (!place(g, `${key}|${way}/${ways}|${mode}`, x, y, k, (kk) => reach(make(), to, kk, shadow), (q, kk) => drawParts(q, make(), 0, 0, Math.cos(to), Math.sin(to) * 0.5, kk, mode, shadow))) {
+    drawParts(g, make(), x, y, dx, dy, k, mode, shadow);
   }
 }
 
@@ -159,9 +182,25 @@ export function heron(strike) {
 /** Draws a waterbird with the water it pushes aside. */
 export function drawFowl(g, kind, x, y, dx, dy, k, mode, o = {}) {
   k = Math.max(k, 3.4);
+  const ways = waysAt(k); const way = facing(Math.atan2(dy * 2, dx), ways); const to = (way / ways) * 6.283185307;
+  const q = { ...o, wake: Math.round((o.wake === undefined ? 1 : o.wake) * 4) / 4, nod: Math.round((o.nod || 0) * 100) / 100 };
+  const key = `${kind}|${way}/${ways}|${mode}|${q.wake}|${q.nod}|${q.dip ? 1 : 0}${q.sleep ? 1 : 0}${q.ruff ? 1 : 0}`;
+  const box = (kk) => {
+    const b = reach(FOWL[kind](q), to, kk, null); const size = fowlSize(kind) * kk; const grow = (x, y) => { b[0] = Math.max(b[0], -x); b[1] = Math.max(b[1], -y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); };
+    grow(size, size * 0.5); grow(-size, -size * 0.3);                  // its shade on the water
+    const l = Math.hypot(Math.cos(to), Math.sin(to) * 0.5); const ux = Math.cos(to) / l; const uy = (Math.sin(to) * 0.5) / l;
+    if (q.wake > 0.05) for (const e of [-1, 1]) grow((-ux * 2.1 - uy * e * 1.53) * size, (-uy * 2.1 + ux * e * 0.77) * size);
+    return b;
+  };
+  if (!place(g, key, x, y, k, box, (s, kk) => paintFowl(s, kind, 0, 0, Math.cos(to), Math.sin(to) * 0.5, kk, mode, q))) paintFowl(g, kind, x, y, dx, dy, k, mode, o);
+}
+
+const fowlSize = (kind) => (kind === 'swan' ? 0.75 : (kind === 'duckling' ? 0.12 : (kind === 'cygnet' ? 0.24 : 0.34)));
+
+function paintFowl(g, kind, x, y, dx, dy, k, mode, o) {
   const wake = o.wake === undefined ? 1 : o.wake;                    // how strongly it swims
   const v = Math.hypot(dx, dy) || 1; const ux = dx / v; const uy = dy / v;
-  const size = kind === 'swan' ? 0.75 : (kind === 'duckling' ? 0.12 : (kind === 'cygnet' ? 0.24 : 0.34));
+  const size = fowlSize(kind);
   const rgb = mode === 'night' ? '140,178,216' : (mode === 'sunset' ? '255,232,206' : '236,250,255');
   g.lineCap = 'round';
   if (wake > 0.05) for (const side of [-1, 1]) {                                        // two arms of a wake, spreading behind the breast
@@ -386,6 +425,11 @@ export function sheep(o = {}) {
 /** Four wings that open and close; the body lies along (dx, dy). */
 export function drawButterfly(g, x, y, k, a, open, colours, mode) {
   k = Math.max(k * 0.2, 2.1);
+  const way = facing(a, 16); const wide = Math.round(open * 4) / 4;
+  if (!place(g, `butterfly|${way}|${wide}|${colours}|${mode}`, x, y, k, (kk) => [1.4 * kk, 1.6 * kk, 1.4 * kk, 1.2 * kk], (q, kk) => paintButterfly(q, 0, 0, kk, (way / 16) * 6.283185307, wide, colours, mode))) paintButterfly(g, x, y, k, a, open, colours, mode);
+}
+
+function paintButterfly(g, x, y, k, a, open, colours, mode) {
   const c = Math.cos(a); const n = Math.sin(a);
   const at = (f, w) => [x + (f * c - w * n * open) * k, y + ((f * n + w * c * open) * 0.7 - Math.abs(w) * (1 - open) * 0.8) * k];
   for (const s of [-1, 1]) {
