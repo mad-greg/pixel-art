@@ -445,8 +445,8 @@ async function runTests(harness, test) {
 
       const gShore = readGainValue(dbgShore.audioGains, 'lake_waves');
       assert(
-        gShore > 0.005,
-        `Expected audible near-shore lake_waves at bendlikon_pier (>0.005), got ${gShore.toFixed(4)}`,
+        gShore > 0.0025,
+        `Expected audible near-shore lake_waves at bendlikon_pier (>0.0025), got ${gShore.toFixed(4)}`,
       );
 
       // Fly inland to Sanatorium Kilchberg ridge (landmark #6) at 1:1

@@ -80,8 +80,6 @@ SHOTS = {
     "wave": dict(src=[395032, 397398, 396321, 393584], n=6, sec=(1.4, 4), band=(150, 9000), sr=32000, kb=40),
     "bell": dict(src=[219047], n=1, whole=1, sec=(3, 3.8), band=(90, 9000), sr=32000, kb=64),
     "thunder": dict(src=[394070, 240791, 432846], n=3, whole=1, ends=1.6, sec=(3, 9), band=(30, 5000), sr=22050, kb=40),
-    "steps": dict(src=[431902, 398778], n=6, sec=(0.1, 0.5), band=(150, 8000), sr=22050, kb=40),
-    "steps_snow": dict(src=[382275, 379212], n=6, sec=(0.15, 0.8), band=(200, 9000), sr=32000, kb=48),
     "cheer": dict(src=[267247, 101319], n=2, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=40),
     "clap": dict(src=[432329], n=1, ends=1.5, sec=(3, 6), band=(200, 9000), sr=32000, kb=40),
     "hammer": dict(src=[419186], n=4, sec=(0.2, 1.6), band=(150, 9000), sr=32000, kb=40),

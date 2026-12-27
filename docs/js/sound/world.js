@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.3';
-import { hashString } from '../sim/rng.js?v=22.3';
-import { KIND } from '../nature/land.js?v=22.3';
-import { project } from '../town/net.js?v=22.3';
-import { H_M, W_M } from './ear.js?v=22.3';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=22.4';
+import { hashString } from '../sim/rng.js?v=22.4';
+import { KIND } from '../nature/land.js?v=22.4';
+import { project } from '../town/net.js?v=22.4';
+import { H_M, W_M } from './ear.js?v=22.4';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -125,22 +125,19 @@ export function createWorld() {
       for (const k of ['cars', 'citizenCars', 'postalVans', 'postalScooters', 'duty', 'own', 'cyclists', 'citizenBikes']) for (const c of veh[k] || []) drive(c, false);
       const lanes = shared.town && shared.town.net && shared.town.net.motorway;
       if (lanes && lanes.length && roadOf !== shared.town) { roadOf = shared.town; road = []; const o = {}; for (const L of lanes) for (let s = 60; s < L.len; s += 160) { L.line.at(s, 0, o); project(o.x, o.y, o.z, o); road.push({ u: o.u, v: o.v }); } }
-      if (road) { const day = hour > 6 && hour < 20 ? 1 : hour > 5 && hour < 23 ? 0.6 : 0.25; [...road].sort((a, b) => far(a.u, a.v) - far(b.u, b.v)).slice(0, 2).forEach((q, i) => loop(`a3:${Math.round(q.u * 400)}:${i}`, 'motorway', q.u, q.v, day * (wet ? 1.1 : 0.9), 1)); }
+      if (road) { const day = hour > 6 && hour < 20 ? 1 : hour > 5 && hour < 23 ? 0.6 : 0.25; [...road].sort((a, b) => far(a.u, a.v) - far(b.u, b.v)).slice(0, 3).forEach((q) => loop(`a3:${road.indexOf(q)}`, 'motorway', q.u, q.v, day * (wet ? 1.1 : 0.9), 1)); }
     }
-    // ---- people: steps, talk where several stand together, children, dogs
-    const town = shared.town, near = [], groups = new Map(), P = {};
+    // ---- people: talk where several stand together, children, dogs
+    const town = shared.town, groups = new Map(), P = {};
     if (town && town.walkers) for (const m of town.walkers.all) {
       if (m.gone || m.hidden || m.alpha < 0.3) continue;
       project(m.x, m.y, m.z, P);
       const u = P.u, v = P.v, look = m.look || {}, d = far(u, v);
-      if (d > wide + 150) continue;
+      if (d > wide + 350) continue;
       const k = `${Math.round(m.x / 28)},${Math.round(m.y / 28)}`; let g = groups.get(k); if (!g) groups.set(k, g = { id: k, n: 0, young: 0, u: 0, v: 0 });
       g.n += look.hasDog ? 0.5 : 1; if (look.role === 'schoolkid' || look.child || look.age < 13) g.young++; g.u += u; g.v += v; g.c = (g.c || 0) + 1;
-      if (m.state === 'walk' && m.v > 0.3 && wide < 420) near.push({ m, u, v, d });
       if (look.hasDog) nowAndThen(`dog:${m.id}`, 38, () => { const big = part(m.id) > 0.45; shot(`dog:${m.id}`, big ? 'dog_big' : 'dog_small', u, v, 0.9, { rate: 0.9 + 0.2 * part(`${m.id}v`) }); if (part(`${m.id}${now}`) > 0.5) after(0.9, `dog:${m.id}`, big ? 'dog_big' : 'dog_small', u, v, 0.8); });
     }
-    near.sort((a, b) => a.d - b.d);
-    for (const { m, u, v } of near.slice(0, 7)) { const n = Math.floor((m.walked || 0) / (0.55 + 0.17 * m.v)), p = before(`foot:${m.id}`, { n }); if (p && n !== p.n) shot(`foot:${m.id}`, snow > 0.35 ? 'steps_snow' : 'steps', u, v, clamp(0.4 + 0.3 * m.v, 0.4, 1)); }
     for (const g of groups.values()) { const u = g.u / g.c, v = g.v / g.c; if (g.n >= 3.5) loop(`crowd:${g.id}`, 'people', u, v, clamp(g.n / 12, 0.25, 1), 1); if (g.young >= 3) loop(`young:${g.id}`, 'children', u, v, clamp(g.young / 8, 0.3, 0.9)); }
     const lessons = dow > 0 && dow < 6 && season !== 'none' && !(clock.month === 7 || (clock.month === 8 && clock.day < 18) || (clock.month === 12 && clock.day > 22));
     if (lessons && !wet && !ctx.isNight && ((hour > 9.92 && hour < 10.25) || (hour > 15.0 && hour < 15.25))) SCHOOLS.forEach(([u, v], i) => loop(`school:${i}`, 'children', u, v, 1));
@@ -159,7 +156,7 @@ export function createWorld() {
     if (dry && dow > 0 && dow < 6 && (season === 'spring' || season === 'autumn') && ((hour > 7.5 && hour < 11.8) || (hour > 13 && hour < 17)) && HARBOURS.length) nowAndThen('yard', 7, () => { for (let i = 0; i < 4; i++) after(i * 0.62, 'yard', 'hammer', HARBOURS[0].u, HARBOURS[0].v, 0.7); });
 
     // ---- weather: all around
-    const rain = wet ? clamp(0.35 + (w.precipMm || w.precipitationMm || 2) / 7, 0.4, 1) : 0, up = clamp(wide / 2200, 0, 1), aloft = view[4] || 0, all2 = { wide: true, flat: true, u: cx, v: cy };
+    const rain = wet ? clamp(0.35 + (w.precipMm || w.precipitationMm || 2) / 7, 0.4, 1) : 0, up = clamp(wide / 2200, 0, 1), aloft = view[4] || 0, all2 = { wide: true, u: cx, v: cy };
     loop('sky:rain', 'rain', cx, cy, rain * (1 - 0.45 * up), 1, false, all2);
     loop('sky:drip', 'rain_drip', cx, cy, rain * (1 - up) * 0.8, 1, false, all2);
     loop('sky:wind', 'wind', cx, cy, Math.pow(wind / 48, 1.25) * gusts * (0.8 + 0.5 * up) + 0.05 + 0.1 * up, 0.85 + wind / 160, false, all2);
@@ -167,9 +164,9 @@ export function createWorld() {
     const busy = hour >= 6.5 && hour < 20 ? (dow === 0 ? 0.7 : 1) : hour >= 5.5 && hour < 23 ? 0.6 : 0.32, hush = snow > 0.35 ? 0.65 : 1;
     if (aloft > 0) {
       loop('sky:hum', 'hum', cx, cy, aloft * busy * hush, 1, false, all2);
-      loop('sky:roads', 'motorway', cx, cy, aloft * busy * hush, 0.82, false, { ...all2, loud: 46, cut: 750, group: 'hum' });
-      loop('sky:lake', 'shore', cx, cy, aloft, 0.8, false, { ...all2, loud: 47, cut: 1100, group: 'hum' });
-      if (hour > 7 && hour < 21.5 && !wet) loop('sky:voices', 'people', cx, cy, aloft * busy, 0.9, false, { ...all2, loud: season === 'winter' ? 42 : 47, cut: 1300, group: 'hum' });
+      loop('sky:roads', 'motorway', cx, cy, aloft * busy * hush, 0.82, false, { ...all2, loud: 39, cut: 750, group: 'hum' });
+      loop('sky:lake', 'shore', cx, cy, aloft, 0.8, false, { ...all2, loud: 34, cut: 1100, group: 'hum' });
+      if (hour > 7 && hour < 21.5 && !wet) loop('sky:voices', 'people', cx, cy, aloft * busy, 0.9, false, { ...all2, loud: season === 'winter' ? 36 : 39, cut: 1300, group: 'hum' });
     }
     if (w.wmoCode >= 95 || (wet && season === 'summer' && (w.precipMm || 0) > 6)) nowAndThen('sky:thunder', 26, () => out.push({ id: 'sky', sound: 'thunder', shot: true, level: 0.5 + 0.5 * part(now), ...all2, pan: part(now * 3) * 1.2 - 0.6 }));
 

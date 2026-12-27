@@ -52,10 +52,6 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | thunder | [thunder 3](https://freesound.org/s/240791/) | greenvwbeetle | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | thunder | [thunder2.aif](https://freesound.org/s/394070/) | sophoclesarvanitis | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | thunder | [Distant Thunder with Rain (1)](https://freesound.org/s/432846/) | Npeo | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| steps | [footsteps - gravel 01.wav](https://freesound.org/s/398778/) | Anthousai | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| steps | [Footsteps on concrete](https://freesound.org/s/431902/) | callumgrgbrrgbrvb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| steps_snow | [walking in the deep snow](https://freesound.org/s/379212/) | 13F_Panska_Petruzelova_Anna | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| steps_snow | [Footsteps in snow.wav](https://freesound.org/s/382275/) | XiiiSamples | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cheer | [20100711.worldcup.11.celebration.wav](https://freesound.org/s/101319/) | dobroide | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | cheer | [BerlinGameScene.com Crowd Cheer 3](https://freesound.org/s/267247/) | BerlinGameScene | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | clap | [Medium Crowd Clapping 2](https://freesound.org/s/432329/) | jentlemen | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

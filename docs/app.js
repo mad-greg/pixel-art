@@ -1,19 +1,19 @@
-import { createAudioEngine } from './js/sound/engine.js?v=22.3';
-import { createCameraController } from './js/camera.js?v=22.3';
-import { createTileManager } from './js/tiles.js?v=22.3';
-import { createDepthManager } from './js/render/depth.js?v=22.3';
-import { evalBellState } from './js/sim/schedule.js?v=22.3';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=22.3';
-import { createWeatherService } from './js/living/weather.js?v=22.3';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=22.3';
-import { createPace } from './js/render/pace.js?v=22.3';
-import { createGround } from './js/render/ground.js?v=22.3';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=22.3';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=22.3';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=22.3';
-import { createCard } from './js/ui/card.js?v=22.3';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=22.3';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.3';
+import { createAudioEngine } from './js/sound/engine.js?v=22.4';
+import { createCameraController } from './js/camera.js?v=22.4';
+import { createTileManager } from './js/tiles.js?v=22.4';
+import { createDepthManager } from './js/render/depth.js?v=22.4';
+import { evalBellState } from './js/sim/schedule.js?v=22.4';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=22.4';
+import { createWeatherService } from './js/living/weather.js?v=22.4';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=22.4';
+import { createPace } from './js/render/pace.js?v=22.4';
+import { createGround } from './js/render/ground.js?v=22.4';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=22.4';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=22.4';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=22.4';
+import { createCard } from './js/ui/card.js?v=22.4';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=22.4';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.4';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -166,7 +166,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=22.3';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '22.3';
+  const ASSET_VER = '22.4';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',

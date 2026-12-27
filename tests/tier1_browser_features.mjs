@@ -208,16 +208,46 @@ async function runTests(harness, test) {
       const requiredChannels = ['lake_waves', 'birds', 'crickets', 'traffic', 'town_traffic', 'train', 'bells'];
       const missing = requiredChannels.filter((ch) => !Number.isFinite(readGainValue(gains, ch)));
       assert(missing.length === 0, `audioGains missing finite numeric channels: ${missing.join(', ')}`);
-      // outside the view the strength in decibels falls with the distance from the edge, at least 10 dB within a fifth of the picture; loud things carry farther
-      const [car, bell, order] = await audioTab.evaluate(`Promise.all([import('./js/sound/ear.js'), import('./js/sound/kinds.js')]).then(([{ earOf, hear, W_M }, { KINDS, strength }]) => { const e = earOf(0.45, 0.45, 0.58, 0.58), at = (dB) => [-0.065 * W_M, 0, 40, 80, 120, 2000].map((d) => hear(e, 0.58 + d / W_M, 0.515, dB).gain); return [at(68), at(90), ['steps', 'robin', 'car_tyre', 's_bahn', 'train_roll', 'bell'].map((k) => strength(KINDS[k][1]))]; })`);
-      const [middle, edge, a, b, c, gone] = car, drop = (p, q) => 20 * Math.log10(p / q);
-      assert(middle > edge && edge > middle * 0.5, `The middle of the view must be heard best, its edge still well: ${car}`);
-      assert(drop(edge, b) > 10 && drop(edge, a) > 4 && Math.abs(drop(edge, a) / drop(edge, b) - 0.5) < 0.08 && c < b, `Dimming does not follow the distance: ${car}`);
-      assert(bell[3] / bell[1] > (b / edge) * 1.5, `A bell must carry farther than a car: ${bell}`);
-      assert(order.every((v, i) => !i || v > order[i - 1] * 1.2), `Loudness does not follow nature: ${order}`);
-      assert(gone === 0, `A sound far away is still heard: ${gone}`);
-      const quiet = await audioTab.evaluate(`import('./js/sound/kinds.js').then(({ KINDS, strength }) => 20 * Math.log10(strength(KINDS.car_tyre[1]) / strength(KINDS.motorway[1])))`);
-      assert(quiet > 6, `The motorway must stay in the background, well below a car that passes by: ${quiet} dB`);
+    });
+
+    await test('T1.FA4.05', 'An observer in space: real loudness at two metres, 6 dB less with every doubling of the distance to them, left and right by place', async () => {
+      const r = await audioTab.evaluate(`(async () => {
+        const V = '?v=' + /v=([\\d.]+)/.exec(document.querySelector('script[src*="app.js"]').src)[1], get = (f) => import('./js/' + f + V);
+        const [{ earOf, hear, placeOf, W_M }, { KINDS, strength }, { createMixer }, { createLand }, { project }] = await Promise.all(['sound/ear.js', 'sound/kinds.js', 'sound/mixer.js', 'nature/land.js', 'town/net.js'].map(get));
+        const land = createLand(await (await fetch('data/kilchberg_nature.json')).json()), P = {}, h = {};
+        const near = earOf(0.45, 0.45, 0.5, 0.5, land), high = earOf(0, 0, 1, 1, land), moved = earOf(0.5, 0.5, 0.55, 0.55, land);
+        const ground = land.zAt(near.x, near.y), eye = [near, high, moved].map((e) => [e.x, e.y, e.z, e.up]);
+        // things in all directions and heights, drawn where the picture has them: the distance must be that in space, also up and down the slope
+        const loss = [];
+        for (const [dx, dy, up] of [[0, 0, 0], [150, 0, 0], [-300, 80, 0], [60, 420, 0], [-500, -500, 0], [40, 30, 25], [900, 200, 0]]) {
+          const x = near.x + dx, y = near.y + dy, z = land.zAt(x, y) + up; project(x, y, z, P); const u = P.u, v = P.v;
+          const real = Math.hypot(x - near.x, y - near.y, z - near.z), q = { ...hear(near, up ? { x, y, z } : placeOf(u, v, land, {}), u, h) }; loss.push([real, q.way, q.loss]);
+        }
+        const pan = [-3, -1.2, -1, -0.5, -0.1, 0, 0.1, 0.5, 1, 1.2, 3].map((k) => hear(near, near, near.u + (k * near.w) / 2 / W_M, h).pan);
+        // the whole mix, computed: noise from one place, what each ear gets of it
+        const ears = [];
+        for (const k of [-6, -1.3, 0, 1.3, 6]) {
+          const ctx = new OfflineAudioContext(2, 48000, 24000), b = ctx.createBuffer(1, 24000, 24000), y = b.getChannelData(0); let x = 7;
+          for (let i = 0; i < y.length; i++) { x = (x * 16807) % 2147483647; y[i] = x / 1073741824 - 1; }
+          const mixer = createMixer(ctx, { get: () => ({ buffer: b, at: [[0, 1]], db: [-5] }) }); mixer.end.connect(ctx.destination);
+          mixer.update([0.45, 0.45, 0.5, 0.5], [{ id: 'a', sound: 's_bahn', u: 0.475 + k * 0.025, v: 0.475, level: 1 }], { now: 0, land });
+          const out = await ctx.startRendering(); ears.push([0, 1].map((c) => Math.sqrt(out.getChannelData(c).subarray(24000).reduce((n, v) => n + v * v, 0) / 24000)));
+        }
+        return { eye, ground, loss, pan, ears, kinds: Object.keys(KINDS), db: Object.fromEntries(['fountain', 'shore', 'motorway', 'car_tyre', 's_bahn', 'train_roll', 'bell'].map((k) => [k, KINDS[k][1]])), ten: 20 * Math.log10(strength(50) / strength(40)), live: window.__dioramaDebug.audio.observer };
+      })()`);
+      const [[nx, ny, nz, nup], [, , , hup], [mx, my]] = r.eye;
+      assert(Math.abs(nz - r.ground - nup) < 0.6, `The observer does not hover above the ground in the middle of the view: ${JSON.stringify(r.eye)}, ground ${r.ground}`);
+      assert(hup > nup * 10 && Math.hypot(mx - nx, my - ny) > 100, `The observer must rise when one zooms out and move when one pans: ${JSON.stringify(r.eye)}`);
+      assert(r.live && Number.isFinite(r.live.x + r.live.y + r.live.z), `The app has no observer: ${JSON.stringify(r.live)}`);
+      for (const [real, way, loss] of r.loss) assert(Math.abs(real - way) < Math.max(3, real * 0.02) && Math.abs(loss - 20 * Math.log10(way / 2)) < 0.01, `Not the distance in space: ${real} m, reckoned as ${way} m, ${loss} dB`);
+      assert(Math.abs(r.ten - 10) < 0.01, `Ten decibels must be ten decibels in the mix: ${r.ten}`);
+      assert(r.pan[5] === 0 && r.pan.every((p, i) => !i || p >= r.pan[i - 1]) && Math.abs(r.pan[6]) < 0.1 && r.pan[9] === 1 && r.pan[1] === -1, `Left and right do not glide with the place: ${r.pan}`);
+      const [far0, left, mid, right, far1] = r.ears;
+      assert(left[1] < left[0] * 0.02 && right[0] < right[1] * 0.02 && Math.abs(mid[0] / mid[1] - 1) < 0.1, `Beside the view a sound belongs to one ear, in the middle to both: ${JSON.stringify(r.ears)}`);
+      assert(far0[0] > left[0] * 0.05 && far1[1] > right[1] * 0.05 && far0[0] < left[0] && far1[1] < right[1], `A train well outside the view must still be heard, only fainter: ${JSON.stringify(r.ears)}`);
+      assert(!r.kinds.some((k) => /step/.test(k)), 'Footsteps are not to be heard');
+      const order = Object.values(r.db); assert(order.every((v, i) => !i || v > order[i - 1]), `Loudness does not follow nature: ${JSON.stringify(r.db)}`);
+      assert(r.db.car_tyre - r.db.motorway > 6 && r.db.s_bahn - r.db.shore > 15, `Motorway and waves must stay in the background: ${JSON.stringify(r.db)}`);
     });
 
   } finally {

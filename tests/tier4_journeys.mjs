@@ -145,7 +145,7 @@ async function runTests(harness, test) {
       await sleep(350);
       const gShore = readGainValue((await tab.getDebug()).audioGains, 'lake_waves');
       assert(
-        gShore > Math.max((Number.isFinite(gOverview) ? gOverview : 0) * 2.5, 0.005),
+        gShore > Math.max((Number.isFinite(gOverview) ? gOverview : 0) * 2.5, 0.0025),
         `Shore waves (${gShore.toFixed(4)}) not >2.5x overview (${gOverview.toFixed(4)})`,
       );
 

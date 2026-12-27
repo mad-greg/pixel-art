@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=22.3';
-import { createWild } from '../../nature/wild.js?v=22.3';
-import { heading, project, unproject } from '../../town/net.js?v=22.3';
-import { stepTown, townOf } from '../../town/town.js?v=22.3';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=22.3';
-import { drawSplash } from '../../render/bathers.js?v=22.3';
-import { drawBird } from '../../render/birds.js?v=22.3';
-import { drawWaterRipples } from '../draw.js?v=22.3';
-import { facing } from '../../render/stamps.js?v=22.3';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=22.4';
+import { createWild } from '../../nature/wild.js?v=22.4';
+import { heading, project, unproject } from '../../town/net.js?v=22.4';
+import { stepTown, townOf } from '../../town/town.js?v=22.4';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=22.4';
+import { drawSplash } from '../../render/bathers.js?v=22.4';
+import { drawBird } from '../../render/birds.js?v=22.4';
+import { drawWaterRipples } from '../draw.js?v=22.4';
+import { facing } from '../../render/stamps.js?v=22.4';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
@@ -238,7 +238,7 @@ export function createNaturePlugin() {
       const v = wild.voices.shift();
       if (now - v.at > 1) continue;
       project(v.x, v.y, v.z, Q);
-      out.push({ id: v.id, sound: v.sound, shot: true, u: Q.u, v: Q.v, level: v.level });
+      out.push({ id: v.id, sound: v.sound, shot: true, u: Q.u, v: Q.v, x: v.x, y: v.y, z: v.z, level: v.level });
       if (SINGERS.has(v.sound) && inView(ctx, Q)) sung = now;
     }
     if (e.light > 0.35 && (now < asked || now > asked + 1.5)) {         // the recordings of all who live in view are fetched before they sing
@@ -250,7 +250,7 @@ export function createNaturePlugin() {
     if (e.light > 0.45 && !e.wet && now - sung > HUSH[e.season]) {      // it is never quite still where birds live: one of those in view sings
       const here = wild.all.filter((b) => b.sp && b.sp.song && b.sp.song[e.season] > 0.1 && !b.sp.night && SINGERS.has(b.sp.sounds[0]) && b.alpha > 0.5 && (project(b.x, b.y, b.z, Q), inView(ctx, Q)));
       sung = now;
-      if (here.length) { const b = here[(turn++ * 7 + Math.floor(now)) % here.length]; project(b.x, b.y, b.z, Q); out.push({ id: b.id, sound: b.sp.sounds[0], shot: true, u: Q.u, v: Q.v, level: 0.75 }); }
+      if (here.length) { const b = here[(turn++ * 7 + Math.floor(now)) % here.length]; project(b.x, b.y, b.z, Q); out.push({ id: b.id, sound: b.sp.sounds[0], shot: true, u: Q.u, v: Q.v, x: b.x, y: b.y, z: b.z, level: 0.75 }); }
     }
     unproject((ctx.visU0 + ctx.visU1) / 2, (ctx.visV0 + ctx.visV1) / 2, 60, Q);
     const x = Q.x, y = Q.y, bed = (kinds, n, apart, sound, level, more = {}) => { if (level > 0.02) for (const p of land.placesNear(kinds, x, y, n, apart)) { project(p.x, p.y, p.z, Q); out.push({ id: `${sound}:${p.id}`, sound, u: Q.u, v: Q.v, level: level * (0.6 + 0.4 * p.share), ...more }); } };

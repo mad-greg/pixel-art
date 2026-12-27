@@ -1,35 +1,38 @@
 /**
- * How loud things are in the open air.
+ * How loud things are when one stands two metres away.
  *
- * [group, loudness, most]: the loudness in dB(A) ten metres away, from measurements and guide values: a church bell is far louder than a train, a
- * train louder than a car, a car louder than a robin, and footsteps are hardly heard. Recordings hold no such order, each is made as loud as it can
- * be; so every one is corrected by its measured level (`db` in the index). `most`: how many of a kind may be heard at once. The groups are what the
- * app reports as its channels.
+ * [group, loudness, most]: the loudness in dB(A) at two metres in the open air, from measurements and guide values: a passing train is loud there, a car
+ * a good deal less, a robin on the next branch surprisingly much, a dripping fountain hardly anything; what a person's feet do is not heard at all.
+ * Recordings hold no such order, each is made as loud as it can be; so every one is corrected by its measured level (`db` in the index). Whatever has
+ * `wide` in world.js (rain, wind, the hum) is all around and has its loudness at the ear. `most`: how many of a kind may be heard at once. The groups
+ * are what the app reports as its channels.
  */
 export const KINDS = {
   // rails: a modern S-Bahn is a good deal quieter than a train that passes through
-  s_bahn: ['train', 73, 3], emu: ['train', 58, 3], depart: ['train', 68, 2], door_beep: ['train', 62, 1], train_roll: ['train', 80, 2], train_brake: ['train', 62, 2], train_air: ['train', 62, 2], train_door: ['train', 60, 3], station_chime: ['train', 66, 1],
+  s_bahn: ['train', 84, 3], emu: ['train', 68, 3], depart: ['train', 79, 2], door_beep: ['train', 70, 1], train_roll: ['train', 91, 2], train_brake: ['train', 74, 2], train_air: ['train', 75, 2], train_door: ['train', 68, 3], station_chime: ['train', 75, 1],
   // streets
-  car_tyre: ['town_traffic', 68, 7], car_wet: ['town_traffic', 71, 7], car_engine: ['town_traffic', 55, 4], car_door: ['town_traffic', 61, 2], car_start: ['town_traffic', 59, 2],
-  bus_engine: ['bus', 69, 4], bus_door: ['bus', 59, 2], bus_air: ['bus', 66, 2], motorway: ['traffic', 57, 3], bike_wheel: ['town_traffic', 43, 3], bike_bell: ['town_traffic', 66, 1], mower: ['town_traffic', 72, 2], moto: ['town_traffic', 76, 2],
-  // the lake
-  shore: ['lake_waves', 57, 4], wave: ['lake_waves', 60, 4], boat_motor: ['boat', 69, 3], ship_engine: ['boat', 68, 2], ship_horn: ['boat', 95, 1], rigging: ['boat', 51, 3], splash: ['people', 62, 3], plop: ['waterfowl', 44, 2],
+  car_tyre: ['town_traffic', 78, 7], car_wet: ['town_traffic', 81, 7], car_engine: ['town_traffic', 65, 4], car_door: ['town_traffic', 70, 2], car_start: ['town_traffic', 68, 2],
+  bus_engine: ['bus', 79, 4], bus_door: ['bus', 67, 2], bus_air: ['bus', 76, 2], motorway: ['traffic', 68, 3], bike_wheel: ['town_traffic', 50, 3], bike_bell: ['town_traffic', 78, 1], mower: ['town_traffic', 84, 2], moto: ['town_traffic', 85, 2],
+  // the lake: small waves on a gravel shore; a source stands for a stretch of it
+  shore: ['lake_waves', 64, 4], wave: ['lake_waves', 60, 3], boat_motor: ['boat', 80, 3], ship_engine: ['boat', 80, 2], ship_horn: ['boat', 106, 1], rigging: ['boat', 60, 3], splash: ['people', 72, 3], plop: ['waterfowl', 54, 2],
   // people
-  steps: ['people', 45, 5], steps_snow: ['people', 46, 5], people: ['people', 56, 3], children: ['people', 67, 2], cheer: ['people', 77, 1], clap: ['people', 67, 1], ball: ['people', 64, 2], racket: ['people', 65, 3], whistle: ['people', 82, 1],
-  dog_big: ['people', 79, 2], dog_small: ['people', 74, 2], hammer: ['people', 74, 2], bang: ['people', 102, 4], whoosh: ['people', 78, 2],
-  fountain: ['fountain', 51, 3], bell: ['bells', 90, 14],
-  // air and weather; `hum` is the town from high above
-  hum: ['hum', 56, 1], leaves: ['wind', 47, 3], wind: ['wind', 57, 2], rain: ['rain', 62, 2], rain_drip: ['rain', 56, 2], thunder: ['rain', 92, 1],
-  crickets: ['crickets', 50, 4], crickets_far: ['crickets', 46, 2], bumblebee: ['insects', 36, 1],
+  people: ['people', 66, 3], children: ['people', 74, 2], cheer: ['people', 76, 1], clap: ['people', 70, 1], ball: ['people', 66, 2], racket: ['people', 70, 3], whistle: ['people', 79, 1],
+  dog_big: ['people', 88, 2], dog_small: ['people', 82, 2], hammer: ['people', 88, 2], bang: ['people', 122, 4], whoosh: ['people', 92, 2],
+  fountain: ['fountain', 54, 3], bell: ['bells', 104, 14],
+  // at the ear; `hum` is the town from high above
+  hum: ['hum', 46, 1], wind: ['wind', 47, 2], rain: ['rain', 50, 2], rain_drip: ['rain', 46, 2], thunder: ['rain', 71, 1],
+  // a whole meadow, a whole wood
+  leaves: ['wind', 58, 3], crickets: ['crickets', 73, 4], crickets_far: ['crickets', 67, 2], bumblebee: ['insects', 48, 1],
   // farm and garden
-  cow: ['cattle', 75, 2], cowbell: ['cattle', 59, 5], sheep: ['cattle', 73, 2], cat: ['cattle', 58, 1], frog: ['frogs', 63, 3],
+  cow: ['cattle', 88, 2], cowbell: ['cattle', 73, 5], sheep: ['cattle', 86, 2], cat: ['cattle', 71, 1], frog: ['frogs', 77, 3],
   // birds
-  blackbird: ['birds', 64, 4], blackbird_alarm: ['birds', 66, 2], robin: ['birds', 59, 3], great_tit: ['birds', 61, 3], blue_tit: ['birds', 56, 3], chaffinch: ['birds', 61, 3], goldfinch: ['birds', 54, 3], sparrow: ['birds', 56, 5],
-  wren: ['birds', 65, 2], redstart: ['birds', 58, 2], crow: ['birds', 73, 3], magpie: ['birds', 67, 2], jackdaw: ['birds', 65, 4], pigeon: ['birds', 51, 3], wood_pigeon: ['birds', 61, 2], collared_dove: ['birds', 59, 2],
-  green_woodpecker: ['birds', 71, 1], woodpecker: ['birds', 69, 2], fieldfare: ['birds', 61, 3], owl: ['owls', 69, 2], buzzard: ['birds', 70, 2], wings: ['birds', 46, 3],
-  swift: ['swifts', 64, 4], swallow: ['swifts', 55, 3], gull: ['waterfowl', 66, 4], gull_big: ['waterfowl', 71, 2], duck: ['waterfowl', 62, 4], coot: ['waterfowl', 59, 2], heron: ['waterfowl', 71, 1],
+  blackbird: ['birds', 78, 4], blackbird_alarm: ['birds', 80, 2], robin: ['birds', 73, 3], great_tit: ['birds', 75, 3], blue_tit: ['birds', 70, 3], chaffinch: ['birds', 75, 3], goldfinch: ['birds', 68, 3], sparrow: ['birds', 70, 5],
+  wren: ['birds', 78, 2], redstart: ['birds', 72, 2], crow: ['birds', 86, 3], magpie: ['birds', 81, 2], jackdaw: ['birds', 78, 4], pigeon: ['birds', 65, 3], wood_pigeon: ['birds', 75, 2], collared_dove: ['birds', 73, 2],
+  green_woodpecker: ['birds', 85, 1], woodpecker: ['birds', 83, 2], fieldfare: ['birds', 75, 3], owl: ['owls', 83, 2], buzzard: ['birds', 84, 2], wings: ['birds', 56, 3],
+  swift: ['swifts', 78, 4], swallow: ['swifts', 69, 3], gull: ['waterfowl', 80, 4], gull_big: ['waterfowl', 85, 2], duck: ['waterfowl', 76, 4], coot: ['waterfowl', 73, 2], heron: ['waterfowl', 85, 1],
 };
 export const GROUPS = [...new Set(Object.values(KINDS).map((k) => k[0]))];
 
-/** Loudness as strength in the mix. The range from a footstep to a bell is wider outdoors than a phone can play: 10 dB there are 7 dB here. */
-export const strength = (dB) => 10 ** ((-19 + (dB - 76) * 0.7) / 20);
+const FULL = 79, LOUD = 62;
+/** What so many dB(A) at the ear are in the mix: decibel for decibel. Only what is louder than a loudspeaker can play, a bell or a horn close by, is held back. */
+export const strength = (dB) => 10 ** (((dB > LOUD ? LOUD + (dB - LOUD) * 0.4 : dB) - FULL) / 20);

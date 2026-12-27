@@ -395,7 +395,7 @@ async function runTests(harness, test) {
       const gShore = readGainValue(dbgShore?.audioGains, 'lake_waves');
       gShoreCached = gShore;
 
-      assert(gShore > 0.005, `Expected audible near-shore lake_waves (>0.005), got ${gShore.toFixed(4)}`);
+      assert(gShore > 0.0025, `Expected audible near-shore lake_waves (>0.0025), got ${gShore.toFixed(4)}`);
       assert(
         gShore > gOverview * 2.5,
         `Lake waves not attenuated at overview Fit: gShore=${gShore.toFixed(4)} vs gOverview=${gOverview.toFixed(4)} (need >2.5x; Guardrail #7 / F26)`,
@@ -427,7 +427,7 @@ async function runTests(harness, test) {
 
       assert(Number.isFinite(gInland), `Inland lake_waves gain not finite: ${gInland}`);
       assert(
-        gShore > Math.max(gInland * 3.0, 0.005),
+        gShore > Math.max(gInland * 3.0, 0.0025),
         `Shore vs inland wave drop-off insufficient: gShore=${gShore.toFixed(4)}, gInland=${gInland.toFixed(4)} (F26)`,
       );
     });

@@ -183,7 +183,7 @@ async function runTests(harness, test) {
       await sleep(350);
       const shoreWaves = readGainValue((await tab.getDebug()).audioGains, 'lake_waves');
       assert(
-        shoreWaves > Math.max((Number.isFinite(inlandWaves) ? inlandWaves : 0) * 2.5, 0.005),
+        shoreWaves > Math.max((Number.isFinite(inlandWaves) ? inlandWaves : 0) * 2.5, 0.0025),
         `Shore waves (${shoreWaves.toFixed(4)}) did not exceed inland ridge (${inlandWaves.toFixed(4)}) by >2.5x`,
       );
     } finally {

@@ -3,11 +3,11 @@
  *
  * Browsers allow sound only after a click, a touch or a key. Until then nothing is fetched and nothing computed.
  */
-import { createBank } from './bank.js?v=22.3';
-import { earOf } from './ear.js?v=22.3';
-import { GROUPS } from './kinds.js?v=22.3';
-import { createMixer } from './mixer.js?v=22.3';
-import { createWorld } from './world.js?v=22.3';
+import { createBank } from './bank.js?v=22.4';
+import { earOf } from './ear.js?v=22.4';
+import { GROUPS } from './kinds.js?v=22.4';
+import { createMixer } from './mixer.js?v=22.4';
+import { createWorld } from './world.js?v=22.4';
 
 const BEAT = 90, LOUD = 2;
 
@@ -87,7 +87,7 @@ export function createAudioEngine({ assetVer = '', defaultEnabled = true, getCam
     view.push(earOf(...view).aloft);
     const { sources, still, jumped } = world.listen(scene, getFacts(), view, now);
     if (jumped) mixer.endCalls();
-    mixer.update(view, sources, { still, now, dt });
+    mixer.update(view, sources, { still, now, dt, land: scene.shared && scene.shared.land });
     for (const g of GROUPS) gains[g] = Math.min(1, mixer.told[g] || 0);
     if (now - lastTidy > 10) { lastTidy = now; bank.tidy(); }
     heard = true; cost = cost * 0.95 + (performance.now() - t0) * 0.05;
@@ -101,6 +101,7 @@ export function createAudioEngine({ assetVer = '', defaultEnabled = true, getCam
     getDebugState() {
       const s = getScene ? getScene() : null, w = (s && s.weather) || {};
       return { enabled: on, autoplayPending: pending, weatherCondition: w.condition || 'sunny', season: w.season || 'summer', voices: mixer ? mixer.voices : 0, loaded: bank ? bank.loaded : 0, bytes: bank ? bank.bytes : 0, msPerBeat: +cost.toFixed(3),
+        observer: mixer && mixer.ear ? { x: Math.round(mixer.ear.x), y: Math.round(mixer.ear.y), z: Math.round(mixer.ear.z + 400), up: Math.round(mixer.ear.up) } : null,      // metres east and north of the middle of the model, above the sea, above the ground
         playing: mixer ? [...mixer.loops.values(), ...mixer.shots].map((v) => ({ sound: v.sound, id: v.id, gain: +(v.g || 0).toFixed(4) })).sort((a, b) => b.gain - a.gain) : [] };
     },
     bindUI() {

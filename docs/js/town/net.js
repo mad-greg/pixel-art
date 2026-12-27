@@ -256,7 +256,7 @@ export function createNet(raw) {
   return { raw, unit, nearRoad, nearPoint, streets: raw.streets, roads, lanes, turns, byNode, gates, points, links, ways, crossings, doors, doorByName, homes, homeNode, drives, spots, places: raw.places, buses: raw.buses, motorway };
 }
 
-let picture = null;
+let picture = { sx: 14158.18, sy: 6616.21, w: PIC.W, h: PIC.H, mpp: PIC.MPP };      // until the data is here
 
 /** The app tells how the picture lies on the model (from the animation data of the same render). */
 export function setPicture(shiftX, shiftY, w = PIC.W, h = PIC.H, mpp = PIC.MPP) {

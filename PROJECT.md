@@ -166,9 +166,9 @@ their shadows on the ground they are over; fog lies on the lake and in the low g
 
 ## Sound
 
-`docs/js/sound/`: `engine.js` (on and off, ten beats a second), `world.js` (what can be heard now: trains, vehicles, boats, steps, bells,
-weather), `ear.js` (strength, direction, echo and high notes by place and height), `mixer.js` (voices for the best heard), `bank.js`
-(fetches recordings when something near the view needs them, forgets old ones), `kinds.js` (real loudness in dB(A) at ten metres; recordings are corrected by their measured `db`),
+`docs/js/sound/`: `engine.js` (on and off, ten beats a second), `world.js` (what can be heard now: trains, vehicles, boats, bells,
+weather), `ear.js` (the observer's place in space, distance to them in metres, 6 dB less with every doubling of it, direction, echo and high notes), `mixer.js` (voices for the best heard), `bank.js`
+(fetches recordings when something near the view needs them, forgets old ones), `kinds.js` (real loudness in dB(A) at two metres; recordings are corrected by their measured `db`),
 `make.js` (the town's hum, the motors of the S-Bahn, wind, cowbells and others that are computed, in the worker `maker.js`). Scenes report facts through `getAudioSignals`: `{ what: 'train', … }`
 or a finished source `{ id, sound, u, v, level, shot? }`. Recordings: `docs/assets/sound/`, made by `pipeline/soundscape.py`, only CC0
 and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's first click.
@@ -186,8 +186,10 @@ and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's fi
 3. **Station boards and clocks** are drawn before passing trains.
 4. No paragliders; slow SUPs, none at night; the four-petal municipal flag; no clock on St. Elisabeth or the Gemeindehaus.
 5. **60 fps**: one animation loop, no radial gradients per frame, heavy work in workers.
-6. **Sound comes from what is there** (`docs/js/sound/`, below): whatever is in view best, whatever is outside loses decibels in proportion
-   to its distance from the edge of the view; from high above all of it melts into the hum of the town.
+6. **Sound comes from what is there** (`docs/js/sound/`, below): each thing has its real loudness
+   at two metres and loses 6 dB with every doubling of its distance in space to an observer who hovers over the
+   middle of the view, higher the more one sees, in the picture or outside; beside the picture it is
+   heard on its own side only; from high above all of it melts into the hum of the town. Footsteps are not heard.
 7. `window.__dioramaDebug` and the exports of `docs/js/sim/` are used by the tests.
 8. **Sizes**: every tile under 500 KB, `docs/` under 600 MB (GitHub Pages allows 1 GB).
 9. No `localhost` addresses in anything a visitor reads; never commit `.agents/`.
