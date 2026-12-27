@@ -22,6 +22,7 @@ import { createTrainsPlugin } from './trains.js?v=22.8';
 import { createLandmarksPlugin } from './landmarks.js?v=22.8';
 import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=22.8';
 import { createMicroMagicPlugin } from './micro_magic.js?v=22.8';
+import { createNightTalesPlugin } from './night_tales.js?v=22.8';
 import { createNightLightsPlugin } from './night_lights.js?v=22.8';
 import { createStreetLightingPlugin } from './street_lighting.js?v=22.8';
 import { createAtmospherePlugin } from './atmosphere.js?v=22.8';
@@ -50,6 +51,7 @@ export function registerDefaultPlugins(engine) {
     createTrainsPlugin(),          // 40
     createLandmarksPlugin(),       // 40
     createEasterEggsBigPlugin(),   // 42
+    createNightTalesPlugin(),      // 43
     createMicroMagicPlugin(),      // 44
     createNightLightsPlugin(),     // 45
     createStreetLightingPlugin(),  // 46
