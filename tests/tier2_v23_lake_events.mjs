@@ -22,7 +22,7 @@ const seen = (ctx, p = createLakeEventsPlugin()) => { p.init(ctx); p.update(0, c
 console.log('when');
 {
   const on = (...a) => seen(at(...a)).eggs;
-  check('the Minerva on 20 June, 09:00 to 18:30', on(6, 20, 6, 9.01) === 'minerva' && on(6, 20, 6, 18.4) === 'minerva' && !on(6, 20, 6, 8.9) && !on(6, 20, 6, 18.6) && !on(6, 21, 0, 10) && !on(5, 20, 3, 10));
+  check('the Minerva on 20 June and 19 July, 09:00 to 18:30', on(6, 20, 6, 9.01) === 'minerva' && on(7, 19, 0, 9.01) === 'minerva' && !on(7, 20, 1, 10) && !on(7, 18, 6, 10) && !on(6, 19, 5, 10) && on(6, 20, 6, 18.4) === 'minerva' && !on(6, 20, 6, 8.9) && !on(6, 20, 6, 18.6) && !on(6, 21, 0, 10) && !on(5, 20, 3, 10));
   check('the research boat on Tuesday and Thursday mornings', [2, 4].every((d) => on(3, 5, d, 9) === 'research_boat' && on(12, 5, d, 8.6) === 'research_boat') && [0, 1, 3, 5, 6].every((d) => !on(3, 5, d, 9)) && !on(3, 5, 2, 8.1) && !on(3, 5, 2, 12));
   check('not in a storm', !on(3, 5, 2, 9, {}, { windSpeedKmh: 70 }) && !on(3, 5, 2, 9, {}, { wmoCode: 95 }) && on(3, 5, 2, 9, {}, { windSpeedKmh: 30 }) === 'research_boat');
   check('never in the fixed test picture', !on(6, 20, 2, 9.4, { clockMode: 'deterministic' }));

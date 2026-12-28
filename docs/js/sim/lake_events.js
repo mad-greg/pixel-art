@@ -7,8 +7,8 @@
  * Places are metres in the plane of the lake as the picture shows it: x to the right, y towards the viewer (half as high on the screen).
  * Everything is worked out from the time alone: the same second, the same picture.
  */
-import { mulberry32 } from './rng.js?v=23.7';
-import { uvToMeters } from './spatial.js?v=23.7';
+import { mulberry32 } from './rng.js?v=23.8';
+import { uvToMeters } from './spatial.js?v=23.8';
 
 const W = 27971 * 0.11, H = 12293 * 0.22;                                // metres that the picture shows across and into the distance
 export const uOf = (x) => x / W, vOf = (y) => y / H, xOf = (u) => u * W, yOf = (v) => v * H;
@@ -58,7 +58,8 @@ export function pull(len, v, ramp) {
 export const OPEN = 9 * 3600, SHUT = 18.5 * 3600;
 export const STAY = 480;                                                 // seconds she lies off Bendlikon
 export const CALLS = [[9, 20, 1], [13, 51, -1], [15, 4, 1], [17, 51, -1]].map(([h, m, way], n) => ({ n, way, at: h * 3600 + m * 60, name: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` }));      // way 1: on to Rapperswil; -1: back to Zurich
-export const isMinervaDay = (c) => !!c && c.month === 6 && c.dayOfMonth === 20;
+/** The ghost of the Minerva sails on the day she was launched (20 June 1835) and on the day of her first trip (19 July 1835). */
+export const isMinervaDay = (c) => !!c && ((c.month === 6 && c.dayOfMonth === 20) || (c.month === 7 && c.dayOfMonth === 19));
 
 const V = 3.1, SLOW = 85, PICK = 100;                                    // metres per second; seconds to stop and to get going
 const COMES = 1750, GOES = 2050;                                         // metres before and behind the stop where she fades in and out

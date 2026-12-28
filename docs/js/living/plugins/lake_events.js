@@ -5,10 +5,10 @@
  *   - On Tuesday and Thursday mornings the work boat of the lake station: from the Navillegut to three places, where two people take samples of the water.
  * Where everybody is follows from the time alone (../../sim/lake_events.js); the pictures are in ../../render/lake_events.js.
  */
-import { BEAT, BELLS, CALLS, DONE, GATE, LAKE, OPEN, POINTS, READY, SHUT, TRAVELLERS, WATCHERS, deckOf, depthOf, guestsAt, isMinervaDay, isResearchDay, isStorm, onShip, planOf, researchAt, run, shipAt, smooth, travellerAt, uOf, vOf, weidlingAt, whenAt } from '../../sim/lake_events.js?v=23.7';
-import { BRIDGE, deckHeight, drawCrew, drawMinerva, drawTackle, drawTub, drawWeidling, forget } from '../../render/lake_events.js?v=23.7';
-import { BOATMEN, CAPTAIN, SAILOR, crew, drawFigure, onlooker, passenger } from '../../render/lake_figures.js?v=23.7';
-import { RISE, frameOf, indexOf } from '../../render/solid.js?v=23.7';
+import { BEAT, BELLS, CALLS, DONE, GATE, LAKE, OPEN, POINTS, READY, SHUT, TRAVELLERS, WATCHERS, deckOf, depthOf, guestsAt, isMinervaDay, isResearchDay, isStorm, onShip, planOf, researchAt, run, shipAt, smooth, travellerAt, uOf, vOf, weidlingAt, whenAt } from '../../sim/lake_events.js?v=23.8';
+import { BRIDGE, deckHeight, drawCrew, drawMinerva, drawTackle, drawTub, drawWeidling, forget } from '../../render/lake_events.js?v=23.8';
+import { BOATMEN, CAPTAIN, SAILOR, crew, drawFigure, onlooker, passenger } from '../../render/lake_figures.js?v=23.8';
+import { RISE, frameOf, indexOf } from '../../render/solid.js?v=23.8';
 
 const clockName = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
 /** Who stays on board: metres ahead, side (1: towards the viewer), sitting or not. */
@@ -49,6 +49,18 @@ export function createLakeEventsPlugin() {
   /** The place at her side where somebody is just getting in or out: there a sailor lends a hand. */
   const helpsAt = (q) => { if (q.stage !== 'lies') return null; for (let i = 0; i < 3; i++) { const p = planOf(q.c, i); if (sec > p.here && sec < p.off && TRAVELLERS.some((o) => o.p === p && sec > o.climb - 3 && sec < o.climb + 9)) return p; } return null; };
 
+  /** The Minerva, her rowing boats and her passengers are ghosts: one sees through them, now a little more, now a little less. */
+  const ghost = (t, ph = 0) => 0.6 + 0.07 * Math.sin(t * 0.8 + ph) + 0.04 * Math.sin(t * 1.9 + ph * 2);
+
+  /** The pale mist she comes in: three soft clouds that drift a little. */
+  const mist = (g, x, y, k, t) => {
+    for (const [dx, dy, r, ph] of [[0, -2.6, 21, 0], [-9, 0.4, 14, 2], [10, -0.6, 13, 4]]) {
+      g.save(); g.translate(x + (dx + 1.2 * Math.sin(t * 0.23 + ph)) * k, y + dy * k); g.scale(1, 0.5);
+      const c = g.createRadialGradient(0, 0, 0, 0, 0, r * k); c.addColorStop(0, 'rgba(206,228,240,0.42)'); c.addColorStop(0.5, 'rgba(196,222,238,0.2)'); c.addColorStop(1, 'rgba(190,218,236,0)');
+      g.fillStyle = c; g.fillRect(-r * k, -r * k, 2 * r * k, 2 * r * k); g.restore();
+    }
+  };
+
   function getDrawables(cam, ctx) {
     cards = [];
     if (!minerva && !research) return [];
@@ -69,7 +81,7 @@ export function createLakeEventsPlugin() {
             const busy = helpsAt(q); if (busy) person(busy.l + 0.9, near * 1.35, deckHeight(busy.l), SAILOR, { face: -forward, lean: 0.35, bare: true, hands: [[0.55, 0.95], null] }); else person(3.9, near * 1.2, deckHeight(4), SAILOR, { face: forward, bare: true });
           }
           const paint = (g, who, bob) => { who.sort((a, b) => a[0] - b[0]); for (const [, l, w, z, look, pose] of who) { const p = f.at(l, w, z); drawFigure(g, p[0], p[1] + bob, k, look, pose, mode); } }, points = q.stage === 'slows' || (q.stage === 'goes' && q.s < 60);
-          list.push({ layer: 'water', sortY: vOf(q.y) * worldH, draw: (g) => faded(g, q.alpha, () => drawMinerva(g, f, q, idx, tSec, mode, false, {
+          list.push({ layer: 'water', sortY: vOf(q.y) * worldH, draw: (g) => faded(g, q.alpha * ghost(tSec), () => { mist(g, f.ox, f.oy, k, tSec); drawMinerva(g, f, q, idx, tSec, mode, false, {
             whenAt: (s) => tSec - (sec - whenAt(q.c, s)), view: [cam.width, cam.height], far: (c, bob) => paint(c, far, bob),
             close: (c, bob) => {
               if (k > 2.4) {
@@ -78,12 +90,12 @@ export function createLakeEventsPlugin() {
               }
               paint(c, close, bob);
             },
-          })) });
+          }); }) });
         }
         const c = q.c, to = c.way > 0 ? 'Rapperswil' : 'Zurich';
-        card({ kind: 'boat', id: 'event:minerva', moves: true, egg: 'minerva', radiusCss: Math.max(20, Math.min(60, (9 * k) / dpr)), title: 'Minerva', sub: { comes: `Coming from ${c.way > 0 ? 'Zurich' : 'Rapperswil'}`, slows: 'Slowing down to stop off Bendlikon', lies: 'Stopped off Bendlikon to change passengers', goes: `On her way to ${to}` }[q.stage],
-          specs: [['Launched', 'Stadelhofen, 20 June 1835'], ['Built in', 'England, first named “Vulkan”'], ['Route', 'Zurich – Rapperswil'], ['Off Bendlikon', TIMETABLE]],
-          story: 'The first steamship on Lake Zurich. She sails here on 20 June, the day she was launched in 1835. The villages had no landing stages yet, so rowing boats brought the passengers to her.' }, q.x, q.y);
+        card({ kind: 'boat', id: 'event:minerva', moves: true, egg: 'minerva', radiusCss: Math.max(20, Math.min(60, (9 * k) / dpr)), title: 'The ghost of the Minerva', sub: { comes: `Coming from ${c.way > 0 ? 'Zurich' : 'Rapperswil'}`, slows: 'Slowing down to stop off Bendlikon', lies: 'Stopped off Bendlikon to change passengers', goes: `On her way to ${to}` }[q.stage],
+          specs: [['Launched', '20 June 1835, Stadelhofen'], ['First trip', '19 July 1835'], ['Built in', 'England, first named “Vulkan”'], ['Route', 'Zurich – Rapperswil'], ['Off Bendlikon', TIMETABLE]],
+          story: 'The Minerva was the first steamship on Lake Zurich. She was launched on 20 June 1835 and made her first trip on 19 July 1835. Every year on these two days her ghost sails here again, with her passengers. The villages had no landing stages then, so rowing boats bring the passengers to her.' }, q.x, q.y);
       }
       // ---- who travels: in the boats, over the side, on the shore
       const riders = [[], [], []], over = [];
@@ -98,10 +110,10 @@ export function createLakeEventsPlugin() {
           x = o.x; y = o.y; sub = p.aboard ? 'Waiting for the boat to the Minerva' : 'Just arrived with the Minerva'; const sx = X(x), sy = Y(y) - o.lift * RISE * k;
           if (k > 2 && ctx.inView(sx, sy, 3 * k)) {
             const face = o.walk ? (o.dx < 0 ? -1 : 1) : p.back < 0.6 ? 1 : -1, wave = !o.walk && !!ship && ship.stage !== 'comes' && Math.sin(tSec * 0.3 + i * 1.9) > 0.7, a = o.alpha;
-            ashore(x, y, (g) => faded(g, a, () => drawFigure(g, sx, sy, k, LOOKS[i], { face, walk: o.walk ? tSec * 6.2 + i : undefined, bare: o.lift < 0, hands: wave ? waving(tSec, i) : undefined }, mode)), y < GATE[1] + 1);
+            ashore(x, y, (g) => faded(g, a * ghost(tSec, i), () => drawFigure(g, sx, sy, k, LOOKS[i], { face, walk: o.walk ? tSec * 6.2 + i : undefined, bare: o.lift < 0, hands: wave ? waving(tSec, i) : undefined }, mode)), y < GATE[1] + 1);
           }
         } else return;
-        card({ kind: 'boat', id: `minerva:guest:${p.id}`, moves: true, egg: 'minerva', radiusCss: 9, title: 'Passenger of the Minerva', sub, specs: [['Dressed as in', '1835'], ['Ship', `Minerva, ${p.c.name}`], ['Going to', p.aboard ? (p.c.way > 0 ? 'Rapperswil' : 'Zurich') : 'Bendlikon']] }, x, y);
+        card({ kind: 'boat', id: `minerva:guest:${p.id}`, moves: true, egg: 'minerva', radiusCss: 9, title: 'Ghost of a passenger', sub, specs: [['Dressed as in', '1835'], ['Ship', `Minerva, ${p.c.name}`], ['Going to', p.aboard ? (p.c.way > 0 ? 'Rapperswil' : 'Zurich') : 'Bendlikon']] }, x, y);
       });
       // ---- the Weidlinge
       for (let i = 0; i < 3; i++) {
@@ -120,8 +132,8 @@ export function createLakeEventsPlugin() {
             const rest = q.stage === 'harbour' && i !== 1, at = f.at(-3.1 - (o.rows ? o.sweep * 0.16 : 0), 0, rest ? 0.45 : 0.1), kk = f.k * BOATMEN[i].tall, to = (w) => { const p = f.at(-2.72 - o.sweep * 0.3, w, 1.22 - o.lift * 0.2); return [((p[0] - at[0]) / kk) * forward, (at[1] - p[1]) / kk]; };
             drawFigure(g, at[0], at[1], f.k, BOATMEN[i], rest ? { face: forward, sit: true, bare: true } : { face: forward, bare: true, lean: o.rows ? 0.22 - 0.2 * o.sweep : 0.05, hands: [to(0.2), to(-0.2)] }, mode);
           };
-          list.push({ layer: 'water', sortY, draw: (g) => faded(g, q.alpha, () => drawWeidling(g, f, q, idx, tSec, mode, false, { people, man })) });
-          for (const [x, y, z, n, dx, u, b] of over) if (b === i && k > 2.4) { const sx = X(x), sy = Y(y) - z * RISE * k; list.push({ layer: 'water', sortY: sortY + 0.5, draw: (g) => drawFigure(g, sx, sy, k, LOOKS[n], { face: dx < 0 ? -1 : 1, bare: true, walk: u * 9, hands: [[0.42, 1.2], null] }, mode) }); }
+          list.push({ layer: 'water', sortY, draw: (g) => faded(g, q.alpha * ghost(tSec, i + 1), () => drawWeidling(g, f, q, idx, tSec, mode, false, { people, man })) });
+          for (const [x, y, z, n, dx, u, b] of over) if (b === i && k > 2.4) { const sx = X(x), sy = Y(y) - z * RISE * k; list.push({ layer: 'water', sortY: sortY + 0.5, draw: (g) => faded(g, ghost(tSec, n), () => drawFigure(g, sx, sy, k, LOOKS[n], { face: dx < 0 ? -1 : 1, bare: true, walk: u * 9, hands: [[0.42, 1.2], null] }, mode)) }); }
         }
         const load = full ? ` with ${full} passenger${full > 1 ? 's' : ''}` : '';
         card({ kind: 'boat', id: `weidling:${i}`, moves: true, egg: 'minerva', radiusCss: Math.max(11, Math.min(30, (3.6 * k) / dpr)), title: 'Weidling', sub: { harbour: next ? `Waiting, rows out to the Minerva at ${clockName(planOf(next, i).leave)}` : 'Back from the last trip of the day', out: `Rowing out to the Minerva${load}`, ship: 'Beside the Minerva', back: `Rowing back to the harbour${load}` }[q.stage], specs: [['What', 'Small flat rowing boat'], ['Goes from', 'Harbour of Bendlikon'], ['Minerva stops at', TIMETABLE]], story: 'There were no landing stages for the first steamship in 1835. Rowing boats like this one took the passengers out to her.' }, q.x, q.y);

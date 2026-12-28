@@ -122,9 +122,9 @@ async function runTests(harness, test) {
       await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=minerva]').click()");
 const open = await tab.evaluate("({ title: document.getElementById('insp-title').textContent, sub: document.getElementById('insp-sub').textContent, text: document.getElementById('insp-specs').textContent, foot: document.querySelector('.lc-foot').classList.contains('hidden') })");
       assert(/Not found yet/.test(open.sub) && open.foot, `a stamp that is not found: ${JSON.stringify(open)}`);
-      assert(!/Minerva|1835|20 June/.test(open.title + open.sub + open.text) && /09:20/.test(open.text) && /launched/.test(open.text), `the riddle says too much or too little: ${JSON.stringify(open)}`);
+      assert(!/Minerva|1835|20 June|19 July|09:20/.test(open.title + open.sub + open.text) && /ghost/.test(open.text) && /launched/.test(open.text) && /far from the shore of Bendlikon/.test(open.text), `the riddle says too much or too little: ${JSON.stringify(open)}`);
       const hints = []; for (let i = 0; i < 2; i++) { await tab.evaluate("document.querySelector('[data-hint]').click()"); hints.push(await tab.evaluate("document.getElementById('insp-specs').textContent")); }
-      assert(/Minerva/.test(hints[0]) && !/20 June/.test(hints[0]) && /20 June/.test(hints[1]) && await tab.evaluate("!document.querySelector('[data-hint]')"), `the hints: ${JSON.stringify(hints)}`);
+      assert(/Minerva/.test(hints[0]) && !/20 June/.test(hints[0]) && /20 June/.test(hints[1]) && /19 July/.test(hints[1]) && await tab.evaluate("!document.querySelector('[data-hint]')"), `the hints: ${JSON.stringify(hints)}`);
       assert(await tab.evaluate("!document.querySelector('[data-stamp=mx5], [data-stamp=cyclist]')"), 'the roadster and the cyclist are listed');
       await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=national_day]').click()");
       const told = await tab.evaluate("document.getElementById('insp-title').textContent + ' | ' + document.getElementById('insp-specs').textContent");
