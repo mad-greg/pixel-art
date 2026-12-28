@@ -1,6 +1,6 @@
 /**
- * What the quiet scenes of the night are drawn with (../living/plugins/night_tales.js): a sheet of paper that folds itself into a bird, a king of
- * moonlight with a crown of paper, and the light that falls through a window on the ground.
+ * What the quiet scenes of the night are drawn with (../living/plugins/night_tales.js): a sheet of paper that folds itself into a bird, the ghost of
+ * a Polish count with the flag of his country, and the light that falls through a window on the ground.
  */
 import { blitGlow } from '../living/draw.js?v=23.5';
 import { project, unproject } from '../town/net.js?v=23.5';
@@ -67,112 +67,94 @@ export function drawPaperBird(g, x, y, k, size, q) {
   g.stroke(); g.globalAlpha = was;
 }
 
-/* ------------------------------------------------------------ the king who never was */
+/* ------------------------------------------------------------ the ghost of Count Plater */
 
-const K = { cape: '#35467c', lining: '#6a5f9e', coat: '#8fa3d6', shade: '#647ab4', light: '#dbe6ff', leg: '#3c4a78', boot: '#28335a', skin: '#bcc5de', cheek: '#8f9bc0', hair: '#f6f9ff', sash: '#b0566e', gold: '#ffd873', dim: '#c98f36' };
-let sheet = null, dark = null;
+// A nobleman in the Polish dress: long coat with a fur collar over a pale robe, a wide golden sash, a sabre, a four-cornered cap. All of it in moonlight; only the flag has its real colours.
+const K = { coat: '#8a6a98', shade: '#5f5181', fold: '#4b4270', robe: '#cdd7f3', fur: '#eef2fd', furry: '#b9c4e4', sash: '#ecd08a', sashy: '#b8954e', skin: '#cfd8ee', cheek: '#8f9bc0', hair: '#f6f9ff', cap: '#7d5a8c', capy: '#5a4676', metal: '#dfe7fb', pole: '#c9b993', white: '#fbfcff', red: '#d8213f' };
+let sheet = null;
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
-/** A crown cut out of gilded paper, its lower rim at (0, 0), `r` half its width. */
-function crownShape(g, r, thin) {
-  g.fillStyle = K.dim; g.beginPath(); g.ellipse(0, -r * 0.12, r * 0.98, r * 0.3, 0, 0, 6.2832); g.fill();
-  g.fillStyle = K.gold; g.beginPath(); g.moveTo(-r, -r * 0.1);
-  for (const [u, v] of [[-1.12, -1.25], [-0.62, -0.62], [-0.42, -1.45], [-0.08, -0.62], [0.12, -1.55], [0.38, -0.6], [0.66, -1.4], [0.72, -0.55], [1.14, -1.15], [1, -0.1]]) g.lineTo(u * r, v * r);
-  g.quadraticCurveTo(0, r * 0.42, -r, -r * 0.1); g.fill();
-  if (thin) return;
-  g.strokeStyle = '#fff3c8'; g.lineWidth = r * 0.12; g.beginPath(); g.moveTo(-r * 0.94, -r * 0.18); g.quadraticCurveTo(0, r * 0.3, r * 0.94, -r * 0.18); g.stroke();
-  g.strokeStyle = 'rgba(150,96,30,0.55)'; g.lineWidth = r * 0.07; g.beginPath(); g.moveTo(-r * 0.4, -r * 0.05); g.lineTo(-r * 0.46, -r * 0.95); g.moveTo(r * 0.5, -r * 0.08); g.lineTo(r * 0.42, -r * 0.85); g.stroke();      // creases
-}
-
-/**
- * The king with his feet at (0, 0), `p` canvas points to the unit (a quarter of a metre). `m`: side (-1 left to 1 right, 0 straight on), back (0 he
- * faces us, 1 one sees his back), step (phase), gait (0 stands, 1 walks, 1.8 hurries), bow, wave, fix (both hands at the crown), reach (one hand to
- * the ground), crown (is it on his head), slip (how far it sits askew), sway (time, for the cape and the hands).
- */
-function figure(g, p, m) {
-  const dir = m.side < 0 ? -1 : 1, w = m.side, front = 1 - m.back, sw = Math.sin(m.step) * Math.min(1.3, m.gait), up = Math.abs(sw) * 0.16, hip = -3.7 - up, bend = (m.bow * 0.92 + m.reach * 1.25) * dir, squat = m.reach * 0.75 + m.bow * 0.08;
-  const X = (v) => v * p, cb = Math.cos(bend), sb = Math.sin(bend), breeze = 0.16 * Math.sin(m.sway * 0.9) + 0.07 * Math.sin(m.sway * 2.3);
-  const R = (x, y) => { const h = hip + squat, t = Math.max(0, Math.min(1, (h + 0.5 - y) / 1)), yy = y + squat - h, a = [x * cb - yy * sb, x * sb + yy * cb + h]; return [X(x + (a[0] - x) * t), X(y + squat + (a[1] - y - squat) * t)]; };      // above the hips everything bends with him
-  const shape = (col, pts) => { g.fillStyle = col; g.beginPath(); pts.forEach((q, i) => { if (!i) g.moveTo(...q); else if (q.length === 2) g.lineTo(...q); else g.quadraticCurveTo(...q); }); g.closePath(); g.fill(); };
-  const line = (col, wide, ...pts) => { g.strokeStyle = col; g.lineWidth = wide * p; g.beginPath(); pts.forEach((q, i) => { if (!i) g.moveTo(...q); else if (q.length === 2) g.lineTo(...q); else g.quadraticCurveTo(...q); }); g.stroke(); };
-  const ball = (col, [x, y], r, flat = 1) => { g.fillStyle = col; g.beginPath(); g.ellipse(x, y, r * p, r * flat * p, 0, 0, 6.2832); g.fill(); };
-  g.lineCap = g.lineJoin = 'round';
-  const drag = -w * m.gait * 0.55 - dir * m.bow * 0.35 + breeze, wide = 1 - 0.22 * Math.abs(w);
-  // legs under the coat
-  const leg = (s, far) => { const q = s * sw * (0.35 + 0.65 * Math.abs(w)), x = s * 0.36 * wide + q * w * 0.9, lift = Math.max(0, -Math.cos(m.step) * s) * 0.2 * Math.min(1, m.gait), y = -0.16 - lift; line(far ? K.boot : K.leg, 0.66, [X(s * 0.36 * wide), X(-1.9 + squat * 0.7)], [X(x), X(y)]); line(K.boot, 0.42, [X(x - 0.06 * dir), X(y)], [X(x + dir * (0.16 + 0.32 * Math.abs(w))), X(y + 0.04)]); };
-  leg(-dir, true); leg(dir, false);
-  const cape = (col) => shape(col, [R(-0.72 * wide, -5.95), [...R(-1.35 * wide + drag * 0.4, -4.4), X(-1.62 * wide + drag * 1.1), X(-1.28)], [X(drag * 0.9), X(-0.86), X(1.55 * wide + drag * 1.1), X(-1.3)], [...R(1.3 * wide + drag * 0.4, -4.4), ...R(0.72 * wide, -5.95)]]);
-  const coat = () => {
-    const hem = -1.36, open = 0.12 * sw * w;
-    shape(K.shade, [R(-0.8 * wide, -5.78), [...R(-0.9 * wide, -4.4), ...R(-0.66 * wide, -3.7)], [X(-0.8 * wide), X(-2.6 + squat * 0.6), X(-1.06 * wide - Math.max(0, -sw * w) * 0.3 + drag * 0.35), X(hem)], [X(drag * 0.2), X(hem + 0.24), X(1.06 * wide + Math.max(0, sw * w) * 0.3 + drag * 0.35), X(hem)], [X(0.8 * wide), X(-2.6 + squat * 0.6), ...R(0.66 * wide, -3.7)], [...R(0.9 * wide, -4.4), ...R(0.8 * wide, -5.78)]]);
-    shape(K.coat, [R(-0.8 * wide, -5.78), [...R(-0.9 * wide, -4.4), ...R(-0.66 * wide, -3.7)], [X(-0.8 * wide), X(-2.6 + squat * 0.6), X(-1.06 * wide - Math.max(0, -sw * w) * 0.3 + drag * 0.35), X(hem)], [X(-0.3 + drag * 0.2), X(hem + 0.18), X(0.1 + open + drag * 0.2), X(hem + 0.1)], [X(0.12), X(-2.6 + squat * 0.6), ...R(0.2, -3.7)], R(0.3, -5.78)]);      // the side towards the moon
-    if (front > 0.5) {
-      line(K.sash, 0.34, R(-0.55 * wide, -5.6), R(0.5 * wide, -3.95));
-      line(K.shade, 0.16, R(w * 0.3, -5.6), R(w * 0.34 + 0.08, -3.7), [X(0.12 + open + drag * 0.2), X(hem + 0.05)]);
-      if (p > 2.4) { for (const y of [-5.0, -4.5, -4.0]) ball(K.gold, R(w * 0.32 + 0.3, y), 0.09); ball(K.gold, R(-0.42 * wide + w * 0.3, -4.75), 0.17); }
-    }
-  };
-  // arms: at his side, waving, sweeping across the chest in a bow, up at the crown, down to the ground
-  const hand = (s) => {
-    const near = s === dir, rest = [s * 1.0 * wide - s * sw * 0.55 * Math.abs(w), -3.55], wv = m.wave * (near ? 1 : 0), fx = m.fix, bw = m.bow, rc = m.reach * (near ? 1 : 0);
-    let x = rest[0], y = rest[1], ex = s * 1.12 * wide, ey = -4.7;
-    const to = (a, b, c, d, t) => { x = mix(x, a, t); y = mix(y, b, t); ex = mix(ex, c, t); ey = mix(ey, d, t); };
-    if (near) to(-s * 0.25, -4.6, s * 1.05, -4.55, smooth(bw)); else to(s * 1.75, -4.0, s * 1.3, -4.9, smooth(bw));
-    to(s * (1.75 + 0.34 * Math.sin(m.sway * 2.1)), -7.0 + 0.12 * Math.cos(m.sway * 2.1), s * 1.62, -5.5, smooth(wv));
-    to(s * 0.72, -7.75, s * 1.55, -6.6, smooth(fx));
-    to(s * 0.5, -7.6, s * 0.8, -6.6, smooth(rc) * 0.9);
-    const A = R(s * 0.78 * wide, -5.5), E = R(ex, ey), H = R(x, y);
-    line(near ? K.coat : K.shade, 0.6, A, [...E, ...H]); ball(K.hair, [mix(E[0], H[0], 0.86), mix(E[1], H[1], 0.86)], 0.25); ball(K.skin, H, 0.25);
-  };
-  const head = () => {
-    const c = R(w * 0.1, -6.86), a = bend * 0.72 + m.slip * 0.06; g.save(); g.translate(...c); g.rotate(a);
-    ball(K.hair, [X(-w * 0.16), X(0.1)], 0.83, 0.98);                    // white hair, longer at the neck
-    if (front > 0.5) {
-      const fx = w * 0.26; ball(K.skin, [X(fx), X(0.08)], 0.68, 1.04); ball(K.hair, [X(-w * 0.22), X(-0.42)], 0.74, 0.46);
-      if (p > 1.5) {
-        g.fillStyle = K.hair; for (const s of [-1, 1]) { const l = 0.62 * (1 + s * w * 0.18); g.beginPath(); g.moveTo(X(fx + w * 0.12), X(0.22)); g.quadraticCurveTo(X(fx + s * l * 0.6), X(0.14), X(fx + s * l), X(0.62)); g.quadraticCurveTo(X(fx + s * l * 0.5), X(0.62), X(fx + w * 0.12), X(0.44)); g.fill(); }
-        g.strokeStyle = K.cheek; g.lineWidth = 0.13 * p; g.beginPath(); for (const s of [-1, 1]) { const ex = fx + s * 0.27 + w * 0.14; g.moveTo(X(ex - 0.13), X(-0.24 + 0.05 * (s < 0 ? 1 : 0))); g.lineTo(X(ex + 0.13), X(-0.24 + 0.05 * (s > 0 ? 1 : 0))); } g.moveTo(X(fx + w * 0.3), X(-0.05)); g.lineTo(X(fx + w * 0.36), X(0.14)); g.stroke();
-        if (p > 3) { g.fillStyle = '#4a5684'; for (const s of [-1, 1]) g.fillRect(X(fx + s * 0.27 + w * 0.14 - 0.06), X(-0.1), 0.13 * p, 0.13 * p); }
-      }
-    }
-    if (m.crown) { g.translate(X(-w * 0.04 + m.slip * 0.5 * dir), X(-0.52 + m.slip * 0.12)); g.rotate(0.07 * dir + m.slip * 0.62 * dir); crownShape(g, 0.74 * p, p < 2.2); }
-    g.restore();
-  };
-  if (front > 0.5) { cape(K.cape); hand(-dir); coat(); line(K.lining, 0.2, R(-0.72 * wide, -5.85), [X(-1.4 * wide + drag), X(-1.5)]); line(K.lining, 0.2, R(0.72 * wide, -5.85), [X(1.34 * wide + drag), X(-1.5)]); hand(dir); line(K.light, 0.36, R(-0.62 * wide, -5.86), R(0.62 * wide, -5.86)); head(); } else {
-    hand(-dir); hand(dir); coat(); cape(K.cape); line('#4a5c98', 0.22, R(-0.1, -5.6), [X(-0.35 + drag * 0.8), X(-1.5)]); line('#4a5c98', 0.2, R(0.42, -5.5), [X(0.75 + drag * 0.9), X(-1.6)]); line(K.light, 0.36, R(-0.62 * wide, -5.86), R(0.62 * wide, -5.86)); head();
+/** The flag of Poland, white above red, flying to the right from (x, y), the top of the cloth at the pole. */
+function flag(g, p, x, y, t) {
+  const L = 5.6, H = 3.5, N = 14, X = [], Y = [];
+  for (let i = 0; i <= N; i++) { const u = i / N, a = u * 5.4 - t * 2.1; X.push((x + L * (u - 0.035 * u * Math.sin(a * 1.1))) * p); Y.push((y + 0.75 * u ** 1.6 + 0.34 * u ** 0.8 * Math.sin(a) + 0.1 * u * Math.sin(a * 2.2 + 1)) * p); }
+  const band = (col, from, to) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= N; i++) g.lineTo(X[i], Y[i] + from * H * p); for (let i = N; i >= 0; i--) g.lineTo(X[i], Y[i] + to * H * p); g.closePath(); g.fill(); };
+  band(K.red, 0.49, 1); band(K.white, 0, 0.505);
+  for (let i = 0; i < N; i++) {                                         // the waves in the cloth: light where it turns to us, dark where it turns away
+    const s = (Y[i + 1] - Y[i]) / (X[i + 1] - X[i]) - 0.16; g.fillStyle = s > 0 ? `rgba(40,30,80,${Math.min(0.34, s * 0.62)})` : `rgba(255,255,255,${Math.min(0.26, -s * 0.5)})`;
+    g.beginPath(); g.moveTo(X[i], Y[i]); g.lineTo(X[i + 1] + 0.4, Y[i + 1]); g.lineTo(X[i + 1] + 0.4, Y[i + 1] + H * p); g.lineTo(X[i], Y[i] + H * p); g.fill();
   }
 }
 
-/** Paints the king for this picture; `placeKing` and `placeKingShadow` then lay him down. */
-export function paintKing(k, m, t) {
-  const p = Math.max(1, k), w = Math.ceil(9.6 * p) + 4, h = Math.ceil(10.4 * p) + 4;
-  if (!sheet || sheet.width < w || sheet.height < h || sheet.width > w * 2.5) { const W = Math.ceil(w / 32) * 32, H = Math.ceil(h / 32) * 32; sheet = canvas(W, H); dark = canvas(W, H); }
+/**
+ * The count with his feet at (0, 0), `p` canvas points to the unit (a quarter of a metre). `m`: side (-1 looks left to 1 looks right), to (1 looks at us, -1 away),
+ * step (phase), gait (0 stands, 1 walks), lift (the flag held high), nod (his head lowered), sway (time, for the cloth).
+ */
+function figure(g, p, m) {
+  const w = m.side, dir = w < 0 ? -1 : 1, front = m.to > -0.42, up = 0.12 * Math.sin(m.sway * 0.8) + 0.1 * Math.abs(Math.sin(m.step)) * m.gait, breeze = 0.16 * Math.sin(m.sway * 0.9) + 0.07 * Math.sin(m.sway * 2.3), drag = breeze - w * m.gait * 0.6, wide = 1 - 0.2 * Math.abs(w);
+  const X = (v) => v * p, Y = (v) => (v - up) * p;
+  const shape = (col, pts) => { g.fillStyle = col; g.beginPath(); pts.forEach((q, i) => { if (!i) g.moveTo(X(q[0]), Y(q[1])); else if (q.length === 2) g.lineTo(X(q[0]), Y(q[1])); else g.quadraticCurveTo(X(q[0]), Y(q[1]), X(q[2]), Y(q[3])); }); g.closePath(); g.fill(); };
+  const line = (col, thick, ...pts) => { g.strokeStyle = col; g.lineWidth = thick * p; g.beginPath(); pts.forEach((q, i) => { if (!i) g.moveTo(X(q[0]), Y(q[1])); else if (q.length === 2) g.lineTo(X(q[0]), Y(q[1])); else g.quadraticCurveTo(X(q[0]), Y(q[1]), X(q[2]), Y(q[3])); }); g.stroke(); };
+  const ball = (col, x, y, r, flat = 1) => { g.fillStyle = col; g.beginPath(); g.ellipse(X(x), Y(y), r * p, r * flat * p, 0, 0, 6.2832); g.fill(); };
+  g.lineCap = g.lineJoin = 'round';
+  // the right hand holds the pole: on the left of the picture when he looks at us, on the right when we see his back, before him when he walks past; never in front of his face
+  const px = 1.45 * Math.tanh(3 * (w - 0.58 * m.to)), hold = -4.9 - 1.5 * m.lift, foot = -0.9 - 2.9 * m.lift, top = foot - 12.9;
+  const pole = () => { line(K.pole, 0.2, [px, foot], [px, top]); ball(K.sash, px, top - 0.12, 0.24); };
+  const arm = (s, hand) => { const from = [s * 0.82 * wide, -5.55]; line(s === dir ? K.coat : K.shade, 0.68, from, [mix(from[0], hand[0], 0.5) + s * 0.34, mix(from[1], hand[1], 0.5) + 0.55, hand[0], hand[1]]); ball(K.fur, mix(from[0], hand[0], 0.9), mix(from[1] + 0.3, hand[1], 0.9), 0.36); ball(K.skin, hand[0], hand[1], 0.27); };
+  const right = px < 0 ? -1 : 1, left = -right;
+  const sabre = () => { const x = left * 0.8 * wide; line(K.metal, 0.2, [x, -3.75], [x + left * 0.4 - w * 0.3, -2.6, x + left * 0.85 - w * 0.4 + drag * 0.3, -1.35]); line(K.sash, 0.24, [x - left * 0.12, -4.25], [x + left * 0.08, -3.7]); };
+  const coat = () => {
+    const l = -1.2 * wide + drag, r = 1.2 * wide + drag, body = [[-0.86 * wide, -5.8], [-0.98 * wide, -4.6, -0.74 * wide, -3.95], [-0.96 * wide + drag * 0.3, -2.4, l, -0.42], [drag, -0.02, r, -0.42], [0.96 * wide + drag * 0.3, -2.4, 0.74 * wide, -3.95], [0.98 * wide, -4.6, 0.86 * wide, -5.8]];
+    shape(K.coat, body);
+    if (p > 1.6) { line(K.shade, 0.3, [0.62 * wide, -3.7], [0.72 * wide + drag * 0.4, -2, 0.78 * wide + drag, -0.6]); line(K.fold, 0.14, [-0.5 * wide, -3.7], [-0.6 * wide + drag * 0.4, -2, -0.72 * wide + drag, -0.6]); }
+    if (front) {                                                        // open in front: the pale robe with its buttons
+      const c = w * 0.42; shape(K.robe, [[c - 0.22, -5.7], [c + 0.24, -5.7], [c + 0.3, -4, c + 0.52 + drag * 0.8, -0.32], [c + drag * 0.8, -0.16, c - 0.42 + drag * 0.8, -0.32], [c - 0.26, -4, c - 0.22, -5.7]]);
+      if (p > 2.4) for (let y = -5.25; y < -4.2; y += 0.42) ball(K.sashy, c, y, 0.08);
+    } else if (p > 1.6) line(K.fold, 0.16, [0, -3.7], [drag * 0.5, -2, drag, -0.4]);
+    shape(K.sash, [[-0.8 * wide, -4.2], [0, -3.9, 0.8 * wide, -4.2], [0.78 * wide, -3.5], [0, -3.2, -0.78 * wide, -3.5]]); line(K.sashy, 0.1, [-0.78 * wide, -3.84], [0, -3.54, 0.78 * wide, -3.84]);      // the wide sash
+    if (front) { const c = w * 0.42 - 0.36; line(K.sash, 0.32, [c, -3.6], [c - 0.05, -2.8, c - 0.12 + drag * 0.5, -2.25]); }
+  };
+  const collar = () => { line(K.furry, 0.66, [-0.74 * wide, -5.72], [0, -5.5, 0.74 * wide, -5.72]); line(K.fur, 0.5, [-0.72 * wide, -5.84], [0, -5.62, 0.72 * wide, -5.84]); if (front) { const c = w * 0.42; line(K.fur, 0.34, [c - 0.46, -5.7], [c - 0.32, -4.4]); line(K.fur, 0.34, [c + 0.48, -5.7], [c + 0.34, -4.4]); } };
+  const head = () => {
+    g.save(); g.translate(X(w * 0.12), Y(-6.92 + 0.16 * m.nod)); g.rotate(m.nod * 0.24 * w);
+    const at = (col, x, y, r, flat = 1) => { g.fillStyle = col; g.beginPath(); g.ellipse(x * p, y * p, r * p, r * flat * p, 0, 0, 6.2832); g.fill(); };
+    at(K.hair, -w * 0.18, 0.16, 0.76, 0.94);
+    if (front) {
+      const fx = w * 0.28, fy = 0.14 * m.nod; at(K.skin, fx, 0.1 + fy, 0.66, 1.05);
+      if (p > 1.5) {
+        g.fillStyle = K.hair; for (const s of [-1, 1]) { const l = 0.66 * (1 + s * w * 0.2), x = fx + w * 0.14; g.beginPath(); g.moveTo(x * p, (0.24 + fy) * p); g.quadraticCurveTo((fx + s * l * 0.6) * p, (0.18 + fy) * p, (fx + s * l) * p, (0.7 + fy) * p); g.quadraticCurveTo((fx + s * l * 0.45) * p, (0.64 + fy) * p, x * p, (0.46 + fy) * p); g.fill(); }      // the moustache
+        g.strokeStyle = K.cheek; g.lineWidth = 0.12 * p; g.beginPath(); g.moveTo((fx + w * 0.3) * p, (-0.06 + fy) * p); g.lineTo((fx + w * 0.36) * p, (0.14 + fy) * p); g.stroke();
+        if (p > 2.6) { g.fillStyle = '#4a5684'; for (const s of [-1, 1]) g.fillRect((fx + s * 0.27 + w * 0.14 - 0.07) * p, (-0.14 + fy) * p, 0.14 * p, 0.14 * p); }
+      }
+    }
+    // the cap: a band of fur and a crown with four corners, a white feather at the side
+    g.fillStyle = K.cap; g.beginPath(); for (const [x, y] of [[-0.74, -0.42], [-0.98, -1.12], [-0.1 + w * 0.2, -1.42], [0.98, -1.12], [0.74, -0.42]]) g.lineTo(x * p, y * p); g.closePath(); g.fill();
+    g.fillStyle = K.capy; g.beginPath(); for (const [x, y] of [[-0.98, -1.12], [-0.1 + w * 0.2, -1.42], [0.98, -1.12], [0.06 + w * 0.2, -0.9]]) g.lineTo(x * p, y * p); g.closePath(); g.fill();
+    g.strokeStyle = K.furry; g.lineWidth = 0.48 * p; g.beginPath(); g.moveTo(-0.66 * p, -0.36 * p); g.quadraticCurveTo(0, -0.18 * p, 0.66 * p, -0.36 * p); g.stroke(); g.strokeStyle = K.fur; g.lineWidth = 0.34 * p; g.beginPath(); g.moveTo(-0.66 * p, -0.44 * p); g.quadraticCurveTo(0, -0.26 * p, 0.66 * p, -0.44 * p); g.stroke();
+    g.strokeStyle = K.white; g.lineWidth = 0.26 * p; g.beginPath(); g.moveTo(-dir * 0.5 * p, -0.55 * p); g.quadraticCurveTo(-dir * 0.62 * p, -1.5 * p, (-dir * 1.05 + breeze * 0.5) * p, -1.86 * p); g.stroke();
+    g.restore();
+  };
+  const step = Math.sin(m.step) * m.gait; for (const s of [-1, 1]) line(K.fold, 0.5, [s * 0.4 + s * step * 0.5 * w, -0.3], [s * 0.4 + s * step * 0.6 * w + dir * 0.3 * Math.abs(w), -0.12]);
+  const lh = [left * 1.02 * wide - step * left * 0.3 * w, -3.75];
+  if (front) { sabre(); if (left !== dir) arm(left, lh); coat(); collar(); if (left === dir) arm(left, lh); head(); pole(); arm(right, [px, hold]); } else { pole(); arm(right, [px, hold]); arm(left, lh); coat(); sabre(); collar(); head(); }
+  // towards the ground he fades away
+  g.globalCompositeOperation = 'destination-out'; const f = g.createLinearGradient(0, -2.9 * p, 0, 0.1 * p); f.addColorStop(0, 'rgba(0,0,0,0)'); f.addColorStop(1, 'rgba(0,0,0,0.94)'); g.fillStyle = f; g.fillRect(-9 * p, -2.9 * p, 24 * p, 4 * p); g.globalCompositeOperation = 'source-over';
+  flag(g, p, px + 0.08, top + 0.25 - up, m.sway);
+}
+
+/** Paints the count for this picture; `placeGhost` then puts him there. */
+export function paintGhost(k, m, t) {
+  const p = Math.max(1, k), left = 3.4, w = Math.ceil(12.4 * p) + 4, h = Math.ceil(18.6 * p) + 4;
+  if (!sheet || sheet.width < w || sheet.height < h || sheet.width > w * 2.5) sheet = canvas(Math.ceil(w / 32) * 32, Math.ceil(h / 32) * 32);
   const g = sheet.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, sheet.width, sheet.height);
-  g.translate(w / 2, h - 2 - 0.6 * p); figure(g, p, m);
-  const q = dark.getContext('2d'); q.globalCompositeOperation = 'copy'; q.drawImage(sheet, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#070c1c'; q.fillRect(0, 0, dark.width, dark.height);
-  g.globalCompositeOperation = 'source-atop';                          // a faint shimmer that climbs through him, like light on water
-g.fillStyle = 'rgba(228,239,255,0.05)';
-  for (let i = 0; i < 2; i++) { const f = (t * 0.085 + i / 2) % 1, y = (1.4 - f * 12.4) * p; for (let n = 1; n < 6; n++) { const h = n * 0.36 * p; g.beginPath(); g.moveTo(-5 * p, y + 0.8 * p + h); g.lineTo(5 * p, y - 0.8 * p + h); g.lineTo(5 * p, y - 0.8 * p - h); g.lineTo(-5 * p, y + 0.8 * p - h); g.fill(); } }
-  return { w, h, x: w / 2, y: h - 2 - 0.6 * p, p };
+  g.translate(2 + left * p, h - 2 - 0.6 * p); figure(g, p, m);
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(228,239,255,0.05)';                          // a faint shimmer that climbs through him, like light on water
+  for (let i = 0; i < 2; i++) { const f = (t * 0.085 + i / 2) % 1, y = (1.4 - f * 12.4) * p; for (let n = 1; n < 6; n++) { const q = n * 0.36 * p; g.beginPath(); g.moveTo(-3 * p, y + 0.5 * p + q); g.lineTo(3 * p, y - 0.5 * p + q); g.lineTo(3 * p, y - 0.5 * p - q); g.lineTo(-3 * p, y + 0.5 * p - q); g.fill(); } }
+  return { w, h, x: 2 + left * p, y: h - 2 - 0.6 * p, p };
 }
-export function placeKing(g, o, x, y, a, k) {
-  const was = g.globalAlpha, f = k / o.p; blitGlow(g, x, y - 4 * k, 6.4 * k, 'moonlight', 0.2 * a, 7.4 * k);
-  g.globalAlpha = was * a * 0.84; g.drawImage(sheet, 0, 0, o.w, o.h, x - o.x * f, y - o.y * f, o.w * f, o.h * f); g.globalAlpha = was;
-}
-/** The same shape laid on the ground: `up` is where one unit of his height falls, `across` one of his width (canvas points of the unit 1). */
-export function placeKingShadow(g, o, x, y, a, k, up, across) {
-  const f = k / o.p, was = g.globalAlpha; g.save(); g.transform(across[0], across[1], -up[0], -up[1], x, y); g.globalAlpha = was * a; g.drawImage(dark, 0, 0, o.w, o.h, -o.x * f, -o.y * f, o.w * f, o.h * f); g.restore();
-}
-/** The crown on its way over the gravel: `turn` how far it has rolled, `lies` 0 upright on its rim to 1 at rest. (x, y): where it touches the ground. */
-export function drawRollingCrown(g, x, y, p, turn, lies, a) {
-  const r = 0.74 * p, was = g.globalAlpha; g.globalAlpha = was * a * 0.4; g.fillStyle = '#070c1c'; g.beginPath(); g.ellipse(x, y, r * 0.95, r * 0.32, 0, 0, 6.2832); g.fill(); g.globalAlpha = was * a;
-  blitGlow(g, x, y - r * 0.6, 3 * r, '255,216,115', 0.22 * a); g.save();
-  if (lies < 0.5) {                                                    // on edge, a wheel with points
-    const tip = 1 - lies * 1.5; g.translate(x, y - r * (0.3 + 0.75 * tip)); g.scale(1, tip); g.rotate(turn);
-    g.fillStyle = K.gold; g.beginPath(); for (let i = 0; i < 14; i++) { const b = (i / 14) * 6.2832, q = r * (i % 2 ? 1.32 : 0.86); g.lineTo(Math.cos(b) * q, Math.sin(b) * q); } g.closePath(); g.moveTo(r * 0.62, 0); g.arc(0, 0, r * 0.62, 0, 6.2832, true); g.fill();
-    g.strokeStyle = K.dim; g.lineWidth = r * 0.14; g.beginPath(); g.arc(0, 0, r * 0.7, 0.5, 3.4); g.stroke();
-  } else { g.translate(x, y - r * 0.05); g.rotate(0.12 * Math.sin(lies * 22) * (1 - lies) * 4); crownShape(g, r, p < 2.2); }
-  g.restore(); g.globalAlpha = was;
+export function placeGhost(g, o, x, y, a, k) {
+  const was = g.globalAlpha, f = k / o.p; blitGlow(g, x, y - 4 * k, 6.8 * k, 'moonlight', 0.26 * a, 8 * k);
+  g.globalAlpha = was * a * 0.86; g.drawImage(sheet, 0, 0, o.w, o.h, x - o.x * f, y - o.y * f, o.w * f, o.h * f); g.globalAlpha = was;
 }
 
 /* ------------------------------------------------------------ light through windows */

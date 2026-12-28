@@ -195,7 +195,7 @@ them together with the residents who are there.
 | Dry mornings except in winter, 05:45-07:30 | Two families of ducks, off the Navillepark and off the Sulzergut | `plugins/micro_magic.js` |
 
 | Every night, 22:45-01:15 | A lamp in Conrad Ferdinand Meyer's window; written pages fly out and turn into paper birds | `plugins/night_tales.js`, `render/night_tales.js` |
-| Clear nights within two days of full moon, 23:15-01:30 | Count Plater walks in the park of the Broelberg with a paper crown | `plugins/night_tales.js`, `living/moon.js` |
+| Clear nights within two days of full moon, 23:15-01:30 | The ghost of Count Plater, in the dress of a Polish nobleman, walks in the park of the Broelberg with the flag of Poland. Calm and dignified: no jokes about him | `plugins/night_tales.js`, `living/moon.js` |
 | December to February, 18 minutes after dusk until 21:30 | The windows of the Reformed church colour the ground | `plugins/night_tales.js` |
 | Snow, 09:00-17:00 | Fifteen children with sledges on the meadow beside the Tannenweg (84 m long, 17 m down) | `plugins/sledding.js` |
 | 6 December, 16:45 to midnight | Samichlaus, Schmutzli, their donkey and two helpers walk 11.3 km through the village and stop at 60 places | `plugins/samichlaus.js`, `render/samichlaus.js` |

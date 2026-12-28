@@ -2,7 +2,8 @@
  * Three quiet scenes of the night, told with light:
  *   1. Meyer's lamp: every night one window of the Conrad Ferdinand Meyer-Haus stays lit from a quarter to eleven to a quarter past one. Now and then a
  *      written page floats out of it, folds itself into a white bird and flies off to the lake.
- *   2. The king who never was: in clear nights around the full moon Count Plater walks in the park of the Broelberg, under a crown of paper.
+ *   2. Count Plater: in clear nights around the full moon his ghost walks in the park of the Broelberg, in the dress of a Polish nobleman, and carries the
+ *      flag of Poland. He stays calm and dignified: nothing about him is a joke.
  *   3. Giacometti's windows: on winter evenings the light inside the Reformed church throws the colours of its windows on the lawn.
  *
  * Everything follows from the clock: the same second of the same night always looks the same. Drawing: ../../render/night_tales.js, the moon: ../moon.js.
@@ -11,10 +12,10 @@ import { hashCoords, mulberry32 } from '../../sim/rng.js?v=23.5';
 import { dayNumber } from '../../town/buses.js?v=23.5';
 import { dayInfo } from '../../town/calendar.js?v=23.5';
 import { Line, project } from '../../town/net.js?v=23.5';
-import { drawPaperBird, drawRollingCrown, layLight, lightThrough, paintKing, placeKing, placeKingShadow, placeLight, smooth } from '../../render/night_tales.js?v=23.5';
+import { drawPaperBird, layLight, lightThrough, paintGhost, placeGhost, placeLight, smooth } from '../../render/night_tales.js?v=23.5';
 import { shadeHex } from '../../render/vehicles.js?v=23.5';
 import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=23.5';
-import { fromFull, moonAt } from '../moon.js?v=23.5';
+import { fromFull } from '../moon.js?v=23.5';
 
 const FULL_W = 27971, FULL_H = 12293, HOUR = 3600, DAY = 86400;         // points of the full picture; a night runs on past 86400
 const mix = (a, b, t) => a + (b - a) * t, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -66,18 +67,18 @@ export function flightAt(f, t, o = {}) {
   return o;
 }
 
-/* ------------------------------------------------------------ 2. the king who never was */
+/* ------------------------------------------------------------ 2. the ghost of Count Plater */
 
-export const KING = { from: 23.25 * HOUR, to: 25.5 * HOUR, days: 2.2 };
+export const GHOST = { from: 23.25 * HOUR, to: 25.5 * HOUR, days: 2.2 };
 /** Is it one of his nights? `night`: the day on which it begins. */
-export const isKingsNight = (night) => Math.abs(fromFull(night)) <= KING.days;
+export const isGhostNight = (night) => Math.abs(fromFull(night)) <= GHOST.days;
 // paths of the garden, in metres east, north, above 400 m
 const G = { a: [-9.4, -662.9, 87.3], b: [-12.9, -660.6, 87.2], c: [-13.4, -657.9, 87.2], d: [-9.0, -658.7, 87.2], e: [-6.2, -658.1, 87.2], e2: [-3.9, -657.7, 87.16], f: [-0.4, -657.0, 87.0], g: [2.1, -656.0, 86.0], h: [-5.1, -659.7, 87.25], i: [-4.3, -662.4, 87.3], j: [-3.0, -666.0, 87.3], k: [-15.9, -662.9, 87.3], l: [-15.0, -666.4, 87.3], m: [-14.1, -671.2, 87.3], n: [-11.4, -671.0, 87.3], o: [-8.1, -669.7, 87.3], q: [-7.1, -666.4, 87.3] };
 const SEEN = -0.21;                                                    // direction towards the one who looks at the picture
 // what he does, one after the other: [walk, speed, points] or [what, seconds, direction he looks to when he is done]
 const ROLE = [
-  ['walk', 0.72, 'a', 'b', 'c'], ['wave', 9, SEEN - 0.7], ['walk', 0.72, 'c', 'd', 'e'], ['slip', 8.2, 0.25], ['walk', 1.75, 'e', 'e2', 'f', 'g'], ['pick', 9.5, 0.1], ['wave', 7, -0.5],
-  ['walk', 0.66, 'g', 'f', 'e2', 'h', 'i', 'j'], ['bow', 8.5, SEEN - 0.5], ['walk', 0.7, 'j', 'i', 'h', 'd', 'a', 'k', 'l'], ['fix', 6, SEEN - 0.4], ['walk', 0.7, 'l', 'm', 'n'], ['wave', 8, SEEN], ['walk', 0.7, 'n', 'o', 'q', 'a'],
+  ['walk', 0.62, 'a', 'b', 'c'], ['look', 13, SEEN - 0.35], ['walk', 0.62, 'c', 'd', 'e', 'e2', 'f', 'g'], ['raise', 14, SEEN], ['walk', 0.62, 'g', 'f', 'e2', 'h', 'i', 'j'], ['look', 12, SEEN + 0.4],
+  ['walk', 0.62, 'j', 'i', 'h', 'd', 'a', 'k', 'l'], ['raise', 13, SEEN - 0.3], ['walk', 0.62, 'l', 'm', 'n'], ['honour', 11, SEEN], ['walk', 0.62, 'n', 'o', 'q', 'a'],
 ];
 export const PLAY = (() => {
   const list = []; let t = 0, yaw = 1.8, at = G.a;
@@ -92,28 +93,20 @@ export const PLAY = (() => {
   return { list, period: t };
 })();
 const turnTo = (a, b, t) => { let d = (b - a) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832; return a + d * t; };
-const SLIP = PLAY.list.findIndex((e) => e.what === 'slip'), FELL = PLAY.list[SLIP].from + 3.1, ROLLS = 5.2, UP = PLAY.list[SLIP + 2].from + 2.0;      // the crown slips off, how long it rolls, when he has it again
 /** Where he is and what he does, `t` seconds after he has come. */
-export function kingAt(t, o = {}) {
+export function ghostAt(t, o = {}) {
   const s = ((t % PLAY.period) + PLAY.period) % PLAY.period, e = PLAY.list.find((q) => s < q.to) || PLAY.list[0], d = s - e.from, T = e.to - e.from;
-  o.what = e.what; o.bow = o.wave = o.fix = o.reach = o.slip = 0; o.crown = !(s >= FELL && s < UP); o.roll = null;
+  o.what = e.what; o.lift = o.nod = 0;
   if (e.what === 'walk') {                                             // he sets off and stops gently; his steps follow the ground he covers
-    const v = e.line.len / (T - 1.5), at = d < 1.5 ? (v * d * d) / 3 : d > T - 1.5 ? e.line.len - (v * (T - d) ** 2) / 3 : v * (d - 0.75); e.line.at(at, 0, o); o.gait = Math.min(1, d / 1.5, (T - d) / 1.5) * (v > 1.2 ? 1.7 : 1); o.step = at * (v > 1.2 ? 3.3 : 4.3);
+    const v = e.line.len / (T - 1.5), at = d < 1.5 ? (v * d * d) / 3 : d > T - 1.5 ? e.line.len - (v * (T - d) ** 2) / 3 : v * (d - 0.75); e.line.at(at, 0, o); o.gait = Math.min(1, d / 1.5, (T - d) / 1.5); o.step = at * 4.3;
     const q = {}; e.line.at(Math.min(e.line.len, at + 0.6), 0, q); const w = {}; e.line.at(Math.max(0, at - 0.6), 0, w); o.yaw = turnTo(e.yaw0, Math.atan2(q.y - w.y, q.x - w.x), smooth(d / 2));
   } else {
-    [o.x, o.y, o.z] = e.at; o.gait = 0; o.step = 0; o.yaw = turnTo(e.yaw0, e.yaw1, smooth(d / 1.9)); o.gait = 0.35 * Math.sin(Math.PI * clamp(d / 1.9)); o.step = d * 4;
+    [o.x, o.y, o.z] = e.at; o.yaw = turnTo(e.yaw0, e.yaw1, smooth(d / 2.4)); o.gait = 0.35 * Math.sin(Math.PI * clamp(d / 2.4)); o.step = d * 3;
     const hold = (a, b, c = 1) => smooth((d - a) / c) * (1 - smooth((d - b) / c));
-    if (e.what === 'wave') { o.wave = hold(1.2, T - 1.5, 0.9); o.bow = 0.16 * hold(T - 3, T - 1.4, 0.7); }
-    if (e.what === 'bow') { o.bow = hold(1.4, 5.2, 1.3); o.fix = hold(6.2, 7.3, 0.6); }
-    if (e.what === 'fix') o.fix = hold(1.2, 4.2, 0.9);
-    if (e.what === 'slip') { o.bow = hold(1.3, 4.0, 1.2); o.slip = smooth((s - FELL + 0.7) / 0.7); o.fix = 0.8 * hold(5.4, 6.8, 0.5); }      // both hands feel for what is no longer there
-    if (e.what === 'pick') { o.reach = hold(0.5, 2.0, 0.9); o.fix = hold(2.7, 5.4, 0.8); o.bow = 0.2 * hold(7, 8.2, 0.7); }
+    if (e.what === 'raise') o.lift = hold(2.2, T - 3, 2.2);
+    if (e.what === 'honour') o.nod = hold(2.4, T - 2.8, 1.6);
   }
-  if (!o.crown) {                                                      // down the gravel path, ahead of him
-    const w = s - FELL, run = PLAY.list[SLIP + 1], from = PLAY.list[SLIP].at, f = 1 - (1 - clamp((w - 0.35) / ROLLS)) ** 2, q = {}; run.line.at(0.8 + f * (run.line.len - 0.35), 0, q);
-    const fall = clamp(w / 0.42), n = smooth(w / 0.5); o.roll = { x: mix(from[0] + 0.7, q.x, n) + (s > UP - 0.6 ? 0 : 0), y: mix(from[1] + 0.25, q.y, n), z: mix(from[2], q.z, n), up: 1.55 * (1 - fall * fall) + 0.24 * Math.abs(Math.sin(clamp((w - 0.42) / 0.5) * Math.PI)) * (w < 0.92 ? 1 : 0), turn: f * run.line.len / 0.19 * 0.55, lies: smooth((w - ROLLS + 0.5) / 1.1) };
-  }
-  o.says = { walk: o.gait > 1.2 ? 'Running after his crown' : 'Walking in the park', wave: 'Waving', bow: 'Bowing', fix: 'Putting his crown straight', slip: o.crown ? 'Bowing' : 'His crown has fallen off', pick: 'Picking up his crown' }[e.what];
+  o.says = { walk: 'Walking in the park', look: 'Looking over the lake', raise: 'Raising the flag of Poland', honour: 'Remembering those who fought for Poland' }[e.what];
   return o;
 }
 /** Can the moon be seen? */
@@ -157,16 +150,16 @@ export function visitorAt(day, i, t, o = {}) {
 const STORY = {
   lamp: 'The poet Conrad Ferdinand Meyer lived in this house from 1877, for more than twenty years. It is a museum today, and you can visit his study.',
   bird: 'This page comes from Conrad Ferdinand Meyer’s window. It folds into a paper bird and flies to the lake.',
-  king: 'Count Plater was a Polish patriot and owned the Broelberg. He founded the Polish museum in Rapperswil. He hoped to become King of Poland, but he never did.',
+  ghost: 'Count Władysław Plater fought for a free Poland in the uprising of 1830 and 1831 and was a member of its parliament. After the defeat he had to leave his country. He lived here at the Broelberg and founded the Polish Museum in Rapperswil in 1870.',
   glass: 'The church has three stained glass windows by Augusto Giacometti, given in 1923. They are in the west wall of the vestibule, which you cannot see from here.',
 };
 
 export function createNightTalesPlugin() {
-  let sec = 0, sec0 = 0, t0 = 0, pace = 1, night = 0, today = 0, lampOn = false, kingOn = false, glassOn = null, housesOn = false, cards = [], flights = new Map(), birds = [], moon = null, moonOf = -1, heard = -1, lamp = null, field = null, panes = null, laid = 0;
+  let sec = 0, sec0 = 0, t0 = 0, pace = 1, night = 0, today = 0, lampOn = false, ghostOn = false, glassOn = null, housesOn = false, cards = [], flights = new Map(), birds = [], heard = -1, lamp = null, field = null, panes = null, laid = 0;
   const P = {}, pose = {}, look = {}, someone = {}, c3 = [0, 0, 0], spare = [];
 
   function update(_dt, ctx) {
-    const c = ctx.clock; lampOn = kingOn = housesOn = false; glassOn = null;
+    const c = ctx.clock; lampOn = ghostOn = housesOn = false; glassOn = null;
     if (!c || c.clockMode === 'deterministic' || !c.year) return;
     const now = c.zurichSecOfDay, late = now < 9 * HOUR, w = windowHours(c.year, c.month, c.dayOfMonth); if (!late && now < 21.8 * HOUR && !(w && now > w.from && now < w.to)) return;
     pace = Number.isFinite(c.speedMultiplier) ? c.speedMultiplier : 1;
@@ -175,7 +168,7 @@ export function createNightTalesPlugin() {
     if (late && sec <= 0) sec += DAY;
     housesOn = ctx.mode === 'night' && (late || now >= 21.8 * HOUR);
     lampOn = housesOn && sec >= LAMP.on - 600 && sec < LAMP.off + 20;
-    kingOn = ctx.mode !== 'day' && sec >= KING.from && sec < KING.to && isKingsNight(night) && clear(ctx.weather);
+    ghostOn = ctx.mode !== 'day' && sec >= GHOST.from && sec < GHOST.to && isGhostNight(night) && clear(ctx.weather);
     if (w && now > w.from && now < w.to && ctx.mode !== 'day') glassOn = w;
     birds.length = 0;
     if (lampOn) {
@@ -227,7 +220,7 @@ export function createNightTalesPlugin() {
 
   function getDrawables(cam, ctx) {
     cards = [];
-    if (!housesOn && !kingOn && !glassOn) return [];
+    if (!housesOn && !ghostOn && !glassOn) return [];
     const { depthMgr, worldW, worldH, wScale, tSec, mode } = ctx, k = 4 * wScale * cam.scale, m = 4 * wScale, dpr = Math.max(1, cam.dpr || 1), list = [], css = k / dpr;      // k: canvas points to the metre
     const inBox = (x0, y0, x1, y1) => ctx.boxInView(x0 / FULL_W, y0 / FULL_H, x1 / FULL_W, y1 / FULL_H), place = (o) => { project(o.x, o.y, o.z, P); return { u: P.u, v: P.v, d16: P.d16 }; };
     /** Is anything in front of a body `r` metres wide to each side that reaches from `lo` to `hi`? Only then it has to be cut out. */
@@ -259,19 +252,15 @@ export function createNightTalesPlugin() {
       }
     }
 
-    if (kingOn) {
-      const o = kingAt(sec - KING.from, pose), q = place(o), x = ctx.toX(q.u), y = ctx.toY(q.v), a = smooth((sec - KING.from) / 22) * (1 - smooth((sec - KING.to + 34) / 32)), s = (k / 4) * 1.08, wx = q.u * worldW, wy = q.v * worldH;
-      const seen = Math.min(smooth((css - 1) / 1), a); if (a > 0.2) cards.push({ kind: 'easter_egg', id: 'egg:plater', wx, wy: wy - 0.9 * m, radiusCss: 18, moves: true, title: 'Count Ladislas Plater', sub: 'Broelberg', egg: 'plater', story: STORY.king, specs: [['Lived', '1808–1889'], ['When', 'Clear nights around full moon'], ['Crown', 'Made of paper']], live: () => ({ now: pose.says }) });
-      if (seen > 0.01 && ctx.inView(x, y, 60)) {
-        const slot = Math.floor(sec / 60); if (moonOf !== slot) { moonOf = slot; const c = ctx.clock; moon = moonAt(today + c.zurichSecOfDay / DAY - (c.tzLabel === 'CET' ? 1 : 2) / 24); }
-        const tx = Math.cos(o.yaw), ty = Math.sin(o.yaw), side = tx * 0.2079 + ty * 0.9781, to = tx * 0.9781 - ty * 0.2079, mist = Math.max(0.35, 1 - a);
-        look.side = Math.abs(side) < 0.3 ? (side < 0 ? -0.3 : 0.3) : side; look.back = to < -0.45 ? 1 : 0; for (const n of ['step', 'gait', 'bow', 'wave', 'fix', 'reach', 'crown', 'slip']) look[n] = o[n]; look.sway = tSec + 0.7;
-        const fig = paintKing(Math.min(s, 16), look, tSec), long = clamp(1 / Math.tan(Math.max(6, moon.alt) * 0.017453), 1.05, 3), az = (moon.az + 180) * 0.017453, ex = Math.sin(az), ey = Math.cos(az), scr = (X, Y, l) => [l * (X * 0.2079 + Y * 0.9781), -l * 0.5 * (X * -0.9781 + Y * 0.2079)];      // his shadow lies away from the real moon
-        const reach = (long * 2.2 + 1) * m;
+    if (ghostOn) {
+      const o = ghostAt(sec - GHOST.from, pose), q = place(o), x = ctx.toX(q.u), y = ctx.toY(q.v), a = smooth((sec - GHOST.from) / 22) * (1 - smooth((sec - GHOST.to + 34) / 32)), s = (k / 4) * 1.08, wx = q.u * worldW, wy = q.v * worldH;
+      const seen = Math.min(smooth((css - 1) / 1), a); if (a > 0.2) cards.push({ kind: 'easter_egg', id: 'egg:plater', wx, wy: wy - 0.9 * m, radiusCss: 18, moves: true, title: 'Count Władysław Plater', sub: 'Polish patriot, lived at the Broelberg', egg: 'plater', story: STORY.ghost, specs: [['Lived', '1808–1889'], ['Carries', 'The flag of Poland'], ['When', 'Clear nights around full moon']], live: () => ({ now: pose.says }) });
+      if (seen > 0.01 && ctx.inView(x, y, 90)) {
+        const tx = Math.cos(o.yaw), ty = Math.sin(o.yaw), mist = Math.max(0.35, 1 - a);
+        look.side = tx * 0.2079 + ty * 0.9781; look.to = tx * 0.9781 - ty * 0.2079; for (const n of ['step', 'gait', 'lift', 'nod']) look[n] = o[n]; look.sway = tSec + 0.7;
+        const fig = paintGhost(Math.min(s, 16), look, tSec);
         list.push({ layer: 'ground_y', sortY: wy - 1, draw(g) { blitGlow(g, x + 0.8 * k * Math.sin(tSec * 0.13), y - 0.6 * k, 6 * k, '206,220,246', 0.22 * mist * seen + 0.1 * seen, 2.1 * k); } });
-        list.push({ layer: 'ground_y', sortY: wy - 0.6, depthMasked: !!depthMgr, wx, wy, groundPlane: true, bounds: { ex: reach, eyUp: reach * 0.55, eyDn: reach * 0.55 }, d16: q.d16, extraVertPx: 0, draw(g) { placeKingShadow(g, fig, x, y, 0.46 * seen, s, scr(ex, ey, long), scr(-ey, ex, 1)); } });
-        list.push({ layer: 'ground_y', sortY: wy, depthMasked: hides(o, 0.6, 0.2, 2.2), wx, wy, bounds: { ex: 1.5 * m, eyUp: 2.7 * m, eyDn: 0.4 * m }, d16: q.d16, extraVertPx: 2, draw(g) { placeKing(g, fig, x, y, seen, s); } });
-        if (o.roll) { const r = o.roll, w = place(r), X = ctx.toX(w.u), Y = ctx.toY(w.v) - r.up * k; list.push({ layer: 'ground_y', sortY: w.v * worldH + 0.5, depthMasked: hides(r, 0.3, 0.2, 0.6), wx: w.u * worldW, wy: w.v * worldH, bounds: { ex: 0.9 * m, eyUp: 2.4 * m, eyDn: 0.4 * m }, d16: w.d16, extraVertPx: 2, draw(g) { drawRollingCrown(g, X, Y, s, r.turn, r.lies, seen); } }); }
+        list.push({ layer: 'ground_y', sortY: wy, depthMasked: hides(o, 1.2, 0.2, 4.4), wx, wy, bounds: { ex: 2.6 * m, eyUp: 5.2 * m, eyDn: 0.4 * m }, d16: q.d16, extraVertPx: 2, draw(g) { placeGhost(g, fig, x, y, seen, s); } });
         if (a < 0.97 || mode === 'night') list.push({ layer: 'air', sortY: wy, draw(g) { for (let i = 0; i < 3; i++) blitGlow(g, x + (Math.sin(tSec * 0.11 + i * 2.1) * 1.6 + (i - 1) * 1.5) * k, y + (0.1 + 0.25 * i) * k, (2.6 + i * 0.5) * k, '214,226,246', (0.1 + 0.34 * (1 - a)) * Math.min(1, a * 5), 0.9 * k); } });
       }
     }
@@ -347,6 +336,6 @@ export function createNightTalesPlugin() {
   return {
     id: 'night_tales', name: 'Tales of the night', category: 'events', layers: ['ground_y', 'air'], priority: 43, enabledByDefault: true,
     init() { cards = []; lamp = field = null; }, update, getDrawables, getInspectables: () => cards, getAudioSignals,
-    getLivingCounts: () => ({ paperBirds: birds.length, paperKing: kingOn ? 1 : 0 }),
+    getLivingCounts: () => ({ paperBirds: birds.length, ghost: ghostOn ? 1 : 0 }),
   };
 }

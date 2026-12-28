@@ -13,7 +13,7 @@ const seeded = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f
 const wrap = (a) => (a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-/** `places`: { church: {x, y, z}, farm: {x, y}, fold: {x, y} } in metres. */
+/** `places`: { church: {x, y, z}, farm: {x, y}, fold: {x, y}, home: { fox: {x, y}, … } } in metres. The first animal of a kind in `home` comes back to that place every day: the album sends people there. */
 export function createWild(land, places) {
   let rnd = seeded(1), time = 0, steps = 0, w = 1, acc = 0, serial = 0;
   const all = [], voices = [], marks = [];                            // voices: calls to be heard; marks: rings and splashes on the water
@@ -201,7 +201,7 @@ export function createWild(land, places) {
     if (b.st === 'ground') {
       const t = threat(b, sp.shy);
       if (t) {
-        const s = seatFor(b, b.x, b.y, 45) || seatFor(b, b.home.x, b.home.y, sp.range);
+        const s = seatFor(b, b.x, b.y, 45) || seatFor(b, b.home.x, b.home.y, b.near || sp.range);
         if (s) { if (b.key === 'blackbird' || (sp.size > 1.2 && rnd() < 0.3)) say(b, b.key === 'blackbird' ? 'blackbird_alarm' : sp.sounds[0], 0.9); lift(b, onSeat(s, b), 11); if (sp.group && rnd() < 0.7) for (const m of b.mates) if (m !== b && m.st === 'ground' && Math.hypot(m.x - b.x, m.y - b.y) < 12) m.t = Math.min(m.t, 0.1); return; }
       }
       b.next -= dt;
@@ -216,9 +216,9 @@ export function createWild(land, places) {
     if (b.t > 0) return;
     if (!awake(b)) { const s = b.st === 'perch' ? null : seatFor(b, b.home.x, b.home.y, 60); if (s) lift(b, onSeat(s, b), 0, settle); else settle(b); return; }
     if (lead && Math.hypot(lead.x - b.x, lead.y - b.y) < 16 && lead.st !== 'roost') { b.t = between(4, 12); b.sings = rnd() < mood(b) * 0.4; return; }
-    const at = lead && lead.st !== 'fly' ? lead : b.home, reach = lead ? 10 : sp.range;
+    const at = lead && lead.st !== 'fly' ? lead : b.home, reach = lead ? 10 : b.near || sp.range;
     if (rnd() < sp.lawn * (env.snow > 0.4 ? 0.5 : 1)) { const p = lawnFor(b, at.x, at.y, reach); if (p) { lift(b, p); return; } }
-    const s = seatFor(b, at.x, at.y, lead ? 16 : sp.range);
+    const s = seatFor(b, at.x, at.y, lead ? 16 : b.near || sp.range);
     if (s) lift(b, onSeat(s, b), 0, sings); else b.t = between(4, 10);
   }
   const settle = (b) => { b.st = 'roost'; b.t = between(5, 30); };
@@ -341,7 +341,7 @@ export function createWild(land, places) {
         if (prey) { b.st = 'stalk'; b.prey = prey; b.t = 14; } else if (r < 0.3) { b.st = 'walk'; b.goal = groundSpot(b, b.home.x, b.home.y, 22); b.t = between(6, 18); } else { b.st = 'sit'; b.t = between(18, 70); }
       } else if (k === 'squirrel') {
         if (r < 0.3) { b.tree = land.seatsNear(b.home.x, b.home.y, 40, (q) => q.tree, [])[Math.floor(rnd() * 5)] || null; if (b.tree) { b.st = 'flee'; b.goal = { x: b.tree.x, y: b.tree.y }; b.t = 12; } else b.t = 2; } else if (r < 0.65) { b.st = 'walk'; b.goal = groundSpot(b, b.home.x, b.home.y, 16); b.t = between(2, 6); } else { b.st = 'sit'; b.t = between(3, 10); }
-      } else if (r < 0.62) { b.st = 'walk'; b.goal = b.lead ? { x: b.lead.x + between(-5, 5), y: b.lead.y + between(-5, 5) } : groundSpot(b, b.home.x, b.home.y, k === 'fox' ? 90 : k === 'hedgehog' ? 14 : 24); b.t = between(8, 26); } else { b.st = k === 'deer' ? 'graze' : 'stand'; b.t = between(4, k === 'deer' ? 26 : 9); }
+      } else if (r < 0.62) { b.st = 'walk'; b.goal = b.lead ? { x: b.lead.x + between(-5, 5), y: b.lead.y + between(-5, 5) } : groundSpot(b, b.home.x, b.home.y, b.near ? b.near : k === 'fox' ? 90 : k === 'hedgehog' ? 14 : 24); b.t = between(8, 26); } else { b.st = k === 'deer' ? 'graze' : 'stand'; b.t = between(4, k === 'deer' ? 26 : 9); }
     }
     let speed = 0;
     if (b.st === 'stalk') {
@@ -395,12 +395,13 @@ export function createWild(land, places) {
     for (const [key, sp] of Object.entries(LAND)) {
       const ok = sp.roofs ? seats.filter((q) => !q.tree) : seats.filter((q) => q.tree && (sp.size < 1.4 || q.high > 8));
       herd('bird', key, sp, sp.n[s], sp.group || 1, (g, n) => {
+        const h = g === 0 && places.home && places.home[key]; if (h) return { x: h.x, y: h.y, z: land.zAt(h.x, h.y) + 10, o: { near: h.r } };
         const q = sp.at && g === 0 && church ? church : ok[Math.min(ok.length - 1, Math.floor(((g + between(0.1, 0.9)) / n) * ok.length))];
         return { x: q.x, y: q.y, z: q.z };
       });
     }
     for (const b of all) if (b.kind === 'bird') {
-      const seat = seatFor(b, b.home.x, b.home.y, Math.min(40, b.sp.range)); b.st = 'perch'; b.t = between(0, 20);
+      const seat = seatFor(b, b.home.x, b.home.y, Math.min(40, b.near || b.sp.range)); b.st = 'perch'; b.t = between(0, 20);
       if (seat) { const p = onSeat(seat, b); b.x = b.x0 = p.x; b.y = b.y0 = p.y; b.z = b.z0 = p.z; }
       b.sings = rnd() < mood(b);
       if (!awake(b)) { b.st = 'roost'; b.alpha = b.alpha0 = 0; }
@@ -418,6 +419,7 @@ export function createWild(land, places) {
     const meadowBy = (p) => { let best = null, d = 1e9; const c = land.cells[KIND.MEADOW]; for (let i = 0; i < c.length; i += 2) { const q = Math.hypot(c[i] - p.x, c[i + 1] - p.y); if (q < d && land.kindAt(c[i] + 24, c[i + 1]) === KIND.MEADOW && land.kindAt(c[i] - 24, c[i + 1]) === KIND.MEADOW && land.kindAt(c[i], c[i + 1] + 24) === KIND.MEADOW && land.kindAt(c[i], c[i + 1] - 24) === KIND.MEADOW) { d = q; best = { x: c[i], y: c[i + 1] }; } } return best || p; };
     for (const [key, sp] of Object.entries(FEET)) {
       herd('feet', key, sp, sp.n[s], sp.group, (g, n) => {
+        const h = g === 0 && places.home && places.home[key]; if (h) return { x: h.x, y: h.y, z: land.zAt(h.x, h.y), o: { st: 'stand', alpha: 0, near: h.r } };
         const c = key === 'cow' ? meadowBy(places.farm) : key === 'sheep' ? meadowBy(places.fold) : sp.edge && edge.length ? edge[Math.floor(((g + between(0.2, 0.8)) / n) * edge.length)] : cellAt(sp.home, g, n);
         return { x: c.x, y: c.y, z: land.zAt(c.x, c.y), o: { st: 'stand', alpha: 0 } };
       });

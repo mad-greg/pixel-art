@@ -15,7 +15,7 @@ const read = (f) => JSON.parse(fs.readFileSync(path.join(DOCS, 'data', f), 'utf8
 const VER = /\?v=([\d.]+)/.exec(fs.readFileSync(path.join(DOCS, 'js/town/town.js'), 'utf8'))[0];
 const { project } = await load(`town/net.js${VER}`), { createLand, KIND } = await load(`nature/land.js${VER}`), { dayNumber } = await load(`town/buses.js${VER}`);
 const { fromFull, moonAt } = await load(`living/moon.js${VER}`), { KINDS } = await load(`sound/kinds.js${VER}`), { render } = await load(`sound/make.js${VER}`);
-const { KING, LAMP, PLAY, createNightTalesPlugin, flightAt, isKingsNight, kingAt, layFlight, pagesOf, visitorAt, windowHours } = await load(`living/plugins/night_tales.js${VER}`);
+const { GHOST, LAMP, PLAY, createNightTalesPlugin, flightAt, ghostAt, isGhostNight, layFlight, pagesOf, visitorAt, windowHours } = await load(`living/plugins/night_tales.js${VER}`);
 
 // the scenes prepare small pictures; here nobody looks at them
 const pen = new Proxy({}, { get: (_, k) => (k === 'canvas' ? null : () => ({ addColorStop() {}, width: 1 })), set: () => true });
@@ -48,23 +48,24 @@ console.log('the lamp');
   check('the bird can be tapped and followed', bird && bird.egg === 'meyer_lamp' && same.id === bird.id && same.wx === bird.wx && r.counts.paperBirds >= 1, bird && bird.id);
 }
 
-console.log('the king who never was');
+console.log('Count Plater');
 {
   const full = [[2025, 2, 12], [2026, 1, 3], [2026, 8, 28], [2026, 12, 24]]; check('the full moon is right', full.every(([y, m, d]) => Math.abs(fromFull(dayNumber(y, m, d))) < 1.3) && Math.abs(fromFull(dayNumber(2026, 12, 9))) > 10);
-  let nights = 0; for (let n = dayNumber(2026, 1, 1), i = 0; i < 365; i++) if (isKingsNight(n + i)) nights++;
+  let nights = 0; for (let n = dayNumber(2026, 1, 1), i = 0; i < 365; i++) if (isGhostNight(n + i)) nights++;
   check('four or five nights around every full moon', nights > 44 && nights < 64, `${nights} nights in 2026`);
   const yes = at(2026, 12, 23, 23.6), past = at(2026, 12, 24, 1), no = [at(2026, 12, 23, 23.1), at(2026, 12, 24, 1.6), at(2026, 12, 9, 23.6), at(2026, 12, 23, 23.6, { weather: { condition: 'rain' } }), at(2026, 12, 23, 23.6, { weather: { condition: 'snow' } })];
   check('he comes in clear nights only, also after midnight', eggs(yes).includes('plater') && eggs(past).includes('plater') && no.every((r) => !eggs(r).includes('plater')));
   check('the moon stands in the sky', moonAt(dayNumber(2026, 12, 23) + 22.5 / 24).alt > 40);
-  let jump = 0, off = 0, house = 0, road = 0, crown = 0, turn = 0, p = null; const seen = new Set();
+  let jump = 0, off = 0, house = 0, road = 0, fast = 0, turn = 0, p = null; const seen = new Set();
   for (let t = 0; t < PLAY.period * 2; t += 0.1) {
-    const o = kingAt(t, {}); seen.add(o.what); off = Math.max(off, Math.abs(land.zAt(o.x, o.y) - o.z)); if (o.x > -13.2 && o.x < 3 && o.y > -654.4 && o.y < -636.9) house++; if (o.x > 3.2) road++;
-    if (p) { jump = Math.max(jump, Math.hypot(o.x - p.x, o.y - p.y)); let d = Math.abs(o.yaw - p.yaw) % 6.2832; d = Math.min(d, 6.2832 - d); turn = Math.max(turn, d); if (o.crown === !!o.roll) crown++; if (o.roll && (o.roll.x > 3.2 || o.roll.y > -654.4)) road++; } p = { ...o };
+    const o = ghostAt(t, {}); seen.add(o.what); off = Math.max(off, Math.abs(land.zAt(o.x, o.y) - o.z)); if (o.x > -13.2 && o.x < 3 && o.y > -654.4 && o.y < -636.9) house++; if (o.x > 3.2) road++;
+    if (p) { jump = Math.max(jump, Math.hypot(o.x - p.x, o.y - p.y)); let d = Math.abs(o.yaw - p.yaw) % 6.2832; d = Math.min(d, 6.2832 - d); turn = Math.max(turn, d); fast = Math.max(fast, Math.hypot(o.x - p.x, o.y - p.y) / 0.1); } p = { ...o };
   }
-  check('he walks, waves, bows, and puts his crown straight', ['walk', 'wave', 'bow', 'fix', 'slip', 'pick'].every((q) => seen.has(q)), `a round takes ${PLAY.period.toFixed(0)} s`);
+  check('he walks, looks over the lake, raises the flag and honours the dead', ['walk', 'look', 'raise', 'honour'].every((q) => seen.has(q)) && seen.size === 4, `a round takes ${PLAY.period.toFixed(0)} s`);
   check('never through the house, never on the road, feet on the ground', house === 0 && road === 0 && off < 1.6, `${off.toFixed(2)} m off at most`);
-  check('no jumps, no sudden turns, one crown', jump < 0.3 && turn < 0.35 && crown === 0, `${jump.toFixed(2)} m, ${turn.toFixed(2)} in 0.1 s`);
+  check('no jumps, no sudden turns, never in a hurry', jump < 0.3 && turn < 0.35 && fast < 1, `${jump.toFixed(2)} m, ${turn.toFixed(2)} in 0.1 s`);
   const c = yes.cards.find((q) => q.egg === 'plater'), d = at(2026, 12, 23, 23.6).cards.find((q) => q.egg === 'plater'); check('he can be followed and is at the same place again', c.moves && c.id === d.id && c.wx === d.wx && c.wy === d.wy && !!c.live().now, c.live().now);
+  check('he is told about with respect: his flag, no crown and no king', /Poland/.test(c.story) && /flag/.test(JSON.stringify(c.specs)) && !/crown|king\b/i.test(JSON.stringify(c)));
 }
 
 console.log('the windows');
