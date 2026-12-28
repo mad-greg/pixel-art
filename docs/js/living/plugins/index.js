@@ -20,6 +20,7 @@ import { createChristmasPlugin } from './christmas.js?v=23.1';
 import { createRaebeliechtliPlugin } from './raebeliechtli.js?v=23.1';
 import { createSamichlausPlugin } from './samichlaus.js?v=23.1';
 import { createLakeEventsPlugin } from './lake_events.js?v=23.1';
+import { createSleddingPlugin } from './sledding.js?v=23.1';
 import { createSchwingetPlugin } from './schwinget.js?v=23.1';
 import { createTrainsPlugin } from './trains.js?v=23.1';
 import { createLandmarksPlugin } from './landmarks.js?v=23.1';
@@ -54,6 +55,7 @@ export function registerDefaultPlugins(engine) {
     createSamichlausPlugin(),      // 38
     createLakeEventsPlugin(),      // 39
     createSchwingetPlugin(),       // 38
+    createSleddingPlugin(),        // 38
     createTrainsPlugin(),          // 40
     createLandmarksPlugin(),       // 40
     createEasterEggsBigPlugin(),   // 42

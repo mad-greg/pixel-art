@@ -19,7 +19,6 @@
 import { formatRoadName } from '../../sim/schedule.js?v=23.1';
 import { townOf } from '../../town/town.js?v=23.1';
 import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=23.1';
-import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=23.1';
 import { shadeHex } from '../../render/vehicles.js?v=23.1';
 import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=23.1';
 import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=23.1';
@@ -36,8 +35,6 @@ const TOURIST_BAGS = ['#d4a017', '#eab308', '#b45309', '#dc2626', null];
 const FAN_COATS = ['#1d4ed8', '#2563eb', '#f8fafc', '#1e40af', '#334155', '#0f766e', '#dc2626', '#475569'];
 
 
-
-const kidColours = (kd) => ({ coat: rgbOf(kd.coat), trousers: rgbOf(kd.pants), scarf: rgbOf(kd.scarf), hat: rgbOf(kd.beanie) });
 
 function normalizeOverride(val) {
   if (val == null || val === '' || val === 'none' || val === 'auto') return null;
@@ -141,7 +138,7 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
     || (month === 12 && dayOfMonth <= 24 && isWeekend && sec >= 20 * 3600 && sec < 21 * 3600);
   const chlausmarkt = chlausmarktOpen || chlausmarktLateGlow;
 
-  // 6c. Kirchhügel Schlitteln (downhill Davoser sledding run): daytime 09:00–17:00 on snow
+  // 6c. Sledding beside the Tannenweg (sledding.js): daytime 09:00–17:00 on snow
   const schlitteln = (condition === 'snow' || snowCover > 0.25) && sec >= 9 * 3600 && sec < 17 * 3600;
 
   // 7. Weekend FC Kilchberg Football Match Day: Sat/Sun 10:00–18:00
@@ -197,22 +194,6 @@ export function createMunicipalEventsPlugin() {
   let poisById = new Map();
   let vignettes = {};
   let lindtVisitorSlots = [];
-  // Verified 100% open (!isOcc, !road) 42m snowy meadow slope SW of Friedhof Kirchhügel
-  const SLED_HILL = {
-    lanes: [
-      { u0: 0.2888, v0: 0.3608, u1: 0.3006, v1: 0.3758 },
-      { u0: 0.2896, v0: 0.3604, u1: 0.3014, v1: 0.3754 },
-    ],
-    climb: { u0: 0.2986, v0: 0.3772, u1: 0.2874, v1: 0.3628 },
-    kids: [
-      { coat: '#dc2626', beanie: '#fef08a', scarf: '#f8fafc', pants: '#1e293b', lane: 0, period: 21.5, phase: 0.04 },
-      { coat: '#2563eb', beanie: '#fb7185', scarf: '#fde047', pants: '#334155', lane: 1, period: 23.0, phase: 0.21 },
-      { coat: '#16a34a', beanie: '#f8fafc', scarf: '#ef4444', pants: '#1f2937', lane: 0, period: 24.5, phase: 0.38 },
-      { coat: '#f59e0b', beanie: '#38bdf8', scarf: '#ffffff', pants: '#1e293b', lane: 1, period: 22.2, phase: 0.55 },
-      { coat: '#db2777', beanie: '#fef08a', scarf: '#38bdf8', pants: '#334155', lane: 0, period: 25.4, phase: 0.72 },
-      { coat: '#0891b2', beanie: '#f97316', scarf: '#fef08a', pants: '#1f2937', lane: 1, period: 23.8, phase: 0.88 },
-    ],
-  };
   let matchSpectatorSlots = [];
   let initialized = false;
 
@@ -454,7 +435,6 @@ export function createMunicipalEventsPlugin() {
       const useDetail = s >= 0.35;
       const vehicleBounds = { ex: 32 * wScale, eyUp: 28 * wScale, eyDn: 18 * wScale };
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
-      const sledBounds = { ex: 8.5 * wScale, eyUp: 10.5 * wScale, eyDn: 4.5 * wScale };
 
       // ---------------------------------------------------------------------
       // A. MUNICIPAL & LINDT TOURIST VEHICLES (ground_y)
@@ -737,173 +717,7 @@ export function createMunicipalEventsPlugin() {
       // ---------------------------------------------------------------------
       // D. The fireworks of 1. August belong to easter_eggs_big.js
       // ---------------------------------------------------------------------
-      // E1. KIRCHHÜGEL SCHLITTELN: Active downhill Davoser sledding run on open
-      //     snowy meadow SW of Friedhof (daytime 09:00–17:00 in snow)
-      // ---------------------------------------------------------------------
-      if (ev.schlitteln) {
-        const l0 = SLED_HILL.lanes[0];
-        const l1 = SLED_HILL.lanes[1];
-        const cl = SLED_HILL.climb;
-        if (typeof ctx.boxInView !== 'function' || ctx.boxInView(0.285, 0.358, 0.304, 0.380)) {
-          const midU = (l0.u0 + l0.u1) * 0.5;
-          const midV = (l0.v0 + l0.v1) * 0.5;
-          inspectables.push({
-            kind: 'municipal_event',
-            id: 'event:kirchhuegel_schlitteln',
-            wx: midU * worldW,
-            wy: midV * worldH,
-            radiusCss: 24,
-            title: 'Sledding',
-            sub: 'Six children with wooden sledges',
-            specs: [
-              ['Place', 'The hill by the church'],
-              ['When', 'Days with snow, 09:00 to 17:00'],
-              ],
-          });
-
-          // Subtle twin compacted snow-runner grooves down the meadow
-          drawables.push({
-            layer: 'ground_y',
-            sortY: l0.v0 * worldH - 2,
-            depthMasked: false,
-            draw(targetCtx) {
-              targetCtx.save();
-              targetCtx.strokeStyle = isNight ? 'rgba(148, 163, 184, 0.30)' : 'rgba(148, 163, 184, 0.42)';
-              targetCtx.lineWidth = Math.max(1, 1.1 * s);
-              for (let li = 0; li < SLED_HILL.lanes.length; li++) {
-                const ln = SLED_HILL.lanes[li];
-                const x0 = ctx.toX(ln.u0);
-                const y0 = ctx.toY(ln.v0);
-                const x1 = ctx.toX(ln.u1);
-                const y1 = ctx.toY(ln.v1);
-                for (const off of [-1.2 * s, 1.2 * s]) {
-                  targetCtx.beginPath();
-                  targetCtx.moveTo(x0 + off, y0);
-                  targetCtx.lineTo(x1 + off, y1);
-                  targetCtx.stroke();
-                }
-              }
-              targetCtx.restore();
-            },
-          });
-
-          // 6 sledding kids: fast downhill seated glide + uphill return walk pulling sled on cord
-          for (let ki = 0; ki < SLED_HILL.kids.length; ki++) {
-            const kd = SLED_HILL.kids[ki];
-            const ln = SLED_HILL.lanes[kd.lane];
-            const rawP = (((tSec / kd.period) + kd.phase) % 1 + 1) % 1;
-            let ku;
-            let kv;
-            let state = 'ride';
-            let spray = 0;
-            if (rawP < 0.06) {
-              // Mounting sled at hilltop
-              ku = ln.u0;
-              kv = ln.v0;
-              state = 'mount';
-            } else if (rawP < 0.38) {
-              // Fast accelerating downhill glide + smooth run-out brake at bottom
-              const t = (rawP - 0.06) / 0.32;
-              const ease = t < 0.78
-                ? Math.pow(t / 0.78, 1.55) * 0.86
-                : 0.86 + (1 - Math.pow(1 - (t - 0.78) / 0.22, 2)) * 0.14;
-              ku = ln.u0 + (ln.u1 - ln.u0) * ease;
-              kv = ln.v0 + (ln.v1 - ln.v0) * ease;
-              state = 'ride';
-              spray = t > 0.12 && t < 0.90 ? 1 : 0;
-            } else if (rawP < 0.45) {
-              // Cheering at bottom of meadow
-              ku = ln.u1;
-              kv = ln.v1;
-              state = 'cheer';
-            } else {
-              // Trudging back up the side climb path pulling the wooden sled on a cord
-              const t = (rawP - 0.45) / 0.55;
-              ku = cl.u0 + (cl.u1 - cl.u0) * t + (kd.lane ? 0.0004 : -0.0003);
-              kv = cl.v0 + (cl.v1 - cl.v0) * t;
-              state = 'climb';
-            }
-
-            const kwx = ku * worldW;
-            const kwy = kv * worldH;
-            let kd16 = Math.round(33520 - (kv - 0.3608) * 12293 * 5.89);
-            if (depthMgr && typeof depthMgr.guardGroundWalkerD16 === 'function') {
-              kd16 = depthMgr.guardGroundWalkerD16(ku, kv, kd16, false);
-            }
-
-            drawables.push({
-              layer: 'ground_y',
-              sortY: kwy,
-              depthMasked: !!depthMgr,
-              wx: kwx,
-              wy: kwy,
-              bounds: sledBounds,
-              d16: kd16,
-              extraVertPx: 2.0,
-              draw(targetCtx) {
-                const px = ctx.toX(ku);
-                const py = ctx.toY(kv);
-                const pxS = Math.max(0.85, s);
-                if (state === 'ride' || state === 'mount') {
-                  // Downhill tangent (+SE: right & down on screen)
-                  const dx = ctx.toX(ln.u1) - ctx.toX(ln.u0);
-                  const dy = ctx.toY(ln.v1) - ctx.toY(ln.v0);
-                  const dLen = Math.hypot(dx, dy) || 1;
-                  const ux = dx / dLen;
-                  const uy = dy / dLen;
-                  drawParts(targetCtx, sledge(kidColours(kd), Math.sin(tSec * 14 + ki * 2.1) * 0.12), px, py, ux, uy, 4 * pxS, mode, [0.6, 0.5]);
-                  // Crisp snow-powder spray kicking up behind runners
-                  if (spray) {
-                    for (let sp = 0; sp < 4; sp++) {
-                      const ph = ((tSec * 7 + sp * 0.27 + ki) % 1);
-                      const back = (2.4 + ph * 3.5) * pxS;
-                      drawSpot(targetCtx, px - ux * back, py - uy * back - (0.3 + ph * 2.4 + (sp - 1.5) * 0.5) * pxS, (0.5 + 0.6 * ph) * pxS, `rgba(255, 255, 255, ${((1 - ph) * 0.8).toFixed(2)})`);
-                    }
-                    targetCtx.globalAlpha = 1;
-                  }
-                } else if (state === 'cheer') {
-                  drawMiniPersonV2(targetCtx, px, py, s * 0.82, {
-                    coatCol: shadeHex(kd.coat, 1.0, mode),
-                    pantsCol: kd.pants,
-                    hatCol: kd.beanie,
-                    scarfCol: kd.scarf,
-                    facing: -1,
-                    isWaving: true,
-                    isNight,
-                    phase: tSec * 4.2 + ki,
-                    canvasW: camW,
-                    canvasH: camH,
-                  });
-                  // Parked sled beside cheering kid
-                  drawParts(targetCtx, sledge(null), px + 4.4 * pxS, py + 0.4 * pxS, 1, 0.25, 4 * pxS, mode, [0.55, 0.4]);
-                } else {
-                  // Climbing uphill (-NW) pulling wooden Davoser Schlitten behind (+SE)
-                  const slX = px + 3.6 * pxS;
-                  const slY = py + 2.3 * pxS;
-                  targetCtx.strokeStyle = 'rgba(51, 65, 85, 0.7)';
-                  targetCtx.lineWidth = Math.max(0.7, 0.6 * pxS);
-                  targetCtx.beginPath();
-                  targetCtx.moveTo(px + 0.6 * pxS, py - 2.4 * pxS);
-                  targetCtx.lineTo(slX - 1.4 * pxS, slY - 0.8 * pxS);
-                  targetCtx.stroke();
-                  drawParts(targetCtx, sledge(null), slX, slY, -1, -0.6, 4 * pxS, mode, [0.55, 0.4]);
-                  drawMiniPersonV2(targetCtx, px, py, s * 0.82, {
-                    coatCol: shadeHex(kd.coat, 1.0, mode),
-                    pantsCol: kd.pants,
-                    hatCol: kd.beanie,
-                    scarfCol: kd.scarf,
-                    facing: -1,
-                    isNight,
-                    phase: tSec * 6.8 + ki * 1.7,
-                    canvasW: camW,
-                    canvasH: camH,
-                  });
-                }
-              },
-            });
-          }
-        }
-      }
+      // E1. The sledding on the hill beside the Tannenweg is a plugin of its own: sledding.js
 
       cachedInspectables = inspectables;
       return drawables;
