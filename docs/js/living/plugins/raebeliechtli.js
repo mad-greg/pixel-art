@@ -8,14 +8,14 @@
  * Everybody's place is worked out from the time of day: waiting in the farmyard, two by two on the pavements the residents use as well, in a half
  * circle on the school yard, on the way home. Vehicles see them like anybody else and stop.
  */
-import { drawStall, drawTable } from '../../render/christmas.js?v=23.1';
-import { mulberry32 } from '../../sim/rng.js?v=23.1';
-import { BEAT, BEATS, LEAD, LONG, STARTS, TAKES } from '../../sound/hum.js?v=23.1';
-import { Line, WAY, project } from '../../town/net.js?v=23.1';
-import { townOf } from '../../town/town.js?v=23.1';
-import { shadeHex } from '../../render/vehicles.js?v=23.1';
-import { HUES, STAND, STRIDE, lookOf, note, placeLight, placeWalker, startPicture } from '../../render/lantern_walkers.js?v=23.1';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=23.1';
+import { drawStall, drawTable } from '../../render/christmas.js?v=23.2';
+import { mulberry32 } from '../../sim/rng.js?v=23.2';
+import { BEAT, BEATS, LEAD, LONG, STARTS, TAKES } from '../../sound/hum.js?v=23.2';
+import { Line, WAY, project } from '../../town/net.js?v=23.2';
+import { townOf } from '../../town/town.js?v=23.2';
+import { shadeHex } from '../../render/vehicles.js?v=23.2';
+import { HUES, STAND, STRIDE, lookOf, note, placeLight, placeWalker, startPicture } from '../../render/lantern_walkers.js?v=23.2';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=23.2';
 
 const OPENS = 18 * 3600, MEET = 65400, OFF = 66600, HOME = 71100, CLOSES = 72300;      // 18:00 stalls, 18:10, 18:30, 19:45, 20:05
 const PACE = 0.85, ROW = 1.35;
@@ -76,7 +76,7 @@ export const HUMMED = (() => {
   }
   return list.sort((a, b) => a.t - b.t);
 })();
-const AHEAD = 0.7, CALLS = 26;                                           // seconds that a phrase is announced before it begins; different calls in kids.mp3
+const AHEAD = 0.7;                                                       // seconds that a phrase is announced before it begins
 /** Number of the first phrase that begins after `t`. */
 const after = (t) => { let a = 0, b = HUMMED.length; while (a < b) { const m = (a + b) >> 1; if (HUMMED[m].t > t) b = m; else a = m + 1; } return a; };
 /** Which classes hum at `t`, one bit each. */
@@ -141,8 +141,8 @@ function cart(g, x, y, s, dir, t) {
 }
 
 export function createRaebeliechtliPlugin() {
-  let town = null, way = null, on = false, sec = 0, sec0 = 0, t0 = 0, cards = [], told = false, heardAt = 0, sung = 0, tune = 0, pace = 1, pace0 = 1, deck = [], last = -1;
-  const rnd = mulberry32(0x5eed1);
+  let town = null, way = null, on = false, sec = 0, sec0 = 0, t0 = 0, cards = [], told = false, heardAt = 0, sung = 0, tune = 0, pace = 1, pace0 = 1;
+  const chat = CLASSES.map(() => 0.3);
   const spots = COLUMN.map((p) => ({ p, at: null, o: {}, x: 0, y: 0, z: 0, tx: 1, ty: 0, v: 0, on: false, gone: false, car: -9, tight: -9, aside: -9, look: {} })), P = {};
 
   function update(_dt, ctx) {
@@ -239,12 +239,10 @@ export function createRaebeliechtliPlugin() {
       if (g.length > 9) put(g[g.length >> 1], { id: `raebe:${h.c}`, follow: `raebe:${h.c}`, sound: `humming${h.take}`, shot: true, always: true, exact: true, wait: h.t - tune, variant: h.part, rate: h.rate, level: h.level });
     }
     sung = Math.max(sung, tune + AHEAD);
-    if (jump || step <= 0) return out;
     const hums = humming(tune);
-    groups.forEach((g, c) => {                                           // and in between somebody calls, giggles, tells something: never the same one twice in a row
-      if (g.length < 5 || rnd() > Math.min(1, step) * (hums & (1 << c) ? 0.03 : 0.085)) return;
-      const q = g[Math.floor(rnd() * g.length)]; if (!deck.length) deck = Array.from({ length: CALLS }, (_, i) => [rnd() + (i === last ? 1 : 0), i]).sort((a, b) => a[0] - b[0]).map((d) => d[1]).reverse();
-      put(q, { id: `raebe:${c}:${q.p.no}`, sound: 'kids', shot: true, exact: true, variant: (last = deck.pop()), rate: 0.9 + 0.24 * rnd(), level: 0.22 + 0.6 * rnd() * rnd() });
+    groups.forEach((g, c) => {                                           // and the class chatters and giggles, all at once: more of it between the verses than while they hum
+      if (g.length < 5) return; chat[c] += ((hums & (1 << c) ? 0.16 : 0.42) - chat[c]) * Math.min(1, Math.abs(step) * 0.7);
+      put(g[g.length >> 2], { id: `raebe:chat${c}`, sound: 'children', level: chat[c], rate: 1 });
     });
     if (sec >= OPENS) { project(SCHOOL.x, SCHOOL.y, SCHOOL.z, P); out.push({ id: 'raebe:guests', sound: 'people', u: P.u, v: P.v, level: 0.7, rate: 1 }); }
     return out;

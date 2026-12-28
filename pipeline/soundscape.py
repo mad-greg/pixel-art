@@ -9,6 +9,9 @@ cut from them lies in docs/assets/sound.
   loop  a stretch that goes round without a seam. `flat` takes the rise and fall out of a vehicle that passes, because in the town the way to the
         ear does that. Before and after the loop the file goes on for a tenth of a second: MP3 decoders put a different pause in front, and with a
         periodic sound it does not matter where they start.
+  crowd many voices at once. One recording of a crowd still has somebody in it who stands out and is recognised when it comes round again, so
+        several are laid over one another, some near, some farther off, evened out, and joined into a ring. There are several of each kind;
+        the mixer plays two at a time and keeps changing them.
   shot  single calls and noises, one after the other in one file, with their places in index.json.
 
 Low noises need few bits and few samples, birds and bells some more. With the optional BirdNET model (KILCHBERG_BIRDNET=<dir>) every bird call is kept
@@ -63,8 +66,14 @@ LOOPS = {
     "crickets": dict(src=[77719], sec=9, band=(2000, 12000), sr=32000, kb=40, clean=1),
     "crickets_far": dict(src=[195617], sec=7, band=(2500, 13000), sr=32000, kb=40),
     "bumblebee": dict(src=[401194], sec=8, band=(120, 5000), sr=22050, kb=32, clean=1),
-    "people": dict(src=[244947], sec=12, band=(150, 6000), sr=22050, kb=40),
-    "children": dict(src=[190894], sec=14, band=(250, 9000), sr=32000, kb=48),
+}
+# name: the recordings in each of its crowds, then: seconds, how often each is laid in, band, sample rate and kbit/s
+_KIDS = [259605, 340962, 237022, 250853, 190894, 269584, 361400, 60162, 238223, 22619, 330847, 244331, 346220]
+CROWDS = {
+    # a few dozen people who stand and talk; hundreds; children who play
+    "people": dict(src=[[244947, 372608, 424866], [199340, 266191, 23640, 372608], [372608, 17123, 274349, 60689], [96938, 266192, 244947], [174229, 338964, 199340, 244947]], sec=15, times=1, band=(180, 6000), sr=22050, kb=32),
+    "crowd": dict(src=[[60688, 338964, 360702, 266191], [96937, 174229, 201734, 266192], [60689, 266191, 360702, 274349], [338964, 17123, 424866, 60688]], sec=15, times=2, band=(150, 6000), sr=22050, kb=32),
+    "children": dict(src=[[_KIDS[(i * 2 + j) % len(_KIDS)] for j in (0, 1, 3, 4, 6, 8, 11)] for i in range(6)], sec=16, times=1, band=(260, 8000), sr=22050, kb=40),
 }
 SHOTS = {
     "train_air": dict(src=[388568, 140036], n=2, sec=(1.2, 3.2), band=(200, 14000), sr=32000, kb=48),
@@ -80,10 +89,9 @@ SHOTS = {
     "wave": dict(src=[395032, 397398, 396321, 393584], n=6, sec=(1.4, 4), band=(150, 9000), sr=32000, kb=40),
     "bell": dict(src=[219047], n=1, whole=1, sec=(3, 3.8), band=(90, 9000), sr=32000, kb=64),
     "thunder": dict(src=[394070, 240791, 432846], n=3, whole=1, ends=1.6, sec=(3, 9), band=(30, 5000), sr=22050, kb=40),
-    "cheer": dict(src=[267247, 101319], n=2, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=40),
-    "clap": dict(src=[432329], n=1, ends=1.5, sec=(3, 6), band=(200, 9000), sr=32000, kb=40),
+    "cheer": dict(src=[267247, 101319, 264377, 99634, 99633], n=6, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=40),
+    "clap": dict(src=[432329, 177083, 243800, 371602], n=4, ends=1.5, sec=(3, 6), band=(200, 9000), sr=32000, kb=40),
     "hammer": dict(src=[419186], n=4, sec=(0.2, 1.6), band=(150, 9000), sr=32000, kb=40),
-    "kids": dict(src=[379750, 36938, 244332, 135387, 367493, 430815, 244331, 361400, 346220, 330847, 190894, 184616, 273152, 140220, 371342], n=26, sec=(0.5, 2.6), voice=0.5, band=(260, 9000), sr=22050, kb=32),
     "cat": dict(src=[334434, 432759, 200336], n=4, sec=(0.25, 1.4), band=(250, 9000), sr=32000, kb=48),
     "dog_big": dict(src=[390805, 410555, 155309], n=5, sec=(0.15, 1.6), band=(150, 8000), sr=22050, kb=40),
     "dog_small": dict(src=[418154, 170015, 420448], n=5, sec=(0.12, 1.6), band=(250, 9000), sr=32000, kb=48),
@@ -199,6 +207,34 @@ def one_loop(cid, o):
     return y[:n]
 
 
+def crowd(ids, o, seed):
+    """Many voices at once, in a ring of `sec` seconds: stretches of the recordings, each evened out, one over the other."""
+    rng, n = np.random.default_rng(seed), int(o["sec"] * SR)
+    ring = np.zeros(n)
+    for cid in ids:
+        x = band(fetch(cid), *o["band"])
+        e = level(x, 1.2)
+        x = x / np.maximum(e, np.percentile(e, 80) * 0.35)             # who is quiet comes nearer, who shouts steps back; real pauses stay
+        for k in range(o["times"]):
+            y = signal.sosfiltfilt(signal.butter(1, 1900, "low", fs=SR, output="sos"), x) * 0.8 if (k + ids.index(cid)) % 2 else x      # farther off
+            y, at, left = y * rng.uniform(0.75, 1.1), int(rng.integers(n)), n
+            while left > 0:                                          # round the ring once, each piece fading into the next
+                m = min(len(y), int(rng.uniform(5, 9) * SR), left + SR)
+                a, c = int(rng.integers(len(y) - m + 1)), min(SR // 2, m // 3)
+                q = y[a:a + m].copy()
+                q[:c] *= np.sin(np.linspace(0, np.pi / 2, c))
+                q[-c:] *= np.cos(np.linspace(0, np.pi / 2, c))
+                np.add.at(ring, (at + np.arange(m)) % n, q)
+                at, left = at + m - c, left - (m - c)
+    def even(y, win, to, most=0.0):
+        p = int(win * SR) * 2
+        e = level(np.r_[y[-p:], y, y[:p]], win)[p:p + n]
+        r = e / np.median(e)
+        return y / np.maximum(r, most) ** to
+    ring = even(even(ring, 0.9, 0.75), 0.05, 0.5, 1.35)
+    return ring / np.sqrt(np.mean(ring * ring))
+
+
 def voiced(y):
     """How much of a noise is a voice: the share of its moments with a clear pitch of a child between 200 and 800 Hz."""
     z, n, got = signal.resample_poly(y, 160, 441), 800, []             # 16 kHz, 50 ms
@@ -309,6 +345,15 @@ def main(only=()):
         index[name] = dict(loop=1, at=marks)
         used[name] = o["src"]
         print(f"{name:17s} loop  {sum(m[1] for m in marks):5.1f} s {size / 1024:5.0f} KB")
+    for kind, o in CROWDS.items():
+        if only and kind not in only:
+            continue
+        for i, ids in enumerate(o["src"]):
+            name, y, p = f"{kind}{i}", crowd(ids, o, 100 * len(kind) + i), int(PAD * SR)
+            size = write(name, np.concatenate([y[-p:], y, y[:p]]), o)
+            index[name] = dict(loop=1, at=[[PAD / 2, round(len(y) / SR, 4)]])
+            used[name] = ids
+            print(f"{name:17s} crowd {len(y) / SR:5.1f} s {size / 1024:5.0f} KB")
     for name, o in SHOTS.items():
         if only and name not in only:
             continue
@@ -337,6 +382,10 @@ def main(only=()):
         used[name] = sorted({c for _, c, _, _ in found})
         sure = [h for *_, h in found if h is not None]
         print(f"{name:17s} {len(found)} of {o['n']} {sum(m[1] for m in marks):5.1f} s {size / 1024:5.0f} KB" + (f"  BirdNET {min(sure):.2f}–{max(sure):.2f}" if sure else ""))
+    known = {*LOOPS, *SHOTS, *(f"{k}{i}" for k, o in CROWDS.items() for i in range(len(o["src"])))}
+    for name in [n for n in index if n not in known]:                 # what is not made any more
+        del index[name]
+        (OUT / f"{name}.mp3").unlink(missing_ok=True)
     for name in index:
         index[name]["db"] = loudness(name, index[name])
     u.write_text(json.dumps(used))

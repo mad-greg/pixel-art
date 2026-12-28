@@ -173,6 +173,10 @@ weather), `ear.js` (the observer's place in space, distance to them in metres, 6
 or a finished source `{ id, sound, u, v, level, shot? }`. Recordings: `docs/assets/sound/`, made by `pipeline/soundscape.py`, only CC0
 and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's first click.
 
+People are always heard as a crowd, never as single voices: `CROWDS` in `kinds.js` names 15 mixed recordings (`people`, `crowd`, `children`). The mixer plays
+two at a time and replaces one of them every few seconds. A scene says who stands there with `{ what: 'gathering', id, u, v, n, young }`; `world.js` counts
+them together with the residents who are there.
+
 ## Animals
 
 `docs/js/nature/`: `species.js` (numbers by season, homes, calls, shyness), `land.js` (habitats from `pipeline/habitats.py`), `wild.js`
@@ -189,6 +193,7 @@ and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's fi
 | Every night, 22:45-01:15 | A lamp in Conrad Ferdinand Meyer's window; written pages fly out and turn into paper birds | `plugins/night_tales.js`, `render/night_tales.js` |
 | Clear nights within two days of full moon, 23:15-01:30 | Count Plater walks in the park of the Broelberg with a paper crown | `plugins/night_tales.js`, `living/moon.js` |
 | December to February, 18 minutes after dusk until 21:30 | The windows of the Reformed church colour the ground | `plugins/night_tales.js` |
+| Snow, 09:00-17:00 | Fifteen children with sledges on the meadow beside the Tannenweg (84 m long, 17 m down) | `plugins/sledding.js` |
 | 6 December, 16:45 to midnight | Samichlaus, Schmutzli, their donkey and two helpers walk 11.3 km through the village and stop at 60 places | `plugins/samichlaus.js`, `render/samichlaus.js` |
 | 20 June, 09:00-18:30 | The Minerva, first steamship on Lake Zurich (launched 20 June 1835), stops off Bendlikon at 09:20, 13:51, 15:04 and 17:51; rowing boats bring the passengers | `plugins/lake_events.js`, `sim/lake_events.js` |
 | Tuesday and Thursday, 08:15-11:35, not in a storm | Research boat of the Limnological Station takes water samples at three places | `plugins/lake_events.js` |

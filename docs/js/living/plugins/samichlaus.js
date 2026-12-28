@@ -6,11 +6,11 @@
  *
  * Where everybody is follows from the second of the day alone. The figures: ../../render/samichlaus.js.
  */
-import { mulberry32 } from '../../sim/rng.js?v=23.1';
-import { Line, WAY, project } from '../../town/net.js?v=23.1';
-import { townOf } from '../../town/town.js?v=23.1';
-import { HALTER, HOLD, STEPS, dog, donkey, person, place, rgb, samichlaus, schmutzli, startPicture } from '../../render/samichlaus.js?v=23.1';
-import { blitGlow } from '../draw.js?v=23.1';
+import { mulberry32 } from '../../sim/rng.js?v=23.2';
+import { Line, WAY, project } from '../../town/net.js?v=23.2';
+import { townOf } from '../../town/town.js?v=23.2';
+import { HALTER, HOLD, STEPS, dog, donkey, person, place, rgb, samichlaus, schmutzli, startPicture } from '../../render/samichlaus.js?v=23.2';
+import { blitGlow } from '../draw.js?v=23.2';
 
 // the way: points that it passes, metres east and north of the middle; with a height: open ground without a path (the edge of the wood, the school yard)
 const VIA = [[-735.3,761.3,103.1],[-724.7,752.7,103.8],[-713.6,743.1,103.4],[-703.6,735,102.4],[-666.7,726.3],[-663,726.6],[-670.2,654.6],[-721.1,553],[-727.8,359.1],[-556,376.3],[-492.5,123.2],[-495.5,-18],[-405.7,-7.7],[-445.5,-152.1],[-440.7,-297.8],[-399.9,-441.5],[-386,-571.8],[-294.8,-559.5],[-242.4,-537.7],[-315.5,-449],[-384.2,-234.7],[-334.9,-228.9],[-263.8,-208.9],[-173.3,-161.6],[-122.3,-130.9],[-122.4,-57.7],[-112.4,72.9],[-118.3,82.8,79.7],[-124.7,83.5,80.2],[-131.2,86.8,80.6],[-125.5,88.4,80.2],[-118.3,82.8,79.7],[-112.4,72.9],[-115.1,189.9],[-139.1,296.9],[-134.4,403.3],[-166.3,520.6],[-175.7,731.7],[-164.7,802],[-225.8,950.5],[-276.6,1043.4],[-287,1133.7],[-382,1265.4],[-370.8,1316.2],[-226,1178.8],[-169.4,1151.3],[-166.9,1050.8],[-17.1,762.4],[45.3,620],[82.4,461.4],[129.9,315],[82.3,195.7],[114.4,151.3],[142.1,43],[183.6,-23.6],[249.6,-24],[365.4,2.7],[347.4,-8.8],[373.2,-202],[387.6,-270.5],[376.1,-352.1],[408.3,-443.2],[519.6,-567.4],[600.1,-684.2],[618.7,-764.5],[538.8,-800],[491.3,-677.3],[462.5,-618.4],[519.6,-567.4],[408.3,-443.2],[346.3,-371],[299.1,-394.9],[228.3,-359.7],[235.1,-487.6],[165.4,-503.5],[188.1,-592.5],[211.1,-725.1],[80.6,-737.6],[-72.3,-406.5],[-49.1,-347.5],[-26.5,-120.8],[-1.3,16.3],[-34.5,85.4],[-78.8,272.5],[-134.4,403.3],[-267.2,683.3],[-307.9,891],[-406,1062.6],[-584.5,1120.6],[-626,1037.3],[-711.3,974.2],[-663,726.6],[-666.7,726.3],[-703.6,735,102.4],[-713.6,743.1,103.4],[-724.7,752.7,103.8],[-735.3,761.3,103.1]];
@@ -236,7 +236,7 @@ const TELL = {
 const LIGHTER = { night: 1, sunset: 0.62, day: 0.25 };
 
 export function createSamichlausPlugin() {
-  let town = null, lay = null, plan = null, on = false, sec = 0, sec0 = 0, t0 = 0, pace = 1, pace0 = 1, told = false, cards = [], st = null, light = 0, people = [], used = 0, near0 = null, heard = 0, deck = [], last = -1, marks = new Map(), fresh = 0;
+  let town = null, lay = null, plan = null, on = false, sec = 0, sec0 = 0, t0 = 0, pace = 1, pace0 = 1, told = false, cards = [], st = null, light = 0, people = [], used = 0, near0 = null, heard = 0, marks = new Map(), fresh = 0, lively = 0, spoke = null;
   const five = COLUMN.map(() => ({ x: 0, y: 0, z: 0, tx: 1, ty: 0, v: 0, on: false, gone: false, car: -9, tight: -9, aside: -9, look: {} })), P = {}, Q = {}, rnd = mulberry32(0x5a11);
   const give = (id) => { let o = people[used]; if (!o || o.id !== id) { const at = people.findIndex((p, i) => i > used && p.id === id); o = at > 0 ? people.splice(at, 1)[0] : { id, x: 0, y: 0, z: 0, tx: 1, ty: 0, v: 0, on: false, gone: false, car: -9, tight: -9, aside: -9 }; people.splice(used, 0, o); } used++; return o; };
 
@@ -395,11 +395,10 @@ export function createSamichlausPlugin() {
     if (d.v > 0.2) put(d, { id: 'samichlaus:hoofs', sound: 'hoofs', level: 0.8, rate: 1 });
     if (jump) return out;
     if (rnd() < gone * (d.v > 0.2 ? 0.75 : 0.07)) put(d, { id: 'samichlaus:bell', sound: 'cowbell', shot: true, level: 0.07 + 0.06 * rnd(), rate: 2.05 + 0.12 * rnd() });
-    const s = st.stop, often = !s || !s.kids ? 0 : { greet: 0.1, verse: 0.02, answer: st.now.r && st.now.r.then === 'laugh' && st.now.f > 7 ? 0.14 : 0.02, sack: 0.13, bye: 0.12 }[st.now.name] || 0, kids = people.filter((q) => q.child && (q.v > 0 || s)), runs = !s && kids.some((q) => /^(run|wave)/.test(q.pose));
-    if (kids.length && rnd() < gone * (runs ? 0.13 : often)) {          // never the same voice twice in a row
-      if (!deck.length) deck = Array.from({ length: 26 }, (_, i) => [rnd() + (i === last ? 1 : 0), i]).sort((a, b) => b[0] - a[0]).map((e) => e[1]);
-      const q = kids[Math.floor(rnd() * kids.length)]; put(q, { id: `samichlaus:${q.id}`, sound: 'kids', shot: true, exact: true, variant: (last = deck.pop()), rate: 0.94 + 0.18 * rnd(), level: 0.18 + 0.4 * rnd() * rnd() });
-    }
+    const s = st.stop, kids = people.filter((q) => q.child && (q.v > 0 || s)), runs = !s && kids.some((q) => /^(run|wave)/.test(q.pose));      // the children who are there, all together; quiet while he reads
+    const want = !kids.length ? 0 : runs ? 0.4 : !s || !s.kids ? 0 : { greet: 0.4, verse: 0.07, answer: st.now.r && st.now.r.then === 'laugh' && st.now.f > 7 ? 0.5 : 0.1, sack: 0.45, bye: 0.5 }[st.now.name] || 0.12;
+    lively += (want - lively) * Math.min(1, gone * 0.9);
+    if (lively > 0.03 && (kids[0] || spoke)) { if (kids[0]) spoke = { x: kids[0].x, y: kids[0].y, z: kids[0].z }; put(spoke, { id: 'samichlaus:kids', sound: 'children', level: lively, rate: 1 }); }
     return out;
   }
 

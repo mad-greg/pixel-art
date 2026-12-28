@@ -2,11 +2,11 @@
  * Sledding on the meadow beside the Tannenweg: 82 m long, 17 m down. Fifteen children with wooden sledges ride down, wait a moment at the bottom and
  * pull the sledge up again along the side, on days with snow from 9 to 17 o'clock. Everybody's place is worked out from the time alone.
  */
-import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=23.1';
-import { shadeHex } from '../../render/vehicles.js?v=23.1';
-import { mulberry32 } from '../../sim/rng.js?v=23.1';
-import { project } from '../../town/net.js?v=23.1';
-import { drawMiniPersonV2, drawSpot } from '../draw.js?v=23.1';
+import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=23.2';
+import { shadeHex } from '../../render/vehicles.js?v=23.2';
+import { mulberry32 } from '../../sim/rng.js?v=23.2';
+import { project } from '../../town/net.js?v=23.2';
+import { drawMiniPersonV2, drawSpot } from '../draw.js?v=23.2';
 
 export const OPEN = 9 * 3600, CLOSE = 17 * 3600;
 // the two edges of the hill from the top to the bottom, in metres east, north and above 400 m: beside the street, where they walk up, and the far one
@@ -67,11 +67,11 @@ export function childAt(c, sec, o = {}) {
 }
 
 export function createSleddingPlugin() {
-  let on = false, sec = 0, seen = 0, cards = [], kids = [], heard = 0, deck = [], last = -1; const rnd = mulberry32(0x2f1d), P = {}, H = {}, Q = {};
+  let on = false, sec = 0, seen = 0, cards = [], heard = 0, lively = 0; const P = {}, H = {}, Q = {};
 
   function update(dt, ctx) {
     const w = ctx.weather || {}, c = ctx.clock || {}, day = c.zurichSecOfDay ?? 0, snow = w.condition === 'snow' || Number(w.snowCover) > 0.25;
-    seen = snow ? smooth((day - OPEN) / 60) * smooth((CLOSE - day) / 60) : 0; on = seen > 0; sec = ctx.tSec; if (!on) { cards = []; kids = []; }
+    seen = snow ? smooth((day - OPEN) / 60) * smooth((CLOSE - day) / 60) : 0; on = seen > 0; sec = ctx.tSec; if (!on) { cards = []; }
   }
 
   /** The tracks lie in the kept ground of the app: they cost nothing while nothing changes. */
@@ -97,7 +97,7 @@ export function createSleddingPlugin() {
   }
 
   function getDrawables(cam, ctx) {
-    cards = []; kids = []; if (!on) return [];
+    cards = []; if (!on) return [];
     if (typeof ctx.boxInView === 'function' && !ctx.boxInView(0.276, 0.515, 0.312, 0.59)) return [];
     const { worldW, worldH, wScale, mode, tSec, depthMgr } = ctx, list = [], night = mode === 'night', s = Math.max(0.85, ctx.s), k = 4 * s, m = 4 * wScale;
     if (!ctx.groundKept) { const f = getGround(ctx); list.push({ layer: 'ground_y', sortY: -9e8, draw: (g) => f.paint(g, cam.scale, ctx.toX(0), ctx.toY(0)) }); }
@@ -108,7 +108,7 @@ export function createSleddingPlugin() {
     card('event:sledding', spot(0.45, 0.24), 'Fifteen children with wooden sledges', { title: 'Sledding', radiusCss: 24, still: true });
 
     for (const c of CHILDREN) {
-      const o = childAt(c, tSec, Q), { does, f, w, v, brakes } = o, q = spot(f, w), n = childAt(c, tSec + 0.2, {}), h = spot(n.does === does ? n.f : f + 0.01, n.does === does ? n.w : w); q.c = c; q.does = does; q.v = v; kids.push(q);
+      const o = childAt(c, tSec, Q), { does, f, w, v, brakes } = o, q = spot(f, w), n = childAt(c, tSec + 0.2, {}), h = spot(n.does === does ? n.f : f + 0.01, n.does === does ? n.w : w); q.c = c; q.does = does; q.v = v; 
       let dx = h.x - q.x, dy = h.y - q.y; const l = Math.hypot(dx, dy); if (l > 1e-4) { dx /= l; dy /= l; } else { dx = 0.86; dy = 0.5; }
       card(`sledding:child:${c.i}`, q, { ride: 'Riding down', cheer: 'At the bottom', climb: 'Walking up again', wait: 'Waiting at the top' }[does], { moves: true });
       if (does === 'ride') put(q, (g) => {
@@ -135,18 +135,16 @@ export function createSleddingPlugin() {
     return list;
   }
 
-  /** Children call out while they ride or cheer; never the same voice twice in a row. */
+  /** All of them together are heard: more of it while many ride or cheer. */
   function getAudioSignals() {
-    const gone = sec - heard; heard = sec; if (!on || !kids.length || gone <= 0 || gone > 4) return [];
-    const loud = kids.filter((q) => q.does === 'cheer' || (q.does === 'ride' && q.v > 3)); if (!loud.length || rnd() > gone * 0.16) return [];
-    if (!deck.length) deck = Array.from({ length: 26 }, (_, i) => [rnd() + (i === last ? 1 : 0), i]).sort((a, b) => b[0] - a[0]).map((e) => e[1]);
-    const q = loud[Math.floor(rnd() * loud.length)];
-    return [{ u: q.u, v: q.v, x: q.at.x, y: q.at.y, z: q.at.z + 1, id: `sledding:${q.c.i}`, sound: 'kids', shot: true, exact: true, variant: (last = deck.pop()), rate: 0.94 + 0.18 * rnd(), level: 0.25 + 0.45 * rnd() * rnd() }];
+    const gone = Math.min(1, Math.abs(sec - heard)); heard = sec; if (!on) { lively = 0; return []; }
+    let out = 0; for (const c of CHILDREN) { const q = childAt(c, sec, Q); if (q.does === 'cheer' || (q.does === 'ride' && q.v > 3)) out++; } lively += (Math.min(1, out / 5) - lively) * Math.min(1, gone * 0.6);
+    onHill(0.3 + 0.2 * lively, 0.3, H); project(H.x, H.y, H.z, P); return [{ u: P.u, v: P.v, x: H.x, y: H.y, z: H.z + 1, id: 'sledding', sound: 'children', level: 0.35 + 0.65 * lively }];
   }
 
   return {
     id: 'sledding', name: 'Sledding', category: 'events', layers: ['ground_y'], priority: 38, enabledByDefault: true,
-    init() { cards = []; kids = []; }, update, getDrawables, getGround, getInspectables: () => cards, getAudioSignals,
+    init() { cards = []; }, update, getDrawables, getGround, getInspectables: () => cards, getAudioSignals,
     getLivingCounts: () => ({ sledges: on ? CHILDREN.length : 0 }),
     getFollowTarget: (kind) => { if (kind !== 'sledding' || !on) return null; onHill(0.45, 0.24, H); project(H.x, H.y, H.z, P); return { wx: P.u * 27971, wy: P.v * 12293 }; },
   };

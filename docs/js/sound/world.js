@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=23.1';
-import { hashString } from '../sim/rng.js?v=23.1';
-import { KIND } from '../nature/land.js?v=23.1';
-import { project } from '../town/net.js?v=23.1';
-import { H_M, W_M } from './ear.js?v=23.1';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=23.2';
+import { hashString } from '../sim/rng.js?v=23.2';
+import { KIND } from '../nature/land.js?v=23.2';
+import { project } from '../town/net.js?v=23.2';
+import { H_M, W_M } from './ear.js?v=23.2';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -17,7 +17,7 @@ const CHURCHES = [                                                     // belfry
   { id: 'elisabeth', u: 0.4116, v: 0.3330, bells: [0.78, 0.93, 1.17], late: 7 },
   { id: 'ghei', u: 0.1754, v: 0.4976, bells: [1.05, 1.26], byHand: true },      // rings only when somebody taps the tower
 ];
-const PULL_SEC = 26;
+const PULL_SEC = 26, PLACE = 56;                                       // metres between the places where talking people are counted
 const SWING = [2.75, 2.4, 2.18, 1.92];                                 // a small bell swings faster than a big one
 const SCHOOLS = [[0.537, 0.3755], [0.476, 0.507], [0.376, 0.392]]; // Alte Landstrasse, Dorfstrasse, Brunnenmoos
 
@@ -55,7 +55,9 @@ export function createWorld() {
     if (jumped) later.length = 0;
     const dow = Number.isFinite(clock.dayOfWeek) ? clock.dayOfWeek : 3, season = w.season || clock.season || 'summer', dry = !wet && !snowing && snow < 0.1;
 
+    const stand = [];                                                 // who stands together in the scenes: { u, v, n, young }
     for (const f of facts) {
+      if (f.what === 'gathering') { stand.push(f); continue; }
       if (f.sound) { if (!f.shot || !rush || f.always) out.push(f); continue; }
       const p = f.what === 'shore' ? null : before(`${f.what}:${f.id}`, { ...f });
 
@@ -131,19 +133,31 @@ export function createWorld() {
       if (road) { const day = hour > 6 && hour < 20 ? 1 : hour > 5 && hour < 23 ? 0.6 : 0.25; [...road].sort((a, b) => far(a.u, a.v) - far(b.u, b.v)).slice(0, 3).forEach((q) => loop(`a3:${road.indexOf(q)}`, 'motorway', q.u, q.v, day * (wet ? 1.1 : 0.9), 1)); }
     }
     // ---- people: talk where several stand together, children, dogs
+    // everybody counts for the places around them, the more the nearer: so a crowd that walks on is handed over without a jump, and a market is one crowd
     const town = shared.town, groups = new Map(), P = {};
+    const join = (u, v, n, young) => {
+      const x = (u * W_M) / PLACE, y = (v * H_M) / PLACE, i = Math.floor(x), j = Math.floor(y);
+      for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+        const s = (a ? x - i : 1 - x + i) * (b ? y - j : 1 - y + j), k = `${i + a},${j + b}`; let g = groups.get(k); if (!g) groups.set(k, g = { id: k, n: 0, young: 0, u: 0, v: 0 });
+        g.n += s * n; g.young += s * young; g.u += s * (n + young) * u; g.v += s * (n + young) * v;
+      }
+    };
     if (town && town.walkers) for (const m of town.walkers.all) {
       if (m.gone || m.hidden || m.alpha < 0.3) continue;
       project(m.x, m.y, m.z, P);
       const u = P.u, v = P.v, look = m.look || {}, d = far(u, v);
       if (d > wide + 350) continue;
-      const k = `${Math.round(m.x / 28)},${Math.round(m.y / 28)}`; let g = groups.get(k); if (!g) groups.set(k, g = { id: k, n: 0, young: 0, u: 0, v: 0 });
-      g.n += look.hasDog ? 0.5 : 1; if (look.role === 'schoolkid' || look.child || look.age < 13) g.young++; g.u += u; g.v += v; g.c = (g.c || 0) + 1;
+      const child = look.role === 'schoolkid' || look.child || look.age < 13; join(u, v, child ? 0 : look.hasDog ? 0.5 : 1, child ? 1 : 0);
       if (look.hasDog) nowAndThen(`dog:${m.id}`, 38, () => { const big = part(m.id) > 0.45; shot(`dog:${m.id}`, big ? 'dog_big' : 'dog_small', u, v, 0.9, { rate: 0.9 + 0.2 * part(`${m.id}v`) }); if (part(`${m.id}${now}`) > 0.5) after(0.9, `dog:${m.id}`, big ? 'dog_big' : 'dog_small', u, v, 0.8); });
     }
-    for (const g of groups.values()) { const u = g.u / g.c, v = g.v / g.c; if (g.n >= 3.5) loop(`crowd:${g.id}`, 'people', u, v, clamp(g.n / 12, 0.25, 1), 1); if (g.young >= 3) loop(`young:${g.id}`, 'children', u, v, clamp(g.young / 8, 0.3, 0.9)); }
+    for (const f of stand) if (far(f.u, f.v) < wide + 350) join(f.u, f.v, f.n || 0, f.young || 0);
+    for (const g of groups.values()) {                                 // twice as many people are 3 dB louder; a handful who walk past each other do not talk
+      const c = g.n + g.young, u = g.u / c, v = g.v / c, big = clamp((g.n - 35) / 50, 0, 1);
+      loop(`crowd:${g.id}`, 'people', u, v, clamp((g.n - 4) / 4, 0, 1) * Math.sqrt((g.n / 12) * (1 - big))); loop(`many:${g.id}`, 'crowd', u, v, Math.sqrt((g.n / 200) * big));
+      loop(`young:${g.id}`, 'children', u, v, clamp((g.young - 1.5) / 2, 0, 1) * Math.sqrt(Math.min(g.young, 30) / 8));
+    }
     const lessons = dow > 0 && dow < 6 && season !== 'none' && !(clock.month === 7 || (clock.month === 8 && clock.day < 18) || (clock.month === 12 && clock.day > 22));
-    if (lessons && !wet && !ctx.isNight && ((hour > 9.92 && hour < 10.25) || (hour > 15.0 && hour < 15.25))) SCHOOLS.forEach(([u, v], i) => loop(`school:${i}`, 'children', u, v, 1));
+    if (lessons && !wet && !ctx.isNight && ((hour > 9.92 && hour < 10.25) || (hour > 15.0 && hour < 15.25))) SCHOOLS.forEach(([u, v], i) => loop(`school:${i}`, 'children', u, v, 1.6));
 
     // ---- gardens, workshop, harbour
     if (dry && season !== 'winter' && dow > 0 && ((hour > 8.5 && hour < 12) || (hour > 13.5 && hour < (dow === 6 ? 17 : 19))) && shared.land && town) {

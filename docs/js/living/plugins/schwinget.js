@@ -4,14 +4,14 @@
  * What happens when and where is worked out from the clock in sim/schwinget_day.js, the bouts in sim/schwingen.js; render/schwinget.js draws. This file puts the
  * three together: it places everything in the picture, lets the crowd look and cheer, and says what can be tapped, followed and heard.
  */
-import * as D from '../../sim/schwinget_day.js?v=23.1';
-import { bodiesAt, newState } from '../../sim/schwingen.js?v=23.1';
-import { mulberry32 } from '../../sim/rng.js?v=23.1';
-import * as R from '../../render/schwinget.js?v=23.1';
-import { LASTS, LEAD } from '../../sound/alphorn.js?v=23.1';
-import { project } from '../../town/net.js?v=23.1';
-import { townOf } from '../../town/town.js?v=23.1';
-import { drawSmokePuffs } from '../draw.js?v=23.1';
+import * as D from '../../sim/schwinget_day.js?v=23.2';
+import { bodiesAt, newState } from '../../sim/schwingen.js?v=23.2';
+import { mulberry32 } from '../../sim/rng.js?v=23.2';
+import * as R from '../../render/schwinget.js?v=23.2';
+import { LASTS, LEAD } from '../../sound/alphorn.js?v=23.2';
+import { project } from '../../town/net.js?v=23.2';
+import { townOf } from '../../town/town.js?v=23.2';
+import { drawSmokePuffs } from '../draw.js?v=23.2';
 
 const PI = Math.PI, TAU = PI * 2, { part, ease, inside } = D, P = {}, NAMES = ['Middle ring', 'Back ring, left', 'Back ring, right', 'Front ring, left', 'Front ring, right'];
 const hm = (h, n = 0) => h * 3600 + n * 60, clock = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`;
@@ -265,7 +265,7 @@ export function createSchwingetPlugin() {
     const L = places(), out = [], step = sec - heard, jump = step < -3 || step > 3, from = jump ? sec : heard; heard = sec;
     const put = (o, s) => out.push({ u: o.u, v: o.v, x: o.x, y: o.y, z: o.z + 1, ...s }), row = (block) => L.rows.find((r) => r.block === block).at;
     const full = sec < hm(7) ? 0 : sec < D.MARCH ? 0.3 + 0.7 * ((sec - hm(7)) / 3600) : sec < D.LEAVES ? 1 : Math.max(0, 1 - (sec - D.LEAVES) / 2200);
-    if (full > 0.03) { put(row(0), { id: 'schwinget:crowd0', sound: 'people', level: 0.9 * full, rate: 1, loud: 78 }); put(inside(sec, D.LUNCH) ? L.tent : row(6), { id: 'schwinget:crowd1', sound: 'people', level: 0.8 * full, rate: 0.94, loud: 76 }); put(row(5), { id: 'schwinget:crowd2', sound: 'people', level: 0.7 * full, rate: 1.05, loud: 75 }); }
+    if (full > 0.03) { put(row(0), { id: 'schwinget:crowd0', sound: 'crowd', level: 0.9 * full, rate: 1, loud: 78 }); put(inside(sec, D.LUNCH) ? L.tent : row(6), { id: 'schwinget:crowd1', sound: 'crowd', level: 0.8 * full, rate: 0.94, loud: 76 }); put(row(5), { id: 'schwinget:crowd2', sound: 'crowd', level: 0.7 * full, rate: 1.05, loud: 75 }); }
     if (D.MUSIC.some(([a, b]) => sec > a - 60 && sec < b)) put(L.horns[1], { id: 'schwinget:horn', sound: 'alphorn', soon: true });
     if (pace <= 0 || pace > 12 || step <= 0 || jump) { blown = blownAt(sec) + 1; return out; }
     if (pace < 1.6) for (; blown < BLOWN.length && BLOWN[blown].t <= sec + 0.7; blown++) put(L.horns[1], { id: 'schwinget:horn', sound: 'alphorn', shot: true, always: true, exact: true, wait: Math.max(0, BLOWN[blown].t - sec), variant: BLOWN[blown].v, rate: 1, level: 1 });

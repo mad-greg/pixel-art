@@ -4,12 +4,16 @@
  *
  * A source is { id, sound, u, v, level, rate, loop | shot, wide }, on the ground there or, with { x, y, z } in metres, in the air; `shot` plays once, `wide` fills the whole room (rain, wind). The mixer works on any
  * audio context, also on one that only computes: that is how the mix is measured.
+ *
+ * Crowds (CROWDS in kinds.js) are two recordings at once, each from another place in it and a little faster or slower, louder and softer by turns; every
+ * ten seconds or so one of them is replaced by a third. So nobody hears the same voices come round again.
  */
-import { earOf, hear, placeOf } from './ear.js?v=23.1';
-import { KINDS, strength } from './kinds.js?v=23.1';
-import { echo } from './make.js?v=23.1';
+import { earOf, hear, placeOf } from './ear.js?v=23.2';
+import { CROWDS, KINDS, strength } from './kinds.js?v=23.2';
+import { echo } from './make.js?v=23.2';
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+const LAYER = 0.71;                                                    // two that play at once are as loud as one
 const LATE = { depart: 1, station_chime: 2, ship_horn: 3, bell: 1.2, train_door: 1.5, thunder: 4, cheer: 2, humming0: 4, humming1: 4, humming2: 4, humming3: 4, alphorn: 4 };      // seconds these may wait for their file
 
 export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
@@ -17,7 +21,7 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
   sum.gain.value = 1; sum.connect(out); out.connect(stop); stop.connect(end);      // nothing evens out the loudness; the limiter only catches what would distort
   stop.threshold.value = -4; stop.knee.value = 2; stop.ratio.value = 20; stop.attack.value = 0.002; stop.release.value = 0.12; end.gain.value = 0.78;
   if (wet) { wet.buffer = echo(ctx); wet.connect(sum); }
-  const loops = new Map(), shots = [], waiting = [], pos = new Map(), told = {}, calls = {}, o = {}, spot = {};
+  const loops = new Map(), shots = [], waiting = [], pos = new Map(), crowds = new Map(), told = {}, calls = {}, o = {}, spot = {};
   let ear = null, ground = null, serial = 0;
 
   function voice(it, sound, id, rate, variant) {
@@ -50,6 +54,19 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
   const listen = (s) => { if (s.wide) { o.way = o.loss = 0; o.pan = s.pan || 0; o.room = 0; o.cut = s.cut || 17000; } else hear(ear, s.z === undefined ? placeOf(s.u, s.v, ground, spot) : s, s.u, o); return o; };
   const power = (s, k, h, level = 1) => (level > 0 ? strength((s.loud || k[1]) + 20 * Math.log10(level) - h.loss + (s.wide ? 0 : ear.lift)) : 0);
 
+  /** A crowd becomes the two recordings that play for it just now. */
+  function both(s, now, list) {
+    const id = `${s.sound}|${s.id}`, n = CROWDS[s.sound], pick = (salt, not) => { let v = Math.floor(hash(`${id}|${salt}|${serial++}|${now}`) * n); while (not.includes(v)) v = (v + 1) % n; return v; };
+    let c = crowds.get(id);
+    if (!c) { const a = pick(0, []), b = pick(1, [a]), more = pick(2, [a, b]); crowds.set(id, c = { next: more, turn: 0, till: now + 4 + 6 * hash(`${id}${now}`), at: [a, b].map((v, i) => ({ v, no: i, rate: 0.95 + 0.1 * hash(`${id}${i}${now}`) })) }); }
+    if (now >= c.till && bank.get(`${s.sound}${c.next}`)) {
+      const old = c.at[c.turn], other = c.at[1 - c.turn]; c.at[c.turn] = { v: c.next, no: serial, rate: 0.95 + 0.1 * hash(`${id}${serial}${now}`), born: now };
+      c.next = pick(3, n > 3 ? [c.next, other.v, old.v] : [c.next, other.v]); c.turn = 1 - c.turn; c.till = now + 5 + 6 * hash(`${id}|${serial}`);
+    }
+    c.seen = now;
+    c.at.forEach((q, i) => list.push({ ...s, of: id, key: `${id}~${q.no}`, file: `${s.sound}${q.v}`, born: q.born, whole: 1 / LAYER, rate: (s.rate || 1) * q.rate, level: (s.level === undefined ? 1 : s.level) * LAYER * (1 + 0.24 * Math.sin(now * (0.37 + 0.12 * i) + q.v * 1.7 + 2 * i)) }));
+  }
+
   /**
    * The next moment. `view`: [u0, v0, u1, v1]; `land` knows how high the ground is; `still`: the scene stands still, so what lives by moving is silent.
    */
@@ -59,12 +76,13 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
     const steady = was && Math.abs(was[0] - ear.x) + Math.abs(was[1] - ear.y) < 0.4 && Math.abs(was[2] - ear.w) < 0.4;
     for (const k of Object.keys(calls)) calls[k] *= Math.exp(-dt / (k === 'lake_waves' ? 0.4 : 2.5));      // single calls are reported for a moment, loops as they are
     for (const k of Object.keys(told)) told[k] = 0;
-    const want = [];
-    for (const s of sources) {
+    const want = [], all = [];
+    for (const s of sources) if (CROWDS[s.sound] && !s.shot && !s.soon && !s.told) both(s, now, all); else all.push(s);
+    for (const s of all) {
       const k = KINDS[s.sound]; if (!k || (still && s.moves)) continue;
-      if (s.soon) { bank.get(s.sound); continue; }                     // will be needed
+      if (s.soon) { bank.get(s.file || s.sound); continue; }                     // will be needed
       const h = listen(s), vol = trim ? trim(k[0]) : 1, heard = power(s, k, h, s.level), g = heard * vol;
-      if (!s.shot || s.told !== undefined) { const t = s.group || k[0]; if (heard > (told[t] || 0)) told[t] = Math.min(1, heard); }
+      if (!s.shot || s.told !== undefined) { const t = s.group || k[0]; if (heard > (told[t] || 0)) told[t] = Math.min(1, heard * (s.whole || 1)); }
       if (s.told) continue;                                            // only says how much of it there is just now
       let rate = s.rate || 1;
       if (!s.wide && s.moves) {                                         // what comes nearer sounds higher
@@ -73,7 +91,7 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
       }
       if (s.shot) { if (g > 0.0018) { waiting.push({ s, at: now }); bank.get(s.sound); } continue; }
       if (g < 0.0016) continue;
-      want.push({ key: `${s.sound}|${s.id}`, s, g, rate, h: { ...h } });
+      want.push({ key: s.key || `${s.sound}|${s.id}`, s, g, rate, h: { ...h } });
     }
 
     // loops: the best heard get a voice; who has one keeps it a little more easily
@@ -90,17 +108,19 @@ export function createMixer(ctx, bank, { most = 26, room = true } = {}) {
       if (!w.on) continue;
       const g = w.g; let v = loops.get(w.key);
       if (!v || v.ended) {
-        const it = bank.get(w.s.sound); if (!it) continue;
-        const r = hash(w.key);
+        const it = bank.get(w.s.file || w.s.sound); if (!it) continue;
+        const r = w.s.of ? hash(`${w.key}|${now}`) : hash(w.key);
         v = voice(it, w.s.sound, w.s.id, w.rate, w.s.variant === undefined ? Math.floor(r * 97) : w.s.variant);
         v.src.loop = true; v.src.loopStart = v.from; v.src.loopEnd = v.from + v.len;
         set(v, w.h, 0, w.rate, now, 0);
         v.src.start(now, v.from + ((r * 7.31) % 1) * v.len);
         loops.set(w.key, v);
-        set(v, w.h, g, w.rate, now, w.s.wide ? 0.6 : 0.2);
-      } else { bank.get(w.s.sound); set(v, w.h, g, w.rate, now, 0.12); }
+        v.of = w.s.of; v.slow = w.s.born !== undefined && now - w.s.born < 1 ? now + 4 : 0;
+        set(v, w.h, g, w.rate, now, v.slow ? 1.1 : w.s.wide ? 0.6 : 0.2);
+      } else { bank.get(w.s.file || w.s.sound); set(v, w.h, g, w.rate, now, now < v.slow ? 1.1 : v.of ? 0.3 : 0.12); }
     }
-    for (const [key, v] of loops) if (!keep.has(key)) { quiet(v, now, 0.18); loops.delete(key); }
+    for (const [key, v] of loops) if (!keep.has(key)) { const c = v.of && crowds.get(v.of); quiet(v, now, c && c.seen === now ? 1.1 : 0.18); loops.delete(key); }
+    for (const [id, c] of crowds) if (now - c.seen > 6) crowds.delete(id);
 
     // single calls, each where it was made; they move along with whoever makes them
     for (let i = shots.length - 1; i >= 0; i--) {

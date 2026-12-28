@@ -46,11 +46,11 @@ console.log('the way');
 
 console.log('cards and sounds');
 {
-  const p = createSamichlausPlugin(), c = ctxAt(70300), kinds = new Set(), voices = []; for (let i = 0; i < 9000; i++) { const x = ctxAt(70300 + i * 0.1); p.update(0.1, x); if (i % 2 === 0) for (const s of p.getAudioSignals(x)) { kinds.add(s.sound); if (s.sound === 'kids') voices.push(s.variant); } }
+  const p = createSamichlausPlugin(), c = ctxAt(70300), kinds = new Set(), voices = []; for (let i = 0; i < 9000; i++) { const x = ctxAt(70300 + i * 0.1); p.update(0.1, x); if (i % 2 === 0) for (const s of p.getAudioSignals(x)) { kinds.add(s.sound); if (s.sound === 'children') voices.push(s.level); } }
   p.getDrawables(cam, c); const cards = p.getInspectables(), main = cards.find((q) => q.id === 'samichlaus:samichlaus'), ids = cards.map((q) => q.id);
   check('his card is there wherever the camera is', !!main && main.moves && main.egg === 'samichlaus' && main.wx > 0 && main.wx < W && main.wy > 0 && main.wy < H, main && main.sub);
   check('the others have their own', ['schmutzli', 'donkey', 'lamp', 'torch'].every((q) => ids.includes(`samichlaus:${q}`)) && new Set(ids).size === ids.length && cards.every((q) => q.egg === 'samichlaus' && q.title && q.sub));
-  check('sounds are known, no voice twice in a row', [...kinds].every((k) => KINDS[k]) && kinds.has('hoofs') && kinds.has('cowbell') && voices.length > 5 && voices.every((q, i) => !i || q !== voices[i - 1]), `${[...kinds].join()}, ${voices.length} calls in 15 minutes`);
+  check('sounds are known; the children are heard together, louder and softer', [...kinds].every((k) => KINDS[k]) && kinds.has('hoofs') && kinds.has('cowbell') && voices.length > 100 && Math.max(...voices) > 0.35 && Math.max(...voices) < 0.55 && voices.every((q, i) => !i || Math.abs(q - voices[i - 1]) < 0.4), `${[...kinds].join()}, level up to ${Math.max(...voices).toFixed(2)}`);
   const h = render('hoofs'); check('the hooves can be computed', canMake('hoofs') && h.parts.every((y) => y.every((q) => Math.abs(q) < 1)) && Number.isFinite(h.db[0]), `${h.db[0].toFixed(0)} dB`);
   p.update(0.1, ctxAt(100, { dayOfMonth: 7 }));
 }

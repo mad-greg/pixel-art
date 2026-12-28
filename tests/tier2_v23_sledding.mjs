@@ -42,4 +42,7 @@ const plugin = createSleddingPlugin(), ctx = (condition, snowCover, hour) => ({ 
 const runs = (...a) => { plugin.update(0, ctx(...a)); return plugin.getLivingCounts().sledges; };
 check(runs('snow', 1, 13) === 15 && runs('sunny', 0.6, 13) === 15, 'they come when it snows or snow lies');
 check(runs('sunny', 0, 13) === 0 && runs('snow', 1, 8) === 0 && runs('snow', 1, 17.5) === 0, 'not without snow, not early, not after 17:00');
+let least = 9, most = 0; for (let t = 0; t < 200; t += 0.1) { plugin.update(0.1, { ...ctx('snow', 1, 13), tSec: t, clock: { zurichSecOfDay: 13 * 3600 + t } }); const s = plugin.getAudioSignals(); if (t < 5) continue; if (s.length !== 1 || s[0].sound !== 'children' || !Number.isFinite(s[0].u + s[0].z)) { most = 99; break; } least = Math.min(least, s[0].level); most = Math.max(most, s[0].level); }
+check(least >= 0.35 && most > 0.6 && most <= 1, `the children are heard all together, louder while many ride (${least.toFixed(2)} to ${most.toFixed(2)})`);
+runs('sunny', 0, 13); check(plugin.getAudioSignals().length === 0, 'and silent when nobody is there');
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

@@ -69,7 +69,7 @@ console.log('plugin');
   const want = ['main', 'ring0', 'ring4', 'bull', 'entry', 'alphorn', 'flag-thrower', 'winner'].map((v) => `schwinget:${v}`); check('all cards, each with its texts', broken.length === 0 && want.every((v) => cards.has(v)), `${[...cards.keys()].length} ${broken.join()}`);
   check('the ones that walk can be followed', ['bull', 'entry', 'winner', 'flag-thrower'].every((v) => cards.get(`schwinget:${v}`).moves));
   const p = make(), heard = {}; for (let t = hm(9, 17); t < hm(9, 36); t += 0.25) { p.update(0.25, ctxAt(t)); for (const s of p.getAudioSignals()) if (!s.soon) heard[s.sound] = (heard[s.sound] || 0) + (s.shot ? 1 : 0); }
-  check('alphorns in the break, cheers after the throws', heard.alphorn >= 20 && heard.cheer > 5 && heard.clap > 5 && 'people' in heard && Object.keys(heard).every((k) => KINDS[k]), JSON.stringify(heard));
+  check('alphorns in the break, cheers after the throws', heard.alphorn >= 20 && heard.cheer > 5 && heard.clap > 5 && 'crowd' in heard && Object.keys(heard).every((k) => KINDS[k]), JSON.stringify(heard));
   run(p, ctxAt(hm(12), 6)); check('and nothing of it the next day', p.getAudioSignals().length === 0);
 }
 

@@ -16,12 +16,12 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=23.1';
-import { townOf } from '../../town/town.js?v=23.1';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=23.1';
-import { shadeHex } from '../../render/vehicles.js?v=23.1';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=23.1';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=23.1';
+import { formatRoadName } from '../../sim/schedule.js?v=23.2';
+import { townOf } from '../../town/town.js?v=23.2';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=23.2';
+import { shadeHex } from '../../render/vehicles.js?v=23.2';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=23.2';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=23.2';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
@@ -725,6 +725,14 @@ export function createMunicipalEventsPlugin() {
 
     getInspectables() {
       return cachedInspectables;
+    },
+
+    /** Who stands together and talks: visitors in front of the Lindt museum, people beside the football pitch. */
+    getAudioSignals() {
+      const out = [], ev = lastActiveEvents, n = ev && ev.lindtTourism && ev.lindtTourism.active ? Math.min(ev.lindtTourism.plazaCrowdCount, lindtVisitorSlots.length) : 0;
+      if (n) out.push({ what: 'gathering', id: 'lindt', u: lindtVisitorSlots[0].u, v: lindtVisitorSlots[0].v, n });
+      if (ev && ev.fcKilchbergMatch && matchSpectatorSlots.length) { const c = (vignettes.sportplatz_hochweid || {}).center || [0.31344, 0.22808]; out.push({ what: 'gathering', id: 'match', u: c[0], v: c[1], n: matchSpectatorSlots.length }); }
+      return out;
     },
 
     getLivingCounts() {

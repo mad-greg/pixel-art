@@ -140,27 +140,28 @@ console.log('what the children hum');
   check('only on the way and on the yard', HUMMED[0].t > 66600 && HUMMED.at(-1).t + 10 < 71100);
   check('with pauses, never the same rhythm of song and quiet', verses.length > 25 && Math.max(...gaps) < 20 && new Set(gaps).size > 6 && new Set(long).size > 3, `${verses.length} times, pauses ${Math.min(...gaps)} to ${Math.max(...gaps)} s`);
   check('sometimes one class, sometimes all', verses.some((v) => v.who.size === 1) && verses.some((v) => v.who.size === 4));
-  // ten minutes of the way as the mixer hears them: no loop, every phrase once, and calls that do not follow a pattern
+  // ten minutes of the way as the mixer hears them: every phrase once, and the children who chatter
   const walk = (from, to, dt, pace = 1) => {                             // as the mixer hears it, asked every `dt` seconds
-    const s = createRaebeliechtliPlugin(), calls = [], sung = new Set(), got = { calls, sung, twice: 0, loops: 0, wrong: 0, most: 0 };
+    const s = createRaebeliechtliPlugin(), chatter = [], sung = new Set(), got = { chatter, sung, twice: 0, loops: 0, wrong: 0, most: 0 };
     for (let T = 0; T < to - from; T += dt) {
       const sec = from + T * pace, ctx = { tSec: 5000 + T, shared: { town }, townData: town.raw, clock: { clockMode: 'manual', zurichSecOfDay: Math.floor(sec), month: 11, dayOfMonth: 5, dayOfWeek: 4, speedMultiplier: pace } }; s.update(dt, ctx);
       for (const q of s.getAudioSignals(ctx)) {
         if (q.id === 'raebe:guests' || q.soon) continue;
-        if (!q.shot) got.loops++; else if (q.sound === 'kids') calls.push([sec, q.variant]); else { const k = `${q.id}|${q.sound}|${q.variant}|${Math.round((T + q.wait) / 3)}`; if (sung.has(k)) got.twice++; sung.add(k); if (T > 1 && (q.wait < -dt || q.wait > 0.71)) got.wrong++; }
+        if (q.sound === 'children') chatter.push([sec, q.level, q.id]); else if (!q.shot) got.loops++; else { const k = `${q.id}|${q.sound}|${q.variant}|${Math.round((T + q.wait) / 3)}`; if (sung.has(k)) got.twice++; sung.add(k); if (T > 1 && (q.wait < -dt || q.wait > 0.71)) got.wrong++; }
       }
     }
     s.update(0.1, { tSec: 0, shared: { town }, townData: town.raw, clock: {} });
     return got;
   };
-  const { calls, sung, twice, loops, wrong } = walk(66700, 67300, 0.13), want = HUMMED.filter((h) => h.t > 66701 && h.t < 67299).length;
-  check('nothing goes round in a loop; every phrase begins once and in time', loops === 0 && twice === 0 && wrong === 0 && Math.abs(sung.size - want) < 9, `${sung.size} of ${want} phrases`);
+  const { chatter, sung, twice, loops, wrong } = walk(66700, 67300, 0.13), want = HUMMED.filter((h) => h.t > 66701 && h.t < 67299).length;
+  check('the song never goes round in a loop; every phrase begins once and in time', loops === 0 && twice === 0 && wrong === 0 && Math.abs(sung.size - want) < 9, `${sung.size} of ${want} phrases`);
   const slow = walk(66700, 67300, 1.1), fast = walk(66700, 66900, 0.13, 10);
   check('a device that stutters loses none of them', slow.twice === 0 && slow.wrong === 0 && Math.abs(slow.sung.size - want) < 9, `${slow.sung.size} of ${want}`);
   check('they also sing while time runs ten times as fast', fast.twice === 0 && fast.sung.size > 40, `${fast.sung.size} phrases in 200 s`);
   let sings = 0; for (let t = 66620; t < 71000; t++) if (humming(t)) sings++;
   check('song most of the way', sings / 4380 > 0.65 && sings / 4380 < 0.9, `${Math.round(sings / 43.8)} % of the time`);
-  check('calls and giggles come by chance, all different ones', calls.length > 60 && calls.length < 600 && new Set(calls.map((c) => c[1])).size === 26 && calls.every((c, i) => !i || c[1] !== calls[i - 1][1]), `${calls.length} in ten minutes`);
+  const loud = chatter.map((c) => c[1]), most = Math.max(...loud), least = Math.min(...loud);
+  check('each class chatters all together, less of it while it hums', new Set(chatter.map((c) => c[2])).size === CLASSES.length && most < 0.45 && least > 0.1 && most > 1.8 * least, `level ${least.toFixed(2)} to ${most.toFixed(2)}`);
 }
 
 console.log('what the procession costs');

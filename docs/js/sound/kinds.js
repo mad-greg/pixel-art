@@ -19,7 +19,8 @@ export const KINDS = {
   paddle_beat: ['boat', 74, 1], ship_steam: ['boat', 64, 1], ship_bell: ['boat', 90, 2], oar: ['boat', 56, 3],
   splash: ['people', 72, 3], plop: ['waterfowl', 54, 2],
   // people; the whistle is a pure high tone, which pierces at any level: far below what it measures
-  people: ['people', 66, 3], children: ['people', 74, 2], kids: ['people', 80, 3],
+  // a dozen people who talk, eight children who play, two hundred people; there are several recordings of each, and two play at a time (see CROWDS)
+  people: ['people', 66, 6], children: ['people', 74, 6], crowd: ['people', 78, 4],
   // a class of 22 children that hums and sings along, in four recordings
   humming0: ['people', 82, 4], humming1: ['people', 82, 4], humming2: ['people', 82, 4], humming3: ['people', 82, 4],
   // three alphorns; and some thousand people who cheer at a throw, or clap
@@ -39,6 +40,8 @@ export const KINDS = {
   green_woodpecker: ['birds', 85, 1], woodpecker: ['birds', 83, 2], fieldfare: ['birds', 75, 3], owl: ['owls', 83, 2], buzzard: ['birds', 84, 2], wings: ['birds', 56, 3], paper: ['birds', 43, 2],
   swift: ['swifts', 78, 4], swallow: ['swifts', 69, 3], gull: ['waterfowl', 80, 4], gull_big: ['waterfowl', 85, 2], duck: ['waterfowl', 76, 4], coot: ['waterfowl', 73, 2], heron: ['waterfowl', 85, 1],
 };
+/** Voices are never heard one by one but as a crowd: how many recordings of crowds there are of each kind (people0, people1, …). */
+export const CROWDS = { people: 5, crowd: 4, children: 6 };
 export const GROUPS = [...new Set(Object.values(KINDS).map((k) => k[0]))];
 
 const FULL = 79, LOUD = 62;
