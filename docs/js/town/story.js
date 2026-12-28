@@ -2,9 +2,9 @@
  * What there is to tell about somebody or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
-import { townOfName } from './days.js?v=23.3';
-import { isHere } from './residents.js?v=23.3';
-import { dayInfo } from './calendar.js?v=23.3';
+import { townOfName } from './days.js?v=23.4';
+import { isHere } from './residents.js?v=23.4';
+import { dayInfo } from './calendar.js?v=23.4';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };
@@ -73,6 +73,12 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     const sec = clock().sec, rows = [];
     if (me.start && me.start !== 'home' && !me.c.visitor && !me.c.outside) rows.push({ s: 0, what: me.start === 'off:holidays' ? 'Away on holiday' : 'At work through the night', where: isOff(me.start) && me.start !== 'off:holidays' ? townName(me.start.slice(4)) : '', how: '', state: me.leg < 0 ? 'now' : 'past' });
     me.legs.forEach((leg, i) => {
+      if (leg.set != null && leg.set < i && leg.to !== 'home') {      // one walk through several streets is one line
+        const q = rows[rows.length - 1], at = placeName(leg.to);
+        if (!q.where.split(', ').includes(at)) q.where = q.where ? `${q.where}, ${at}` : at;
+        if (i >= me.leg && q.state === 'past') q.state = 'now';
+        return;
+      }
       const state = i < me.leg ? 'past' : i === me.leg ? 'now' : 'next', inside = state !== 'past' && !(state === 'now' && me.place === leg.to) && folk.staysIn(me, leg), partner = leg.group ? folk.all.filter((q) => q !== me && q.c.family === me.c.family && q.legs.some((l) => l.group === leg.group)).map((q) => q.c.name.split(' ')[0]) : [];
       rows.push({ s: leg.at, what: leg.to === 'home' ? 'Home' : me.c.outside && leg.act === 'commute_home' ? `Back to ${townName(leg.to.slice(4))}` : ACT[leg.act] || 'Out and about', where: leg.act === 'commute_home' ? '' : whereabouts(me, leg), how: how(me, leg), company: partner.length && partner.length < 7 ? `with ${list(partner)}` : '', state, skipped: inside ? (leg.warm ? 'only if it gets warm' : 'only if the weather is kind') : '' });
     });

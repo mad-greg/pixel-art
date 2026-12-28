@@ -2,8 +2,8 @@
  * What the quiet scenes of the night are drawn with (../living/plugins/night_tales.js): a sheet of paper that folds itself into a bird, a king of
  * moonlight with a crown of paper, and the light that falls through a window on the ground.
  */
-import { blitGlow } from '../living/draw.js?v=23.3';
-import { project, unproject } from '../town/net.js?v=23.3';
+import { blitGlow } from '../living/draw.js?v=23.4';
+import { project, unproject } from '../town/net.js?v=23.4';
 
 const RX = 0.2079, RY = 0.9781, DX = -0.9781, DY = 0.2079, SP = 0.5, CP = 0.866;      // the camera of the picture, as in ../town/net.js
 export const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };

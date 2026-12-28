@@ -13,7 +13,7 @@
  * Layers: 'water_fx' lake glints; 'overlay' cloud shadows, haze, precipitation, clouds seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=23.3';
+import { stepsInTime } from '../../render/solid.js?v=23.4';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 

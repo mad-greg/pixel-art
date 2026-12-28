@@ -125,6 +125,10 @@ With `?t=` the town is computed afresh for stretches of 12 seconds after a run-u
 person or another vehicle, when somebody leaves the ways, jumps, or stands for more than 90 seconds without a reason.
 `node tests/audit_town.mjs 2/4 300 20` runs a quarter of the moments for 300 seconds, 20 minutes later than usual.
 
+Walks are rounds (`round` in `days.js`): from home past two or three corners of the town (`net.strolls()`, about a hundred metres apart, on footpaths before
+pavements), sometimes with a rest on a bench, and home by another way. Everybody has their usual hours and favourite places, and where others go at that hour
+(`meet`) one goes less often. `node tests/audit_walks.mjs` fails when more than eight parties that do not belong together walk in one line.
+
 `node tests/audit_days.mjs` reads the plans of everybody on 24 dates (`1/4 2027`: a quarter of all days of a year). It fails when a small child
 is alone, a shop is visited while it is shut, a place does not exist, or the town as a whole does not live as the statistics say.
 

@@ -5,6 +5,7 @@
  *   - a shop, the post office or the pool is visited when it is shut, or lessons are held on a day without school,
  *   - a small child is at home, out or on the way alone,
  *   - as a whole the town does not live as the statistics say: how many leave the house, how many work, where, how they get there, how many are away,
+ *   - unrelated people go for a walk at the same time to the same place, or all in the same hour,
  *   - the same date does not give the same day twice, or two Tuesdays are the same.
  *
  *   node tests/audit_days.mjs          all days
@@ -32,10 +33,11 @@ const spot = (n) => ({ x: net.points.x[n], y: net.points.y[n] });
 const where = (p) => {
   if (p.startsWith('@')) { const d = net.doorByName.get(p.slice(1)); return d ? spot(d.node) : null; }
   if (p[0] === '~') { const n = net.homeNode(p); return n < 0 ? null : spot(n); }
+  if (p[0] === '+') return spot(Number(p.split('/').pop()));
   const q = net.places[p];
   return !q ? null : spot(q.doors ? net.doors[q.doors[0]].node : net.spots[q.spots[0]].node);
 };
-const days = createDays(pop, where);
+const days = createDays(pop, where, net.strolls());
 
 const DATES = ['2027-01-13', '2027-01-16', '2027-01-17', '2027-02-24', '2027-03-26', '2027-04-20', '2027-05-05', '2027-05-08', '2027-05-17', '2027-06-15', '2027-06-19', '2027-06-20', '2027-07-28', '2027-08-01', '2027-08-24', '2026-10-14', '2026-11-05', '2026-12-05', '2026-12-24', '2026-12-25', '2026-12-26', '2027-09-13', '2028-02-29', '2027-12-31'];
 const [, , part = '1/1', year] = process.argv, [k, of] = part.split('/').map(Number);
@@ -113,9 +115,21 @@ for (const [i, date] of DATES.entries()) {
   const inside = [...P.values()].filter((p) => p.outside && p.legs.length).length;
   if (D.off ? inside > 260 : D.dow === 6 ? inside > 420 : inside < (D.schoolHoliday ? 230 : 330)) fail('too many or too few come in to work', `${date}: ${inside}`);
 
-  const again = createDays(pop, where).plan(n);
+  // outdoors everybody has their own hour and their own way: a party is whoever goes together, the scouts come as a troop
+  const setOut = new Map();
+  for (const p of [...P.values(), ...days.visitors(n)]) for (const l of p.legs) if (l.open && !/^off:/.test(l.to) && !/^(scouts|bathing)$/.test(l.act)) setOut.set(l.group || `${p.c.id}|${l.slot}`, l);
+  const outings = [...setOut.values()], begun = outings.filter((l) => l.set === null || l.set === l.slot), goals = new Map(), hours = new Map();
+  for (const l of outings) goals.set(l.to, (goals.get(l.to) || []).concat(l.t));
+  for (const l of begun) hours.set(Math.floor(l.t / 3600), (hours.get(Math.floor(l.t / 3600)) || 0) + 1);
+  let crowd = 0, spot_ = '';
+  for (const [to, list] of goals) for (const t of list) { const c = list.filter((x) => x >= t && x < t + 900).length; if (c > crowd) { crowd = c; spot_ = `${to} at ${hm(t)}`; } }
+  if (crowd > 9) fail('many who do not know each other set out for one place within a quarter of an hour', `${date}: ${crowd} parties to ${spot_}`);
+  if (goals.size < 150) fail('they all go to the same few places', `${date}: ${goals.size} places`);
+  say.push(share('of the outings to the most visited place', Math.max(...[...goals.values()].map((l) => l.length)) / outings.length, 0, 0.08), share('in the busiest hour', Math.max(...hours.values()) / begun.length, 0, 0.17));
+
+  const again = createDays(pop, where, net.strolls()).plan(n);
   if (sign(again) !== sign(P)) fail('the same date gives another day', date);
-  const week = createDays(pop, where).plan(n + 7);
+  const week = createDays(pop, where, net.strolls()).plan(n + 7);
   if (sign(week) === sign(P)) fail('two weeks are the same', date);
   console.log(`${date} ${D.label}: ${say.join(', ')}; ${holiday} on holiday, ${inside} come in`);
 }

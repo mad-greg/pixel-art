@@ -4,12 +4,12 @@
  *
  * Everything is at one scale: 2,000 of 9,528 residents, so also one of 4.76 of those who come from outside and of the cars that pass. Timetables are the real ones.
  */
-import { WAY } from './net.js?v=23.3';
-import { SIZES } from './roads.js?v=23.3';
-import { createBuses } from './buses.js?v=23.3';
-import { createFolk } from './folk.js?v=23.3';
-import { hash } from './residents.js?v=23.3';
-import { dayInfo } from './calendar.js?v=23.3';
+import { WAY } from './net.js?v=23.4';
+import { SIZES } from './roads.js?v=23.4';
+import { createBuses } from './buses.js?v=23.4';
+import { createFolk } from './folk.js?v=23.4';
+import { hash } from './residents.js?v=23.4';
+import { dayInfo } from './calendar.js?v=23.4';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];
@@ -31,8 +31,8 @@ const NAMES = {
   '@Stockenstrasse 75': 'Nursery in Stocken', '@Alte Landstrasse 166.1': 'Works yard', '@Alte Landstrasse 98': 'Village restaurant', '@Alte Landstrasse 140': 'Pizzeria', '@Seestrasse 30': 'Lakeside restaurant',
   '@Bahnhofstrasse 15': 'Station restaurant', '@Hochweidstrasse 13': 'Sports hall Hochweid',
 };
-/** A place in words. '~Horn/7' is only "Horn": where in that part of Kilchberg is nobody's business. */
-export const placeName = (poi) => NAMES[poi] || (poi && poi[0] === '~' ? poi.slice(1).split('/')[0] : '') || (poi && poi.startsWith('poi_res_') ? poi.slice(8).replace(/(^|_)(\w)/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase()) : 'Kilchberg');
+/** A place in words. '+Rebweg/12' is a corner of that street; '~Horn/7' is only "Horn": where in that part of Kilchberg is nobody's business. */
+export const placeName = (poi) => NAMES[poi] || (poi && /^[~+]/.test(poi) ? poi.slice(1).split('/')[0] : '') || (poi && poi.startsWith('poi_res_') ? poi.slice(8).replace(/(^|_)(\w)/g, (m, a, b) => (a ? ' ' : '') + b.toUpperCase()) : 'Kilchberg');
 
 export { hash };
 const part = (h) => (h % 100003) / 100003;

@@ -253,7 +253,25 @@ export function createNet(raw) {
     return best;
   };
   for (const w of ways) if (w.kind === WAY.EDGE) { w.line.at(w.len / 2, 0, o); const r = nearRoad(o.x, o.y, 9); w.rank = r ? r.road.rank : 3; }
-  return { raw, unit, nearRoad, nearPoint, streets: raw.streets, roads, lanes, turns, byNode, gates, points, links, ways, crossings, doors, doorByName, homes, homeNode, drives, spots, places: raw.places, buses: raw.buses, motorway };
+  /** Corners of the town a walk can lead past, about a hundred metres apart, on footpaths before pavements: { place: '+Weinbergstrasse/1234', x, y, seat }. */
+  let corners = null;
+  function strolls() {
+    if (corners) return corners;
+    const worth = new Float32Array(pn), cells = new Map(), seats = spots.filter((s) => s.tag === 'bench' || s.tag === 'table');
+    for (const w of ways) { const k = w.kind === WAY.PATH ? 3 : w.kind === WAY.PAVE ? 1.6 : w.kind === WAY.EDGE ? 1 : 0; if (k) for (const n of [w.a, w.b]) worth[n] = Math.max(worth[n], k); }
+    for (let i = 0; i < pn; i++) {
+      if (!worth[i] || links[i].length < 2) continue;
+      const x = points.x[i] / 105, y = points.y[i] / 105, key = `${Math.round(x)},${Math.round(y)}`, v = worth[i] - 2 * Math.hypot(x - Math.round(x), y - Math.round(y)), c = cells.get(key);
+      if (!c || v > c.v) cells.set(key, { v, i });
+    }
+    corners = [];
+    for (const { i } of cells.values()) {
+      const x = points.x[i], y = points.y[i], r = nearRoad(x, y, 60, (q) => !!q.name && !/tunnel/i.test(q.name));
+      if (r) corners.push({ place: `+${r.road.name}/${i}`, x, y, seat: seats.some((s) => Math.hypot(s.x - x, s.y - y) < 60) });
+    }
+    return corners;
+  }
+  return { raw, unit, nearRoad, nearPoint, strolls, streets: raw.streets, roads, lanes, turns, byNode, gates, points, links, ways, crossings, doors, doorByName, homes, homeNode, drives, spots, places: raw.places, buses: raw.buses, motorway };
 }
 
 let picture = { sx: 14158.18, sy: 6616.21, w: PIC.W, h: PIC.H, mpp: PIC.MPP };      // until the data is here

@@ -4,9 +4,9 @@
  * driveway or the garage and look for a place to park. Parents and children go together, the smallest in a pram. When something comes in between - a full
  * street, a missed bus, bad weather - they carry on with their day from where they are.
  */
-import { createDays, townOfName } from './days.js?v=23.3';
-import { hash, homeOf, openResidents } from './residents.js?v=23.3';
-import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=23.3';
+import { createDays, townOfName } from './days.js?v=23.4';
+import { hash, homeOf, openResidents } from './residents.js?v=23.4';
+import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=23.4';
 
 const DAY = 86400;
 const part = (h) => (h % 100003) / 100003;
@@ -38,12 +38,13 @@ export function createFolk(K) {
   // ---- where something is -----------------------------------------------------------------------------------------------------------------------
   function doorAt(place, h = 0) {
     if (place[0] === '@') return net.doorByName.get(place.slice(1)) || null;
-    if (place[0] === '~') return null;
+    if (place[0] === '~' || place[0] === '+') return null;
     const p = places[place];
     return p && p.doors && p.doors.length ? doors[p.doors[h % Math.min(2, p.doors.length)]] : null;
   }
   function nodeAt(place, h = 0) {
     if (place[0] === '~') return net.homeNode(place);
+    if (place[0] === '+') return Number(place.slice(place.indexOf('/') + 1));
     const d = doorAt(place, h);
     if (d) return d.node;
     const p = places[place];
@@ -155,7 +156,7 @@ export function createFolk(K) {
     for (const me of folk) byId.set(me.c.id, me);
     assignParking();
     for (const me of staff) if (me.c.job.by === 'car') { me.own = newCar(me.c.id, me); me.own.gone = true; }
-    days = createDays(pop, where);
+    days = createDays(pop, where, net.strolls());
     today = NaN; ahead = null; due = []; cursor = 0; known = -1; plans.clear();
     return residents;
   }
@@ -231,7 +232,7 @@ export function createFolk(K) {
   function fit(me, leg, n, pace) {
     leg.at = leg.t; leg.ride = null; leg.hop = null; leg.pace = pace;
     const from = leg.from === 'home' ? homeAt(me, n) : isOff(leg.from) ? -1 : nodeAt(leg.from, hash(me.h, leg.slot - 1)), to = isOff(leg.to) ? -1 : leg.to === 'home' ? homeAt(me, n) : nodeAt(leg.to, hash(me.h, leg.slot));
-    const slack = 70 + (hash(leg.group || me.c.id, leg.slot + n) % 130);
+    const slack = 60 + 330 * part(hash(leg.group || me.c.id, leg.slot + n)) ** 1.4;      // some are there five minutes early, some just make it
     if (from >= 0 && to < 0 && (leg.by === 'train' || leg.by === 'bus')) {
       const town = leg.to.slice(4), side = townOfName(town)[3] === 's' ? 's' : 'n';
       if (leg.by === 'bus' && calls.out[side].length) {
@@ -330,7 +331,7 @@ export function createFolk(K) {
     const e = T.env;
     if (leg.warm && (e.wet || e.temp < 21)) return true;
     if (!leg.open || !LEISURE.has(leg.act)) return false;
-    return part(hash(leg.group || me.h, 90 + leg.slot * 7 + today)) > (e.wet > 1 ? 0.12 : e.wet ? 0.3 : e.cold ? (leg.act === 'play' ? 0.5 : 0.75) : 1);
+    return part(leg.set != null ? hash(leg.say, 90 + today) : hash(leg.group || me.h, 90 + leg.slot * 7 + today)) > (e.wet > 1 ? 0.12 : e.wet ? 0.3 : e.cold ? (leg.act === 'play' ? 0.5 : 0.75) : 1);
   };
   const HEAD = { home: 'On the way home', commute_home: 'On the way home', work: 'On the way to work', visit_work: 'On the way to a customer', school: 'On the way to school', nursery: 'On the way to the nursery', bring: 'Taking the children there', fetch: 'Fetching the children', holidays: 'Leaving for the holidays', study: 'On the way to university', visit: 'Visiting' };
   const headed = (me, leg) => HEAD[leg.act] || ACT[leg.act] || 'Out and about';
@@ -338,7 +339,7 @@ export function createFolk(K) {
   function dress(me, leg) {
     const L = me.look, run = leg.by === 'run';
     L.role = run ? 'jogger' : 'citizen'; L.coatCol = run ? TOPS[me.h % 6] : me.wears.coat;
-    L.hasDog = leg.act === 'dog_walk'; L.hasStroller = me.flock.some((q) => q.c.age < 3);
+    L.hasDog = leg.act === 'dog_walk' || !!leg.dog; L.hasStroller = me.flock.some((q) => q.c.age < 3);
     L.bagCol = run ? null : leg.bag === 'shopping' || (leg.act === 'home' && me.bought) ? '#e5b94c' : /^(school|work|study|commute_home)$/.test(leg.act) || (leg.act === 'home' && me.wears.bag && me.c.does !== 'retired') ? me.wears.bag : leg.bag === 'rucksack' ? '#0f766e' : null;
     me.bought = leg.bag === 'shopping';
   }
@@ -429,13 +430,17 @@ export function createFolk(K) {
     const h = hash(me.h, leg.slot), p = places[leg.to], name = nameOf(me, leg.to);
     if (leg.open && p && p.spots && p.spots.length) { const s = freeSpot(p.spots.map((k) => spots[k]), me.x, me.y, 1e9); if (s) return { node: s.node, spot: s, name }; }
     const n = nodeAt(leg.to, h);
+    if (leg.open && n >= 0 && p && p.spots) {                            // no room outside: indoors, or to a seat close by
+      if (!leg.roam && p.doors && p.doors.length) return { node: n, indoor: true, name };
+      const s = freeSpot(spots, points.x[n], points.y[n], 300); if (s) return { node: s.node, spot: s, name };
+    }
     return { node: n >= 0 ? n : me.node, indoor: !leg.open, name };
   }
 
   function footTo(me, leg, w, ago) {
     const g = goalOf(me, leg);
     w.to = g.name; w.label = headed(me, leg);
-    const len = go(w, g.node, (q) => { me.node = q.node; if (g.indoor) walkers.fade(q, () => arrived(me)); else there(me, q, leg, g.spot); }, 0, leg.to !== 'home');
+    const len = go(w, g.node, (q) => { me.node = q.node; if (g.indoor) walkers.fade(q, () => arrived(me)); else there(me, q, leg, g.spot); }, 0, leg.to !== 'home' && leg.to[0] !== '+');
     const took = len / w.pace;
     if (ago > 0 && w.route) {
       if (ago < took) skip(w, ago, len);
@@ -448,6 +453,7 @@ export function createFolk(K) {
     linger(me, w, leg, spot);
   }
 
+  const footway = (n) => net.links[n].some((k) => net.ways[k].kind <= 2);      // pavement, edge of a street, footpath
   /** Outdoors with time to spare: sit on a bench, look at the lake, play, stroll on. */
   function linger(me, w, leg, spot) {
     const until = Math.min(leg.end - T.sec, 9000), wet = T.env.wet > 0;
@@ -461,8 +467,10 @@ export function createFolk(K) {
     const after = (q) => {
       if (chase) { const g = freeSpot(s.near, q.x, q.y, 99); if (g && !g.taken) { linger(me, q, leg, g); q.rush = 2.1 + 0.9 * rnd(); return; } }
       if (!leg.roam && s) { linger(me, q, leg, s); return; }
-      const g = freeSpot(rnd() < 0.55 ? K.benches : spots, q.x, q.y, leg.roam ? 420 : 120);
-      if (g) go(q, g.node, (r) => linger(me, r, leg, g)); else linger(me, q, leg, null);
+      const g = freeSpot(leg.set != null || rnd() < 0.55 ? K.benches : spots, q.x, q.y, leg.set != null ? 90 : leg.roam ? 420 : 120);      // on a round one only looks for a seat close by
+      if (g) { go(q, g.node, (r) => linger(me, r, leg, g)); return; }
+      const a = 6.283 * rnd(), d = 9 + 24 * rnd(), n = net.nearPoint(q.x + d * Math.cos(a), q.y + d * Math.sin(a), 16, footway);      // nowhere to sit: a few steps on
+      if (n >= 0 && n !== q.node) go(q, n, (r) => linger(me, r, leg, null)); else linger(me, q, leg, null);
     };
     if (s) sit(w, s, hold, after); else walkers.stay(w, p.x, p.y, p.z, null, 'stand', T.now + Math.min(hold, 30), after);
   }
