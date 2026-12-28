@@ -1,21 +1,21 @@
-import { createAudioEngine } from './js/sound/engine.js?v=23.4';
-import { createCameraController, MAX_ZOOM } from './js/camera.js?v=23.4';
-import { fromFull } from './js/living/moon.js?v=23.4';
-import { createAlbum, stampSvg } from './js/ui/album.js?v=23.4';
-import { createTileManager } from './js/tiles.js?v=23.4';
-import { createDepthManager } from './js/render/depth.js?v=23.4';
-import { evalBellState } from './js/sim/schedule.js?v=23.4';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=23.4';
-import { createWeatherService } from './js/living/weather.js?v=23.4';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=23.4';
-import { createPace } from './js/render/pace.js?v=23.4';
-import { createGround } from './js/render/ground.js?v=23.4';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=23.4';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=23.4';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=23.4';
-import { createCard } from './js/ui/card.js?v=23.4';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=23.4';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.4';
+import { createAudioEngine } from './js/sound/engine.js?v=23.5';
+import { createCameraController, MAX_ZOOM } from './js/camera.js?v=23.5';
+import { fromFull } from './js/living/moon.js?v=23.5';
+import { createAlbum, stampSvg } from './js/ui/album.js?v=23.5';
+import { createTileManager } from './js/tiles.js?v=23.5';
+import { createDepthManager } from './js/render/depth.js?v=23.5';
+import { evalBellState } from './js/sim/schedule.js?v=23.5';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=23.5';
+import { createWeatherService } from './js/living/weather.js?v=23.5';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=23.5';
+import { createPace } from './js/render/pace.js?v=23.5';
+import { createGround } from './js/render/ground.js?v=23.5';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=23.5';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=23.5';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=23.5';
+import { createCard } from './js/ui/card.js?v=23.5';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=23.5';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.5';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -168,7 +168,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.4';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '23.4';
+  const ASSET_VER = '23.5';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -1345,7 +1345,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.4';
   const album = createAlbum({
     storage: (() => { try { return window.localStorage; } catch { return null; } })(),
     onNew(f, n, of) {
-      showToast(`New stamp: ${f.name} (${n} of ${of})`, stampSvg(f.id));
+      showToast(`New stamp: ${f.name} (${n} of ${of}). Read its story in the album.`, stampSvg(f.id));
       countStamps();
       if (albumButton) { albumButton.classList.remove('is-new'); void albumButton.offsetWidth; albumButton.classList.add('is-new'); }
     },

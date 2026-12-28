@@ -8,7 +8,7 @@
  * Left and right are those of the picture: in the middle both ears hear the same; what is off the picture is heard on its own side only, and in between
  * it glides.
  */
-import { unproject } from '../town/net.js?v=23.4';
+import { unproject } from '../town/net.js?v=23.5';
 
 export const W_M = 27971 * 0.11, H_M = (12293 * 0.11) / 0.5;           // the whole picture in metres on level ground (it is seen at a slant)
 export const NEAR = 2;                                                 // how far from a thing its loudness is given, in metres

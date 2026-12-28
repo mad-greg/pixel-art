@@ -64,6 +64,22 @@ async function runTests(harness, test) {
     } finally { await harness.closeTab(tab); }
   });
 
+  await test('T2.V23.01c', 'Whoever is followed stays behind buildings and trees like everybody else', async () => {
+    const tab = await harness.openTab('/?weather=sunny&sidebar=0&date=2026-06-24&time=12:10', { width: 1280, height: 800, dpr: 1, waitReady: true });
+    try {
+      const hidden = await until(tab, `(async () => { const D = window.__dioramaDebug, { engine } = D.probe(), c = engine._ctx, T = c.shared.town, P = {}, v = [...document.scripts].map((s) => s.src).find((s) => s.includes('app.js')).split('?')[1];
+        const { project } = await import(new URL('js/town/net.js?' + v, location.href.split('?')[0]).href);
+        for (const me of T.life.people) { if (!me.walker || me.walker.gone || me.walker.hidden) continue; const g = engine.getFollowTarget('citizen:' + me.c.id, c.worldW, c.worldH); if (!g) continue;
+          const at = c.depthMgr.isOccludedAt.bind(c.depthMgr), k = 4 * c.wScale, d16 = project(me.walker.x, me.walker.y, me.walker.z, P).d16;
+          if ([[0, 0], [0, 1], [0, 1.7], [-0.4, 1], [0.4, 1]].every(([dx, up]) => at(g.wx + dx * k, g.wy - up * k, d16, c.worldW, c.worldH))) { D.view.go(g.wx / c.worldW, g.wy / c.worldH, 1.5); D.view.follow('citizen:' + me.c.id); return me.c.id; } } return null; })()`);
+      assert(hidden, 'nobody walks behind a building');
+      await sleep(1500);
+      const drawn = await tab.evaluate("(() => { const { engine, cam } = window.__dioramaDebug.probe(), p = engine._plugins.map((q) => q.plugin || q).find((q) => q.id === 'pedestrians'), L = p.getDrawables(cam, engine._ctx); return { all: L.length, free: L.filter((d) => !d.depthMasked || d.layer !== 'ground_y').length, followed: engine._ctx.shared.followedId }; })()");
+      assert(drawn.followed === hidden && drawn.all > 0 && drawn.free === 0, `drawn over the buildings: ${JSON.stringify(drawn)}`);
+      assert(tab.exceptions.length === 0, tab.exceptions.join('; '));
+    } finally { await harness.closeTab(tab); }
+  });
+
   await test('T2.V23.02', 'The closest zoom is 2x, by the button and by the address of the page', async () => {
     const tab = await harness.openTab('/?t=10&zoom=9&u=0.45&v=0.38', { width: 1000, height: 700, dpr: 1, waitReady: true });
     try {
@@ -103,7 +119,14 @@ async function runTests(harness, test) {
       await tab.evaluate("document.querySelector('[data-stamp=national_day]').click()");
       assert(await tab.evaluate("/Take me there/.test(document.querySelector('.lc-foot').textContent)"), 'no way back to a found one');
       await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=minerva]').click()");
-      assert(await tab.evaluate("/Not found yet/.test(document.getElementById('insp-sub').textContent) && document.querySelector('.lc-foot').classList.contains('hidden')"), 'a stamp that is not found');
+const open = await tab.evaluate("({ title: document.getElementById('insp-title').textContent, sub: document.getElementById('insp-sub').textContent, text: document.getElementById('insp-specs').textContent, foot: document.querySelector('.lc-foot').classList.contains('hidden') })");
+      assert(/Not found yet/.test(open.sub) && open.foot, `a stamp that is not found: ${JSON.stringify(open)}`);
+      assert(!/Minerva|1835|20 June/.test(open.title + open.sub + open.text) && /What/.test(open.text) && /When/.test(open.text) && /Where/.test(open.text), `it says too much or gives no hints: ${JSON.stringify(open)}`);
+      await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=national_day]').click()");
+      const told = await tab.evaluate("document.getElementById('insp-title').textContent + ' | ' + document.getElementById('insp-specs').textContent");
+      assert(/1 August fireworks/.test(told) && /1291/.test(told) && /Breitloo/.test(told), `no story after finding: ${told}`);
+      const thin = await tab.evaluate("import(new URL('js/ui/album.js' + new URL([...document.scripts].map((s) => s.src).find((s) => /app\\.js/.test(s))).search, location.href.split('?')[0]).href).then((m) => m.FINDS.filter((f) => !(f.secret && f.hint && f.hint.length === 3 && f.hint.every(Boolean) && f.story.length > 90 && f.when && f.where) || (f.secret + ' ' + f.hint.join(' ')).toLowerCase().includes(f.name.toLowerCase())).map((f) => f.id).join())");
+      assert(thin === '', `without hints or story, or the hint gives the name away: ${thin}`);
       assert(tab.exceptions.length === 0, tab.exceptions.join('; '));
     } finally { await harness.closeTab(tab); }
   });

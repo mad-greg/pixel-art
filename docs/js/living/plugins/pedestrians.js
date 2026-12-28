@@ -4,8 +4,8 @@
  * Where they go and how they get there is decided in docs/js/town/; this plugin draws them and tells about them.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=23.4';
-import { drawPerson } from '../people.js?v=23.4';
+import { townOf, stepTown } from '../../town/town.js?v=23.5';
+import { drawPerson } from '../people.js?v=23.5';
 
 export function createPedestriansPlugin() {
   let town = null;
@@ -53,7 +53,7 @@ export function createPedestriansPlugin() {
 
       const { worldW, worldH, wScale, tSec, mode, depthMgr } = ctx;
       const looking = (!(cam && cam.moving && !cam.tapping) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
-      const drawables = [], followed = (ctx.shared && ctx.shared.followedId) || null;
+      const drawables = [];
       const put = (item) => {
         counts.roadPeds++;
         if (item.citizenId) counts.citizensOutdoor++; else if (item.state === 'queue_bus') counts.busStopCommuters++;
@@ -71,11 +71,6 @@ export function createPedestriansPlugin() {
           layer: 'ground_y', sortY: item.pos.wy, depthMasked: true, wx: item.pos.wx, wy: item.pos.wy, bounds: item.bounds, d16: item.pos.d16, extraVertPx: 2.0,
           draw(g, c) { drawPerson(g, c, item, wScale, mode, tSec); },
         });
-        // whoever is followed shows through trees and roofs
-        const { wx, wy, d16 } = item.pos;
-        if (followed && (item.citizenId === followed || item.id === followed) && depthMgr && depthMgr.isOccludedAt && (depthMgr.isOccludedAt(wx, wy, d16, worldW, worldH) || depthMgr.isOccludedAt(wx, wy - 6 * wScale, d16, worldW, worldH))) {
-          drawables.push({ layer: 'overlay', draw(g, c) { drawPerson(g, c, { ...item, alpha: (item.alpha === undefined ? 1 : item.alpha) * 0.55 }, wScale, mode, tSec); } });
-        }
       };
       for (const p of town.pedSim.getDrawablePedestrians(worldW, worldH, wScale, cam, depthMgr)) put(p);
       for (const p of town.citizenSim.getDrawableCitizens(worldW, worldH, wScale, cam, depthMgr)) put(p);

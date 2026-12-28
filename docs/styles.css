@@ -1266,6 +1266,7 @@ button.brand-badge:focus-visible {
   color: var(--text-secondary);
 }
 .lc-facts dd { flex: 1; }
+.lc-story + .lc-facts,
 .lc-now + .lc-facts,
 .lc-legend + .lc-facts { margin-top: 12px; }
 .lc-none,
