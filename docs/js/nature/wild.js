@@ -5,15 +5,15 @@
  * It decides five times a second; what is drawn lies smoothly in between. Everything random comes from one seeded source, so a frozen
  * moment always looks the same.
  */
-import { KIND, LAKE_Z } from './land.js?v=23.5';
-import { FEET, LAND, SKY, WATER } from './species.js?v=23.5';
+import { KIND, LAKE_Z } from './land.js?v=23.6';
+import { FEET, LAND, SKY, WATER } from './species.js?v=23.6';
 
 export const DT = 0.2;
 const seeded = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const wrap = (a) => (a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-/** `places`: { church: {x, y, z}, farm: {x, y}, fold: {x, y}, home: { fox: {x, y}, … } } in metres. The first animal of a kind in `home` comes back to that place every day: the album sends people there. */
+/** `places`: { church: {x, y, z}, farm: {x, y}, fold: {x, y}, home: { fox: {x, y}, … } } in metres. The first animal of a kind in `home` comes back to that place every day (a bird to its `seats`): the album sends people there. */
 export function createWild(land, places) {
   let rnd = seeded(1), time = 0, steps = 0, w = 1, acc = 0, serial = 0;
   const all = [], voices = [], marks = [];                            // voices: calls to be heard; marks: rings and splashes on the water
@@ -162,6 +162,7 @@ export function createWild(land, places) {
 
   // ---- tree, roof and lawn -------------------------------------------------------------------------------------------------------------
   const seatFor = (b, x, y, r) => {
+    if (b.seats) return pick(b.seats);
     const ok = b.key === 'woodpecker' || b.key === 'owl' ? (s) => s.tree && s.high > 9 : b.sp.roofs ? (s) => !s.tree || s.high < 9 : (s) => s.tree || b.sp.size > 1;
     const list = land.seatsNear(x, y, r, ok, []);
     return list.length ? pick(list) : null;
@@ -395,7 +396,7 @@ export function createWild(land, places) {
     for (const [key, sp] of Object.entries(LAND)) {
       const ok = sp.roofs ? seats.filter((q) => !q.tree) : seats.filter((q) => q.tree && (sp.size < 1.4 || q.high > 8));
       herd('bird', key, sp, sp.n[s], sp.group || 1, (g, n) => {
-        const h = g === 0 && places.home && places.home[key]; if (h) return { x: h.x, y: h.y, z: land.zAt(h.x, h.y) + 10, o: { near: h.r } };
+        const h = g === 0 && places.home && places.home[key]; if (h) return { x: h.x, y: h.y, z: land.zAt(h.x, h.y) + 10, o: { near: h.r, seats: h.seats } };
         const q = sp.at && g === 0 && church ? church : ok[Math.min(ok.length - 1, Math.floor(((g + between(0.1, 0.9)) / n) * ok.length))];
         return { x: q.x, y: q.y, z: q.z };
       });

@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=23.5';
-import { createWild } from '../../nature/wild.js?v=23.5';
-import { heading, project, unproject } from '../../town/net.js?v=23.5';
-import { stepTown, townOf } from '../../town/town.js?v=23.5';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=23.5';
-import { drawSplash } from '../../render/bathers.js?v=23.5';
-import { drawBird } from '../../render/birds.js?v=23.5';
-import { drawWaterRipples } from '../draw.js?v=23.5';
-import { facing } from '../../render/stamps.js?v=23.5';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=23.6';
+import { createWild } from '../../nature/wild.js?v=23.6';
+import { heading, project, unproject } from '../../town/net.js?v=23.6';
+import { stepTown, townOf } from '../../town/town.js?v=23.6';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=23.6';
+import { drawSplash } from '../../render/bathers.js?v=23.6';
+import { drawBird } from '../../render/birds.js?v=23.6';
+import { drawWaterRipples } from '../draw.js?v=23.6';
+import { facing } from '../../render/stamps.js?v=23.6';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
@@ -66,6 +66,7 @@ export function createNaturePlugin() {
     const spire = (vig.reformierte_kirche && vig.reformierte_kirche.clock) || [0.29038, 0.31779];
     const c = at(spire[0], spire[1] + 0.008, 95), near = land.seatsNear(c.x, c.y, 60, (s) => !s.tree, []).sort((a, b) => b.high - a.high)[0];
     wild = createWild(land, { church: near || { ...c, z: land.zAt(c.x, c.y) + 12 }, farm: at(0.525, 0.178, 100), fold: at(0.33, 0.62, 90),
+      home: { fox: { ...at(0.519, 0.206, 100), r: 32 }, hedgehog: { ...at(0.4406, 0.3821, 85), r: 12 }, owl: { x: 99, y: 501, r: 40, seats: [[105.9, 499.6, 11.3], [105.9, 501, 9.9], [103.4, 503.4, 11.4]].map(([x, y, high]) => ({ x, y, high, z: land.zAt(x, y) + high, tree: true })) } },      // Stockengut, Dorfplatz, Morfanlage: the riddles of the album lead there
       bays: [[0.598, 0.593], [0.440, 0.728], [0.516, 0.654], [0.638, 0.565], [0.452, 0.668], [0.690, 0.512], [0.346, 0.802], [0.770, 0.470]].map(([u, v]) => { unproject(u, v, LAKE_Z, Q); return { x: Q.x, y: Q.y }; }) });
     ready = false; lastKey = '';
     ctx.shared.wild = wild; ctx.shared.land = land;

@@ -1018,7 +1018,9 @@ button.brand-badge:focus-visible {
 }
 .is-got .stamp-paper { background: #f6efdf; }
 .stamp-art { display: block; width: 100%; aspect-ratio: 1; }
-.stamp-art.is-dark { filter: grayscale(1) brightness(0.36) contrast(0.55); opacity: 0.75; }
+.stamp-art.is-dark { filter: grayscale(1) brightness(0.5) contrast(0.8) blur(2px); opacity: 0.75; }
+.stamp-big .stamp-art.is-dark { filter: grayscale(1) brightness(0.5) contrast(0.8) blur(3px); }
+.stamp-big:not(.is-got) { width: 120px; }
 .stamp-name { font-size: 11.5px; line-height: 1.25; text-align: center; }
 .stamp.is-got .stamp-name { color: var(--text-primary); }
 .stamp:hover .stamp-paper { filter: brightness(1.120); }
@@ -1278,6 +1280,8 @@ button.brand-badge:focus-visible {
 }
 .lc-note { margin-top: 14px; }
 .lc-story { font-size: 13.5px; color: var(--text-primary); }
+.lc-riddle { font-size: 15px; line-height: 1.55; }
+.lc-hint { display: block; width: 100%; margin-top: 14px; }
 .lc-big {
   font-size: 13.5px;
   color: var(--text-secondary);

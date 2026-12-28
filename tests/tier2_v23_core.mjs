@@ -22,7 +22,8 @@ async function runTests(harness, test) {
   await test('T2.V23.01', 'A tap on something that moves: the camera follows it at once and keeps it in view', async () => {
     const tab = await harness.openTab(`${LIVE}&time=08:00&u=0.45&v=0.38&zoom=0.4`, { width: 1280, height: 800, dpr: 1, waitReady: true });
     try {
-      for (const [name, kinds] of [['animal', ['wildlife']], ['vehicle', ['car', 'postal', 'cyclist']]]) {
+      for (const [name, kinds, u, v] of [['animal', ['wildlife'], 0.45, 0.38], ['vehicle', ['car', 'postal', 'cyclist'], 0.583, 0.547]]) {      // vehicles on the Seestrasse: the animal may have led us to a quiet corner
+        await tab.evaluate(`window.__dioramaDebug.view.go(${u}, ${v}, 0.4)`); await sleep(1500);
         const at = await until(tab, TAP(`(e) => ${JSON.stringify(kinds)}.includes(e.kind) && !/^(heron|cormorant|frog):/.test(e.id)`));
         assert(at, `no ${name} in view`);
         const mode = await tab.evaluate('window.__dioramaDebug.followTarget');
@@ -115,18 +116,21 @@ async function runTests(harness, test) {
       assert(await until(tab, '/"national_day"/.test(localStorage.getItem("kilchberg.album") || "")', 12000), 'no stamp for the fireworks');
       await tab.clickSelector('#btn-album');
       const page = await tab.evaluate("({ all: document.querySelectorAll('.stamp').length, got: document.querySelectorAll('.stamp.is-got').length, drawn: [...document.querySelectorAll('.stamp-art')].every((s) => s.childElementCount > 3), text: document.getElementById('album-count').textContent })");
-      assert(page.all >= 28 && page.got >= 1 && page.drawn && page.text === `${page.got}/${page.all}`, JSON.stringify(page));
+      assert(page.all >= 27 && page.got >= 1 && page.drawn && page.text === `${page.got}/${page.all}`, JSON.stringify(page));
       await tab.evaluate("document.querySelector('[data-stamp=national_day]').click()");
       assert(await tab.evaluate("/Take me there/.test(document.querySelector('.lc-foot').textContent)"), 'no way back to a found one');
       await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=minerva]').click()");
 const open = await tab.evaluate("({ title: document.getElementById('insp-title').textContent, sub: document.getElementById('insp-sub').textContent, text: document.getElementById('insp-specs').textContent, foot: document.querySelector('.lc-foot').classList.contains('hidden') })");
       assert(/Not found yet/.test(open.sub) && open.foot, `a stamp that is not found: ${JSON.stringify(open)}`);
-      assert(!/Minerva|1835|20 June/.test(open.title + open.sub + open.text) && /What/.test(open.text) && /When/.test(open.text) && /Where/.test(open.text), `it says too much or gives no hints: ${JSON.stringify(open)}`);
+      assert(!/Minerva|1835|20 June/.test(open.title + open.sub + open.text) && /09:20/.test(open.text) && /launched/.test(open.text), `the riddle says too much or too little: ${JSON.stringify(open)}`);
+      const hints = []; for (let i = 0; i < 2; i++) { await tab.evaluate("document.querySelector('[data-hint]').click()"); hints.push(await tab.evaluate("document.getElementById('insp-specs').textContent")); }
+      assert(/Minerva/.test(hints[0]) && !/20 June/.test(hints[0]) && /20 June/.test(hints[1]) && await tab.evaluate("!document.querySelector('[data-hint]')"), `the hints: ${JSON.stringify(hints)}`);
+      assert(await tab.evaluate("!document.querySelector('[data-stamp=mx5], [data-stamp=cyclist]')"), 'the roadster and the cyclist are listed');
       await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=national_day]').click()");
       const told = await tab.evaluate("document.getElementById('insp-title').textContent + ' | ' + document.getElementById('insp-specs').textContent");
       assert(/1 August fireworks/.test(told) && /1291/.test(told) && /Breitloo/.test(told), `no story after finding: ${told}`);
-      const thin = await tab.evaluate("import(new URL('js/ui/album.js' + new URL([...document.scripts].map((s) => s.src).find((s) => /app\\.js/.test(s))).search, location.href.split('?')[0]).href).then((m) => m.FINDS.filter((f) => !(f.secret && f.hint && f.hint.length === 3 && f.hint.every(Boolean) && f.story.length > 90 && f.when && f.where) || (f.secret + ' ' + f.hint.join(' ')).toLowerCase().includes(f.name.toLowerCase())).map((f) => f.id).join())");
-      assert(thin === '', `without hints or story, or the hint gives the name away: ${thin}`);
+      const thin = await tab.evaluate("import(new URL('js/ui/album.js' + new URL([...document.scripts].map((s) => s.src).find((s) => /app\\.js/.test(s))).search, location.href.split('?')[0]).href).then((m) => m.FINDS.filter((f) => !(f.riddle.length > 60 && !(/\d\d:\d\d/.test(f.riddle) && /Bendlikon|Seebad|Naville|Sulzergut|Stockengut|Morfanlage|Dorfplatz|Schulhaus|Gemeindehaus|Broelberg|Tannenweg|Elisabeth/.test(f.riddle)) && f.hint.length === 2 && f.hint.every(Boolean) && f.story.length > 90 && f.when && f.where) || f.riddle.toLowerCase().includes(f.name.toLowerCase())).map((f) => f.id).join())");
+      assert(thin === '', `without riddle, hints or story, or the riddle gives the name away: ${thin}`);
       assert(tab.exceptions.length === 0, tab.exceptions.join('; '));
     } finally { await harness.closeTab(tab); }
   });

@@ -217,9 +217,10 @@ at a place on the map; no address belongs to them. All of this is checked by `te
 - The closest zoom is 2x (`MAX_ZOOM` in `camera.js`). Above 1.25x the tiles are enlarged smoothly.
 - A tap on the tower of a church (`plugins/landmarks.js`) rings the bells of that church for 26 s (`shared.bellPulls`, played in `sound/world.js`).
 - `docs/js/ui/album.js` is the Kilchberg album. Each entry says what earns the stamp (`is`, `seen` or an inspectable with `egg`) and how to get back there
-  (`date`, `time`, `weather`, `at`, `meet`). It is a hunt: before something is found the album shows only `secret` (a title that gives no name) and `hint`
-  (what, when, where to look); afterwards the name, the `story` and the exact `when` and `where`. Stories must be true; what is only so in the diorama says so. What a visitor found is kept only in their own browser (`kilchberg.album` in the local storage).
-- **All texts for visitors are short, plain and factual.** No poetry, no riddles.
+  (`date`, `time`, `weather`, `at`, `meet`). It is a hunt: before something is found the album shows only `riddle`, and
+  one after the other the two texts of `hint` when asked (who it is, how to get there); afterwards the name, the `story` and the exact `when` and `where`. A riddle may tell
+  the exact hour or the exact place, never both: at least one of them has to be worked out. The roadster and the cyclist are not listed on purpose. Stories must be true; what is only so in the diorama says so. What a visitor found is kept only in their own browser (`kilchberg.album` in the local storage).
+- **All texts for visitors are short, plain and factual.** No poetry, and riddles only in the album.
 
 ## Guardrails
 

@@ -5,7 +5,7 @@
  * colour with one lit side; the animal can face any way and its near leg always covers its far one.
  */
 
-import { facing, place } from './stamps.js?v=23.5';
+import { facing, place } from './stamps.js?v=23.6';
 
 const UP = 0.866;                                                     // a metre upwards on the screen; one towards the viewer is 0.5
 const TINT = { day: [1, 1, 1], sunset: [1, 0.85, 0.74], night: [0.40, 0.46, 0.64] };

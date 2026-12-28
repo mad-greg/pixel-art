@@ -14,9 +14,9 @@
  *   - Frustum-culled and LOD-gated (< 0.4 ms/frame target)
  */
 
-import { hashCoords } from '../../sim/rng.js?v=23.5';
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=23.5';
-import { townLights } from '../town_lights.js?v=23.5';
+import { hashCoords } from '../../sim/rng.js?v=23.6';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=23.6';
+import { townLights } from '../town_lights.js?v=23.6';
 
 const KILCHBERG_LAT_DEG = 47.324;
 const KILCHBERG_LON_DEG = 8.549;
