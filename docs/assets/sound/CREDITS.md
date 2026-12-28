@@ -128,22 +128,17 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | s_bahn | [S-Bahn Train passing close 2](https://freesound.org/s/380681/) | simgo | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people0 | [People  02.wav](https://freesound.org/s/244947/) | VKProduktion | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people0 | [Dutch people talking during guided tour in a castle](https://freesound.org/s/372608/) | hz37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people0 | [Pessoas A Falar Antes Do Teatro 14-03-18.m4a](https://freesound.org/s/424866/) | pedrovb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people1 | [small crowd outside hot weather](https://freesound.org/s/199340/) | s9ames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people1 | [chattering crowd.wav](https://freesound.org/s/266191/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people1 | [Mensen op de achtergrond.001.wav](https://freesound.org/s/23640/) | kupper | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people1 | [Dutch people talking during guided tour in a castle](https://freesound.org/s/372608/) | hz37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people2 | [Dutch people talking during guided tour in a castle](https://freesound.org/s/372608/) | hz37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people2 | [crowd small hall.wav](https://freesound.org/s/17123/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people2 | [Crowd Noise 1.wav](https://freesound.org/s/274349/) | iamazerrad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people2 | [Good Morning.wav](https://freesound.org/s/60689/) | barrigan | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| people3 | [kst walla 90.wav](https://freesound.org/s/96938/) | Tomlija | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| people1 | [dude jared.flac](https://freesound.org/s/24373/) | Corsica_S | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| people2 | [People  02.wav](https://freesound.org/s/244947/) | VKProduktion | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people2 | [chattering crowd 2.wav](https://freesound.org/s/266192/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people3 | [Dutch people talking during guided tour in a castle](https://freesound.org/s/372608/) | hz37 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people3 | [Pessoas A Falar Antes Do Teatro 14-03-18.m4a](https://freesound.org/s/424866/) | pedrovb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | people3 | [chattering crowd 2.wav](https://freesound.org/s/266192/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people3 | [People  02.wav](https://freesound.org/s/244947/) | VKProduktion | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people4 | [restaurant.wav](https://freesound.org/s/174229/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| people4 | [Ambience_Walla_Vasaloppsrestaurangen.wav](https://freesound.org/s/338964/) | Ryding | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| people4 | [small crowd outside hot weather](https://freesound.org/s/199340/) | s9ames | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people4 | [kst walla 90.wav](https://freesound.org/s/96938/) | Tomlija | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | people4 | [People  02.wav](https://freesound.org/s/244947/) | VKProduktion | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| people4 | [chattering crowd.wav](https://freesound.org/s/266191/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | crowd0 | [Crowd Talking.wav](https://freesound.org/s/60688/) | barrigan | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | crowd0 | [Ambience_Walla_Vasaloppsrestaurangen.wav](https://freesound.org/s/338964/) | Ryding | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | crowd0 | [Large_crowd_far_away_stereo.wav](https://freesound.org/s/360702/) | eguobyte | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
@@ -156,49 +151,23 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | crowd2 | [chattering crowd.wav](https://freesound.org/s/266191/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | crowd2 | [Large_crowd_far_away_stereo.wav](https://freesound.org/s/360702/) | eguobyte | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | crowd2 | [Crowd Noise 1.wav](https://freesound.org/s/274349/) | iamazerrad | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| crowd3 | [Ambience_Walla_Vasaloppsrestaurangen.wav](https://freesound.org/s/338964/) | Ryding | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| crowd3 | [crowd small hall.wav](https://freesound.org/s/17123/) | cognito perceptu | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| crowd3 | [Pessoas A Falar Antes Do Teatro 14-03-18.m4a](https://freesound.org/s/424866/) | pedrovb | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| crowd3 | [Crowd Talking.wav](https://freesound.org/s/60688/) | barrigan | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children0 | [kids talking (2007).wav](https://freesound.org/s/259605/) | xtrgamr | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children0 | [Children cheering at parade](https://freesound.org/s/340962/) | SoundsAreGr8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children0 | [childrenoh.wav](https://freesound.org/s/250853/) | relwin | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| children0 | [Ambient poolhall/school background noise, children/adolescents talking](https://freesound.org/s/269584/) | Loffy | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children0 | [children1.mp3](https://freesound.org/s/190894/) | yacou | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children0 | [Kids in classroom](https://freesound.org/s/361400/) | laserlife | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children0 | [Niños y monitores en el comedor, catalán/castellano.](https://freesound.org/s/238223/) | IESPAUCLARIS | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children0 | [Kids Long.wav](https://freesound.org/s/244331/) | staikov | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children1 | [Playground assembly at Welsh Medium Primary School](https://freesound.org/s/237022/) | odilonmarcenaro | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| children0 | [Playground assembly at Welsh Medium Primary School](https://freesound.org/s/237022/) | odilonmarcenaro | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | children1 | [childrenoh.wav](https://freesound.org/s/250853/) | relwin | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children1 | [Ambient poolhall/school background noise, children/adolescents talking](https://freesound.org/s/269584/) | Loffy | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children1 | [Kids in classroom](https://freesound.org/s/361400/) | laserlife | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children1 | [Niños y monitores en el comedor, catalán/castellano.](https://freesound.org/s/238223/) | IESPAUCLARIS | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| children1 | [eating lunch 1.flac](https://freesound.org/s/22619/) | Corsica_S | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children1 | [chatter.wav](https://freesound.org/s/330847/) | thatjeffcarter | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children1 | [kids talking (2007).wav](https://freesound.org/s/259605/) | xtrgamr | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children2 | [children1.mp3](https://freesound.org/s/190894/) | yacou | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children2 | [Ambient poolhall/school background noise, children/adolescents talking](https://freesound.org/s/269584/) | Loffy | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children2 | [kids_soccer_practice3.mp3](https://freesound.org/s/60162/) | morgantj | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children2 | [Niños y monitores en el comedor, catalán/castellano.](https://freesound.org/s/238223/) | IESPAUCLARIS | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children2 | [chatter.wav](https://freesound.org/s/330847/) | thatjeffcarter | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children2 | [Åh jag har inga fötter - Oh I have no feet.wav](https://freesound.org/s/346220/) | gis_sweden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| children1 | [Children cheering at parade](https://freesound.org/s/340962/) | SoundsAreGr8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | children2 | [Playground assembly at Welsh Medium Primary School](https://freesound.org/s/237022/) | odilonmarcenaro | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children3 | [Kids in classroom](https://freesound.org/s/361400/) | laserlife | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children3 | [kids_soccer_practice3.mp3](https://freesound.org/s/60162/) | morgantj | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children3 | [eating lunch 1.flac](https://freesound.org/s/22619/) | Corsica_S | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children3 | [chatter.wav](https://freesound.org/s/330847/) | thatjeffcarter | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children3 | [Åh jag har inga fötter - Oh I have no feet.wav](https://freesound.org/s/346220/) | gis_sweden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| children2 | [Niños y monitores en el comedor, catalán/castellano.](https://freesound.org/s/238223/) | IESPAUCLARIS | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| children2 | [Kids in classroom](https://freesound.org/s/361400/) | laserlife | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| children2 | [eating lunch 1.flac](https://freesound.org/s/22619/) | Corsica_S | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children3 | [Children cheering at parade](https://freesound.org/s/340962/) | SoundsAreGr8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| children3 | [Kids Long.wav](https://freesound.org/s/244331/) | staikov | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| children3 | [kids_soccer_practice3.mp3](https://freesound.org/s/60162/) | morgantj | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children3 | [children1.mp3](https://freesound.org/s/190894/) | yacou | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| children4 | [Ambient poolhall/school background noise, children/adolescents talking](https://freesound.org/s/269584/) | Loffy | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| children4 | [chatter.wav](https://freesound.org/s/330847/) | thatjeffcarter | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children4 | [Niños y monitores en el comedor, catalán/castellano.](https://freesound.org/s/238223/) | IESPAUCLARIS | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children4 | [eating lunch 1.flac](https://freesound.org/s/22619/) | Corsica_S | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children4 | [Kids Long.wav](https://freesound.org/s/244331/) | staikov | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children4 | [Åh jag har inga fötter - Oh I have no feet.wav](https://freesound.org/s/346220/) | gis_sweden | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | children4 | [Children cheering at parade](https://freesound.org/s/340962/) | SoundsAreGr8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children4 | [childrenoh.wav](https://freesound.org/s/250853/) | relwin | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children4 | [Kids in classroom](https://freesound.org/s/361400/) | laserlife | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children5 | [chatter.wav](https://freesound.org/s/330847/) | thatjeffcarter | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children5 | [Kids Long.wav](https://freesound.org/s/244331/) | staikov | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children5 | [kids talking (2007).wav](https://freesound.org/s/259605/) | xtrgamr | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children5 | [Children cheering at parade](https://freesound.org/s/340962/) | SoundsAreGr8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
-| children5 | [childrenoh.wav](https://freesound.org/s/250853/) | relwin | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children5 | [Ambient poolhall/school background noise, children/adolescents talking](https://freesound.org/s/269584/) | Loffy | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
-| children5 | [Niños y monitores en el comedor, catalán/castellano.](https://freesound.org/s/238223/) | IESPAUCLARIS | [CC BY](http://creativecommons.org/licenses/by/3.0/) |

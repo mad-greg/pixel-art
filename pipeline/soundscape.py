@@ -68,12 +68,12 @@ LOOPS = {
     "bumblebee": dict(src=[401194], sec=8, band=(120, 5000), sr=22050, kb=32, clean=1),
 }
 # name: the recordings in each of its crowds, then: seconds, how often each is laid in, band, sample rate and kbit/s
-_KIDS = [259605, 340962, 237022, 250853, 190894, 269584, 361400, 60162, 238223, 22619, 330847, 244331, 346220]
 CROWDS = {
     # a few dozen people who stand and talk; hundreds; children who play
-    "people": dict(src=[[244947, 372608, 424866], [199340, 266191, 23640, 372608], [372608, 17123, 274349, 60689], [96938, 266192, 244947], [174229, 338964, 199340, 244947]], sec=15, times=1, band=(180, 6000), sr=22050, kb=32),
-    "crowd": dict(src=[[60688, 338964, 360702, 266191], [96937, 174229, 201734, 266192], [60689, 266191, 360702, 274349], [338964, 17123, 424866, 60688]], sec=15, times=2, band=(150, 6000), sr=22050, kb=32),
-    "children": dict(src=[[_KIDS[(i * 2 + j) % len(_KIDS)] for j in (0, 1, 3, 4, 6, 8, 11)] for i in range(6)], sec=16, times=1, band=(260, 8000), sr=22050, kb=40),
+    "people": dict(src=[[244947, 372608], [266191, 372608, 24373], [244947, 266192], [372608, 424866, 266192], [96938, 244947, 266191]], sec=15, times=1, band=(180, 6000), sr=22050, kb=24),
+    "crowd": dict(src=[[60688, 338964, 360702, 266191], [96937, 174229, 201734, 266192], [60689, 266191, 360702, 274349]], sec=15, times=2, band=(150, 5500), sr=22050, kb=24),
+    "children": dict(src=[[269584, 190894, 244331, 237022], [250853, 22619, 330847, 340962], [237022, 238223, 361400, 22619], [340962, 244331, 60162, 190894],
+                          [269584, 330847, 238223, 340962]], sec=15, times=1, band=(260, 8000), sr=22050, kb=32),
 }
 SHOTS = {
     "train_air": dict(src=[388568, 140036], n=2, sec=(1.2, 3.2), band=(200, 14000), sr=32000, kb=48),
@@ -89,8 +89,8 @@ SHOTS = {
     "wave": dict(src=[395032, 397398, 396321, 393584], n=6, sec=(1.4, 4), band=(150, 9000), sr=32000, kb=40),
     "bell": dict(src=[219047], n=1, whole=1, sec=(3, 3.8), band=(90, 9000), sr=32000, kb=64),
     "thunder": dict(src=[394070, 240791, 432846], n=3, whole=1, ends=1.6, sec=(3, 9), band=(30, 5000), sr=22050, kb=40),
-    "cheer": dict(src=[267247, 101319, 264377, 99634, 99633], n=6, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=40),
-    "clap": dict(src=[432329, 177083, 243800, 371602], n=4, ends=1.5, sec=(3, 6), band=(200, 9000), sr=32000, kb=40),
+    "cheer": dict(src=[267247, 101319, 264377, 99634, 99633], n=5, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=32),
+    "clap": dict(src=[432329, 177083, 243800, 371602], n=4, ends=1.5, sec=(3, 6), band=(200, 9000), sr=22050, kb=32),
     "hammer": dict(src=[419186], n=4, sec=(0.2, 1.6), band=(150, 9000), sr=32000, kb=40),
     "cat": dict(src=[334434, 432759, 200336], n=4, sec=(0.25, 1.4), band=(250, 9000), sr=32000, kb=48),
     "dog_big": dict(src=[390805, 410555, 155309], n=5, sec=(0.15, 1.6), band=(150, 8000), sr=22050, kb=40),
@@ -213,8 +213,11 @@ def crowd(ids, o, seed):
     ring = np.zeros(n)
     for cid in ids:
         x = band(fetch(cid), *o["band"])
+        q = 20 * np.log10(level(x, 0.1) + 1e-9)
+        if np.percentile(q, 90) - np.percentile(q, 10) > 9:            # single voices with pauses: without the hiss between them
+            x = denoise(x, 18)
         e = level(x, 1.2)
-        x = x / np.maximum(e, np.percentile(e, 80) * 0.35)             # who is quiet comes nearer, who shouts steps back; real pauses stay
+        x = x / np.maximum(e, np.percentile(e, 80) * 0.45)             # who is quiet comes nearer, who shouts steps back; real pauses stay
         for k in range(o["times"]):
             y = signal.sosfiltfilt(signal.butter(1, 1900, "low", fs=SR, output="sos"), x) * 0.8 if (k + ids.index(cid)) % 2 else x      # farther off
             y, at, left = y * rng.uniform(0.75, 1.1), int(rng.integers(n)), n

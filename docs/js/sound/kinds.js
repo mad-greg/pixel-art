@@ -41,7 +41,7 @@ export const KINDS = {
   swift: ['swifts', 78, 4], swallow: ['swifts', 69, 3], gull: ['waterfowl', 80, 4], gull_big: ['waterfowl', 85, 2], duck: ['waterfowl', 76, 4], coot: ['waterfowl', 73, 2], heron: ['waterfowl', 85, 1],
 };
 /** Voices are never heard one by one but as a crowd: how many recordings of crowds there are of each kind (people0, people1, …). */
-export const CROWDS = { people: 5, crowd: 4, children: 6 };
+export const CROWDS = { people: 5, crowd: 3, children: 5 };
 export const GROUPS = [...new Set(Object.values(KINDS).map((k) => k[0]))];
 
 const FULL = 79, LOUD = 62;

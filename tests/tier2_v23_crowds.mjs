@@ -15,7 +15,7 @@ let bad = 0; const check = (ok, what) => { console.log(`${ok ? '[PASS]' : '[FAIL
 
 console.log('the recordings');
 const index = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/assets/sound/index.json'), 'utf8')), files = Object.entries(CROWDS).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => `${k}${i}`));
-check(files.length >= 15 && files.every((f) => index[f] && index[f].loop && index[f].at[0][1] >= 14 && fs.existsSync(path.join(ROOT, 'docs/assets/sound', `${f}.mp3`))), `${files.length} crowds of 15 seconds and more`);
+check(files.length >= 13 && files.every((f) => index[f] && index[f].loop && index[f].at[0][1] >= 14 && fs.existsSync(path.join(ROOT, 'docs/assets/sound', `${f}.mp3`))), `${files.length} crowds of 15 seconds and more`);
 check(files.every((f) => fs.readFileSync(path.join(ROOT, 'docs/assets/sound/CREDITS.md'), 'utf8').includes(`| ${f} |`)), 'everybody who recorded them is named');
 const source = fs.readdirSync(path.join(DOCS, 'living/plugins')).map((f) => fs.readFileSync(path.join(DOCS, 'living/plugins', f), 'utf8')).join('\n') + fs.readFileSync(path.join(DOCS, 'sound/world.js'), 'utf8');
 check(!KINDS.kids && !index.kids && !/sound: '(kids|people|crowd|children)', shot/.test(source), 'no scene plays single voices any more');

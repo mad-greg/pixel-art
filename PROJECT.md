@@ -173,7 +173,7 @@ weather), `ear.js` (the observer's place in space, distance to them in metres, 6
 or a finished source `{ id, sound, u, v, level, shot? }`. Recordings: `docs/assets/sound/`, made by `pipeline/soundscape.py`, only CC0
 and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's first click.
 
-People are always heard as a crowd, never as single voices: `CROWDS` in `kinds.js` names 15 mixed recordings (`people`, `crowd`, `children`). The mixer plays
+People are always heard as a crowd, never as single voices: `CROWDS` in `kinds.js` names 13 mixed recordings (`people`, `crowd`, `children`). The mixer plays
 two at a time and replaces one of them every few seconds. A scene says who stands there with `{ what: 'gathering', id, u, v, n, young }`; `world.js` counts
 them together with the residents who are there.
 
