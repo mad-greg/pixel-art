@@ -156,7 +156,8 @@ async function runTests(harness, test) {
       await tab.waitForCameraSettled();
       await sleep(350);
       const ridgeDay = (await tab.getDebug()).audioGains;
-      const ridgeBirds = readGainValue(ridgeDay, 'birds');
+      let ridgeBirds = 0;                                                // birds pause between their songs: the average of eight seconds, not one moment
+      for (let i = 0; i < 20; i++) { await sleep(400); ridgeBirds += readGainValue((await tab.getDebug()).audioGains, 'birds') / 20; }
       assert(ridgeBirds > 0.005, `Expected uphill tree birds > 0.005, got ${ridgeBirds}`);
       assert(
         Number.isFinite(readGainValue(ridgeDay, 'traffic')) &&

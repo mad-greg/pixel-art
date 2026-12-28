@@ -335,7 +335,7 @@ export function createDays(pop, where, corners) {
           for (const p of [...list].sort((x, y) => hash(x.c.id, D.n + a) - hash(y.c.id, D.n + a))) if (round([p], 'dog_walk', a, z, len, { rest: len > 32 && r() < 0.4 ? 5 : 0, wish })) return true;
           return false;
         };
-        go(1, 360, 580, 15 + Math.round(r() * 20)) || go(1, 390, 640, 13); go(2, 680, 1000, 20 + Math.round(r() * r() * 55)); go(3, 1030, 1400, 15 + Math.round(r() * 22));
+        go(1, 360, 580, 15 + Math.round(r() * 20)) || go(1, 390, 640, 13); go(2, 680, 1000, 20 + Math.round(r() * r() * 55)); go(3, 1010, 1345, 14 + Math.round(r() * 18));
       }
 
       // children after school: play, clubs, friends
@@ -413,7 +413,7 @@ export function createDays(pop, where, corners) {
         // Some walk before breakfast, some after lunch, some when it gets dark; twenty minutes around the corner or two hours through half the town.
         const walks = like('walk') ? 0.5 : 0.18, first = !together || p === couple[0];
         if (first && r() < (off ? walks + 0.12 : D.weekend ? walks : walks * 0.35)) {
-          const day_ = off || D.weekend, a = day_ ? (old ? 490 : D.weekend ? 540 : 510) : 1050, z = !day_ ? 1330 : r() < 0.16 ? 1300 : Math.max(1010, Math.min(1230, D.dusk + 35)), min = day_ ? 26 + Math.round(r() * (0.4 + 0.6 * r()) * (old ? 70 : 105)) : 18 + Math.round(r() * 30);
+          const day_ = off || D.weekend, a = day_ ? (old ? 490 : D.weekend ? 540 : 510) : 1050, z = !day_ ? 1265 : r() < 0.16 ? 1300 : Math.max(1010, Math.min(1230, D.dusk + 35)), min = day_ ? 26 + Math.round(r() * (0.4 + 0.6 * r()) * (old ? 70 : 105)) : 18 + Math.round(r() * 30);
           const wish = usual(p, 'walk', a, z - min), can = (q) => free(q, wish - 10, wish + min + 15), who = !can(p) ? [p] : D.weekend && r() < 0.7 ? here.filter((q) => can(q) && (couple.includes(q) || q.c.age < 11)) : together && old ? couple.filter(can) : [p];
           const goal = r(), sunny = D.m > 4 && D.m < 10;                     // in the warm months one sits by the lake for an hour or two
           if (goal < (sunny ? 0.5 : 0.3)) stay(who, choose(sunny && r() < 0.7 ? LAKE : LAKE.concat('poi_fountain_kirche', 'poi_stockengut', 'poi_fountain_cf_meyer'), wish, HOME, 800), 'promenade_walk', a, z, 15 + Math.round(r() * (sunny && day_ ? 105 : 45)), { open: true, wish });      // to a place one likes and back
@@ -438,7 +438,7 @@ export function createDays(pop, where, corners) {
           const w = p.B.find((b) => b.at === 'off:Zürich' && b.e > 960 && b.act === 'work'), s = 1130 + Math.round(r() * 60), e = Math.min(1395, s + 110 + Math.round(r() * (last ? 150 : 90)));
           if (w && free({ B: p.B.filter((b) => b !== w) }, w.e, 1430)) { w.after = [like('theatre') && r() < 0.5 ? 'theatre' : 'city_evening', w.e]; w.e = e; } else if (free(p, s - 45, 1440)) away([p], 'Zürich', like('theatre') && r() < 0.5 ? 'theatre' : 'city_evening', s, e, pt(p));
         }
-        if (D.season === 'summer' && first && !last && r() < 0.12) { const who = together ? couple.filter((q) => free(q, 1150, 1330)) : [p]; if (r() < 0.3) stay(who.length ? who : [p], choose(LAKE, 1230), 'evening_walk', 1140, 1360, 20 + Math.round(r() * 25), { open: true }); else round(who.length ? who : [p], 'evening_walk', 1130, 1380, 20 + Math.round(r() * 35), { rest: r() < 0.4 ? 10 : 0 }); }
+        if (D.season === 'summer' && first && !last && r() < 0.12) { const who = together ? couple.filter((q) => free(q, 1150, 1330)) : [p]; if (r() < 0.3) stay(who.length ? who : [p], choose(LAKE, 1230), 'evening_walk', 1110, 1330, 20 + Math.round(r() * 25), { open: true }); else round(who.length ? who : [p], 'evening_walk', 1090, 1335, 18 + Math.round(r() * 28), { rest: r() < 0.4 ? 10 : 0 }); }
       }
 
       // the car: the big shop, relatives, sport and the doctor in the towns around; and errands here that are not just round the corner
