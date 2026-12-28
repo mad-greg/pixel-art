@@ -62,7 +62,7 @@ open doors are drawn live.
 | `berths.js` | About 200 boats at their real berths and buoys; those that stay all year lie there in winter too |
 | `wheels.js`, `rail.js` | Cars, vans, lorries, buses, bicycles; S-Bahn double-deckers and Intercity trains |
 | `animals.js`, `birds.js`, `bathers.js` | Cows, donkeys, deer, foxes, cats, hedgehogs, waterfowl and herons; birds in flight; swimmers, divers and parasols |
-| `reeds.js`, `christmas.js` | Reed stands and water lilies; the fir with lights and the market in December |
+| `reeds.js`, `christmas.js` | Reed stands and water lilies; the firs with lights and the Chlausmarkt in the farmyard of the Stockengut in December |
 
 Boats and jetties share the scale of the picture, so a ship lies alongside the landing stage. Far away, small boats are drawn
 up to 2.2 times larger.
@@ -205,7 +205,11 @@ at a place on the map; no address belongs to them. All of this is checked by `te
 ## Tapping, following, the album
 
 - `hitTest()` in `living/engine.js` finds what was tapped. A thing with `moves: true`, or of a kind in `MOVES` (`app.js`), is followed at once; the
-  camera keeps it in view until the visitor drags the map, closes it or it is gone for 2.5 s. Pinching only changes the zoom.
+  camera keeps it in view until the visitor drags the map or it is gone (things 2.5 s, residents 20 s, for example at home). Pinching only changes the zoom.
+- While a finger is down that may still be a tap (`cam.tapping`), plugins must keep their lists of what can be tapped, even though the camera counts as
+  moving. What was under the finger when it came down is what was meant. A finger may slip 12 points.
+- An arrow stands above whoever is followed; a followed person shows through trees and roofs. `citizenSim.whereIs(id)` gives the place between two steps
+  of the simulation, as people are drawn, and null when nobody can see them. Tests must tap with time between down and up, not in one moment.
 - The closest zoom is 2x (`MAX_ZOOM` in `camera.js`). Above 1.25x the tiles are enlarged smoothly.
 - A tap on the tower of a church (`plugins/landmarks.js`) rings the bells of that church for 26 s (`shared.bellPulls`, played in `sound/world.js`).
 - `docs/js/ui/album.js` is the Kilchberg album. Each entry says what earns the stamp (`is`, `seen` or an inspectable with `egg`) and how to get back there

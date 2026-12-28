@@ -8,9 +8,9 @@
  * and NEVER feeds into simulation state or PRNG seeds.
  */
 
-import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=23.2';
-import { newPicture } from '../render/solid.js?v=23.2';
-import { newStamps } from '../render/stamps.js?v=23.2';
+import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=23.3';
+import { newPicture } from '../render/solid.js?v=23.3';
+import { newStamps } from '../render/stamps.js?v=23.3';
 
 export const LAYER_ORDER = Object.freeze([
   'water_fx',
@@ -28,7 +28,7 @@ const REACH = {
   bus: [6, 3], train: [12, 3.6], boat: [3.5, 2], car: [2.3, 1.4], postal: [1.8, 1.7], mx5: [2, 1.2], cyclist: [0.9, 1.7], own_cyclist: [0.9, 1.7],
   citizen: [0.4, 1.7], pedestrian: [0.4, 1.7], wildlife: [0.4, 0.4], municipal_vehicle: [3.6, 3],
 };
-const NO_REACH = [0, 0], PER_M = 9.13;
+const NO_REACH = [0, 0], PER_M = 4;                                    // points of the picture per metre, before wScale
 
 const SORTED_LAYERS = new Set(['water', 'ground_y', 'rail']);
 
@@ -376,7 +376,7 @@ export class LivingEngine {
   hitTest(clientX, clientY, viewportRect, cam, wasFollowing, touch = false) {
     if (!cam || !viewportRect || this._inspectables.length === 0) return null;
     const dpr = Math.max(1, cam.dpr || 1), px = (cam.scale * this._ctx.wScale) / dpr * PER_M;      // points of the screen per metre
-    if (!wasFollowing && px < 1) return null;
+    if (!wasFollowing && px < 0.45) return null;
 
     const clickX = clientX - viewportRect.left;
     const clickY = clientY - viewportRect.top;
@@ -405,6 +405,9 @@ export class LivingEngine {
     }
     return best || tower;
   }
+
+  /** How high something stands, in points of the picture. */
+  heightOf(ent) { return (ent.reach || REACH[ent.kind] || [0, 2])[1] * this._ctx.wScale * PER_M; }
 
   getFollowTarget(kind, worldW, worldH, near = null) {
     if (!kind) return null;

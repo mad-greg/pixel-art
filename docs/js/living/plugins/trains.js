@@ -10,9 +10,9 @@
  *   - 'landmark': Dual-track SBB Typ L/N railway signals reacting to train proximity
  */
 
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=23.2';
-import { drawCarriage } from '../../render/rail.js?v=23.2';
-import { blitGlow, drawSwissClockDial } from '../draw.js?v=23.2';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=23.3';
+import { drawCarriage } from '../../render/rail.js?v=23.3';
+import { blitGlow, drawSwissClockDial } from '../draw.js?v=23.3';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -533,7 +533,7 @@ export function createTrainsPlugin() {
               : (isTrack0 ? 'Zürich HB → Kilchberg → Pfäffikon SZ' : 'Thalwil → Kilchberg → Zürich HB'));
           const speedMps = (spec && spec.periodicFallback && spec.periodicFallback.speedMps) || tr.speed_mps || 20;
 
-          const buildInspectables = !(cam && cam.moving) || !!(ctx.shared && ctx.shared.followedId);
+          const buildInspectables = !(cam && cam.moving && !cam.tapping) || !!(ctx.shared && ctx.shared.followedId);
           const trainMeta = buildInspectables ? {
             kind: 'train',
             id: serviceId,

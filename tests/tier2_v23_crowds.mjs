@@ -42,8 +42,9 @@ const plugin = createChristmasPlugin(), scene = (people, hour = 17.5) => ({ tSec
 const hear = (people, facts, at = [0.51, 0.36, 0.55, 0.41, 0]) => createWorld().listen(scene(people), facts, at, 10).sources.filter((s) => CROWDS[s.sound] && !s.wide);
 const c = { ...scene([]) }, market = plugin.getAudioSignals(c);
 check(market.length === 1 && market[0].n > 60, `${market[0] && market[0].n} voices at the Chlausmarkt`);
+check(Math.abs(market[0].u - 0.5183) < 0.004 && Math.abs(market[0].v - 0.2093) < 0.008, 'the Chlausmarkt is in the farmyard of the Stockengut');
 const sum = (list) => 10 * Math.log10(list.reduce((n, s) => n + 10 ** ((KINDS[s.sound][1] + 20 * Math.log10(s.level)) / 10), 0));
-const m = hear([], market); check(m.length >= 1 && m.length <= 5 && sum(m) > 71 && sum(m) < 78, `the market is one crowd of ${sum(m).toFixed(0)} dB(A) at two metres`);
+const m = hear([], market, [0.50, 0.185, 0.54, 0.235, 0]); check(m.length >= 1 && m.length <= 5 && sum(m) > 71 && sum(m) < 78, `the market is one crowd of ${sum(m).toFixed(0)} dB(A) at two metres`);
 const group = (n, x) => [{ what: 'gathering', id: 'g', u: 0.53 + x / W_M, v: 0.38, n, young: 0 }];
 check(hear([], group(3, 0)).length === 0, 'three people who meet are no crowd');
 let jump = 0, last = null; for (let x = 0; x < 120; x += 1) { const l = sum(hear([], group(20, x))); if (last !== null) jump = Math.max(jump, Math.abs(l - last)); last = l; }

@@ -38,6 +38,32 @@ async function runTests(harness, test) {
     } finally { await harness.closeTab(tab); }
   });
 
+  await test('T2.V23.01b', 'A real finger stays down for a moment and slips a little: people, cars and boats are followed all the same, steadily, and nobody is followed home', async () => {
+    const tab = await harness.openTab('/?weather=sunny&sidebar=0&date=2026-06-24&time=12:10', { width: 1280, height: 800, dpr: 1, waitReady: true });
+    try {
+      // to where a resident is walking, then a tap that takes 120 ms while the picture is drawn on
+      const go = (n) => `(() => { const D = window.__dioramaDebug, { engine } = D.probe(), c = engine._ctx, L = c.shared.town.life.people.filter((me) => me.walker && !me.walker.gone && !me.walker.hidden); if (L.length < 6) return null;
+        D.view.follow(null); D.view.card.close(); const g = engine.getFollowTarget('citizen:' + L[${n}].c.id, c.worldW, c.worldH); D.view.go(g.wx / c.worldW, g.wy / c.worldH, 1); return L[${n}].c.id; })()`;
+      const slow = (test) => `(async () => { const at = ${NEAR(test).replace(/;$/, '')}; if (!at) return null; const v = document.elementFromPoint(at.x, at.y - 3), o = { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: at.x, clientY: at.y - 3, button: 0, buttons: 1 }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        v.dispatchEvent(new PointerEvent('pointerdown', o)); await wait(60); for (const d of [3, 0, 3]) { v.dispatchEvent(new PointerEvent('pointermove', { ...o, clientX: at.x + d })); await wait(20); } v.dispatchEvent(new PointerEvent('pointerup', { ...o, buttons: 0 })); return { ...at, mode: window.__dioramaDebug.followTarget }; })()`;
+      for (const n of [1, 3, 5]) {
+        const who = await until(tab, go(n)); await sleep(700);
+        const got = await until(tab, slow("(e) => e.kind === 'citizen'"));
+        assert(got && got.mode === `citizen:${await tab.evaluate(`window.__dioramaDebug.probe().engine._inspectables.find((e) => e.id === '${got && got.id}').citizenId`)}`, `person ${n} (${who}): ${JSON.stringify(got)}`);
+      }
+      // the camera and the person go on together: from picture to picture the person hardly moves in the window
+      await sleep(1800);
+      const shake = await tab.evaluate(`new Promise((done) => { const D = window.__dioramaDebug, { engine } = D.probe(), c = engine._ctx, A = []; const f = () => { const { cam } = D.probe(), q = engine.getFollowTarget(D.followTarget, c.worldW, c.worldH); if (q) A.push([cam.offsetX + q.wx * cam.scale, cam.offsetY + q.wy * cam.scale]); if (A.length < 60) requestAnimationFrame(f); else done(Math.max(...A.slice(1).map((a, i) => Math.hypot(a[0] - A[i][0], a[1] - A[i][1])))); }; f(); setTimeout(() => done(-1), 20000); })`);
+      assert(shake >= 0 && shake < 1, `the followed person jumps by ${shake} px`);
+      const home = await tab.evaluate("(() => { const T = window.__dioramaDebug.probe().engine._ctx.shared.town, me = T.life.people.find((q) => q.state === 'home' || (q.state === 'indoor' && q.place === 'home')); return me ? { at: T.citizenSim.whereIs(me.c.id), seen: T.citizenSim.getCitizenById(me.c.id).seen } : null; })()");
+      assert(home && home.at === null && home.seen === false, `somebody at home has a place: ${JSON.stringify(home)}`);
+      await tab.evaluate("window.__dioramaDebug.view.follow(null); window.__dioramaDebug.view.card.close(); window.__dioramaDebug.view.go(0.62, 0.60, 0.6)"); await sleep(700);
+      const boat = await until(tab, slow("(e) => e.kind === 'boat' && !e.still"));
+      assert(boat && boat.mode === `ent:${boat.id}`, `boat: ${JSON.stringify(boat)}`);
+      assert(tab.exceptions.length === 0, tab.exceptions.join('; '));
+    } finally { await harness.closeTab(tab); }
+  });
+
   await test('T2.V23.02', 'The closest zoom is 2x, by the button and by the address of the page', async () => {
     const tab = await harness.openTab('/?t=10&zoom=9&u=0.45&v=0.38', { width: 1000, height: 700, dpr: 1, waitReady: true });
     try {

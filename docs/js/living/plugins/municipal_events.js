@@ -16,12 +16,12 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=23.2';
-import { townOf } from '../../town/town.js?v=23.2';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=23.2';
-import { shadeHex } from '../../render/vehicles.js?v=23.2';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=23.2';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=23.2';
+import { formatRoadName } from '../../sim/schedule.js?v=23.3';
+import { townOf } from '../../town/town.js?v=23.3';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=23.3';
+import { shadeHex } from '../../render/vehicles.js?v=23.3';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=23.3';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=23.3';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
@@ -131,7 +131,7 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
   }
   const adventLights = { active: adventActive, intensity: adventIntensity };
 
-  // 6b. Chlausmarkt / Advent market on open village plazas: Dec weekends <= 24, 14:00–20:00 (warm stall lights to 21:00)
+  // 6b. Chlausmarkt in the farmyard of the Stockengut (christmas.js): Dec weekends <= 24, 14:00–20:00 (warm stall lights to 21:00)
   const chlausmarktOpen = (override === 'advent' && sec >= 10 * 3600 && sec < 20.5 * 3600)
     || (month === 12 && dayOfMonth <= 24 && isWeekend && sec >= 14 * 3600 && sec < 20 * 3600);
   const chlausmarktLateGlow = (override === 'advent' && sec >= 20.5 * 3600 && sec < 21.5 * 3600)

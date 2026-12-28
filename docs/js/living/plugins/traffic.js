@@ -5,9 +5,9 @@
  * that town in step with the picture and draws its vehicles.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=23.2';
-import { formatRoadName } from '../../sim/schedule.js?v=23.2';
-import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=23.2';
+import { townOf, stepTown } from '../../town/town.js?v=23.3';
+import { formatRoadName } from '../../sim/schedule.js?v=23.3';
+import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=23.3';
 
 /** How far a vehicle reaches around its place in the picture (metres-ish units of wScale): half length, sides, above, below, metres to look above the ground. */
 const REACH = {
@@ -79,7 +79,7 @@ export function createTrafficPlugin() {
       const dpr = cam && cam.dpr > 0 ? cam.dpr : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
       const zoom = cam && cam.scale > 0 ? cam.scale / dpr : s / Math.max(0.1, wScale || 1);
       const far = zoom < 0.25;                                         // seen from far away: hidden as a whole or not at all
-      const looking = (!(cam && cam.moving) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
+      const looking = (!(cam && cam.moving && !cam.tapping) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
       const canCull = !!(cam && cam.scale > 0 && cam.width > 0 && cam.height > 0);
       const drawables = [];
       const inspectables = [];

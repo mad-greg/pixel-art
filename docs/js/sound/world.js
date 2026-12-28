@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=23.2';
-import { hashString } from '../sim/rng.js?v=23.2';
-import { KIND } from '../nature/land.js?v=23.2';
-import { project } from '../town/net.js?v=23.2';
-import { H_M, W_M } from './ear.js?v=23.2';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=23.3';
+import { hashString } from '../sim/rng.js?v=23.3';
+import { KIND } from '../nature/land.js?v=23.3';
+import { project } from '../town/net.js?v=23.3';
+import { H_M, W_M } from './ear.js?v=23.3';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -135,10 +135,10 @@ export function createWorld() {
     // ---- people: talk where several stand together, children, dogs
     // everybody counts for the places around them, the more the nearer: so a crowd that walks on is handed over without a jump, and a market is one crowd
     const town = shared.town, groups = new Map(), P = {};
-    const join = (u, v, n, young) => {
-      const x = (u * W_M) / PLACE, y = (v * H_M) / PLACE, i = Math.floor(x), j = Math.floor(y);
+    const join = (u, v, n, young, stays = false) => {                  // who does not walk on counts for one place only
+      const at = (q) => (stays ? Math.round(q) : q), x = at((u * W_M) / PLACE), y = at((v * H_M) / PLACE), i = Math.floor(x), j = Math.floor(y);
       for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
-        const s = (a ? x - i : 1 - x + i) * (b ? y - j : 1 - y + j), k = `${i + a},${j + b}`; let g = groups.get(k); if (!g) groups.set(k, g = { id: k, n: 0, young: 0, u: 0, v: 0 });
+        const s = (a ? x - i : 1 - x + i) * (b ? y - j : 1 - y + j), k = `${i + a},${j + b}`; if (!(s > 0)) continue; let g = groups.get(k); if (!g) groups.set(k, g = { id: k, n: 0, young: 0, u: 0, v: 0 });
         g.n += s * n; g.young += s * young; g.u += s * (n + young) * u; g.v += s * (n + young) * v;
       }
     };
@@ -150,7 +150,7 @@ export function createWorld() {
       const child = look.role === 'schoolkid' || look.child || look.age < 13; join(u, v, child ? 0 : look.hasDog ? 0.5 : 1, child ? 1 : 0);
       if (look.hasDog) nowAndThen(`dog:${m.id}`, 38, () => { const big = part(m.id) > 0.45; shot(`dog:${m.id}`, big ? 'dog_big' : 'dog_small', u, v, 0.9, { rate: 0.9 + 0.2 * part(`${m.id}v`) }); if (part(`${m.id}${now}`) > 0.5) after(0.9, `dog:${m.id}`, big ? 'dog_big' : 'dog_small', u, v, 0.8); });
     }
-    for (const f of stand) if (far(f.u, f.v) < wide + 350) join(f.u, f.v, f.n || 0, f.young || 0);
+    for (const f of stand) if (far(f.u, f.v) < wide + 350) join(f.u, f.v, f.n || 0, f.young || 0, !!f.stays);
     for (const g of groups.values()) {                                 // twice as many people are 3 dB louder; a handful who walk past each other do not talk
       const c = g.n + g.young, u = g.u / c, v = g.v / c, big = clamp((g.n - 35) / 50, 0, 1);
       loop(`crowd:${g.id}`, 'people', u, v, clamp((g.n - 4) / 4, 0, 1) * Math.sqrt((g.n / 12) * (1 - big))); loop(`many:${g.id}`, 'crowd', u, v, Math.sqrt((g.n / 200) * big));

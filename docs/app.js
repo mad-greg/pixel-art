@@ -1,21 +1,21 @@
-import { createAudioEngine } from './js/sound/engine.js?v=23.2';
-import { createCameraController, MAX_ZOOM } from './js/camera.js?v=23.2';
-import { fromFull } from './js/living/moon.js?v=23.2';
-import { createAlbum, stampSvg } from './js/ui/album.js?v=23.2';
-import { createTileManager } from './js/tiles.js?v=23.2';
-import { createDepthManager } from './js/render/depth.js?v=23.2';
-import { evalBellState } from './js/sim/schedule.js?v=23.2';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=23.2';
-import { createWeatherService } from './js/living/weather.js?v=23.2';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=23.2';
-import { createPace } from './js/render/pace.js?v=23.2';
-import { createGround } from './js/render/ground.js?v=23.2';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=23.2';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=23.2';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=23.2';
-import { createCard } from './js/ui/card.js?v=23.2';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=23.2';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
+import { createAudioEngine } from './js/sound/engine.js?v=23.3';
+import { createCameraController, MAX_ZOOM } from './js/camera.js?v=23.3';
+import { fromFull } from './js/living/moon.js?v=23.3';
+import { createAlbum, stampSvg } from './js/ui/album.js?v=23.3';
+import { createTileManager } from './js/tiles.js?v=23.3';
+import { createDepthManager } from './js/render/depth.js?v=23.3';
+import { evalBellState } from './js/sim/schedule.js?v=23.3';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=23.3';
+import { createWeatherService } from './js/living/weather.js?v=23.3';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=23.3';
+import { createPace } from './js/render/pace.js?v=23.3';
+import { createGround } from './js/render/ground.js?v=23.3';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=23.3';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=23.3';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=23.3';
+import { createCard } from './js/ui/card.js?v=23.3';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=23.3';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.3';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -168,7 +168,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '23.2';
+  const ASSET_VER = '23.3';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -1005,33 +1005,25 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
       || groundComing || (zooming && keepGround);                                     // the picture at exactly this scale is still to come
   }
 
-  // Teal reticle on what was tapped.
+  /** Teal: a ring around what was tapped, and an arrow above whoever the camera follows, so that nobody is lost in a crowd or behind a tree. */
   function drawSelectionMarker(worldW, worldH) {
-    const scale = camState.scale;
-    const offsetX = camState.offsetX;
-    const offsetY = camState.offsetY;
-    if (selectedEntity && showAnimations) {
-      const liveList = livingEngine._inspectables || [];
-      let live = liveList.find((e) => e.id === selectedEntity.id) || selectedEntity;
-      if (selectedEntity.who || selectedEntity.citizenId) { const T = theTown(), d = T && T.citizenSim.getCitizenById(selectedEntity.who || selectedEntity.citizenId); live = d && d.seen ? { wx: d.u * worldW, wy: d.v * worldH } : null; }
-      if (!live || !Number.isFinite(live.wx) || !Number.isFinite(live.wy)) return;
-      const sx = Math.round(offsetX + live.wx * scale);
-      const sy = Math.round(offsetY + live.wy * scale);
-      if (sx < -24 || sx > canvas.width + 24 || sy < -24 || sy > canvas.height + 24) return;
-      const r = Math.round(6.5 * dpr);
-      ctx.save();
-      ctx.lineWidth = Math.max(1, Math.round(1.5 * dpr));
-      ctx.strokeStyle = '#0d1420';
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - r - 1); ctx.lineTo(sx + (r + 1) * 1.5, sy); ctx.lineTo(sx, sy + r + 1); ctx.lineTo(sx - (r + 1) * 1.5, sy); ctx.closePath();
-      ctx.stroke();
-      ctx.strokeStyle = '#48b8c0';
-      ctx.lineWidth = Math.max(1, Math.round(dpr));
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r * 1.5, sy); ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r * 1.5, sy); ctx.closePath();
-      ctx.stroke();
-      ctx.restore();
+    if (!showAnimations || !livingInitialized || (!selectedEntity && !followTarget)) return;
+    let at = null, high = 0;
+    if (followTarget && followSeen && !followLost) { at = followSeen; high = livingEngine.heightOf(selectedEntity && !selectedEntity.who ? selectedEntity : { kind: followTarget.startsWith('citizen:') ? 'citizen' : followTarget }); }
+    else if (!followTarget && selectedEntity) {
+      const who = selectedEntity.who || selectedEntity.citizenId, T = theTown(), p = who && T ? T.citizenSim.whereIs(who) : null;
+      at = who ? p && { wx: p.u * worldW, wy: p.v * worldH } : livingEngine.find(selectedEntity.id, selectedEntity) || selectedEntity;
     }
+    if (!at || !Number.isFinite(at.wx) || !Number.isFinite(at.wy)) return;
+    const cam = getCamState(), sx = cam.offsetX + at.wx * cam.scale, sy = cam.offsetY + at.wy * cam.scale;
+    if (sx < -24 || sx > canvas.width + 24 || sy < -24 || sy > canvas.height + 90) return;
+    const shape = high ? (() => { const y = sy - high * cam.scale - 5 * dpr, w = 6 * dpr, h = 6.5 * dpr; return [[sx - w, y - h], [sx + w, y - h], [sx, y]]; })() : (() => { const r = 6.5 * dpr; return [[sx, sy - r], [sx + r * 1.5, sy], [sx, sy + r], [sx - r * 1.5, sy]]; })();
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.beginPath(); shape.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.lineWidth = 3 * dpr; ctx.strokeStyle = '#0d1420'; ctx.stroke();
+    if (high) { ctx.fillStyle = '#5fd6de'; ctx.fill(); } else { ctx.lineWidth = 1.2 * dpr; ctx.strokeStyle = '#48b8c0'; ctx.stroke(); }
+    ctx.restore();
   }
 
   let pinFontsHooked = false;
@@ -1406,7 +1398,11 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
       if (String(id).startsWith('ent:')) { selectedEntity = { ...selectedEntity, id: id.slice(4) }; setFollowMode(id, { glide: true }); return; }
       selectedEntity = { id: `cit:${id}`, who: id }; setFollowMode(`citizen:${id}`, { glide: true });
     },
-    onGoTo(kind, id) { if (kind === 'stamp') { lifeCard.close(); travelTo(album.get(id)); } else goToSubject(kind, id); },
+    onGoTo(kind, id) {
+      if (kind === 'stamp') { lifeCard.close(); travelTo(album.get(id)); }
+      else if (this.isFollowing(kind, id)) lifeCard.close();            // it is in the middle of the map already, and stays there
+      else goToSubject(kind, id);
+    },
     onChange(v) { if (!v) { selectedEntity = null; } scheduleDraw(); },
   });
   let followedBus = null;
@@ -1474,12 +1470,16 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
     scheduleDraw();
   }
 
-  function hitTestEntity(clientX, clientY, wasFollowing, touch = false) {
-    if (!showAnimations || !livingInitialized) return false;
-    const rect = viewport.getBoundingClientRect();
-    const best = livingEngine.hitTest(clientX, clientY, rect, getCamState(), wasFollowing, touch);
+  /** What lies under a finger now. */
+  function under(e, wasFollowing) {
+    if (!showAnimations || !livingInitialized) return null;
+    return livingEngine.hitTest(e.clientX, e.clientY, viewport.getBoundingClientRect(), getCamState(), wasFollowing, e.pointerType === 'touch');
+  }
+  /** A tap: whoever was under the finger when it came down has walked on since, and is still the one that was meant. */
+  function hitTestEntity(e, wasFollowing) {
+    const best = (pressed && pressed.kind !== 'tower' && pressed) || under(e, wasFollowing) || pressed;
     if (!best) return false;
-    selectEntity(best);
+    selectEntity(livingEngine.find(best.id, best) || best);
     return true;
   }
 
@@ -1487,7 +1487,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
   // Unified Pointer Pan (with iOS Flick Inertia) + Multi-Touch Pinch + Minimap Drag
   // ---------------------------------------------------------------------------
   const activePointers = new Map();
-  let gestureMovedDist = 0;
+  let gestureMovedDist = 0;                                          // how far from where it came down the finger has been, in points of the screen
+  let tapSlop = 5, downAt = null, pressed = null;                    // so far it may slip and is still a tap; where it came down, and on what
   let downTarget = null;
   let isSingleDragging = false;
   let isPinching = false;
@@ -1505,7 +1506,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
       timelapseCtrl.stop({ returnToPresent: false });
       syncClockMutation(true);
     }
-    if (activePointers.size === 0) pointerDownFollow = followTarget;
+    if (activePointers.size === 0) {
+      pointerDownFollow = followTarget;
+      pressed = under(e, pointerDownFollow);
+      downAt = { x: e.clientX, y: e.clientY };
+      tapSlop = e.pointerType === 'touch' ? 12 : 5;
+    }
     if (followTarget) setFollowMode(null);
     e.preventDefault();
     viewport.focus({ preventScroll: true });
@@ -1548,8 +1554,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
       const dy = e.clientY - prev.y;
       prev.x = e.clientX;
       prev.y = e.clientY;
-      gestureMovedDist += Math.hypot(dx, dy);
-      if (gestureMovedDist > 3) {
+      gestureMovedDist = Math.max(gestureMovedDist, Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y));
+      if (gestureMovedDist >= tapSlop) {
         viewport.classList.add('is-dragging');
       }
       if (isSingleDragging) {
@@ -1576,7 +1582,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
       const newMidY = (qA.y + qB.y) * 0.5;
       const newDist = Math.max(8, Math.hypot(qB.x - qA.x, qB.y - qA.y));
 
-      gestureMovedDist += 20;
+      gestureMovedDist = 99;
       viewport.classList.add('is-dragging');
       isPinching = true;
       camCtrl.pinchStep(
@@ -1617,7 +1623,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
         scheduleDraw();
       } else if (isSingleDragging) {
         isSingleDragging = false;
-        if (gestureMovedDist >= 5) {
+        if (gestureMovedDist >= tapSlop) {
           camCtrl.endDrag(nowMs);
           scheduleDraw();
         } else {
@@ -1625,7 +1631,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
           scheduleDraw();
         }
       }
-      if (gestureMovedDist < 5) {
+      if (gestureMovedDist < tapSlop && e.type !== 'pointercancel') {
         // Touch double-tap (<320ms, <36px): smooth 1.6x zoom-in at tap point
         if (e.pointerType === 'touch') {
           const dtTap = nowMs - lastTouchTap.t;
@@ -1649,7 +1655,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
         if (pinEl && meta) {
           const idx = Number(pinEl.dataset.lmIdx);
           if (meta.landmarks[idx]) flyToLandmark(meta.landmarks[idx]);
-        } else if (!hitTestEntity(e.clientX, e.clientY, pointerDownFollow, e.pointerType === 'touch')) {
+        } else if (!hitTestEntity(e, pointerDownFollow)) {
           lifeCard.close();
         }
       }
@@ -2612,6 +2618,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
       height: canvas.height,
       dpr,
       moving: fixedAnimTime === null && camCtrl.isMoving(),
+      tapping: activePointers.size === 1 && gestureMovedDist < tapSlop,   // a finger is down that may be about to tap: whatever can be tapped has to stay known
     };
   }
 
@@ -2688,7 +2695,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
     if (mode !== followTarget || at) followSeen = at ? { wx: at.wx, wy: at.wy } : null;
     followTarget = (mode === 'train' || mode === 'boat' || mode === 'bus' || (typeof mode === 'string' && /^(citizen|ent):/.test(mode))) ? mode : null;
     followLost = 0;
-    if (livingInitialized) livingEngine._ctx.shared.followedId = followTarget && followTarget.startsWith('ent:') ? followTarget.slice(4) : null;
+    if (livingInitialized) livingEngine._ctx.shared.followedId = followTarget && /^(ent|citizen):/.test(followTarget) ? followTarget.replace(/^\w+:/, '') : null;
     const btn = document.getElementById('btn-follow');
     if (btn) {
       btn.textContent = FOLLOW_LABELS[followTarget] || 'Follow: Off';
@@ -2726,8 +2733,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
     }
     const targetPos = livingEngine.getFollowTarget(followTarget, worldW, worldH, followSeen);
     if (!targetPos) {                                                  // gone: indoors, under water, out of Kilchberg
-      if (followTarget.startsWith('ent:')) { if (!followLost) followLost = performance.now(); else if (performance.now() - followLost > 2500) { setFollowMode(null); lifeCard.refresh(); } }
-      return;
+      if (/^(ent|citizen):/.test(followTarget)) { if (!followLost) followLost = performance.now(); else if (performance.now() - followLost > (followTarget.startsWith('ent:') ? 2500 : 20000)) { setFollowMode(null); lifeCard.refresh(); } }
+      return;                                                          // the camera waits where it was
     }
     followLost = 0; followSeen = { wx: targetPos.wx, wy: targetPos.wy };
     const b = beside();
@@ -3438,6 +3445,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=23.2';
           zoom: zoomPreset,
           fit: () => fitToScreen(),
           follow: setFollowMode,
+          go: (u, v, zoom) => { camCtrl.flyTo(u, v, zoom * dpr, { ms: 200, noArc: true }); scheduleDraw(); },
           card: lifeCard,
           live: setAnimations,
         },

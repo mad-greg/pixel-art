@@ -2,13 +2,13 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=23.2';
-import { createRoads, SIZES } from './roads.js?v=23.2';
-import { createWalkers } from './walkers.js?v=23.2';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=23.2';
-import { createStory } from './story.js?v=23.2';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=23.2';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=23.2';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=23.3';
+import { createRoads, SIZES } from './roads.js?v=23.3';
+import { createWalkers } from './walkers.js?v=23.3';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=23.3';
+import { createStory } from './story.js?v=23.3';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=23.3';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=23.3';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -338,7 +338,7 @@ item.info = () => busInfo(v);
   function uvOf(me) {
     if (me.with) return uvOf(me.with);
     const p = me.walker && !me.walker.gone ? me.walker : null, v = me.ride && me.ride.box ? me.ride : me.vehicle && me.vehicle.box ? me.vehicle : null;
-    if (p) { project(p.x, p.y, p.z, Q); return { u: Q.u, v: Q.v }; }
+    if (p) { project(p.x0 + (p.x - p.x0) * w, p.y0 + (p.y - p.y0) * w, p.z0 + (p.z - p.z0) * w, Q); return { u: Q.u, v: Q.v }; }      // between two steps, as they are drawn
     if (v) { roads.pose(v, w, Q); project(Q.x, Q.y, Q.z, Q); return { u: Q.u, v: Q.v }; }
     if (me.state === 'indoor' && /^[@p]/.test(me.place)) { project(me.x, me.y, me.z, Q); return { u: Q.u, v: Q.v }; }
     const n = me.c.home && me.c.home.poiId ? life.folk.nodeAt(me.c.home.poiId) : -1;
@@ -409,7 +409,9 @@ item.info = () => busInfo(v);
   };
   const citizenSim = {
     setCitizens(what) { life.setPeople(what); ready = false; }, update() {}, getTelemetry: citizenTelemetry, getDrawableCitizens: (W, h, wScale, cam, depthMgr) => drawablePeople(W, h, wScale, cam, depthMgr, true),
-    getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null), select, sample, getRouter: () => null,
+    getActiveVehicleTrips: () => ({ carTrips: [], bikeTrips: [] }), getActiveWalkerPositions: () => positions(true), getSelectedCitizen: () => (chosen ? sample(chosen) : null), getCitizenById: (id) => (id != null ? sample(id) : null),
+    /** Where somebody is right now, or null while nobody can see them: at home, in a private house, out of town. */
+    whereIs(id) { const me = life.byId.get(String(id)), at = me ? uvOf(me) : null; return at && !at.off ? at : null; }, select, sample, getRouter: () => null,
     hitTest(u, v, r = 0.012) { let best = null, bd = r * r; for (const me of active()) { const d = describe(me), e = (d.u - u) ** 2 + (d.v - v) ** 2; if (e <= bd) { bd = e; best = d; } } return best; },
   };
   /** Whoever asks for numbers while the town is still being laid out gets the finished town. */

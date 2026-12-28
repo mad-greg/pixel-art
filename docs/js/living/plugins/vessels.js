@@ -13,13 +13,13 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=23.2';
-import { UNIT } from '../../render/solid.js?v=23.2';
-import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=23.2';
-import { shadeHex } from '../../render/vehicles.js?v=23.2';
-import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=23.2';
-import { createVesselSim } from '../../sim/vessel_sim.js?v=23.2';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=23.2';
+import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=23.3';
+import { UNIT } from '../../render/solid.js?v=23.3';
+import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=23.3';
+import { shadeHex } from '../../render/vehicles.js?v=23.3';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=23.3';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=23.3';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=23.3';
 
 const BERTHS = readBerths(HARBOUR_BOATS);
 const berthCards = [];
@@ -309,7 +309,7 @@ export function createVesselsPlugin() {
       const winter = !!ctx.weather && ctx.weather.season === 'winter';
       const snow = !!(ctx.weather && (Number(ctx.weather.snowCover) > 0.35 || ctx.weather.condition === 'snow'));
       const pad = 90 * (cam.dpr > 0 ? cam.dpr : 1);
-      const zoom = cam.scale / (cam.dpr > 0 ? cam.dpr : 1); const looking = !cam.moving && zoom >= 0.3;
+      const zoom = cam.scale / (cam.dpr > 0 ? cam.dpr : 1); const looking = !(cam.moving && !cam.tapping) && zoom >= 0.3;
       const tiny = (cam.scale * wScale) / UNIT < TINY; const small = [];   // seen from far away they are painted together
       for (let i = 0; i < BERTHS.length; i++) {
         const b = BERTHS[i];

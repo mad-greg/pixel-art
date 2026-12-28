@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=23.2';
-import { createWild } from '../../nature/wild.js?v=23.2';
-import { heading, project, unproject } from '../../town/net.js?v=23.2';
-import { stepTown, townOf } from '../../town/town.js?v=23.2';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=23.2';
-import { drawSplash } from '../../render/bathers.js?v=23.2';
-import { drawBird } from '../../render/birds.js?v=23.2';
-import { drawWaterRipples } from '../draw.js?v=23.2';
-import { facing } from '../../render/stamps.js?v=23.2';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=23.3';
+import { createWild } from '../../nature/wild.js?v=23.3';
+import { heading, project, unproject } from '../../town/net.js?v=23.3';
+import { stepTown, townOf } from '../../town/town.js?v=23.3';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=23.3';
+import { drawSplash } from '../../render/bathers.js?v=23.3';
+import { drawBird } from '../../render/birds.js?v=23.3';
+import { drawWaterRipples } from '../draw.js?v=23.3';
+import { facing } from '../../render/stamps.js?v=23.3';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
@@ -150,7 +150,7 @@ export function createNaturePlugin() {
     for (const k of Object.values(COUNTS)) counts[k] = 0;
     if (!ready || !wild || veil <= 0) return [];
     const { worldW, worldH, s, mode, isNight, isSunset, wScale, depthMgr, tSec } = ctx, out = [], env = wild.env, swarm = [];
-    const k = 4 * s, dpr = cam && cam.dpr > 0 ? cam.dpr : 1, zoom = cam && cam.scale > 0 ? cam.scale / dpr : 1, looking = (!(cam && cam.moving) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
+    const k = 4 * s, dpr = cam && cam.dpr > 0 ? cam.dpr : 1, zoom = cam && cam.scale > 0 ? cam.scale / dpr : 1, looking = (!(cam && cam.moving && !cam.tapping) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
     const seen = (much, least) => Math.min(k * 2.4, Math.max(k * much, least * dpr)), kb = seen(1.55, 6), ks = seen(1.9, 8), kw = seen(1.3, 5);      // birds stay large enough to be seen; small ones a little more so
     const wet = (u, v) => !depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v);
     const behind = (wx, wy, d) => !!(depthMgr && depthMgr.isOccludedAt && depthMgr.isOccludedAt(wx, wy, d, worldW, worldH));

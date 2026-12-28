@@ -4,8 +4,8 @@
  * Where they go and how they get there is decided in docs/js/town/; this plugin draws them and tells about them.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=23.2';
-import { drawPerson } from '../people.js?v=23.2';
+import { townOf, stepTown } from '../../town/town.js?v=23.3';
+import { drawPerson } from '../people.js?v=23.3';
 
 export function createPedestriansPlugin() {
   let town = null;
@@ -52,8 +52,8 @@ export function createPedestriansPlugin() {
       if (!town || zoom < 0.25) return [];
 
       const { worldW, worldH, wScale, tSec, mode, depthMgr } = ctx;
-      const looking = (!(cam && cam.moving) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
-      const drawables = [];
+      const looking = (!(cam && cam.moving && !cam.tapping) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);
+      const drawables = [], followed = (ctx.shared && ctx.shared.followedId) || null;
       const put = (item) => {
         counts.roadPeds++;
         if (item.citizenId) counts.citizensOutdoor++; else if (item.state === 'queue_bus') counts.busStopCommuters++;
@@ -71,6 +71,11 @@ export function createPedestriansPlugin() {
           layer: 'ground_y', sortY: item.pos.wy, depthMasked: true, wx: item.pos.wx, wy: item.pos.wy, bounds: item.bounds, d16: item.pos.d16, extraVertPx: 2.0,
           draw(g, c) { drawPerson(g, c, item, wScale, mode, tSec); },
         });
+        // whoever is followed shows through trees and roofs
+        const { wx, wy, d16 } = item.pos;
+        if (followed && (item.citizenId === followed || item.id === followed) && depthMgr && depthMgr.isOccludedAt && (depthMgr.isOccludedAt(wx, wy, d16, worldW, worldH) || depthMgr.isOccludedAt(wx, wy - 6 * wScale, d16, worldW, worldH))) {
+          drawables.push({ layer: 'overlay', draw(g, c) { drawPerson(g, c, { ...item, alpha: (item.alpha === undefined ? 1 : item.alpha) * 0.55 }, wScale, mode, tSec); } });
+        }
       };
       for (const p of town.pedSim.getDrawablePedestrians(worldW, worldH, wScale, cam, depthMgr)) put(p);
       for (const p of town.citizenSim.getDrawableCitizens(worldW, worldH, wScale, cam, depthMgr)) put(p);
@@ -79,13 +84,11 @@ export function createPedestriansPlugin() {
 
     getFollowTarget(kind, ctx) {
       if (!town || !kind) return null;
-      let who = null;
-      if (kind === 'citizen') {
-        const id = (ctx && ctx.shared && ctx.shared.followedCitizenId) || null;
-        who = id ? town.citizenSim.getCitizenById(id) : town.citizenSim.getSelectedCitizen();
-      } else if (typeof kind === 'string' && kind.startsWith('citizen:')) who = town.citizenSim.getCitizenById(kind.slice(8));
-      if (!who || !Number.isFinite(who.u) || !Number.isFinite(who.v)) return null;
-      return { wx: who.u * ((ctx && ctx.worldW) || 1), wy: who.v * ((ctx && ctx.worldH) || 1), citizenId: who.id };
+      let id = null;
+      if (kind === 'citizen') { const who = ctx && ctx.shared && ctx.shared.followedCitizenId ? null : town.citizenSim.getSelectedCitizen(); id = who ? who.id : ctx && ctx.shared && ctx.shared.followedCitizenId; } else if (kind.startsWith('citizen:')) id = kind.slice(8);
+      const at = id ? town.citizenSim.whereIs(id) : null;               // nobody to follow while they are at home or out of town
+      if (!at || !Number.isFinite(at.u) || !Number.isFinite(at.v)) return null;
+      return { wx: at.u * ((ctx && ctx.worldW) || 1), wy: at.v * ((ctx && ctx.worldH) || 1), citizenId: id };
     },
 
     getInspectables() {
