@@ -2,8 +2,8 @@
 
     python -m pipeline.soundscape [names]    # writes docs/assets/sound/*.mp3, index.json and CREDITS.md
 
-Every source is a clip of FSD50K (Fonseca et al. 2020, https://zenodo.org/records/4060432): recordings from Freesound, listened to and labelled by
-people, each with its own licence. Only CC0 and CC BY are used. The clips stay outside the repository (KILCHBERG_CACHE_DIR/sound); what is
+Nearly every source is a clip of FSD50K (Fonseca et al. 2020, https://zenodo.org/records/4060432): recordings from Freesound, listened to and labelled by
+people, each with its own licence. The bells of the cows come from the Internet Archive (ARCHIVE). Only CC0 and CC BY are used. The clips stay outside the repository (KILCHBERG_CACHE_DIR/sound); what is
 cut from them lies in docs/assets/sound.
 
   loop  a stretch that goes round without a seam. `flat` takes the rise and fall out of a vehicle that passes, because in the town the way to the
@@ -35,6 +35,10 @@ OUT = ROOT / "docs" / "assets" / "sound"
 CACHE = Path(os.environ.get("KILCHBERG_CACHE_DIR", str(Path.home() / ".cache" / "kilchberg"))) / "sound"
 CLIPS = "https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/main/clips/{}/{}.wav"
 META = "https://zenodo.org/records/4060432/files/FSD50K.metadata.zip?download=1"
+ARCHIVE = {
+    f"cows{i}": dict(url=f"https://archive.org/download/SwitzerlandCows/VachesCloches{n}.wav", page="https://archive.org/details/SwitzerlandCows",
+                     title=f"Switzerland Cows, VachesCloches{n}.wav", uploader="Hicham Chahidi", license="http://creativecommons.org/publicdomain/zero/1.0/")
+    for i, n in enumerate(["", "1", "2", "3"])}
 SR = 44100
 PAD, GAP = 0.1, 0.12
 
@@ -62,7 +66,8 @@ LOOPS = {
     # weather
     "rain": dict(src=[420469], sec=10, flat=1, band=(200, 10000), sr=32000, kb=40),
     "rain_drip": dict(src=[394792], sec=10, band=(300, 10000), sr=32000, kb=40),
-    # living beings
+    # living beings; a herd in Switzerland, three recordings of which the mixer plays two at a time
+    **{f"cowbells{i}": dict(src=[f"cows{i}"], sec=14, band=(350, 10500), sr=22050, kb=40, knock=14) for i in range(3)},
     "crickets": dict(src=[77719], sec=9, band=(2000, 12000), sr=32000, kb=40, clean=1),
     "crickets_far": dict(src=[195617], sec=7, band=(2500, 13000), sr=32000, kb=40),
     "bumblebee": dict(src=[401194], sec=8, band=(120, 5000), sr=22050, kb=32, clean=1),
@@ -76,6 +81,7 @@ CROWDS = {
                           [269584, 330847, 238223, 340962]], sec=15, times=1, band=(260, 8000), sr=22050, kb=32),
 }
 SHOTS = {
+    "cowbell": dict(src=["cows0", "cows1", "cows2"], n=5, strokes=1, sec=(0.9, 0.9), ends=0.55, band=(350, 10500), sr=22050, kb=40),
     "train_air": dict(src=[388568, 140036], n=2, sec=(1.2, 3.2), band=(200, 14000), sr=32000, kb=48),
     "train_door": dict(src=[341328, 232442], n=2, ends=0.4, sec=(1, 5), band=(120, 9000), sr=32000, kb=48),
     "station_chime": dict(src=[381178], n=1, whole=1, sec=(1, 4), band=(80, 12000), sr=32000, kb=56),
@@ -88,7 +94,7 @@ SHOTS = {
     "splash": dict(src=[407060, 425873, 233419], n=4, sec=(0.4, 2.2), band=(200, 11000), sr=32000, kb=48),
     "wave": dict(src=[395032, 397398, 396321, 393584], n=6, sec=(1.4, 4), band=(150, 9000), sr=32000, kb=40),
     "bell": dict(src=[219047], n=1, whole=1, sec=(3, 3.8), band=(90, 9000), sr=32000, kb=64),
-    "thunder": dict(src=[394070, 240791, 432846], n=3, whole=1, ends=1.6, sec=(3, 9), band=(30, 5000), sr=22050, kb=40),
+    "thunder": dict(src=[394070, 240791, 432846], n=3, whole=1, ends=1.6, sec=(3, 9), band=(30, 5000), sr=22050, kb=32),
     "cheer": dict(src=[267247, 101319, 264377, 99634, 99633], n=5, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=32),
     "clap": dict(src=[432329, 177083, 243800, 371602], n=4, ends=1.5, sec=(3, 6), band=(200, 9000), sr=22050, kb=32),
     "hammer": dict(src=[419186], n=4, sec=(0.2, 1.6), band=(150, 9000), sr=32000, kb=40),
@@ -135,13 +141,13 @@ for _k, (_s, _sp, _n, _b, _t) in BIRDS.items():
     SHOTS[_k] = dict(src=_s, n=_n, sec=_t, band=_b, sr=22050 if _low else 32000, kb=40 if _low else 48, clean=1, species=_sp)
 
 
-def fetch(cid: int) -> np.ndarray:
+def fetch(cid) -> np.ndarray:
     CACHE.mkdir(parents=True, exist_ok=True)
     f = CACHE / f"{cid}.flac"
     if not f.exists():
-        for part in ("dev", "eval"):
+        for part in ("dev", "eval") if cid not in ARCHIVE else (None,):
             try:
-                raw = urllib.request.urlopen(CLIPS.format(part, cid), timeout=60).read()
+                raw = urllib.request.urlopen(ARCHIVE[cid]["url"] if cid in ARCHIVE else CLIPS.format(part, cid), timeout=60).read()
                 break
             except OSError:
                 raw = None
@@ -255,6 +261,24 @@ def calls(cid, o):
     x = band(fetch(cid), *o["band"])
     if o.get("clean"):
         x = denoise(x)
+    if o.get("strokes"):                                            # one bell of a herd: a stroke that stands out clearly from what rings on around it
+        e, n, w = 20 * np.log10(level(x, 0.012)), int(o["sec"][1] * SR), SR // 100
+        got = []
+        for a in range(SR // 2, len(x) - n - w, w):
+            up = e[a:a + 3 * w].max() - np.median(e[a - 30 * w:a - 2 * w])
+            if up > 9:
+                later = e[a + 12 * w:a + n].max() - e[a:a + 3 * w].max()        # no second stroke as loud right after it
+                got.append((up - max(0, later + 6) * 1.5, a))
+        taken = []
+        for q, a in sorted(got, reverse=True):
+            if all(abs(a - b) > 2 * SR for b in taken):
+                taken.append(a)
+                at = a + int(np.argmax(e[a:a + 3 * w]))
+                y = x[max(0, at - int(0.012 * SR)):][:n]
+                yield float(q), fades(y / np.max(np.abs(y)) * 6.3, 0.004, o["ends"])      # as loud as the file allows
+            if len(taken) == 6:
+                return
+        return
     if o.get("whole"):
         e = level(x, 0.02)
         a = max(0, int(np.argmax(e > e.max() * 0.08)) - int(0.01 * SR))
@@ -382,7 +406,7 @@ def main(only=()):
             t += len(y) / SR + GAP
         size = write(name, np.concatenate(parts), o)
         index[name] = dict(at=marks)
-        used[name] = sorted({c for _, c, _, _ in found})
+        used[name] = sorted({c for _, c, _, _ in found}, key=str)
         sure = [h for *_, h in found if h is not None]
         print(f"{name:17s} {len(found)} of {o['n']} {sum(m[1] for m in marks):5.1f} s {size / 1024:5.0f} KB" + (f"  BirdNET {min(sure):.2f}–{max(sure):.2f}" if sure else ""))
     known = {*LOOPS, *SHOTS, *(f"{k}{i}" for k, o in CROWDS.items() for i in range(len(o["src"])))}
@@ -406,18 +430,18 @@ def credits(used):
             if n.endswith("clips_info_FSD50K.json"):
                 info.update(json.loads(q.read(n)))
     rows = ["# Where the sounds come from", "",
-            "All recordings come from [Freesound](https://freesound.org) by way of the research collection "
+            "The cowbells were recorded in Switzerland by Hicham Chahidi and come from the [Internet Archive](https://archive.org/details/SwitzerlandCows). All other recordings come from [Freesound](https://freesound.org) by way of the research collection "
             "[FSD50K](https://zenodo.org/records/4060432) (Fonseca, Favory, Pons, Font, Serra 2020). They were cut, filtered, made into loops and "
             "compressed (`pipeline/soundscape.py`). Thank you to everybody who went out with a microphone.", "",
             "| Sound | Recording | By | Licence |", "|---|---|---|---|"]
     for name, ids in used.items():
         for c in ids:
-            i = info[str(c)]
+            i = ARCHIVE.get(c) or info[str(c)]
             free = "zero" in i["license"] or "publicdomain" in i["license"]
             if not free and "/by/" not in i["license"]:
                 raise SystemExit(f"{c}: licence {i['license']} is not allowed here")
             title = re.sub(r"[|\[\]<>]", " ", i["title"]).strip()
-            rows.append(f"| {name} | [{title}](https://freesound.org/s/{c}/) | {i['uploader']} | [{'CC0' if free else 'CC BY'}]({i['license']}) |")
+            rows.append(f"| {name} | [{title}]({i.get('page') or f'https://freesound.org/s/{c}/'}) | {i['uploader']} | [{'CC0' if free else 'CC BY'}]({i['license']}) |")
     (OUT / "CREDITS.md").write_text("\n".join(rows) + "\n", encoding="utf8")
 
 

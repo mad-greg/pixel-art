@@ -173,7 +173,7 @@ their shadows on the ground they are over; fog lies on the lake and in the low g
 `docs/js/sound/`: `engine.js` (on and off, ten beats a second), `world.js` (what can be heard now: trains, vehicles, boats, bells,
 weather), `ear.js` (the observer's place in space, distance to them in metres, 6 dB less with every doubling of it, direction, echo and high notes), `mixer.js` (voices for the best heard), `bank.js`
 (fetches recordings when something near the view needs them, forgets old ones), `kinds.js` (real loudness in dB(A) at two metres; recordings are corrected by their measured `db`),
-`make.js` (the town's hum, the motors of the S-Bahn, wind, cowbells, the humming children of `hum.js` and others that are computed, in the worker `maker.js`). Scenes report facts through `getAudioSignals`: `{ what: 'train', … }`
+`make.js` (the town's hum, the motors of the S-Bahn, wind, the humming children of `hum.js` and others that are computed, in the worker `maker.js`). Scenes report facts through `getAudioSignals`: `{ what: 'train', … }`
 or a finished source `{ id, sound, u, v, level, shot? }`. Recordings: `docs/assets/sound/`, made by `pipeline/soundscape.py`, only CC0
 and CC BY, all named in `CREDITS.md`. Nothing is fetched before the visitor's first click.
 

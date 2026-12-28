@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=23.6';
-import { createWild } from '../../nature/wild.js?v=23.6';
-import { heading, project, unproject } from '../../town/net.js?v=23.6';
-import { stepTown, townOf } from '../../town/town.js?v=23.6';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=23.6';
-import { drawSplash } from '../../render/bathers.js?v=23.6';
-import { drawBird } from '../../render/birds.js?v=23.6';
-import { drawWaterRipples } from '../draw.js?v=23.6';
-import { facing } from '../../render/stamps.js?v=23.6';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=23.7';
+import { createWild } from '../../nature/wild.js?v=23.7';
+import { heading, project, unproject } from '../../town/net.js?v=23.7';
+import { stepTown, townOf } from '../../town/town.js?v=23.7';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=23.7';
+import { drawSplash } from '../../render/bathers.js?v=23.7';
+import { drawBird } from '../../render/birds.js?v=23.7';
+import { drawWaterRipples } from '../draw.js?v=23.7';
+import { facing } from '../../render/stamps.js?v=23.7';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
@@ -34,6 +34,18 @@ export function ringing(bells, b, now) {
   bells.set(b.id, now + (walks ? 0.55 : 0.9) + h * h * (walks ? 0.5 : 3.4));
   b.rang = now;
   return Math.max(0.01, h);
+}
+
+/** The bells of the herd as one sound, a recording: from the middle of those who move, louder the more there are and most of all when they walk. */
+export function herdBells(all, bells, now) {
+  let w = 0, n = 0, x = 0, y = 0, z = 0;
+  for (const b of all) if (b.key === 'cow') {
+    ringing(bells, b, now);
+    if (b.alpha <= 0.5) continue;
+    const m = b.st === 'walk' || b.st === 'flee' ? 1 : b.st === 'graze' ? 0.55 : 0.08;
+    n++; w += m; x += b.x * m; y += b.y * m; z += b.z * m;
+  }
+  return w ? { n, level: Math.min(1.2, Math.sqrt(w / 6)), x: x / w, y: y / w, z: z / w } : { n: 0, level: 0, x: 0, y: 0, z: 0 };
 }
 
 function doing(b, now) {
@@ -246,7 +258,7 @@ export function createNaturePlugin() {
   const inView = (ctx, q) => q.u > ctx.visU0 && q.u < ctx.visU1 && q.v > ctx.visV0 && q.v < ctx.visV1;
 
   /** Every call comes from the animal that makes it; meadows chirp and woods rustle where they are. */
-  const bells = new Map(), HUSH = [2.4, 3.2, 5, 7];                   // seconds a village in daylight may be without a bird, by season
+  const bells = new Map(), herd = { level: 0, at: -99, x: 0, y: 0, z: 0 }, HUSH = [2.4, 3.2, 5, 7];                   // seconds a village in daylight may be without a bird, by season
   const near = new Set(); let sung = -99, asked = -99, turn = 0;
   function getAudioSignals(ctx) {
     if (!ready || !wild) return [];
@@ -277,10 +289,10 @@ export function createNaturePlugin() {
     bed([KIND.MEADOW], 1, 70, 'bumblebee', (e.season === 1 || e.season === 0 ? 0.8 : 0) * dry * (e.light > 0.6 ? 1 : 0));
     const leaf = e.season === 3 ? 0.35 : 1;
     bed([KIND.WOOD], 3, 110, 'leaves', leaf * Math.min(1, 0.18 + e.wind / 45));
-    for (const b of wild.all) {
-      const h = ringing(bells, b, now);
-      if (h) { project(b.x, b.y, b.z, Q); out.push({ id: `bell:${b.id}`, sound: 'cowbell', shot: true, u: Q.u, v: Q.v, level: 0.45 + 0.55 * h, rate: 0.86 + (b.no % 5) * 0.07 }); }
-    }
+    const h = herdBells(wild.all, bells, now);
+    herd.level = Math.abs(now - herd.at) < 20 && now >= herd.at ? herd.level + (h.level - herd.level) * (1 - Math.exp((herd.at - now) / 1.5)) : h.level; herd.at = now;
+    if (herd.level > 0.02 && h.n) { herd.x = h.x; herd.y = h.y; herd.z = h.z; }
+    if (herd.level > 0.02) { project(herd.x, herd.y, herd.z, Q); out.push({ id: 'herd', sound: 'cowbells', u: Q.u, v: Q.v, x: herd.x, y: herd.y, z: herd.z, level: herd.level }); }
     return out;
   }
 

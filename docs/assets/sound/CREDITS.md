@@ -1,6 +1,6 @@
 # Where the sounds come from
 
-All recordings come from [Freesound](https://freesound.org) by way of the research collection [FSD50K](https://zenodo.org/records/4060432) (Fonseca, Favory, Pons, Font, Serra 2020). They were cut, filtered, made into loops and compressed (`pipeline/soundscape.py`). Thank you to everybody who went out with a microphone.
+The cowbells were recorded in Switzerland by Hicham Chahidi and come from the [Internet Archive](https://archive.org/details/SwitzerlandCows). All other recordings come from [Freesound](https://freesound.org) by way of the research collection [FSD50K](https://zenodo.org/records/4060432) (Fonseca, Favory, Pons, Font, Serra 2020). They were cut, filtered, made into loops and compressed (`pipeline/soundscape.py`). Thank you to everybody who went out with a microphone.
 
 | Sound | Recording | By | Licence |
 |---|---|---|---|
@@ -171,3 +171,9 @@ All recordings come from [Freesound](https://freesound.org) by way of the resear
 | children4 | [chatter.wav](https://freesound.org/s/330847/) | thatjeffcarter | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children4 | [Niños y monitores en el comedor, catalán/castellano.](https://freesound.org/s/238223/) | IESPAUCLARIS | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
 | children4 | [Children cheering at parade](https://freesound.org/s/340962/) | SoundsAreGr8 | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cowbells0 | [Switzerland Cows, VachesCloches.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cowbells1 | [Switzerland Cows, VachesCloches1.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cowbells2 | [Switzerland Cows, VachesCloches2.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cowbell | [Switzerland Cows, VachesCloches.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cowbell | [Switzerland Cows, VachesCloches1.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| cowbell | [Switzerland Cows, VachesCloches2.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |

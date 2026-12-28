@@ -18,7 +18,7 @@ const { createLand, KIND, LAKE_Z } = await load(`nature/land.js${VER}`), { creat
 const { LAUNCH_SITES, shellsAt, showAt, createFireworks } = await load(`living/fireworks.js${VER}`);
 const { CLASSES, COLUMN, HUMMED, LANTERNS, humming, keepFree, isRaebeliechtliDay, createRaebeliechtliPlugin, layWay, placeOf } = await load(`living/plugins/raebeliechtli.js${VER}`);
 const { paradesOf, evalParadePos } = await load(`living/plugins/micro_magic.js${VER}`);
-const { ringing } = await load(`living/plugins/nature.js${VER}`), { evalEasterEggsState } = await load(`living/plugins/easter_eggs_big.js${VER}`);
+const { herdBells } = await load(`living/plugins/nature.js${VER}`), { evalEasterEggsState } = await load(`living/plugins/easter_eggs_big.js${VER}`);
 const { computeDiurnalActivity } = await load(`living/clock.js${VER}`), { openResidents } = await load(`town/residents.js${VER}`);
 
 let failed = 0;
@@ -66,12 +66,13 @@ console.log('cows');
   const base = { light: 1, dawn: 0, dusk: 0, people: [], shore: [], boats: [], wind: 5, windX: 0.5, windY: 0, wet: 0, snow: 0, bell: false };
   for (const [name, env, want] of [['July', { season: 2, pasture: true, outing: false }, true], ['a dry noon in January', { season: 3, pasture: false, outing: true }, true], ['a snowy day', { season: 3, pasture: false, outing: false }, false]]) {
     const farm = at(0.525, 0.178, 100), wild = createWild(land, { church: at(0.44, 0.44, 90), farm, fold: at(0.33, 0.62, 90),  });
-    wild.people(7, { ...base, ...env }); let rings = 0; const bells = new Map();
-    for (let i = 0; i < 400; i++) { wild.run(0.5, { ...base, ...env }); for (const b of wild.all) if (ringing(bells, b, wild.time)) rings++; }
+    wild.people(7, { ...base, ...env }); let rings = 0, loud = 0, off = 0, last = -1; const bells = new Map();
+    for (let i = 0; i < 400; i++) { wild.run(0.5, { ...base, ...env }); const h = herdBells(wild.all, bells, wild.time), at = Math.max(-1, ...wild.all.map((b) => b.rang || -1)); if (at > last) { rings++; last = at; } loud = Math.max(loud, h.level); if (h.level) off = Math.max(off, Math.hypot(h.x - farm.x, h.y - farm.y)); }
     const cows = wild.all.filter((b) => b.key === 'cow' && b.alpha !== 0 && b.st !== 'gone');
     check(`${name}: ${want ? 'bells ring at the Stockengut' : 'no bell'}`, want ? rings > 60 && cows.every((b) => Math.hypot(b.x - farm.x, b.y - farm.y) < 160) : rings === 0, `${rings} in 200 s`);
+    check(`${name}: ${want ? 'the herd is heard as one, from where it stands' : 'no herd is heard'}`, want ? loud > 0.4 && loud <= 1.2 && off < 160 : loud === 0, `level ${loud.toFixed(2)}, ${off.toFixed(0)} m from the farm`);
   }
-  const { KINDS } = await load(`sound/kinds.js${VER}`); check('a cowbell is a loud thing', KINDS.cowbell[1] >= 80, `${KINDS.cowbell[1]} dB at 2 m`);
+  const { KINDS, CROWDS } = await load(`sound/kinds.js${VER}`), index = JSON.parse(fs.readFileSync(new URL('../docs/assets/sound/index.json', import.meta.url))); check('the bells are recordings', CROWDS.cowbells === 3 && [0, 1, 2].every((i) => index[`cowbells${i}`].loop) && index.cowbell.at.length >= 4); check('a cowbell is a loud thing', KINDS.cowbell[1] >= 80, `${KINDS.cowbell[1]} dB at 2 m`);
 }
 
 console.log('Räbeliechtli');

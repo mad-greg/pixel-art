@@ -32,16 +32,16 @@ export const KINDS = {
   hum: ['hum', 46, 1], wind: ['wind', 47, 2], rain: ['rain', 50, 2], rain_drip: ['rain', 46, 2], thunder: ['rain', 71, 1],
   // a whole meadow, a whole wood
   leaves: ['wind', 58, 3], crickets: ['crickets', 73, 4], crickets_far: ['crickets', 67, 2], bumblebee: ['insects', 48, 1],
-  // farm and garden; a big cowbell has been measured at some 100 dB right beside it
-  cow: ['cattle', 88, 2], cowbell: ['cattle', 84, 6], hoofs: ['cattle', 50, 1], sheep: ['cattle', 86, 2], cat: ['cattle', 71, 1], frog: ['frogs', 77, 3],
+  // farm and garden; a big cowbell has been measured at some 100 dB right beside it; `cowbells` is a herd that grazes
+  cow: ['cattle', 88, 2], cowbell: ['cattle', 84, 3], cowbells: ['cattle', 80, 2], hoofs: ['cattle', 50, 1], sheep: ['cattle', 86, 2], cat: ['cattle', 71, 1], frog: ['frogs', 77, 3],
   // birds
   blackbird: ['birds', 78, 4], blackbird_alarm: ['birds', 80, 2], robin: ['birds', 73, 3], great_tit: ['birds', 75, 3], blue_tit: ['birds', 70, 3], chaffinch: ['birds', 75, 3], goldfinch: ['birds', 68, 3], sparrow: ['birds', 70, 5],
   wren: ['birds', 78, 2], redstart: ['birds', 72, 2], crow: ['birds', 86, 3], magpie: ['birds', 81, 2], jackdaw: ['birds', 78, 4], pigeon: ['birds', 65, 3], wood_pigeon: ['birds', 75, 2], collared_dove: ['birds', 73, 2],
   green_woodpecker: ['birds', 85, 1], woodpecker: ['birds', 83, 2], fieldfare: ['birds', 75, 3], owl: ['owls', 83, 2], buzzard: ['birds', 84, 2], wings: ['birds', 56, 3], paper: ['birds', 43, 2],
   swift: ['swifts', 78, 4], swallow: ['swifts', 69, 3], gull: ['waterfowl', 80, 4], gull_big: ['waterfowl', 85, 2], duck: ['waterfowl', 76, 4], coot: ['waterfowl', 73, 2], heron: ['waterfowl', 85, 1],
 };
-/** Voices are never heard one by one but as a crowd: how many recordings of crowds there are of each kind (people0, people1, …). */
-export const CROWDS = { people: 5, crowd: 3, children: 5 };
+/** Voices are never heard one by one but as a crowd, and so are the bells of a herd: how many recordings of crowds there are of each kind (people0, people1, …). */
+export const CROWDS = { people: 5, crowd: 3, children: 5, cowbells: 3 };
 export const GROUPS = [...new Set(Object.values(KINDS).map((k) => k[0]))];
 
 const FULL = 79, LOUD = 62;

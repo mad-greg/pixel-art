@@ -7,8 +7,8 @@
  * Places are metres in the plane of the lake as the picture shows it: x to the right, y towards the viewer (half as high on the screen).
  * Everything is worked out from the time alone: the same second, the same picture.
  */
-import { mulberry32 } from './rng.js?v=23.6';
-import { uvToMeters } from './spatial.js?v=23.6';
+import { mulberry32 } from './rng.js?v=23.7';
+import { uvToMeters } from './spatial.js?v=23.7';
 
 const W = 27971 * 0.11, H = 12293 * 0.22;                                // metres that the picture shows across and into the distance
 export const uOf = (x) => x / W, vOf = (y) => y / H, xOf = (u) => u * W, yOf = (v) => v * H;

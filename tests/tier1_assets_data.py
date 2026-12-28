@@ -794,7 +794,7 @@ class TestTier1FA4AudioStatic(unittest.TestCase):
             self.assertLess(sz, 200_000, f"Audio file {fname} is too heavy ({sz} bytes)")
             self.assertIn(f"| {fname[:-4]} |", credits, f"{fname} has no credit")
         total = sum((AUDIO_DIR / f).stat().st_size for f in AUDIO_FILES)
-        self.assertLess(total, 3_200_000, f"All recordings together weigh {total} bytes")
+        self.assertLess(total, 3_400_000, f"All recordings together weigh {total} bytes")
 
     @test_meta("T1.FA4.02", "ffprobe validates every MP3 (codec, rate, mono) and all marks lie inside the files")
     def test_02_ffprobe_all_audio(self) -> None:

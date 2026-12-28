@@ -1,7 +1,7 @@
-/** Sounds that are made here because no good free recording was found: wind, leaves, a cowbell, a plop, ball, racket and whistle, humming children (hum.js), alphorns (alphorn.js); and the echo of the slope. */
+/** Sounds that are made here because no good free recording was found: wind, leaves, a plop, ball, racket and whistle, humming children (hum.js), alphorns (alphorn.js); and the echo of the slope. */
 
-import { alphorns } from './alphorn.js?v=23.6';
-import { choir } from './hum.js?v=23.6';
+import { alphorns } from './alphorn.js?v=23.7';
+import { choir } from './hum.js?v=23.7';
 
 const seeded = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const RATE = 24000;
@@ -72,8 +72,6 @@ const MADE = {
   bang: () => [[0, 1].map((k) => { const n = Math.floor(RATE * 1.9), y = new Float32Array(n), r = seeded(41 + k); let l = 0, c = 0; for (let i = 0; i < n; i++) { const t = i / RATE; l = l * 0.985 + (r() * 2 - 1) * 0.015; if (t > 0.25 && r() < 0.0035 * Math.exp(-(t - 0.25) * 2.4)) c = 0.35 * r(); c *= 0.93; y[i] = Math.max(-1, Math.min(1, l * 9 * Math.exp(-t * 4.2) + c * (r() * 2 - 1))) * Math.min(1, i / 30); } return y; })],
   // a sheet of paper that turns in the air and is folded: a few soft crackles in a breath of air
   paper: () => [[0, 1, 2].map((k) => { const n = Math.floor(RATE * 0.75), y = noise(n, 1500, 6500, 81 + k), r = seeded(91 + k); let c = 0; for (let i = 0; i < n; i++) { const t = i / n; if (r() < 0.004) c = 0.35 + 0.65 * r(); c *= 0.985; y[i] *= (0.2 + 1.1 * c) * Math.sin(Math.PI * t) ** 1.5; } return y; }), 0],
-  // a hammered bell of sheet metal: low, short, not in tune with itself
-  cowbell: () => [[[1, 6], [1.17, 9], [0.86, 14]].map(([k, seed]) => partials(1.1, [[438 * k, 0.4, 5.5], [667 * k, 0.3, 7], [1012 * k, 0.2, 9], [1530 * k, 0.16, 12], [2380 * k, 0.1, 18]], 0.35, seed)), 0],
   // the small unshod hooves of a donkey that walks on asphalt: four soft, dull knocks to a step, never quite even
   hoofs: () => { const n = RATE * 8, y = new Float32Array(n), r = seeded(91); for (let k = 0; k < 32; k++) { const a = Math.floor((k + 0.12 * (r() - 0.5) + (k & 1 ? 0.06 : 0)) * 0.25 * RATE), f = 330 + 90 * (k & 1) + 40 * r(), v = 0.55 + 0.45 * r(), p = partials(0.09, [[f, 0.5 * v, 62], [f * 2.3, 0.2 * v, 95], [f * 4.1, 0.06 * v, 140]], 0.22 * v, 100 + k); for (let i = 0; i < p.length; i++) y[(a + i + n) % n] += p[i]; } return [[y], 1]; },
   // paddle wheels, two slow turns in 6.4 seconds: twelve floats a turn slap the water one after the other, and below it the engine pushes twice a turn
