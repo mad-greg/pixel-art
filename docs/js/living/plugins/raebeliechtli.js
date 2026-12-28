@@ -8,14 +8,14 @@
  * Everybody's place is worked out from the time of day: waiting in the farmyard, two by two on the pavements the residents use as well, in a half
  * circle on the school yard, on the way home. Vehicles see them like anybody else and stop.
  */
-import { drawStall, drawTable } from '../../render/christmas.js?v=23.0';
-import { mulberry32 } from '../../sim/rng.js?v=23.0';
-import { BEAT, BEATS, LEAD, LONG, STARTS, TAKES } from '../../sound/hum.js?v=23.0';
-import { Line, WAY, project } from '../../town/net.js?v=23.0';
-import { townOf } from '../../town/town.js?v=23.0';
-import { shadeHex } from '../../render/vehicles.js?v=23.0';
-import { HUES, STAND, STRIDE, lookOf, note, placeLight, placeWalker, startPicture } from '../../render/lantern_walkers.js?v=23.0';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=23.0';
+import { drawStall, drawTable } from '../../render/christmas.js?v=23.1';
+import { mulberry32 } from '../../sim/rng.js?v=23.1';
+import { BEAT, BEATS, LEAD, LONG, STARTS, TAKES } from '../../sound/hum.js?v=23.1';
+import { Line, WAY, project } from '../../town/net.js?v=23.1';
+import { townOf } from '../../town/town.js?v=23.1';
+import { shadeHex } from '../../render/vehicles.js?v=23.1';
+import { HUES, STAND, STRIDE, lookOf, note, placeLight, placeWalker, startPicture } from '../../render/lantern_walkers.js?v=23.1';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=23.1';
 
 const OPENS = 18 * 3600, MEET = 65400, OFF = 66600, HOME = 71100, CLOSES = 72300;      // 18:00 stalls, 18:10, 18:30, 19:45, 20:05
 const PACE = 0.85, ROW = 1.35;

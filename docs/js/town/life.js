@@ -4,12 +4,12 @@
  *
  * Everything is at one scale: 2,000 of 9,528 residents, so also one of 4.76 of those who come from outside and of the cars that pass. Timetables are the real ones.
  */
-import { WAY } from './net.js?v=23.0';
-import { SIZES } from './roads.js?v=23.0';
-import { createBuses } from './buses.js?v=23.0';
-import { createFolk } from './folk.js?v=23.0';
-import { hash } from './residents.js?v=23.0';
-import { dayInfo } from './calendar.js?v=23.0';
+import { WAY } from './net.js?v=23.1';
+import { SIZES } from './roads.js?v=23.1';
+import { createBuses } from './buses.js?v=23.1';
+import { createFolk } from './folk.js?v=23.1';
+import { hash } from './residents.js?v=23.1';
+import { dayInfo } from './calendar.js?v=23.1';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];
@@ -298,7 +298,9 @@ export function createLife(net, roads, walkers, rnd) {
   }
   /** A bicycle from a place out of the town, or home from there. */
   function bikeTrip(look, home, gate, out, done, share = 0) {
-    const r = net.nearRoad(home.x, home.y, 90, (q, s) => s > 8 && s < q.len - 8 && lane(q.id * 2).main && lane(q.id * 2 + 1).main);
+    const inside = (q, s) => s > 8 && s < q.len - 8;
+    // a street from which one gets everywhere, or else one that has at least a way out and a way in
+    const r = net.nearRoad(home.x, home.y, 90, (q, s) => inside(q, s) && lane(q.id * 2).main && lane(q.id * 2 + 1).main) || net.nearRoad(home.x, home.y, 90, inside);
     if (!r) return null;
     let best = null, bl = 1e9;
     for (const i of [0, 1]) {

@@ -5,9 +5,9 @@
  * A source is { id, sound, u, v, level, rate, loop | shot, wide }, on the ground there or, with { x, y, z } in metres, in the air; `shot` plays once, `wide` fills the whole room (rain, wind). The mixer works on any
  * audio context, also on one that only computes: that is how the mix is measured.
  */
-import { earOf, hear, placeOf } from './ear.js?v=23.0';
-import { KINDS, strength } from './kinds.js?v=23.0';
-import { echo } from './make.js?v=23.0';
+import { earOf, hear, placeOf } from './ear.js?v=23.1';
+import { KINDS, strength } from './kinds.js?v=23.1';
+import { echo } from './make.js?v=23.1';
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 const LATE = { depart: 1, station_chime: 2, ship_horn: 3, bell: 1.2, train_door: 1.5, thunder: 4, cheer: 2, humming0: 4, humming1: 4, humming2: 4, humming3: 4, alphorn: 4 };      // seconds these may wait for their file

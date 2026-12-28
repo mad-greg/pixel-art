@@ -81,6 +81,17 @@ async function runTests(harness, test) {
       assert(tab.exceptions.length === 0, tab.exceptions.join('; '));
     } finally { await harness.closeTab(tab); }
   });
+
+  await test('T2.V23.05', 'The cyclist really rides: out in the evening and home again', async () => {
+    const ME = "((o, x) => o ? [o.wx / x.worldW, o.wy / x.worldH] : null)(window.__dioramaDebug.probe().engine._inspectables.find((e) => e.id === 'own_cyclist'), window.__dioramaDebug.probe().engine._ctx)";
+    for (const time of ['17:00:10', '18:59']) {
+      const tab = await harness.openTab(`/?weather=sunny&sidebar=0&date=2026-06-12&time=${time}&u=0.33&v=0.6&zoom=0.4`, { width: 800, height: 700, dpr: 1, waitReady: true });
+      try {
+        const a = await until(tab, ME, 9000); assert(a, `${time}: there is no cyclist`);
+        const b = await until(tab, `((p) => p && Math.hypot(p[0] - ${a[0]}, p[1] - ${a[1]}) > 0.004 ? p : null)(${ME})`, 9000); assert(b, `${time}: the cyclist does not move`);
+      } finally { await harness.closeTab(tab); }
+    }
+  });
 }
 
 runNodeSuite({ tier: 2, suiteName: 'tier2_v23_core', runTests });
