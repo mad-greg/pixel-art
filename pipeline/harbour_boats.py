@@ -25,7 +25,7 @@ LEVELS = (24, 30, 37, 45, 54, 64, 76, 90)                             # how much
 U = (0.40684, 6.7570e-5, 3.17913e-4)                                  # place in the picture of (east, north) at the level of the lake,
 V = (0.71036, 3.61656e-4, -7.6873e-5)                                 # seen from this point:
 ORIGIN = (2684286.0, 1241470.0)
-NOT_BOATS = ((2683612.9, 1243009.8), (2684600.3, 1240539.2), (2684290.3, 1241497.3))      # grey planks of a jetty and of two decks
+NOT_BOATS = ((2684369.6, 1241438.6), (2683612.9, 1243009.8), (2684600.3, 1240539.2), (2684290.3, 1241497.3))      # grey planks of a jetty, of two decks and of the second raft of the Seebad
 
 
 def _boat(pts: np.ndarray) -> dict | None:

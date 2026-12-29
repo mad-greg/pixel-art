@@ -30,10 +30,10 @@
  *   - Viewport-culled with fit-zoom LOD (s < 0.35) and detail zoom (s >= 0.35)
  */
 
-import { hashCoords, hashString } from '../../sim/rng.js?v=25.2';
-import { townOf } from '../../town/town.js?v=25.2';
-import { shadeHex } from '../../render/vehicles.js?v=25.2';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=25.2';
+import { hashCoords, hashString } from '../../sim/rng.js?v=26.0';
+import { townOf } from '../../town/town.js?v=26.0';
+import { shadeHex } from '../../render/vehicles.js?v=26.0';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=26.0';
 
 const DAY_SEC = 86400;
 const Z_METERS_TO_PX = 3.4;
@@ -55,14 +55,12 @@ const DEFAULT_TC_COURT0 = {
 const TC_TERRACE_UV = [0.1762, 0.3555];                      // the open lawn beside the clubhouse, inside the fence
 const TC_TERRACE_D16 = 33400;
 
-// Seebad Kilchberg Beach Volleyball court (clear of seebad.js pool/umbrellas/jetty).
-// v18 re-render: centre moved off the changing-room roof onto the open Seebad lawn
-// (depth-map occ = 0 and 100% lawn pixels across a 1.25x-padded court footprint).
+// The volleyball court on the upper lawn of the Seebad; its net belongs to the picture (pipeline/seebad.py).
 const BEACH_VOLLEY = {
-  center: [0.4038, 0.7061],
-  half_l: [0.00205, -0.00165],
-  half_w: [0.00088, 0.00105],
-  d16: 25620,
+  center: [0.404264, 0.703279],
+  half_l: [0.001659, -0.001876],
+  half_w: [0.000893, 0.001022],
+  d16: 25585,
 };
 
 // Team kits
@@ -1801,7 +1799,7 @@ export function createSportsTeamsPlugin() {
         inspectables.push({
           id: 'sports_teams_beach_volleyball',
           kind: 'sports_team',
-          title: 'Beach volleyball',
+          title: 'Volleyball',
           sub: `${bv.scoreA}–${bv.scoreB}`,
           specs: [
             ['Place', 'Seebad Kilchberg'],
@@ -1814,13 +1812,11 @@ export function createSportsTeamsPlugin() {
         });
 
         if (bvVisible) {
-          // Sand court outline & net posts
+          // White lines on the grass
           const c00 = bvUV(-1, -1);
           const c10 = bvUV(1, -1);
           const c11 = bvUV(1, 1);
           const c01 = bvUV(-1, 1);
-          const n0 = bvUV(0, -1.06);
-          const n1 = bvUV(0, 1.06);
 
           const bvExW = (Math.abs(bvHL[0]) + Math.abs(bvHW[0])) * worldW * 1.08 + 3 * wScale;
           const bvEyW = (Math.abs(bvHL[1]) + Math.abs(bvHW[1])) * worldH * 1.08 + 3 * wScale;
@@ -1836,49 +1832,14 @@ export function createSportsTeamsPlugin() {
             d16: evalD16(bvC[0], bvC[1], BEACH_VOLLEY.d16),
             draw(targetCtx) {
               targetCtx.save();
-              // Warm sand court fill
-              targetCtx.fillStyle = shadeHex('#e7cf9d', 1.0, mode);
               targetCtx.beginPath();
               targetCtx.moveTo(toX(c00.u), toY(c00.v));
               targetCtx.lineTo(toX(c10.u), toY(c10.v));
               targetCtx.lineTo(toX(c11.u), toY(c11.v));
               targetCtx.lineTo(toX(c01.u), toY(c01.v));
               targetCtx.closePath();
-              targetCtx.fill();
-
-              // Crisp white court boundary tape
-              targetCtx.strokeStyle = 'rgba(248,250,252,0.82)';
-              targetCtx.lineWidth = Math.max(0.8, 1.1 * s);
-              targetCtx.stroke();
-
-              // Net posts & elevated net tape
-              const p0x = toX(n0.u);
-              const p0y = toY(n0.v);
-              const p1x = toX(n1.u);
-              const p1y = toY(n1.v);
-              const netH = Math.max(3, 6.2 * s);
-              targetCtx.strokeStyle = '#334155';
-              targetCtx.lineWidth = Math.max(1.0, 1.4 * s);
-              targetCtx.beginPath();
-              targetCtx.moveTo(p0x, p0y);
-              targetCtx.lineTo(p0x, p0y - netH);
-              targetCtx.moveTo(p1x, p1y);
-              targetCtx.lineTo(p1x, p1y - netH);
-              targetCtx.stroke();
-
-              // Top white net band + mesh
-              targetCtx.strokeStyle = 'rgba(248,250,252,0.88)';
-              targetCtx.lineWidth = Math.max(0.9, 1.2 * s);
-              targetCtx.beginPath();
-              targetCtx.moveTo(p0x, p0y - netH);
-              targetCtx.lineTo(p1x, p1y - netH);
-              targetCtx.stroke();
-
-              targetCtx.strokeStyle = 'rgba(226,232,240,0.45)';
-              targetCtx.lineWidth = Math.max(0.6, 0.8 * s);
-              targetCtx.beginPath();
-              targetCtx.moveTo(p0x, p0y - netH * 0.6);
-              targetCtx.lineTo(p1x, p1y - netH * 0.6);
+              targetCtx.strokeStyle = 'rgba(248,250,252,0.62)';
+              targetCtx.lineWidth = Math.max(0.6, 0.45 * s);
               targetCtx.stroke();
               targetCtx.restore();
             },

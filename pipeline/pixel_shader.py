@@ -712,6 +712,9 @@ class SceneData:
             self.lake_sdf_05m = np.load(streets_dir / "lake_sdf.npy", mmap_mode="r")
         else:
             self.lake_sdf_05m = _mole_of_horn(self.lake_sdf_05m)
+        from .seebad import level_ground
+
+        self.dem = self.dem_smooth_05m = level_ground(self.dem, self.lake_mask)
         self._ponds()
         self.harbor_obj_mask = self.pier_only_mask_05m
         self._mmap_arrays = [
@@ -1261,6 +1264,9 @@ class SceneData:
         q = self.roof_mine
         self.bldg_clean_roof_rgb[q] = self.roofs.tone[q]
         self.bldg_roof_kind[q] = self.roofs.kind[q]
+        from .seebad import remove_models
+
+        remove_models(self)
 
     def _precompute_roof_facets_dormers_and_doors(self) -> None:
         """Precompute:
@@ -2564,9 +2570,11 @@ def _shade_drawn_ground_90s(
         gcol[cpi] = cb_col_rgb
         gz[cpi] += 0.04
 
-    # M3.5 Seebad Kilchberg pebble beach (Kiesstrand) shoreline gravel strip
+    # shingle of the Seebad: no quay wall there
+    from . import seebad
+
     in_seebad_beach = (
-        (ge >= 2684290.0) & (ge <= 2684326.0) & (gn >= 1241448.0) & (gn <= 1241515.0)
+        seebad.on_beach(ge, gn)
         & (~glake) & (~scene.bldg_roof_mask[r05, c05]) & (gsem == G_TERRAIN) & (gz < 407.6)
     )
     if in_seebad_beach.any():
@@ -4875,6 +4883,8 @@ def _render_3d_harbor_and_boats(
                 np_ = N_MAX - (rr_p + 0.5) * GRID_RES
                 if 2684035.0 <= ep <= 2684072.0 and 1242060.0 <= np_ <= 1242090.0:
                     continue
+                if 2684309.0 <= ep <= 2684362.0 and 1241414.0 <= np_ <= 1241478.0:      # the bathing jetties are smooth concrete
+                    continue
                 if any((ep - oe) * (ep - oe) + (np_ - on) * (np_ - on) < (3.35 * 3.35) for oe, on in placed_pil):
                     continue
                 placed_pil.append((ep, np_))
@@ -4965,111 +4975,9 @@ def _render_3d_harbor_and_boats(
                 for h in (0.5, 1.0):
                     pen.bar((*pts[0], deck + h), (*pts[-1], deck + h), 0.06, (186, 192, 198), 255214)
 
-    # Seebad Kilchberg 3 Wooden Jetties: stainless swim ladders + south diving board + v9.0 Floss swim raft & buoy line!
-    # (foot of the ladder on the outer edge, direction along that edge, height of the deck)
-    for ji_s, (je_t, jn_t, ex_t, nx_t, jz_t) in enumerate((
-        (2684334.6, 1241528.9, 0.478, -0.878, 406.70),   # north jetty
-        (2684343.9, 1241510.1, -0.470, 0.882, 406.80),   # centre jetty
-        (2684330.9, 1241474.3, -0.465, 0.885, 406.95),   # south jetty
-    )):
-        if not _in_box_am(je_t, jn_t):
-            continue
-        oid_j = 255300 + ji_s
-        for d_l in (-0.28, 0.28):
-            le_t, ln_t = je_t + ex_t * d_l, jn_t + nx_t * d_l
-            _draw_harbor_seg(le_t, ln_t, LAKE_SURFACE_Z - 0.10, le_t, ln_t, jz_t + 0.85, [206.0, 212.0, 220.0], oid=oid_j)
-        for z_l in (LAKE_SURFACE_Z + 0.25, LAKE_SURFACE_Z + 0.60, jz_t + 0.32, jz_t + 0.72):
-            _draw_harbor_seg(je_t - ex_t * 0.28, jn_t - nx_t * 0.28, z_l, je_t + ex_t * 0.28, jn_t + nx_t * 0.28, z_l, [206.0, 212.0, 220.0], oid=oid_j)
-    if _in_box_am(2684328.0, 1241472.7, ins=2.0):
-        # diving tower on the south jetty: four legs, platform at 3 m with rails, springboards at 1 and 3 m, ladder behind
-        be_t, bn_t, ae_t, an_t, z_t = 2684327.6, 1241472.5, 0.885, 0.465, 406.80
+    from . import seebad
 
-        def _at(along: float, across: float, up: float) -> tuple[float, float, float]:
-            return be_t + ae_t * along - an_t * across, bn_t + an_t * along + ae_t * across, z_t + up
-
-        def _slab(a0: float, a1: float, half: float, up: float, thick_m: float, top, edge) -> None:
-            ring = [(a0, -half), (a1, -half), (a1, half), (a0, half)]
-            for q in range(4):
-                (l0, w0), (l1, w1) = ring[q], ring[(q + 1) % 4]
-                ne, nn = [(an_t, -ae_t), (ae_t, an_t), (-an_t, ae_t), (-ae_t, -an_t)][q]
-                _fill_3d_poly(
-                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    [_at(l0, w0, up - thick_m), _at(l1, w1, up - thick_m), _at(l1, w1, up), _at(l0, w0, up)],
-                    edge, 244956, mat_id=M_HARBOR_OBJ, norm=(ne, nn, 0.0),
-                )
-            _fill_3d_poly(
-                camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                [_at(l, w, up) for l, w in ring], top, 244956, mat_id=M_HARBOR_OBJ, norm=(0.0, 0.0, 1.0),
-            )
-
-        for l_t in (-0.75, 0.75):
-            for w_t in (-0.6, 0.6):
-                pe_t, pn_t, _ = _at(l_t, w_t, 0.0)
-                _draw_3d_box_column(
-                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    pe_t, pn_t, z_t, z_t + 3.0, 0.07, (150.0, 160.0, 172.0), 244956, M_HARBOR_OBJ,
-                )
-        _slab(-0.4, 4.6, 0.24, 1.0, 0.09, [238.0, 240.0, 240.0], [150.0, 160.0, 172.0])
-        _slab(-0.95, 0.95, 0.80, 3.0, 0.16, [210.0, 214.0, 216.0], [120.0, 150.0, 178.0])
-        _slab(0.0, 4.9, 0.24, 3.12, 0.09, [244.0, 246.0, 246.0], [60.0, 130.0, 186.0])
-        for w_t in (-0.76, 0.76):
-            for up in (3.5, 4.0):
-                _draw_harbor_seg(*_at(-0.9, w_t, up), *_at(0.9, w_t, up), [232.0, 236.0, 240.0], oid=244956)
-            for l_t in (-0.9, 0.0, 0.9):
-                _draw_harbor_seg(*_at(l_t, w_t, 3.0), *_at(l_t, w_t, 4.0), [232.0, 236.0, 240.0], oid=244956)
-        for w_t in (-0.25, 0.25):
-            _draw_harbor_seg(*_at(-1.02, w_t, 0.0), *_at(-1.02, w_t, 4.0), [214.0, 220.0, 226.0], oid=244956)
-        for k_t in range(1, 8):
-            _draw_harbor_seg(*_at(-1.02, -0.25, k_t * 0.38), *_at(-1.02, 0.25, k_t * 0.38), [214.0, 220.0, 226.0], oid=244956)
-
-    # Floating wooden swim raft (Floss) offshore at Seebad — solid 3D polygon deck box (zero 15x15 point-splat gaps!)
-    fl_e, fl_n = 2684356.0, 1241484.0
-    if _in_box_am(fl_e, fl_n, ins=2.5):
-        rr_f = int(np.clip((N_MAX - fl_n) / GRID_RES, 0, GRID_H - 1))
-        cc_f = int(np.clip((fl_e - E_MIN) / GRID_RES, 0, GRID_W - 1))
-        if scene.lake_mask[rr_f, cc_f]:
-            fe0, fe1 = fl_e - 1.7, fl_e + 1.7
-            fn0, fn1 = fl_n - 1.7, fl_n + 1.7
-            fz0, fz1 = LAKE_SURFACE_Z + 0.02, LAKE_SURFACE_Z + 0.30
-            _fill_3d_poly(
-                camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                [(fe0 - 0.3, fn0 - 0.3, LAKE_SURFACE_Z + 0.01), (fe1 + 0.3, fn0 - 0.3, LAKE_SURFACE_Z + 0.01),
-                 (fe1 + 0.3, fn1 + 0.3, LAKE_SURFACE_Z + 0.01), (fe0 - 0.3, fn1 + 0.3, LAKE_SURFACE_Z + 0.01)],
-                [0.0, 0.0, 0.0], 255310, mat_id=M_HARBOR_OBJ, is_shadow=True, shadow_mat_only=M_WATER_LAKE, shadow_mul=0.76,
-            )
-            for f_pts, f_n in (
-                ([(fe0, fn0, fz0), (fe1, fn0, fz0), (fe1, fn0, fz1), (fe0, fn0, fz1)], (0.0, -1.0, 0.0)),
-                ([(fe1, fn0, fz0), (fe1, fn1, fz0), (fe1, fn1, fz1), (fe1, fn0, fz1)], (1.0, 0.0, 0.0)),
-                ([(fe0, fn1, fz0), (fe0, fn0, fz0), (fe0, fn0, fz1), (fe0, fn1, fz1)], (-1.0, 0.0, 0.0)),
-                ([(fe1, fn1, fz0), (fe0, fn1, fz0), (fe0, fn1, fz1), (fe1, fn1, fz1)], (0.0, 1.0, 0.0)),
-            ):
-                _fill_3d_poly(
-                    camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                    f_pts, [124.0, 96.0, 64.0], 255310, mat_id=M_HARBOR_OBJ, norm=f_n,
-                )
-            _fill_3d_poly(
-                camera, shift_x, shift_y, W, H, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, shadow_buf,
-                [(fe0, fn0, fz1), (fe1, fn0, fz1), (fe1, fn1, fz1), (fe0, fn1, fz1)],
-                [184.0, 148.0, 102.0], 255310, mat_id=M_HARBOR_OBJ, norm=(0.0, 0.0, 1.0),
-                plank_e_step=0.55, plank_col=[144.0, 112.0, 74.0], plank_seam_w=0.09,
-            )
-            _draw_harbor_seg(fl_e - 1.7, fl_n - 0.3, LAKE_SURFACE_Z, fl_e - 1.7, fl_n - 0.3, LAKE_SURFACE_Z + 0.95, [206.0, 212.0, 220.0], oid=244958)
-            _draw_harbor_seg(fl_e - 1.7, fl_n + 0.3, LAKE_SURFACE_Z, fl_e - 1.7, fl_n + 0.3, LAKE_SURFACE_Z + 0.95, [206.0, 212.0, 220.0], oid=244958)
-
-    # Red-white swim-zone buoy line offshore at Seebad
-    buoy_pts = (
-        (2684338.0, 1241526.0), (2684350.0, 1241516.0), (2684360.0, 1241504.0),
-        (2684364.0, 1241492.0), (2684360.0, 1241478.0), (2684352.0, 1241465.0),
-        (2684340.0, 1241454.0),
-    )
-    for bi_y, (bye, byn) in enumerate(buoy_pts):
-        if not _in_box_am(bye, byn, ins=2.0):
-            continue
-        rr_y = int(np.clip((N_MAX - byn) / GRID_RES, 0, GRID_H - 1))
-        cc_y = int(np.clip((bye - E_MIN) / GRID_RES, 0, GRID_W - 1))
-        if scene.lake_mask[rr_y, cc_y]:
-            bcol_y = [226.0, 48.0, 48.0] if (bi_y % 2 == 0) else [242.0, 242.0, 238.0]
-            _draw_harbor_seg(bye, byn, LAKE_SURFACE_Z + 0.05, bye, byn, LAKE_SURFACE_Z + 0.25, bcol_y, oid=255311, thick=True)
+    seebad.build(scene, pen)
 
     # straw parasols of the beer garden at Mönchhof, benches in the park of Sulzergut
     if not is_night:
@@ -5099,69 +5007,15 @@ def _render_3d_harbor_and_boats(
     # wind-synced pennants & night anchor lights over spotless Lake Zurich water!
     # -------------------------------------------------------------------------
 
-    # -------------------------------------------------------------------------
-    # Part C: F13 Seebad Kilchberg Beach Umbrellas & Striped Towels (Day & Sunset ONLY!)
-    # -------------------------------------------------------------------------
     if not is_night:
-        sb_in_crop = True
-        if crop_box_lv95 is not None:
-            if crop_box_lv95[2] < 2684274.0 or crop_box_lv95[0] > 2684322.0 or crop_box_lv95[3] < 1241400.0 or crop_box_lv95[1] > 1241488.0:
-                sb_in_crop = False
-        if sb_in_crop:
-            umb_spots = (
-                (2684284.0, 1241468.0, 0), (2684292.0, 1241462.0, 1), (2684301.0, 1241455.0, 2),
-                (2684287.0, 1241451.0, 3), (2684297.0, 1241443.0, 0), (2684307.0, 1241447.0, 1),
-                (2684289.0, 1241432.0, 2), (2684299.0, 1241425.0, 3), (2684310.0, 1241434.0, 0),
-                (2684294.0, 1241416.0, 1), (2684304.0, 1241412.0, 2), (2684285.0, 1241418.0, 3),
-                (2684306.0, 1241464.0, 0), (2684295.0, 1241474.0, 1),
-            )
-            umb_cols = (
-                [214.0, 52.0, 52.0],   # Swiss red
-                [56.0, 146.0, 208.0],  # Sky blue
-                [238.0, 198.0, 62.0],  # Sunshine yellow
-                [66.0, 174.0, 148.0],  # Mint teal
-            )
-            for ui_s, (ue_s, un_s, uc_i) in enumerate(umb_spots):
-                if not _in_box_am(ue_s, un_s, ins=2.0):
-                    continue
-                rr_u = int(np.clip((N_MAX - un_s) / GRID_RES, 0, GRID_H - 1))
-                cc_u = int(np.clip((ue_s - E_MIN) / GRID_RES, 0, GRID_W - 1))
-                if scene.sem[rr_u, cc_u] != G_TERRAIN or scene.lake_mask[rr_u, cc_u] or scene.bldg_roof_mask[rr_u, cc_u]:
-                    continue
-                uz = float(scene.dem[rr_u, cc_u])
-                oid_u = 256000 + ui_s
-                if pen.seen(ue_s, un_s, uz, 4.0):
-                    pen.towel(ue_s + 1.7, un_s - 0.4, uz, 0.3 + 0.35 * ui_s, umb_cols[(uc_i + 1) % 4], oid_u)
-                    pen.parasol(ue_s, un_s, uz, 1.25, umb_cols[uc_i], [244.0, 242.0, 236.0], oid_u)
-
-            # v9.0 Seebad wooden sun-loungers & outdoor shower/lifeguard post
-            for lg_i, (lge, lgn) in enumerate(((2684304.0, 1241484.0), (2684308.0, 1241481.0), (2684312.0, 1241489.0), (2684306.0, 1241493.0), (2684314.0, 1241480.0))):
-                if not _in_box_am(lge, lgn, ins=2.0):
-                    continue
-                rr_lg = int(np.clip((N_MAX - lgn) / GRID_RES, 0, GRID_H - 1))
-                cc_lg = int(np.clip((lge - E_MIN) / GRID_RES, 0, GRID_W - 1))
-                if scene.lake_mask[rr_lg, cc_lg] or scene.bldg_roof_mask[rr_lg, cc_lg]:
-                    continue
-                zlg = float(scene.dem[rr_lg, cc_lg])
-                pen.lounger(lge, lgn, zlg, scene.towards_lake(lge, lgn), 255312 + lg_i)
-            # v11 Seebad Kiosk white square parasols + Chez Fritz (1660) 1960s Riviera cream/forest-green terrace parasols
-            for tp_i, (tpe, tpn, tp_a, tp_b) in enumerate((
-                (2684274.0, 1241446.0, [242.0, 242.0, 238.0], [234.0, 234.0, 230.0]),
-                (2684279.0, 1241450.0, [242.0, 242.0, 238.0], [234.0, 234.0, 230.0]),
-                (2684266.0, 1241536.0, [242.0, 238.0, 228.0], [58.0, 90.0, 68.0]),
-                (2684270.0, 1241539.0, [242.0, 238.0, 228.0], [58.0, 90.0, 68.0]),
-                (2684263.0, 1241541.0, [242.0, 238.0, 228.0], [58.0, 90.0, 68.0]),
-            )):
-                if not _in_box_am(tpe, tpn, ins=2.0):
-                    continue
-                rr_tp = int(np.clip((N_MAX - tpn) / GRID_RES, 0, GRID_H - 1))
-                cc_tp = int(np.clip((tpe - E_MIN) / GRID_RES, 0, GRID_W - 1))
-                if scene.lake_mask[rr_tp, cc_tp] or scene.bldg_roof_mask[rr_tp, cc_tp]:
-                    continue
+        # cream and green parasols on the terrace of the house at the harbour (Seestrasse 195b)
+        for tpe, tpn in ((2684266.0, 1241536.0), (2684270.0, 1241539.0), (2684263.0, 1241541.0)):
+            rr_tp, cc_tp = int((N_MAX - tpn) / GRID_RES), int((tpe - E_MIN) / GRID_RES)
+            if _in_box_am(tpe, tpn, ins=2.0) and not scene.lake_mask[rr_tp, cc_tp] and not scene.bldg_roof_mask[rr_tp, cc_tp]:
                 ztp = float(scene.dem[rr_tp, cc_tp])
                 if pen.seen(tpe, tpn, ztp, 4.0):
-                    pen.table(tpe + 0.5, tpn - 0.3, ztp, (206, 204, 196), 255325 + tp_i)
-                    pen.parasol(tpe, tpn, ztp, 1.45, tp_a, tp_b, 255325 + tp_i, h=2.2, sides=4, turn=0.4)
+                    pen.table(tpe + 0.5, tpn - 0.3, ztp, (206, 204, 196), 255327)
+                    pen.parasol(tpe, tpn, ztp, 1.45, [242.0, 238.0, 228.0], [58.0, 90.0, 68.0], 255327, h=2.2, sides=4, turn=0.4)
 
         # v11 Mönchhof am See lakeside terrace mint-green café tables (SE of boat_825, off Seestrasse asphalt!)
         for mp_i, (mpe, mpn) in enumerate((
@@ -6582,6 +6436,9 @@ def render_diorama(
             lambda e, n, u: _shade_ground_exact(scene, preset_key, e, n, u, not leaf_on), LAKE_SURFACE_Z,
             zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf,
         )
+        from .seebad import paint_ground
+
+        paint_ground(camera, shift_x, shift_y, zbuf, rgb_buf, mat_buf, obj_buf, norm_buf, surf_buf, preset_key, not leaf_on)
     elif sub_mask.any():
         gr05, gc05 = np.nonzero(sub_mask)
         ge05 = E_MIN + (gc05 + c0 + 0.5) * GRID_RES

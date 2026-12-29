@@ -1,452 +1,137 @@
 /**
- * Seebad Kilchberg & Schooren Waterfront Plugin (Kilchberg v13.0).
+ * The Seebad Kilchberg on a summer's day: swimmers in the pool and in the lake, people on their towels, children on the slide and on the octopus, two rafts,
+ * and jumps from the tower that stands on its platform in the lake. The buildings, the tower and the slide belong to the picture (pipeline/seebad.py).
  *
- * Layers:
- *   - 'water'    (isWaterUV-strict):
- *       * Open-lake swimmers off Seebad jetty with crawl-stroke wake
- *       * Animated 3m Sprungturm diver splash plume + expanding ripple rings + return swim
- *       * Jetty-tip water-lap ripples
- *   - 'ground_y' (depthMasked: true, extraVertPx: 2.0):
- *       * Jetty bathers strolling along wooden pier
- *       * 3m Sprungturm diver walkout & springboard bounce phase
- *   - 'landmark':
- *       * Pool lane swimmers (day/sunset) & luminous aqua pool glow (night)
- *       * 3m Sprungturm diver parabolic air arc
- *       * Colorful lakeside beach umbrellas
- *       * Chez Fritz waterfront pavilion deck string-lights & Schooren kiln courtyard lantern
- *
- * 100% deterministic seeded rendering, cached glow sprites, pure vector/pixel geometry.
- * Counts are reported under livingCounts (seebadDivers, seebadSwimmers), NEVER simStats.pedestrians.
+ * Where everybody is follows from the time alone (../../sim/seebad_day.js), the shapes are in ../../render/seebad.js. Counts are reported under livingCounts
+ * (seebadDivers, seebadSwimmers), never as pedestrians.
  */
+import * as D from '../../sim/seebad_day.js?v=26.0';
+import * as R from '../../render/seebad.js?v=26.0';
+import { startPicture } from '../../render/schwinget.js?v=26.0';
+import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=26.0';
+import { OPEN, SHUT, isCrossingDay } from '../../sim/lake_crossing.js?v=26.0';
+import { RISE } from '../../render/solid.js?v=26.0';
+import { blitGlow } from '../draw.js?v=26.0';
+import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=26.0';
+import { drawWading } from '../../render/lake_crossing.js?v=26.0';
+import { bather, drawFigure, swimColours } from '../../render/lake_figures.js?v=26.0';
 
-import { shadeHex } from '../../render/vehicles.js?v=25.2';
-import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=25.2';
-import {
-  blitGlow,
-  drawMiniPersonV2,
-  drawWaterRipples,
-} from '../draw.js?v=25.2';
-import { drawDiver, drawParasol, drawSplash, drawSwimmer } from '../../render/bathers.js?v=25.2';
-
-const COATS = ['#d9382e', '#2563eb', '#0d9488', '#d97706', '#7c3aed', '#e11d48'];
-const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
-const SWIM_CAPS = ['#f43f5e', '#facc15', '#ffffff'];
-
-const UMBRELLAS = [
-  { u: 0.4036, v: 0.7018, colours: [[222, 52, 44], [246, 246, 242]] },
-  { u: 0.4052, v: 0.7010, colours: [[44, 112, 224], [246, 246, 242]] },
-  { u: 0.4063, v: 0.7024, colours: [[240, 196, 36], [250, 248, 232]] },
-];
-
-// Three lanes in the pool, along its long side: from, to (u, v). The third lies beyond the rope.
-const LANES = [
-  [0.40830, 0.70650, 0.41160, 0.71075],
-  [0.40708, 0.70790, 0.41052, 0.71232],
-  [0.40660, 0.71185, 0.40905, 0.71500],
-];
+const SUITED = Array.from({ length: 40 }, (_, i) => { const b = bather(i, 'suit'); return i % 3 ? { ...b, id: `sb${i}`, hat: 'none' } : { ...b, id: `sb${i}` }; });
+const CHILDREN = SUITED.map((b, i) => ({ ...b, id: `sk${i}`, tall: 0.7 + (i % 3) * 0.05 }));
+const COLOURS = Array.from({ length: 24 }, (_, i) => swimColours(i));
+const PLACE = ['Place', 'Seebad Kilchberg'];
+const still = (list) => list.map(([e, n, z], i) => ({ i, e, n, z, ...D.at(e, n, z) }));
+const STANDING = still([[331, 474.4, 6.9], [352.6, 464.6, 6.57], [326.6, 472, 6.9], [358, 428.8, 6.9], [321.6, 442.4, 7.2], [356.0, 467.0, 6.57]]);
+const POOL = D.at(290.5, 475, 7.5), RAFT = D.RAFTS.map((r) => D.at(r.e, r.n)), OCTOPUS = D.at(D.OCTOPUS.e, D.OCTOPUS.n), BUOYS = D.BUOYS.map(([e, n]) => D.at(e, n));
+const LENGTHS = D.LENGTHS.map(([a, b, c, d]) => [D.at(a, b, 7.45), D.at(c, d, 7.45)]), PADDLING = D.PADDLING.map((p) => ({ ...p, ...D.at(p.e, p.n, 7.45) })), WADING = D.WADING.map((p) => ({ ...p, ...D.at(p.e, p.n) }));
+const SITTING = [[-1.6, 1.0], [-0.2, 1.0], [1.7, 0.2]];                   // on a raft: metres along and across
 
 export function createSeebadPlugin() {
-  let counts = { seebadDivers: 0, seebadSwimmers: 0 };
-  let cachedInspectables = [];
+  let counts = { seebadDivers: 0, seebadSwimmers: 0 }, cards = [], frame = 0;
+  const now = { full: 0, leisure: null, open: false, out: false, aside: false }, O = {}, P = {};
+
+  function look(ctx) {
+    const c = ctx.clock, w = ctx.weather, l = computeLakeLeisureProfile(c, w, ctx.mode), open = D.isSeason(c) && D.isOpen(c), sec = c && c.clockMode !== 'deterministic' ? c.zurichSecOfDay : -1;
+    now.leisure = l; now.open = open; now.full = open ? D.busy(c, w, l.level) : 0; now.out = l.season !== 'winter' && D.isSeason(c) && !((w && w.snowCover) > 0.05);
+    now.aside = !!c && c.clockMode !== 'deterministic' && isCrossingDay(c) && sec >= OPEN - 1800 && sec < SHUT + 1200;      // the raft makes room for the boats of the Seeüberquerung
+    now.divers = open && l.seebadDiver && now.full > 0.1 && !now.aside; now.lengths = open ? Math.min(2, l.seebadPoolSwimmers) : 0; now.pool = Math.round(D.PADDLING.length * now.full); now.lake = open ? Math.min(3, l.seebadLakeSwimmers + (now.full > 0.5 ? 1 : 0)) : 0; now.wading = Math.round(D.WADING.length * now.full);
+    counts = { seebadDivers: now.divers ? 1 : 0, seebadSwimmers: now.lengths + now.pool + now.lake + now.wading };
+  }
+
+  function getDrawables(cam, ctx) {
+    cards = []; look(ctx);
+    if (!ctx.boxInView(0.394, 0.686, 0.426, 0.758)) return [];
+    const { worldW, worldH, wScale, mode, tSec, depthMgr } = ctx, t = Number.isFinite(tSec) ? tSec : 0, list = [], m = 4 * wScale, k = m * cam.scale, dpr = cam.dpr > 0 ? cam.dpr : 1, masks = !!(depthMgr && depthMgr.isWaterMaskReady);
+    frame++; startPicture(frame < 4 ? 60 : 6);
+    const X = (q) => ctx.toX(q.u), Y = (q) => ctx.toY(q.v), sees = (q, r) => ctx.inView(X(q), Y(q), r * k + 8);
+    const card = (id, title, sub, q, more = {}) => cards.push({ kind: 'vignette', id, wx: q.u * worldW, wy: q.v * worldH, radiusCss: 12, title, sub, specs: [PLACE], ...more });
+    const water = (q, draw, after = 0) => list.push({ layer: 'water', sortY: q.v * worldH + after, draw });
+    /** In the lake, hidden by the platform of the tower, the jetties and the slide. */
+    const lake = (e, n, draw) => { const q = D.at(e, n, D.WATER, {}); list.push({ layer: 'water', sortY: q.v * worldH, depthMasked: masks, cover: null, wx: q.u * worldW, wy: q.v * worldH, d16: q.d16, extraVertPx: 2, bounds: { ex: 1.8 * m, eyUp: 0.8 * m, eyDn: 0.8 * m }, draw }); };
+    /** Behind trees and houses; `cover`: a thing of its own for whatever never moves. */
+    const ground = (q, reach, draw, cover = null, layer = 'ground_y') => list.push({ layer, sortY: q.v * worldH, depthMasked: masks, cover, wx: q.u * worldW, wy: q.v * worldH, d16: q.d16, extraVertPx: 3, bounds: { ex: reach * m, eyUp: 2.4 * m, eyDn: 0.6 * m }, draw });
+
+    if (mode === 'night') { if (now.out && sees(POOL, 12)) list.push({ layer: 'landmark', sortY: POOL.v * worldH, draw: (g) => blitGlow(g, X(POOL), Y(POOL), 5.5 * k, '64,228,240', 0.3, 3.5 * k, -0.35) }); }
+
+    // ---- what floats off the shore from May to September
+    if (now.out) {
+      BUOYS.forEach((q, i) => { if (sees(q, 1)) water(q, (g) => R.drawYellowBuoy(g, X(q), Y(q), k, mode, t, i * 1.7)); });
+      D.RAFTS.forEach((r, i) => {
+        if (i === 0 && now.aside) return; const q = RAFT[i], n = Math.round(now.full * 3);
+        if (sees(q, 4)) water(q, (g) => {
+          const x = X(q), y = Y(q), c = Math.cos(r.a), s = Math.sin(r.a), up = R.raftLift(t, i * 2.1) * RISE * k; R.drawRaft(g, x, y, k, mode, r.a, t, i * 2.1); if (k < 2.2) return;
+          const who = SITTING.slice(0, n).map(([l, w], j) => [x + (c * l - s * w) * k, y + (s * l + c * w) * 0.5 * k - up, j]).sort((a, b) => a[1] - b[1]);
+          for (const [px, py, j] of who) drawFigure(g, px, py, k, SUITED[11 + i * 5 + j], { face: (i + j) % 2 ? 1 : -1, sit: true, bare: true, lean: j === 1 ? 0.12 : 0, hands: Math.sin(t * 0.4 + j * 2 + i) > 0.6 ? [[0.36, 0.82], null] : undefined }, mode);
+        });
+        card(`seebad:raft_${i}`, i ? 'Raft off the south jetty' : 'Raft off the north jetty', n ? 'People are sitting in the sun' : 'Nobody is on it', q, { radiusCss: 14 });
+      });
+      if (sees(OCTOPUS, 5)) water(OCTOPUS, (g) => {
+        const x = X(OCTOPUS), y = Y(OCTOPUS); R.drawOctopus(g, x, y, k, mode, t); if (k < 2.2) return;
+        const n = now.aside ? 0 : Math.round(now.full * R.SEATS.length), up = 0.035 * Math.sin(t * 1.15 + 1.3);
+        R.SEATS.slice(0, n).map((p, j) => [p, j]).sort((a, b) => a[0][1] - b[0][1]).forEach(([p, j]) => drawFigure(g, x + p[0] * k, y + (p[1] * 0.5 - (p[2] + up + 0.03 * Math.max(0, Math.sin(t * 2.6 + j * 1.9))) * RISE) * k, k, CHILDREN[j * 3 + 1], { face: p[0] > 0 ? 1 : -1, sit: true, bare: true, hands: Math.sin(t * 0.7 + j * 2.3) > 0.55 ? [[0.3, 1.25], [0.2, 1.3]] : undefined }, mode));
+      });
+      card('seebad:octopus', 'The octopus', now.full > 0.12 && !now.aside ? 'Children are sitting on it' : 'It floats off the south jetty', OCTOPUS, { radiusCss: 16, specs: [PLACE, ['Size', '6.5 m across']] });
+    }
+
+    // ---- in the pool
+    if (now.lengths + now.pool > 0) {
+      card('seebad:pool_swimmers', 'Swimmers in the pool', 'The water is warm: it is heated with waste heat from the chocolate factory', POOL, { radiusCss: 14, specs: [PLACE, ['Swimmers', `${now.lengths + now.pool}`]] });
+      if (sees(POOL, 14)) {
+        const pool = (q, draw) => ground(q, 1.6, draw, q, 'landmark');
+        for (let i = 0; i < now.lengths; i++) { const [a, b] = LENGTHS[i], lap = (t * (0.036 + i * 0.005) + i * 0.37) % 1, f = lap < 0.5 ? lap * 2 : 2 - lap * 2, w = lap < 0.5 ? 1 : -1, q = { u: a.u + (b.u - a.u) * f, v: a.v + (b.v - a.v) * f }; list.push({ layer: 'landmark', sortY: q.v * worldH, draw: (g) => drawSwimmer(g, X(q), Y(q), w * (b.u - a.u) * worldW, w * (b.v - a.v) * worldH, k, t + i * 1.7, { ...COLOURS[i + 3], mode }) }); }
+        for (const p of PADDLING.slice(0, now.pool)) pool(p, (g) => { const hop = Math.max(0, Math.sin(t * (1.3 + 0.13 * p.i) + p.i * 2)), x = X(p) + 0.5 * Math.sin(t * 0.21 + p.i * 1.7) * k; R.drawRings(g, x, Y(p), k, mode, t, p.i * 0.37); drawWading(g, x, Y(p), k, (p.small ? CHILDREN : SUITED)[p.i + 20], { face: Math.sin(t * 0.17 + p.i) > 0 ? 1 : -1, hands: hop > 0.7 ? [[0.3, 1.4], [0.25, 1.35]] : undefined }, 0.12 + 0.16 * hop, mode); });
+        if (now.pool > 5) { const a = PADDLING[0], b = PADDLING[3], f = (t / 1.7) % 2, h = f < 1 ? f : 2 - f, q = { u: a.u + (b.u - a.u) * h, v: a.v + (b.v - a.v) * h }; list.push({ layer: 'landmark', sortY: q.v * worldH + 2, draw: (g) => R.drawBall(g, X(q), Y(q) - (1 + 5 * (f % 1) * (1 - (f % 1))) * k, k, mode) }); }
+      }
+    }
+
+    // ---- on towels, on the lawn and by the water
+    const lying = Math.round(D.RESTING.length * now.full);
+    for (let i = 0; i < lying; i++) { const p = D.RESTING[i]; if (sees(p, 4)) ground(p, 2.6, (g) => R.drawResting(g, X(p), Y(p), k, mode, p), p); }
+    if (lying) card('seebad:lawn', 'On the lawn', `${lying + D.RESTING.slice(0, lying).filter((p) => p.pair && !p.shade).length} people are lying in the sun`, D.at(316, 424, 7.55), { radiusCss: 18 });
+    STANDING.slice(0, Math.round(now.full * STANDING.length)).forEach((p) => { if (k > 2 && sees(p, 3)) ground(p, 0.9, (g) => drawFigure(g, X(p), Y(p), k, p.i === 4 ? CHILDREN[7] : SUITED[p.i + 6], { face: Math.sin(t * 0.13 + p.i * 2) > 0 ? 1 : -1, hands: Math.sin(t * 0.3 + p.i) > 0.7 ? [[0.3, 1.3], null] : undefined }, mode), p); });
+
+    // ---- in the shallow water and in the lake
+    for (const p of WADING.slice(0, now.wading)) if (sees(p, 3)) water(p, (g) => { const x = X(p) + 0.8 * Math.sin(t * 0.16 + p.i * 2) * k; R.drawRings(g, x, Y(p), k, mode, t, p.i * 0.31); drawWading(g, x, Y(p), k, (p.small ? CHILDREN : SUITED)[p.i + 31], { face: Math.cos(t * 0.16 + p.i * 2) > 0 ? 1 : -1, walk: t * 2.2 + p.i, hands: Math.sin(t * 0.9 + p.i * 3) > 0.7 ? [[0.4, 1.1], [0.38, 1]] : undefined }, 0.3 + 0.1 * (p.i % 3), mode); });
+    if (!now.aside) for (let i = 0; i < now.lake; i++) {
+      const [e, n, a, b, T] = D.ROUNDS[i], w = (t / T) * 6.2832 + i * 2.2, q = D.at(e + a * Math.cos(w), n + b * Math.sin(w)), r = D.at(e + a * Math.cos(w + 0.02), n + b * Math.sin(w + 0.02));
+      if (i === 0) card('seebad:open_lake_swimmer', 'Swimmer in the lake', 'Swimming round the diving tower', q, { moves: true, radiusCss: 10 });
+      if (sees(q, 4)) lake(e + a * Math.cos(w), n + b * Math.sin(w), (g) => drawSwimmer(g, X(q), Y(q), (r.u - q.u) * worldW, (r.v - q.v) * worldH, k, t + i, { ...COLOURS[i + 9], mode }));
+    }
+
+    // ---- the slide
+    if (now.full > 0.25) {
+      const o = D.sliderAt(t, O), q = D.at(o.e, o.n, o.z), i = o.nth % 9, x = X(q), y = Y(q), dir = Math.cos(D.angle(o.de, o.dn)) >= 0 ? 1 : -1;
+      card('seebad:slide', 'On the slide', { waits: 'Ready to go', slides: 'Going down', splash: 'In the water', wades: 'Going back to the steps' }[o.stage], q, { moves: true, radiusCss: 9 });
+      if (sees(q, 4)) {
+        if (o.stage === 'splash') { const f = o.f; water(q, (g) => drawSplash(g, x, y, k, Math.max(0.01, f), { mode })); } else if (o.stage === 'wades') water(q, (g) => { R.drawRings(g, x, y, k, mode, t, 0); drawWading(g, x, y, k, CHILDREN[i], { face: -1, walk: t * 4 }, 0.25, mode); });
+        else ground(q, 0.9, (g) => drawFigure(g, x, y, k, CHILDREN[i], { face: dir, sit: true, bare: true, lean: 0.1, hands: Math.sin(o.nth * 5) > 0 ? [[0.25, 1.3], [0.2, 1.3]] : undefined }, mode), null, 'landmark');
+      }
+    }
+
+    // ---- the tower
+    if (now.divers) {
+      const show = (o, i, id) => {
+        const q = D.at(o.e, o.n, o.z), x = X(q), y = Y(q), look_ = SUITED[i], c = COLOURS[i], stage = o.stage, f = o.f, dx = (o.de * 0.2079 + o.dn * 0.9781), dy = (o.de * 0.9781 - o.dn * 0.2079) * 0.5;
+        if (id !== null) card(id, 'Jumping from the diving tower', o.sub, q, { moves: true, radiusCss: 13, specs: [PLACE, ['Tower', 'About 3 m high, on a platform in the lake']] });
+        if (!sees(q, 5)) return;
+        if (stage === 'under') water(q, (g) => drawSplash(g, x, y, k, Math.max(0.01, f), { mode }), 2); else if (stage === 'swims') lake(o.e, o.n, (g) => drawSwimmer(g, x, y, dx, dy, k, t + i, { cap: look_.hat === 'none' ? '#6a4a30' : c.cap, suit: c.suit, mode }));
+        else if (stage === 'jumps') list.push({ layer: 'landmark', sortY: q.v * worldH + 40, draw: (g) => { const s = D.at(o.e, o.n); g.fillStyle = 'rgba(8,30,44,0.26)'; g.beginPath(); g.ellipse(X(s), Y(s), 0.45 * k, 0.2 * k, 0, 0, 6.2832); g.fill(); const turn = i % 2 ? (dx < 0 ? -1 : 1) * (0.1 + 2.7 * f) : 0.12 * Math.sin(f * 6); drawDiver(g, x, y - 0.95 * k, k, turn, i % 2 ? Math.sin(f * Math.PI) ** 2 * 0.5 : Math.sin(f * Math.PI) * 0.8, { cap: look_.hat === 'none' ? null : c.cap, suit: c.suit, mode }); } });
+        else { const up = stage === 'bounces' ? Math.abs(Math.sin(f * Math.PI * 2)) * 0.28 * k : 0; ground(q, 0.9, (g) => drawFigure(g, x, y - up, k, look_, { face: dx < 0 ? -1 : 1, bare: stage !== 'walks', walk: stage === 'walks' || stage === 'climbs' ? t * 5 : undefined, hands: stage === 'climbs' ? [[0.3, 1.25], [0.28, 0.95]] : stage === 'bounces' && f > 0.6 ? [[0.3, 1.6], [0.25, 1.6]] : undefined }, mode), null, o.z > 8 ? 'landmark' : 'ground_y'); }
+      };
+      show(D.diverAt(0, t, O), 4, 'seebad:sprungturm_diver'); show(D.diverAt(1, t, P), 7, 'seebad:sprungturm_second'); if (now.full > 0.5) show(D.hopperAt(t, {}), 14, null);
+    }
+    return list;
+  }
 
   return {
-    id: 'seebad',
-    name: 'Seebad Kilchberg & 3m Sprungturm',
-    category: 'water',
-    layers: ['water', 'ground_y', 'landmark'],
-    priority: 28,
-    enabledByDefault: true,
-
-    init() {
-      counts = { seebadDivers: 0, seebadSwimmers: 0 };
-      cachedInspectables = [];
-    },
-
-    update(_dt, ctx) {
-      if (!ctx) return;
-      const leisure = computeLakeLeisureProfile(ctx.clock, ctx.weather, ctx.mode);
-      counts = {
-        seebadDivers: leisure.seebadDiver ? 1 : 0,
-        seebadSwimmers: leisure.seebadPoolSwimmers + leisure.seebadLakeSwimmers,
-      };
-    },
-
-    getDrawables(cam, ctx) {
-      const { animData, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s } = ctx;
-      const safeTSec = Number.isFinite(tSec) ? tSec : 0;
-      const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
-      const seebadPool = (vig.seebad_kilchberg && vig.seebad_kilchberg.pool) || [0.40901, 0.70921];
-      const seebadJetty = (vig.seebad_kilchberg && vig.seebad_kilchberg.jetty) || [[0.4126, 0.7143], [0.4223, 0.7280]];
-      const isWater = (u, v) => (!depthMgr || !depthMgr.isWaterMaskReady || !depthMgr.isWaterMaskReady() || depthMgr.isWaterUV(u, v));
-      const isStrictWater = (u, v) => (!depthMgr || !depthMgr.isWaterUV || depthMgr.isWaterUV(u, v));
-      const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
-
-      const drawables = [];
-      const inspectables = [];
-      const leisure = computeLakeLeisureProfile(ctx.clock, ctx.weather, mode);
-      counts = {
-        seebadDivers: leisure.seebadDiver ? 1 : 0,
-        seebadSwimmers: leisure.seebadPoolSwimmers + leisure.seebadLakeSwimmers,
-      };
-
-      if (!ctx.boxInView(0.388, 0.672, seebadJetty[1][0] + 0.014, seebadJetty[1][1] + 0.014)) {
-        cachedInspectables = inspectables;
-        return drawables;
-      }
-
-      // ── 1. Pool Glow (night, closed in winter #9) OR Pool Lane Swimmers + Umbrellas (day & sunset, weather/season reactive) ──
-      const snowCov = (ctx.weather && Number.isFinite(ctx.weather.snowCover)) ? ctx.weather.snowCover : 0;
-      // Seebad Kilchberg season runs mid-May to mid-September: closed Oct–Apr (live/manual clocks)
-      const clockMonth = (ctx.clock && ctx.clock.clockMode !== 'deterministic' && Number.isInteger(ctx.clock.month)) ? ctx.clock.month : 0;
-      const offSeasonMonth = clockMonth > 0 && (clockMonth < 5 || clockMonth > 9) && leisure.season !== 'summer';
-      const poolClosedWinter = leisure.season === 'winter' || snowCov > 0.05 || offSeasonMonth;
-      if (isNight) {
-        if (!poolClosedWinter && ctx.boxInView(seebadPool[0] - 0.005, seebadPool[1] - 0.006, seebadPool[0] + 0.006, seebadPool[1] + 0.007)) {
-          drawables.push({
-            layer: 'landmark',
-            sortY: seebadPool[1] * worldH,
-            draw(targetCtx) {
-              blitGlow(targetCtx, ctx.toX(seebadPool[0]), ctx.toY(seebadPool[1]), 22 * s, '64,228,240', 0.34, 14 * s, -0.35);
-            },
-          });
-        }
-      } else {
-        // Pool lane swimmers (0..3)
-        const poolSwimmerCount = Math.min(3, Math.max(0, leisure.seebadPoolSwimmers));
-        if (poolSwimmerCount > 0 && ctx.boxInView(seebadPool[0] - 0.004, seebadPool[1] - 0.005, seebadPool[0] + 0.005, seebadPool[1] + 0.006)) {
-          inspectables.push({
-            kind: 'vignette',
-            id: 'seebad:pool_swimmers',
-            wx: seebadPool[0] * worldW,
-            wy: seebadPool[1] * worldH,
-            radiusCss: 14,
-            title: 'Swimmers in the pool',
-            sub: 'Swimming lanes at the Seebad',
-            specs: [
-              ['Place', 'Seebad Kilchberg'],
-                ['Swimmers', `${poolSwimmerCount}`],
-              ['Season', leisure.season === 'summer' ? 'Lake and pool open' : 'Only the pool is open'],
-            ],
-          });
-
-          drawables.push({
-            layer: 'landmark',
-            sortY: seebadPool[1] * worldH,
-            draw(targetCtx) {
-              for (let sw = 0; sw < poolSwimmerCount; sw++) {
-                const [u0, v0, u1, v1] = LANES[sw];
-                const lap = (safeTSec * (0.048 + sw * 0.006) + sw * 0.37) % 1;       // there and back at about a metre a second
-                const f = lap < 0.5 ? lap * 2 : 2 - lap * 2;
-                const way = lap < 0.5 ? 1 : -1;
-                drawSwimmer(targetCtx, ctx.toX(u0 + (u1 - u0) * f), ctx.toY(v0 + (v1 - v0) * f), way * (u1 - u0) * worldW, way * (v1 - v0) * worldH, 4 * s, safeTSec + sw * 1.7, { cap: SWIM_CAPS[sw], mode });
-              }
-            },
-          });
-        }
-
-        // Beach umbrellas on Seebad lawn (0..3)
-        const umbrellaCount = Math.min(UMBRELLAS.length, Math.max(0, leisure.seebadUmbrellas));
-        if (umbrellaCount > 0 && ctx.boxInView(0.401, 0.699, 0.409, 0.706)) {
-          drawables.push({
-            layer: 'landmark',
-            sortY: 0.702 * worldH,
-            draw(targetCtx) {
-              for (const um of UMBRELLAS.slice(0, umbrellaCount)) drawParasol(targetCtx, ctx.toX(um.u), ctx.toY(um.v), 4 * s, um.colours, { mode });
-            },
-          });
-        }
-
-        // Jetty bathers (ground_y, depth-masked, extraVertPx: 2.0) (0..4)
-        const batherCount = Math.min(4, Math.max(0, leisure.seebadBathers));
-        if (batherCount > 0 && ctx.boxInView(seebadJetty[0][0] - 0.003, seebadJetty[0][1] - 0.003, seebadJetty[1][0] + 0.004, seebadJetty[1][1] + 0.004)) {
-          // Non-overlapping stroll zones along jetty so bathers maintain personal space
-          const batherBands = [
-            [0.10, 0.24],
-            [0.29, 0.43],
-            [0.48, 0.62],
-            [0.67, 0.80],
-          ];
-          for (let jb = 0; jb < batherCount; jb++) {
-            const [bMin, bMax] = batherBands[jb];
-            const phaseAng = safeTSec * (0.14 + jb * 0.025) + jb * 1.7;
-            const f = bMin + (bMax - bMin) * (0.5 + 0.5 * Math.sin(phaseAng));
-            const ju = seebadJetty[0][0] + (seebadJetty[1][0] - seebadJetty[0][0]) * f;
-            const jv = seebadJetty[0][1] + (seebadJetty[1][1] - seebadJetty[0][1]) * f;
-            const wx = ju * worldW;
-            const wy = jv * worldH;
-            const d16 = depthMgr && depthMgr.evalWalkerD16
-              ? depthMgr.evalWalkerD16(wx, wy, 407.4, worldW, worldH, true)
-              : 0;
-            const coat = shadeHex(COATS[(jb + 2) % COATS.length], 1.0, mode);
-            const hair = HAIRS[jb % HAIRS.length];
-            const stride = Math.abs(Math.cos(phaseAng)) > 0.15 ? (safeTSec * 3.8 + jb) : 0;
-
-            drawables.push({
-              layer: 'ground_y',
-              sortY: wy,
-              depthMasked: true,
-              wx,
-              wy,
-              bounds: walkerBounds,
-              d16,
-              extraVertPx: 2.0,
-              draw(targetCtx) {
-                drawMiniPersonV2(targetCtx, ctx.toX(ju), ctx.toY(jv), s * 0.92, {
-                  coatCol: coat,
-                  pantsCol: '#dcab84',
-                  hairCol: hair,
-                  isNight: false,
-                  phase: stride,
-                  canvasW: cam.width,
-                  canvasH: cam.height,
-                });
-              },
-            });
-          }
-        }
-
-        // ── 2. Animated 3m Sprungturm Diving-Board Diver (warm summer days) ──
-        if (leisure.seebadDiver) {
-        // Cycle: 0..0.28 walkout -> 0.28..0.40 bounce -> 0.40..0.56 parabolic dive -> 0.56..0.78 splash & ripples -> 0.78..1.00 swim back
-        const diveCycle = (((safeTSec / 11.5) % 1) + 1) % 1;
-        // the painted tower on the south jetty: ladder foot, platform at 3 m, tip of the board, and where the dive ends
-        const [walkU, walkV] = [0.40790, 0.72113];
-        const [footU, footV] = [0.41002, 0.72405];
-        const [topU, topV] = [0.41045, 0.72239];
-        const [boardTipU, boardTipV] = [0.41145, 0.72364];
-        const [ladderU, ladderV] = [0.41124, 0.72627];
-        const splashU = 0.41230;
-        const splashV = 0.72790;
-        const splashInWater = isWater(splashU, splashV);
-
-        let diverU = boardTipU;
-        let diverV = boardTipV;
-        let diverStage = 'Getting ready';
-
-        const between = (u0, v0, u1, v1, p) => { diverU = u0 + (u1 - u0) * p; diverV = v0 + (v1 - v0) * p; };
-        if (diveCycle < 0.10) {
-          between(walkU, walkV, footU, footV, diveCycle / 0.10);
-          diverStage = 'Walking along the jetty';
-        } else if (diveCycle < 0.19) {
-          between(footU, footV, topU, topV, (diveCycle - 0.10) / 0.09);
-          diverStage = 'Climbing up';
-        } else if (diveCycle < 0.28) {
-          between(topU, topV, boardTipU, boardTipV, (diveCycle - 0.19) / 0.09);
-          diverStage = 'Walking onto the board';
-        } else if (diveCycle < 0.40) {
-          diverU = boardTipU;
-          diverV = boardTipV;
-          diverStage = 'About to jump';
-        } else if (diveCycle < 0.56) {
-          const p = (diveCycle - 0.40) / 0.16;
-          diverU = boardTipU + (splashU - boardTipU) * p;
-          diverV = boardTipV + (splashV - boardTipV) * p;
-          diverStage = 'Jumping';
-        } else if (diveCycle < 0.78) {
-          diverU = splashU;
-          diverV = splashV;
-          diverStage = 'In the water';
-        } else {
-          const p = (diveCycle - 0.78) / 0.22;
-          between(splashU, splashV, ladderU, ladderV, p);
-          diverStage = 'Swimming back';
-        }
-
-        inspectables.push({
-          kind: 'vignette',
-          id: 'seebad:sprungturm_diver',
-          wx: diverU * worldW,
-          wy: diverV * worldH,
-          radiusCss: 13,
-          title: 'Jumping from the diving tower',
-          sub: diverStage,
-          specs: [
-            ['Tower', '3 m high, Seebad Kilchberg'],
-          ],
-        });
-
-        if (diveCycle < 0.40) {
-          const isBounce = diveCycle >= 0.28;
-          const bProg = isBounce ? (diveCycle - 0.28) / 0.12 : 0;
-          const bouncePx = isBounce ? Math.abs(Math.sin(bProg * Math.PI * 2)) * 2.2 : 0;
-          const wx = diverU * worldW;
-          const wy = diverV * worldH;
-          const d16 = depthMgr && depthMgr.evalWalkerD16
-            ? depthMgr.evalWalkerD16(wx, wy, 409.5, worldW, worldH, true)
-            : 0;
-          drawables.push({
-            layer: 'ground_y',
-            sortY: wy,
-            depthMasked: true,
-            wx,
-            wy,
-            bounds: walkerBounds,
-            d16,
-            extraVertPx: 2.0,
-            draw(targetCtx) {
-              const bx = ctx.toX(diverU);
-              const by = ctx.toY(diverV) - bouncePx * s;
-              drawMiniPersonV2(targetCtx, bx, by, s * 0.90, {
-                coatCol: shadeHex('#e11d48', 1.0, mode),
-                pantsCol: '#dcab84',
-                hairCol: '#2d241c',
-                isNight: false,
-                phase: isBounce ? 0 : safeTSec * 7.5,
-                canvasW: cam.width,
-                canvasH: cam.height,
-              });
-            },
-          });
-        } else if (diveCycle < 0.56) {
-          // Parabolic mid-air dive arc
-          const p = (diveCycle - 0.40) / 0.16;
-          const arcLiftPx = Math.sin(p * Math.PI) * 5.2 * s;
-          drawables.push({
-            layer: 'landmark',
-            sortY: diverV * worldH,
-            draw(targetCtx) {
-              const dx = ctx.toX(diverU);
-              const dy = ctx.toY(diverV) - arcLiftPx;
-              if (splashInWater) {
-                targetCtx.fillStyle = 'rgba(12, 24, 38, 0.26)';
-                targetCtx.beginPath();
-                targetCtx.ellipse(ctx.toX(splashU), ctx.toY(splashV), 1.8 * s, 0.9 * s, 0, 0, Math.PI * 2);
-                targetCtx.fill();
-              }
-              drawDiver(targetCtx, dx, dy - 3 * s * (1 - p), 4 * s, 0.15 + p * 2.75, Math.sin(p * Math.PI) ** 2, { mode });
-            },
-          });
-        } else if (diveCycle < 0.78 && splashInWater) {
-          // Splash plume + expanding concentric ripple rings (isWaterUV-strict)
-          const splashProg = (diveCycle - 0.56) / 0.22;
-          drawables.push({
-            layer: 'water',
-            sortY: splashV * worldH,
-            draw(targetCtx) {
-              const sx = ctx.toX(splashU);
-              const sy = ctx.toY(splashV);
-              if (!ctx.inView(sx, sy, 32)) return;
-              drawSplash(targetCtx, sx, sy, 4 * s, splashProg, { mode });
-              drawWaterRipples(targetCtx, sx, sy, s * 1.05, splashProg, {
-                count: 3,
-                speed: 1.0,
-                minR: 1.8,
-                maxR: 8.2,
-                isNight: false,
-                isSunset,
-                alpha: 0.62,
-              });
-            },
-          });
-        } else if (diveCycle >= 0.78 && isStrictWater(diverU, diverV)) {
-          // Return swim to jetty ladder (isWaterUV-strict)
-          drawables.push({
-            layer: 'water',
-            sortY: diverV * worldH,
-            draw(targetCtx) {
-              const sx = ctx.toX(diverU);
-              const sy = ctx.toY(diverV);
-              if (!ctx.inView(sx, sy, 24)) return;
-              drawSwimmer(targetCtx, sx, sy, (ladderU - splashU) * worldW, (ladderV - splashV) * worldH, 4 * s, safeTSec, { cap: '#7a4a2a', suit: '#e11d48', mode });
-            },
-          });
-        }
-        }
-
-        // ── 3. Open-Lake Swimmers (isWaterUV-strict, 0..2) ──
-        const lakeSwimmerCount = Math.min(2, Math.max(0, leisure.seebadLakeSwimmers));
-        if (lakeSwimmerCount > 0 && ctx.boxInView(0.421, 0.721, 0.432, 0.734)) {
-          for (let ls = 0; ls < lakeSwimmerCount; ls++) {
-            // Realistic 0.75–0.90 m/s open-lake swimming
-            const ang = safeTSec * (0.115 + ls * 0.016) + ls * 3.1;
-            const lsu = 0.4275 + Math.cos(ang) * 0.0022;
-            const lsv = 0.7272 + Math.sin(ang) * 0.0024;
-            if (!isStrictWater(lsu, lsv)) continue;
-            const wx = lsu * worldW;
-            const wy = lsv * worldH;
-
-            if (ls === 0) {
-              inspectables.push({
-                kind: 'vignette',
-                id: 'seebad:open_lake_swimmer',
-                moves: true,
-                wx,
-                wy,
-                radiusCss: 10,
-                title: 'Swimmer in the lake',
-                sub: 'Swimming off the Seebad',
-                specs: [
-                  ['Water', '21 °C'],
-                ],
-              });
-            }
-
-            drawables.push({
-              layer: 'water',
-              sortY: wy,
-              draw(targetCtx) {
-                const lx = ctx.toX(lsu);
-                const ly = ctx.toY(lsv);
-                if (!ctx.inView(lx, ly, 24)) return;
-                drawWaterRipples(targetCtx, lx, ly, 0.7 * s, safeTSec, {
-                  count: 2,
-                  speed: 0.48,
-                  phaseOff: ls * 0.45,
-                  minR: 1.2,
-                  maxR: 3.6,
-                  isNight: false,
-                  isSunset,
-                  alpha: 0.42,
-                });
-                drawSwimmer(targetCtx, lx, ly, -Math.sin(ang) * 0.0022 * worldW, Math.cos(ang) * 0.0024 * worldH, 4 * s, safeTSec + ls, { cap: ls === 0 ? '#fb7185' : '#38bdf8', mode });
-              },
-            });
-          }
-        }
-
-        // Gentle jetty-tip water-lap ripples (isWaterUV-strict)
-        if (s >= 0.30) {
-          const tipRipU = seebadJetty[1][0] + 0.0018;
-          const tipRipV = seebadJetty[1][1] + 0.0018;
-          if (isWater(tipRipU, tipRipV)) {
-            drawables.push({
-              layer: 'water',
-              sortY: tipRipV * worldH,
-              draw(targetCtx) {
-                const sx = ctx.toX(tipRipU);
-                const sy = ctx.toY(tipRipV);
-                if (!ctx.inView(sx, sy, 28)) return;
-                drawWaterRipples(targetCtx, sx, sy, s, safeTSec, {
-                  count: 2,
-                  speed: 0.36,
-                  phaseOff: 0.15,
-                  minR: 1.6,
-                  maxR: 5.5,
-                  isNight: false,
-                  isSunset,
-                });
-              },
-            });
-          }
-        }
-      }
-
-      cachedInspectables = inspectables;
-      return drawables;
-    },
-
-    getInspectables() {
-      return cachedInspectables;
-    },
-
+    id: 'seebad', name: 'Seebad Kilchberg', category: 'water', layers: ['water', 'ground_y', 'landmark'], priority: 28, enabledByDefault: true,
+    init() { counts = { seebadDivers: 0, seebadSwimmers: 0 }; cards = []; },
+    update(_dt, ctx) { if (ctx) look(ctx); },
+    getDrawables, getInspectables: () => cards,
     getAudioSignals(ctx) {
-      if (!ctx || !ctx.animData) return [];
-      const l = computeLakeLeisureProfile(ctx.clock, ctx.weather, ctx.mode), t = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
-      return [{ what: 'bath', id: 'seebad', u: 0.4095, v: 0.722, swimmers: l.seebadPoolSwimmers + l.seebadLakeSwimmers, diver: !!l.seebadDiver, dive: (((t / 11.5) % 1) + 1) % 1, du: 0.4123, dv: 0.7279 }];
+      if (!ctx || !ctx.animData) return []; look(ctx); const t = Number.isFinite(ctx.tSec) ? ctx.tSec : 0;
+      return [{ what: 'bath', id: 'seebad', u: 0.4095, v: 0.722, swimmers: counts.seebadSwimmers, diver: now.divers, dive: (((t / 11.5) % 1) + 1) % 1, du: 0.41217, dv: 0.73451 }];
     },
-
-    getLivingCounts() {
-      return { ...counts };
-    },
+    getLivingCounts: () => ({ ...counts }),
   };
 }

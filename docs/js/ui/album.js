@@ -2,7 +2,7 @@
  * The Kilchberg album: a stamp for everything hidden in the diorama. Something is found by tapping it; what cannot be tapped (fireworks,
  * shooting stars) by being there while it happens. The album stays in this browser and is sent nowhere.
  */
-import { weekStart } from '../town/calendar.js?v=25.2';
+import { weekStart } from '../town/calendar.js?v=26.0';
 
 const KEY = 'kilchberg.album';
 
@@ -77,7 +77,7 @@ export const FINDS = [
     riddle: 'Three metres up, less than a second down, and then I am in the lake. On a hot day in July I still do it at 15:00.',
     hint: ['Someone jumping from the diving tower.', 'The tower is at the Seebad, across the road from the chocolate factory.'],
     story: 'The Seebad is the lido of Kilchberg, across the road from the chocolate factory. Its diving tower is about 3 metres high. How high exactly depends on the level of the lake.', when: 'Warm summer days when the Seebad is open', where: 'Diving tower at the Seebad',
-    is: day('seebad:sprungturm'), date: [7, 12], time: '15:00', at: [0.41, 0.72, 0.9], meet: /^seebad:sprungturm/ },
+    is: day('seebad:sprungturm'), date: [7, 12], time: '15:00', at: [0.41, 0.731, 0.9], meet: /^seebad:sprungturm/ },
   { id: 'ducklings', name: 'Duck family',
     riddle: 'We can swim but not fly. We follow our mother in a line, one behind the other. On dry days in June we swim off the Navillepark, but by the time you have breakfast we are gone.',
     hint: ['A duck with her ducklings.', 'They are there from 05:45 to 07:30.'],

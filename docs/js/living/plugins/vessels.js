@@ -13,13 +13,13 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=25.2';
-import { UNIT } from '../../render/solid.js?v=25.2';
-import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=25.2';
-import { shadeHex } from '../../render/vehicles.js?v=25.2';
-import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=25.2';
-import { createVesselSim } from '../../sim/vessel_sim.js?v=25.2';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=25.2';
+import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=26.0';
+import { UNIT } from '../../render/solid.js?v=26.0';
+import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=26.0';
+import { shadeHex } from '../../render/vehicles.js?v=26.0';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=26.0';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=26.0';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=26.0';
 
 const BERTHS = readBerths(HARBOUR_BOATS);
 const berthCards = [];

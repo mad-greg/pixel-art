@@ -2217,12 +2217,12 @@ def export_animations(mpp_full: float = 0.11) -> Path:
             "signal2": proj_uv(2683884.7, 1241990.9, 424.32),
         },
         "seebad_kilchberg": {
-            "pool": proj_uv(2684287.7, 1241476.0, 405.7),
+            "pool": proj_uv(2684290.5, 1241475.0, 407.5),
             "jetty": [
-                proj_uv(2684300.9, 1241485.0, 406.5),
-                proj_uv(2684343.4, 1241506.4, 406.5),
+                proj_uv(2684311.0, 1241464.2, 406.9),
+                proj_uv(2684331.4, 1241475.0, 406.9),
             ],
-            "beacon": proj_uv(2684343.0, 1241507.6, 407.0),
+            "beacon": proj_uv(2684343.0, 1241508.0, 407.0),
         },
         "sportplatz_hochweid": hoch_vignette,
         "tc_kilchberg": tc_vignettes,

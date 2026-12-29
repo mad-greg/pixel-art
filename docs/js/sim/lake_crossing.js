@@ -5,12 +5,13 @@
  * Places are metres in the plane of the lake as the picture shows it, as in lake_events.js. The far shore lies outside the picture: boats and swimmers fade
  * out and in where the picture ends. Where everybody is follows from the time alone: the same second, the same picture.
  */
-import { mulberry32 } from './rng.js?v=25.2';
-import { guestOf, layWay, pull, smooth } from './lake_events.js?v=25.2';
+import { mulberry32 } from './rng.js?v=26.0';
+import { project } from '../town/net.js?v=26.0';
+import { guestOf, layWay, pull, smooth } from './lake_events.js?v=26.0';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), at_ = (h, m, s = 0) => h * 3600 + m * 60 + s;
-/** A place in a picture of the Seebad, three times as large as the tiles seen at twice their size, from which the places here were read. */
-const px = (x, y) => [1256.88 + (x / 3 - 400) * 0.055, 1953.97 + (y / 3 - 290) * 0.11];
+/** A place at the Seebad: metres east of 2684000 and north of 1241000 (LV95), height above 400 m, as in seebad_day.js. */
+const at = (e, n, z = 5.95) => { const o = project(e + 220, n - 890, z, {}); return [o.u * 27971 * 0.11, o.v * 12293 * 0.22]; };
 
 export const OPEN = at_(7, 10), START = at_(8, 45), SHUT = at_(10, 50);
 export const isCrossingDay = (c) => !!c && c.month === 8 && c.dayOfWeek === 0 && c.dayOfMonth >= 8 && c.dayOfMonth <= 14;
@@ -20,12 +21,12 @@ export const seenAt = (y) => smooth((EDGE - y) / 26);
 
 // ---------------------------------------------------------------------------------------------------------------- the way across
 
-export const FINISH = px(560, 846);                                      // the stone steps that lead into the water
-const TOP = px(545, 700), FAR = [1790, 2790], BACK = [0.5436, 0.8393];   // the top of the steps; the way to Küsnacht
+export const FINISH = at(317.4, 456.4);                                     // the stone steps that lead into the water
+const TOP = at(312.8, 454.9, 7.35), FAR = [1790, 2790], BACK = [0.5436, 0.8393];   // the top of the steps; the way to Küsnacht
 const far = (m) => [FAR[0] + BACK[0] * m, FAR[1] + BACK[1] * m];
-export const COURSE = layWay([far(840), far(801), far(300), FAR, [1281, 2005], [1255, 1975], FINISH, TOP]);
+export const COURSE = layWay([far(840), far(801), far(300), FAR, at(376, 484), at(347, 473.5), at(336, 465.5), FINISH, TOP]);
 /** Two large buoys in front of the finish; everybody swims between them. */
-export const GATE = [-6.5, 6.5].map((w) => { const q = COURSE.at(COURSE.len - 30, {}); return [q.x - q.dy * w, q.y + q.dx * w]; });
+export const GATE = [-4.6, 4.6].map((w) => { const q = COURSE.at(COURSE.len - 27, {}); return [q.x - q.dy * w, q.y + q.dx * w]; });
 
 /**
  * The swimmers, the fastest first: one big group, a few in front of it and a few behind. `T`: seconds in the water; `w`: metres to the side of the middle of
@@ -52,10 +53,10 @@ export function swimmerAt(p, t, o = {}) {
 
 // ---------------------------------------------------------------------------------------------------------------- the boats
 
-const PIER = [0.638, 0.77], SLOT = [1257.9, 1958.4], ASTERN = 19, TURNS = 15, V = 5.4;
+const PIER = [0.638, 0.77], SLOT = at(329.8, 471.1), ASTERN = 19, TURNS = 15, V = 5.4;
 const pierOut = [SLOT[0] + PIER[0] * ASTERN, SLOT[1] + PIER[1] * ASTERN];
-const IN = layWay([[1830, 2860], [1800, 2800], [1330, 2070], [1283, 2010], [1268, 1977], SLOT, [SLOT[0] - PIER[0] * 9, SLOT[1] - PIER[1] * 9]]), IN_ = pull(IN.len, V, 26);
-const OUT = layWay([[pierOut[0] - 3, pierOut[1] - 8], pierOut, [1272, 1994], [1300, 2044], [1800, 2800], [1830, 2860]]), OUT_ = pull(OUT.len, V, 24);
+const IN = layWay([[1830, 2860], [1800, 2800], [1330, 2070], [SLOT[0] + 25.1, SLOT[1] + 51.6], [SLOT[0] + 10.1, SLOT[1] + 18.6], SLOT, [SLOT[0] - PIER[0] * 9, SLOT[1] - PIER[1] * 9]]), IN_ = pull(IN.len, V, 26);
+const OUT = layWay([[pierOut[0] - 3, pierOut[1] - 8], pierOut, [SLOT[0] + 14.1, SLOT[1] + 35.6], [SLOT[0] + 42.1, SLOT[1] + 85.6], [1800, 2800], [1830, 2860]]), OUT_ = pull(OUT.len, V, 24);
 const REV = pull(ASTERN, 1.3, 5);
 /** Six times a boat takes swimmers away: three boats, each of them twice. */
 export const TRIPS = [0, 6, 12, 19.5, 25.5, 31.5].map((m, n) => ({ n, boat: n % 3, here: at_(7, 45) + m * 60 - 125, off: at_(7, 45) + m * 60 }));
@@ -101,9 +102,9 @@ export function boatAt(i, t, o = {}) {
 
 // ---------------------------------------------------------------------------------------------------------------- on land
 
-const DOOR = px(40, 118), JETTY = px(925, 668), BOARD = px(1345, 905);    // the way into the Seebad, the beginning of the jetty, where one steps into the boat
-const YARD = [[300, 500], [250, 400], [330, 190], [470, 150], [560, 235], [760, 340], [905, 480], [930, 560], [800, 640], [690, 640], [520, 600], [440, 610]].map((q) => px(...q));
-const TAKEN = [[295, 365, 1.3], [565, 130, 1.3], [832, 470, 1.3], [378, 700, 1.7], [295, 430, 1.3], [830, 525, 1.5], [545, 690, 1.4]].map(([x, y, r]) => [...px(x, y), r]);
+const DOOR = at(284.8, 431.4, 7.6), JETTY = at(311.8, 464.6, 7), BOARD = at(328, 473.1, 6.9), PATH = at(299.4, 444.8, 7.6), BY = at(311.4, 462.6, 7.4);    // the way in, the beginning of the jetty, where one steps into the boat, the path across the lawn, beside the sun sail
+const YARD = [[299.6, 455], [296, 448.4], [299, 444.6], [306, 446], [310, 447], [314.5, 447.8], [318, 451], [313, 458.6], [311.6, 463.2], [306.4, 461.2], [300.2, 457.4]].map(([e, n]) => at(e, n, 7.5));
+const TAKEN = [[307.4, 455.8, 4.3], [312.4, 455.4, 1.7], [304.2, 461.8, 1.6]].map(([e, n, r]) => [...at(e, n, 7.4), r]);
 const inside = (x, y) => { let odd = false; for (let i = 0, j = YARD.length - 1; i < YARD.length; j = i++) { const [a, b] = YARD[i], [c, d] = YARD[j]; if (b > y !== d > y && x < ((c - a) * (y - b)) / (d - b) + a) odd = !odd; } return odd; };
 /** Places on the paved yard, one for everybody. */
 const SPOTS = (() => {
@@ -128,10 +129,10 @@ function onFoot(points, t0) {
   const nth = [0, 0, 0, 0, 0, 0];
   for (const p of SWIMMERS) {
     const trip = TRIPS[p.load], n = nth[p.load]++, spot = SPOTS[p.i]; p.trip = trip; p.seatNo = n; p.spot = spot;
-    const come = onFoot([DOOR, spot], 0), go = onFoot([spot, JETTY, BOARD], 0);
+    const come = onFoot([DOOR, PATH, spot], 0), go = onFoot([spot, BY, JETTY, BOARD], 0);
     p.boards = trip.here + 9 + n * 9.5;
-    p.come = onFoot([DOOR, spot], Math.max(OPEN + 10, Math.min(trip.here - 260, at_(7, 38)) - come.to - ((p.i * 7) % 11) * 62)); p.go = onFoot([spot, JETTY, BOARD], p.boards - go.to);
-    const q = swimmerAt(p, p.end - 0.01); p.up = onFoot([[q.x, q.y], TOP, spot], p.end + 3); p.home = onFoot([spot, DOOR], p.up.to + p.stay);
+    p.come = onFoot([DOOR, PATH, spot], Math.max(OPEN + 10, Math.min(trip.here - 260, at_(7, 38)) - come.to - ((p.i * 7) % 11) * 62)); p.go = onFoot([spot, BY, JETTY, BOARD], p.boards - go.to);
+    const q = swimmerAt(p, p.end - 0.01); p.up = onFoot([[q.x, q.y], TOP, spot], p.end + 3); p.home = onFoot([spot, PATH, DOOR], p.up.to + p.stay);
   }
 }
 /** A swimmer on land or in a boat: { where: 'land' | 'steps' | 'over' | 'boat', x, y, walk, dx, f }, or null. */
@@ -146,10 +147,10 @@ export function landAt(p, t, o = {}) {
 }
 
 /** Who helps and who looks on: at the steps, on the jetty, in the yard. */
-export const WATCHERS = [[455, 772, 1], [668, 724, 1], [745, 690], [815, 668], [1000, 722], [1085, 772], [1190, 838], [1290, 898], [1390, 962], [385, 640], ...Array.from({ length: 7 }, () => null)].map((q, i) => {
-  const rnd = mulberry32(0x77 + i), spot = q ? px(q[0], q[1]) : SPOTS[COUNT + i - 10], way = q && q[0] > 900 ? [DOOR, px(700, 560), JETTY, spot] : q ? [DOOR, px(520, 560), spot] : [DOOR, spot], walk = onFoot(way, 0).to;
-  const come = onFoot(way, (q && q[2] ? at_(8, 48) : at_(8, 52) + rnd() * 1100) - walk * 0.2), go = onFoot([...way].reverse(), LAST + 40 + rnd() * 260);
-  return { i, helps: !!(q && q[2]), come, go, look: Math.floor(rnd() * 1000), ph: rnd() * 6.283, film: rnd() < 0.25 };
+export const WATCHERS = [[316.4, 451.2, 7.3, 1], [312.2, 460.6, 7.35, 1], [312.4, 462.4, 7.3], [309.6, 463.2, 7.4], [315.4, 466.5, 6.9, 0, 1], [317.7, 467.7, 6.9, 0, 1], [320.5, 469.2, 6.9, 0, 1], [323, 470.5, 6.9, 0, 1], [331, 474.7, 6.9, 0, 1], [308.6, 448.2, 7.5], ...Array.from({ length: 7 }, () => null)].map((q, i) => {
+  const rnd = mulberry32(0x77 + i), spot = q ? at(q[0], q[1], q[2]) : SPOTS[COUNT + i - 10], way = q && q[4] ? [DOOR, PATH, BY, JETTY, spot] : [DOOR, PATH, spot], walk = onFoot(way, 0).to;
+  const come = onFoot(way, (q && q[3] ? at_(8, 48) : at_(8, 52) + rnd() * 1100) - walk * 0.2), go = onFoot([...way].reverse(), LAST + 40 + rnd() * 260);
+  return { i, helps: !!(q && q[3]), come, go, look: Math.floor(rnd() * 1000), ph: rnd() * 6.283, film: rnd() < 0.25 };
 });
 export function watcherAt(p, t, o = {}) {
   if (t < p.come.t0 || t > p.go.to) return null;

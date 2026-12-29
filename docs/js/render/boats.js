@@ -5,8 +5,8 @@
  * once per heading, light and variant at the resolution of the pictures, and kept. Wakes, smoke and flags are drawn live.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=25.2';
-import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=25.2';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=26.0';
+import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=26.0';
 
 const TEAK = [186, 146, 102];
 const WHITE = [244, 242, 236];
@@ -728,47 +728,4 @@ export function drawPaddleBoard(g, cam, wx, wy, tx, ty, wScale, mode, tSec, spee
   const f = frameOf(cam, wx, wy, index, wScale, growth(cam));
   if (speed > 0.08) drawWake(g, straightTrail(f, sprite, gx, gy, 6), f, sprite, speed * 0.6, mode, tSec, 0.36);
   blit(g, sprite, f);
-}
-
-/** Springboard on the bathing raft: foot at `a`, tip at `b` (canvas pixels), `m` canvas pixels per metre, `bend` of the tip. */
-export function drawSpringboard(g, a, b, m, mode, bend) {
-  const { amb, sun } = LIGHT[mode];
-  const col = (rgb, d) => `rgb(${rgb.map((v, i) => Math.min(255, Math.round(v * (amb[i] + sun[i] * d)))).join(',')})`;
-  const l = Math.hypot(b[0] - a[0], (b[1] - a[1]) * 2) || 1;
-  const nx = (-(b[1] - a[1]) * 2 / l) * 0.26 * m; const ny = ((b[0] - a[0]) / l) * 0.13 * m;
-  const h = 0.72 * m;
-  const mid = [a[0] + (b[0] - a[0]) * 0.36, a[1] + (b[1] - a[1]) * 0.36];
-  g.fillStyle = 'rgba(8,30,44,0.26)';                                  // its shadow on deck and water
-  g.beginPath();
-  g.moveTo(a[0] + nx + 0.3 * m, a[1] + ny - 0.3 * m); g.lineTo(b[0] + nx + 0.3 * m, b[1] + ny - 0.3 * m); g.lineTo(b[0] - nx + 0.3 * m, b[1] - ny - 0.3 * m); g.lineTo(a[0] - nx + 0.3 * m, a[1] - ny - 0.3 * m);
-  g.fill();
-  g.strokeStyle = col([122, 134, 148], 0.8);
-  g.lineWidth = Math.max(1, 0.12 * m);
-  g.lineCap = 'round';
-  g.beginPath();
-  for (const p of [a, mid]) for (const s of [-0.8, 0.8]) { g.moveTo(p[0] + nx * s, p[1] + ny * s); g.lineTo(p[0] + nx * s, p[1] + ny * s - h); }
-  g.stroke();
-  const edge = (s, t) => {
-    g.lineTo(mid[0] + nx * s, mid[1] + ny * s - h + t);
-    g.quadraticCurveTo((mid[0] + b[0]) / 2 + nx * s, (mid[1] + b[1]) / 2 + ny * s - h + t, b[0] + nx * s, b[1] + ny * s - h + t + bend);
-  };
-  const plank = (t, fill) => {
-    g.fillStyle = fill;
-    g.beginPath();
-    g.moveTo(a[0] + nx, a[1] + ny - h + t);
-    edge(1, t);
-    g.lineTo(b[0] - nx, b[1] - ny - h + t + bend);
-    g.quadraticCurveTo((mid[0] + b[0]) / 2 - nx, (mid[1] + b[1]) / 2 - ny - h + t, mid[0] - nx, mid[1] - ny - h + t);
-    g.lineTo(a[0] - nx, a[1] - ny - h + t);
-    g.closePath();
-    g.fill();
-  };
-  plank(Math.max(1, 0.1 * m), col([150, 160, 172], 0.6));
-  plank(0, col([246, 248, 250], 1));
-  const q = (t) => [b[0] + (a[0] - b[0]) * t, b[1] + (a[1] - b[1]) * t - h + bend * (1 - t * 2.5)];
-  const p0 = q(0.02); const p1 = q(0.2);
-  g.fillStyle = col([32, 140, 206], 0.9);
-  g.beginPath();
-  g.moveTo(p0[0] + nx * 0.8, p0[1] + ny * 0.8); g.lineTo(p1[0] + nx * 0.8, p1[1] + ny * 0.8); g.lineTo(p1[0] - nx * 0.8, p1[1] - ny * 0.8); g.lineTo(p0[0] - nx * 0.8, p0[1] - ny * 0.8);
-  g.fill();
 }

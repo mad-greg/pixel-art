@@ -2,12 +2,12 @@
  * The Seeüberquerung on the second Sunday of August: people gather at the Seebad, boats take them across the lake, and from about nine o'clock they come back
  * swimming, watched over by three boats and expected at the steps. Where everybody is follows from the time alone (../../sim/lake_crossing.js).
  */
-import { BACK_AT, COUNT, GATE, HOLD, OPEN, SEATS, SHUT, START, SWIMMERS, WATCHERS, boatAt, guestsAt, isCrossingDay, landAt, sinceFinish, swimmerAt, watcherAt } from '../../sim/lake_crossing.js?v=25.2';
-import { isStorm, smooth, uOf, vOf } from '../../sim/lake_events.js?v=25.2';
-import { drawBuoy, drawCrossingBoat, drawFar, drawWading } from '../../render/lake_crossing.js?v=25.2';
-import { drawSwimmer } from '../../render/bathers.js?v=25.2';
-import { CLUB, RESCUERS, bather, drawFigure, onlooker, swimColours } from '../../render/lake_figures.js?v=25.2';
-import { RISE, frameOf, indexOf } from '../../render/solid.js?v=25.2';
+import { BACK_AT, COUNT, GATE, HOLD, OPEN, SEATS, SHUT, START, SWIMMERS, WATCHERS, boatAt, guestsAt, isCrossingDay, landAt, sinceFinish, swimmerAt, watcherAt } from '../../sim/lake_crossing.js?v=26.0';
+import { isStorm, smooth, uOf, vOf } from '../../sim/lake_events.js?v=26.0';
+import { drawBuoy, drawCrossingBoat, drawFar, drawWading } from '../../render/lake_crossing.js?v=26.0';
+import { drawSwimmer } from '../../render/bathers.js?v=26.0';
+import { CLUB, RESCUERS, bather, drawFigure, onlooker, swimColours } from '../../render/lake_figures.js?v=26.0';
+import { RISE, frameOf, indexOf } from '../../render/solid.js?v=26.0';
 
 const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), clockName = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
 const DRY = SWIMMERS.map((p) => bather(p.i, 'robe')), WET = SWIMMERS.map((p) => bather(p.i, 'suit')), COLOUR = SWIMMERS.map((p) => swimColours(p.i)), CAP = COLOUR.map((c) => rgbOf(c.cap));
@@ -47,7 +47,7 @@ export function createLakeCrossingPlugin() {
     const { depthMgr, worldW, worldH, wScale, mode, tSec } = ctx, m = 4 * wScale, k = m * cam.scale, dpr = cam.dpr > 0 ? cam.dpr : 1, list = [], grow = Math.max(1, Math.min(2, 0.13 / Math.max(1e-4, cam.scale / dpr)));
     const X = (x) => ctx.toX(uOf(x)), Y = (y) => ctx.toY(vOf(y)), masks = !!(depthMgr && depthMgr.evalWalkerD16);
     const card = (id, title, sub, x, y, more = {}) => cards.push({ kind: 'boat', id: `crossing:${id}`, egg: 'lake_crossing', radiusCss: 9, title, sub, specs: ABOUT, ...more, wx: uOf(x) * worldW, wy: vOf(y) * worldH });
-    const ashore = (x, y, draw) => { const wx = uOf(x) * worldW, wy = vOf(y) * worldH; list.push({ layer: 'ground_y', sortY: wy, depthMasked: masks, wx, wy, d16: masks ? depthMgr.evalWalkerD16(wx, wy, 407.6, worldW, worldH, true) : 0, extraVertPx: 3, bounds: { ex: 0.9 * m, eyUp: 2.3 * m, eyDn: 0.5 * m }, draw }); };
+    const ashore = (x, y, draw) => { const wx = uOf(x) * worldW, wy = vOf(y) * worldH; list.push({ layer: 'ground_y', sortY: wy, depthMasked: masks, wx, wy, d16: masks ? depthMgr.evalWalkerD16(wx, wy, 407.6, worldW, worldH, false) : 0, extraVertPx: 3, bounds: { ex: 0.9 * m, eyUp: 2.3 * m, eyDn: 0.5 * m }, draw }); };
     const since = sinceFinish(sec), cheer = since < 9, next = SWIMMERS.find((p) => p.end > sec), left = SWIMMERS.filter((p) => p.end > sec).length;
 
     // ---- the swimmers in the water

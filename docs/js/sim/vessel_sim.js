@@ -19,9 +19,9 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { HARBOUR_BOATS } from './harbour_boats.js?v=25.2';
-import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=25.2';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=25.2';
+import { HARBOUR_BOATS } from './harbour_boats.js?v=26.0';
+import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=26.0';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=26.0';
 
 const PERIOD_SEC = 1800.0;
 const DAY_SEC = 86400.0;
@@ -211,8 +211,8 @@ function buildExclusionZones() {
   };
   // Bendlikon Pier abutment & berth (exempt zsg_steamer which docks there)
   addZone('bendlikon_pier', 0.5852, 0.5796, 16.0, ['zsg_steamer']);
-  // Seebad Kilchberg jetty & buoyed open-lake swimmer area
-  addZone('seebad_swimmers', 0.4255, 0.7258, 24.0, []);
+  // the water off the Seebad with the diving tower, the rafts and the swimmers, up to the yellow buoys
+  addZone('seebad_swimmers', 0.4092, 0.7375, 30.0, []);
   // Boats at their buoys: [u, v, heading, length, colour, at a berth, all year]
   HARBOUR_BOATS.forEach((b, i) => { if (!b[5]) addZone(`buoy:${i}`, b[0], b[1], 6.0, ['zsg_steamer']); });
   return zones;

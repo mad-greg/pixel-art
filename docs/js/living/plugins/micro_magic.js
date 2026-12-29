@@ -23,11 +23,10 @@
  *        steam wisp, and walks back inside (ground_y, depthMasked: true).
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=25.2';
-import { drawSpringboard } from '../../render/boats.js?v=25.2';
-import { drawFowl } from '../../render/animals.js?v=25.2';
-import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=25.2';
-import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=25.2';
+import { shadeHex } from '../../render/vehicles.js?v=26.0';
+import { drawFowl } from '../../render/animals.js?v=26.0';
+import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=26.0';
+import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=26.0';
 
 // ── Time Windows (seconds of Europe/Zurich day) ────────────────────────────────
 const SEEBAD_START_SEC = 13 * 3600;                  // 13:00 (46800)
@@ -50,11 +49,11 @@ const CHOC_RETURN_START_SEC = 882.0;
 const CHOC_WINDOW_DUR_SEC = 900.0;
 
 // ── Verified Kilchberg UV Coordinates ──────────────────────────────────────────
-const SEEBAD_RAFT = [0.41597, 0.7346];               // the bathing raft of the picture; it carries the springboard
-const SEEBAD_BOARD_TIP_DU = 0.0014;
-const SEEBAD_BOARD_TIP_DV = 0.0010;
-const SEEBAD_SPLASH_DU = 0.0024;
-const SEEBAD_SPLASH_DV = 0.0017;
+const SEEBAD_RAFT = [0.412958, 0.729797];             // the raft off the north jetty (plugins/seebad.js draws it), then its end and where one lands
+const SEEBAD_BOARD_TIP_DU = -0.000495;
+const SEEBAD_BOARD_TIP_DV = 0.000637;
+const SEEBAD_SPLASH_DU = -0.001207;
+const SEEBAD_SPLASH_DV = 0.001949;
 
 const DIVER_SUITS = ['#f43f5e', '#0ea5e9', '#f59e0b'];
 const DIVER_CAPS = ['#ffffff', '#fde047', '#38bdf8'];
@@ -482,8 +481,8 @@ export function createMicroMagicPlugin() {
               wx: spot.raftU * safeWorldW,
               wy: spot.raftV * safeWorldH,
               radiusCss: 14,
-              title: 'Raft at the Seebad',
-              sub: 'A wooden raft with a diving board',
+              title: 'Jumping from the raft',
+              sub: 'The raft off the north jetty',
               specs: [
                 ['Place', 'Seebad Kilchberg'],
                 ['When', 'Hot summer days, 13:00 to 18:00'],
@@ -501,11 +500,6 @@ export function createMicroMagicPlugin() {
                 const by = ctx.toY(spot.boardV);
                 const sx = ctx.toX(spot.splashU);
                 const sy = ctx.toY(spot.splashV);
-
-                const boardFlex = (stage === 'bounce')
-                  ? Math.sin(prog * Math.PI * 4) * 1.1 * safeS
-                  : 0;
-                drawSpringboard(targetCtx, [rx, ry - 0.3 * safeS], [bx, by], 4 * safeS, mode, boardFlex);
 
                 if (stage === 'dive') {
                   // Water shadow tracking beneath mid-air diver
@@ -544,19 +538,19 @@ export function createMicroMagicPlugin() {
 
                   if (stage === 'climb') {
                     const dx = rx - 5.5 * p + prog * 7.2 * p;
-                    const dy = ry + 1.2 * p - prog * 4.2 * p;
+                    const dy = ry + 1.2 * p * (1 - prog);
                     drawMiniPersonV2(targetCtx, dx, dy, safeS * 0.92, { coatCol: suitCol, pantsCol: '#dcab84', hatCol: capCol, phase: stage === 'climb' ? simSec * 6 : 0 });
                   } else if (stage === 'bounce') {
                     const walkT = Math.min(1, prog * 1.6);
                     const dx = (rx + 1.7 * p) + (bx - (rx + 1.7 * p)) * walkT;
                     const hop = Math.abs(Math.sin(prog * Math.PI * 2)) * 2.4 * p;
-                    const dy = (ry - 3.0 * p) + (by - 2.6 * p - (ry - 3.0 * p)) * walkT - hop;
+                    const dy = ry + (by - ry) * walkT - hop;
                     drawMiniPersonV2(targetCtx, dx, dy, safeS * 0.92, { coatCol: suitCol, pantsCol: '#dcab84', hatCol: capCol, phase: stage === 'climb' ? simSec * 6 : 0 });
                   } else {
                     // Parabolic dive arc from springboard tip to splashdown
                     const dx = bx + (sx - bx) * prog;
-                    const arcH = Math.sin(prog * Math.PI) * 10.5 * p;
-                    const dy = (by - 2.6 * p) + (sy - (by - 2.6 * p)) * prog - arcH;
+                    const arcH = Math.sin(prog * Math.PI) * 5 * p;
+                    const dy = by + (sy - by) * prog - arcH;
                     drawDiver(targetCtx, dx, dy - 2 * p, 4 * safeS, 0.2 + prog * 2.6, Math.sin(prog * Math.PI) ** 2, { cap: capCol, suit: suitCol, mode });
                   }
                 },
