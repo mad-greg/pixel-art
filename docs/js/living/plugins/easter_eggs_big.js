@@ -4,7 +4,7 @@
  * Implements 4 signature, 100% deterministic (seeded PRNG only) Kilchberg ZH
  * seasonal & astronomical spectacles:
  *   1. Simultaneous Pixel Umbrella Bloom (rain) & 3px Snowmen + Recess Snowball Fights (snow)
- *   2. Rare 5-Minute Pink-Gold Swiss Alpenglow & Lake-Reflected Shooting Stars (Aug 11-13 Perseids)
+ *   2. Rare 5-Minute Pink-Gold Swiss Alpenglow & Lake-Reflected Shooting Stars (the Perseids, nights of 11 to 13 August)
  *   3. Thomas Mann's Evening Walk (Alte Landstrasse 39 -> Reformierte Kirche Kilchberg), there at sunset every day
  *   4. Fireworks from three places (../fireworks.js) and those who watch them (1. August 21:15-23:15 & New Year's Eve 23:55-00:15)
  *
@@ -14,13 +14,13 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=24.0';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=24.0';
-import { shadeHex } from '../../render/vehicles.js?v=24.0';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=24.0';
-import { townOf } from '../../town/town.js?v=24.0';
-import { createFireworks, showAt } from '../fireworks.js?v=24.0';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=24.0';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=24.1';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=24.1';
+import { shadeHex } from '../../render/vehicles.js?v=24.1';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=24.1';
+import { townOf } from '../../town/town.js?v=24.1';
+import { createFireworks, showAt } from '../fireworks.js?v=24.1';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=24.1';
 
 const DAY_SEC = 86400;
 
@@ -101,13 +101,10 @@ const ALPENGLOW_LAKE_POINTS = [
 ];
 
 // Feature D: Shooting star slot periods & phases
-const PERSEID_SLOTS = [
+const METEOR_SLOTS = [
   { periodSec: 5.2, phaseSec: 0.4 },
   { periodSec: 6.7, phaseSec: 2.3 },
   { periodSec: 8.1, phaseSec: 4.9 },
-];
-const NORMAL_METEOR_SLOTS = [
-  { periodSec: 24.0, phaseSec: 3.5 },
 ];
 
 // Feature E: Thomas Mann's evening walk, from his last home to the church (../thomas_mann.js)
@@ -246,16 +243,15 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
     alpenglowIntensity = Math.max(0.10, smoothstep01(raw));
   }
 
-  // 2B. Lake-Reflected Shooting Stars (clear summer nights + Aug 11-13 Perseids boost)
+  // 2B. Lake-Reflected Shooting Stars (the Perseids: clear nights of 11 to 13 August, until the next dawn)
   const isNight = preset === 'night'
     || (solarElev !== null && solarElev < -4)
     || (solarElev === null && (sec >= 21.5 * 3600 || sec < 4.5 * 3600));
   const clearMeteorSky = condition !== 'rain' && condition !== 'snow' && cloudCoverPct < 60;
+  const nightOf = sec < 12 * 3600 ? dayOfMonth - 1 : dayOfMonth;      // the small hours belong to the night before
   const shootingStarsActive = override === 'perseids'
-    || (!isDeterministic && season === 'summer' && isNight && clearMeteorSky);
-  const isPerseids = override === 'perseids'
-    || (shootingStarsActive && month === 8 && dayOfMonth >= 11 && dayOfMonth <= 13);
-  const shootingStarSlots = !shootingStarsActive ? 0 : (isPerseids ? 3 : 1);
+    || (!isDeterministic && month === 8 && nightOf >= 11 && nightOf <= 13 && isNight && clearMeteorSky);
+  const shootingStarSlots = shootingStarsActive ? METEOR_SLOTS.length : 0;
 
   // 3. Thomas Mann's evening walk: every day, timed so that he is at the church at sunset
   const thomasMann = override === 'thomas_mann' || (!isDeterministic && mann.isOut(clockSnap, sec));
@@ -280,7 +276,7 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
   if (snowballFight) activeList.push('snowballFight');
   if (schoolRecessPlay) activeList.push('schoolRecessPlay');
   if (alpenglowActive) activeList.push('alpenglow');
-  if (shootingStarsActive) activeList.push(isPerseids ? 'perseids' : 'shootingStars');
+  if (shootingStarsActive) activeList.push('perseids');
   if (thomasMann) activeList.push('thomasMann');
   if (august1Active) activeList.push('august1Reflections');
   if (nyeActive) activeList.push('nyeFireworks');
@@ -297,7 +293,6 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
     },
     shootingStars: {
       active: shootingStarsActive,
-      isPerseids,
       slotCount: shootingStarSlots,
     },
     thomasMann,
@@ -976,7 +971,7 @@ export function createEasterEggsBigPlugin() {
       // 2B. LAKE-REFLECTED SHOOTING STARS / PERSEIDS (air + water_fx)
       // ---------------------------------------------------------------------
       if (st.shootingStars.active && st.shootingStars.slotCount > 0) {
-        const slotCfg = st.shootingStars.isPerseids ? PERSEID_SLOTS : NORMAL_METEOR_SLOTS;
+        const slotCfg = METEOR_SLOTS;
         const activeMeteors = [];
         const dur = 0.85;
         for (let i = 0; i < slotCfg.length; i++) {

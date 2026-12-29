@@ -2,8 +2,8 @@
  * People of the two lake scenes, in metres and with hands that hold something: passengers of 1835 in top hats and bonnets, boatmen, sailors, and the two
  * scientists of the lake station at their work. `x, y` are the feet (or the seat) on the canvas, `k` canvas points per metre.
  */
-import { shadeHex } from './vehicles.js?v=24.0';
-import { place } from './stamps.js?v=24.0';
+import { shadeHex } from './vehicles.js?v=24.1';
+import { place } from './stamps.js?v=24.1';
 
 const pick = (l, n) => l[((n % l.length) + l.length) % l.length];
 const COATS = ['#2f3b57', '#3d3a38', '#4a5a3c', '#5a3a2e', '#6b2f38', '#33505a', '#54436a', '#7a6446'], LEGS = ['#d8ccb0', '#8d8674', '#5c5a5e', '#b8a98c', '#403d42'], HATS = ['#26242a', '#26242a', '#3a332e', '#7c7a78', '#d6c8a8'];

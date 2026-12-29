@@ -4,14 +4,14 @@
  * What happens when and where is worked out from the clock in sim/schwinget_day.js, the bouts in sim/schwingen.js; render/schwinget.js draws. This file puts the
  * three together: it places everything in the picture, lets the crowd look and cheer, and says what can be tapped, followed and heard.
  */
-import * as D from '../../sim/schwinget_day.js?v=24.0';
-import { bodiesAt, newState } from '../../sim/schwingen.js?v=24.0';
-import { mulberry32 } from '../../sim/rng.js?v=24.0';
-import * as R from '../../render/schwinget.js?v=24.0';
-import { LASTS, LEAD } from '../../sound/alphorn.js?v=24.0';
-import { project } from '../../town/net.js?v=24.0';
-import { townOf } from '../../town/town.js?v=24.0';
-import { drawSmokePuffs } from '../draw.js?v=24.0';
+import * as D from '../../sim/schwinget_day.js?v=24.1';
+import { bodiesAt, newState } from '../../sim/schwingen.js?v=24.1';
+import { mulberry32 } from '../../sim/rng.js?v=24.1';
+import * as R from '../../render/schwinget.js?v=24.1';
+import { LASTS, LEAD } from '../../sound/alphorn.js?v=24.1';
+import { project } from '../../town/net.js?v=24.1';
+import { townOf } from '../../town/town.js?v=24.1';
+import { drawSmokePuffs } from '../draw.js?v=24.1';
 
 const PI = Math.PI, TAU = PI * 2, { part, ease, inside } = D, P = {}, NAMES = ['Middle ring', 'Back ring, left', 'Back ring, right', 'Front ring, left', 'Front ring, right'];
 const hm = (h, n = 0) => h * 3600 + n * 60, clock = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`;
@@ -40,12 +40,11 @@ function places() {
   });
 }
 const TREAD = [[[0, 60], [0, 24]], [[20, 74], [29, 56], [32.6, 36], [36.4, 18], [36.6, 0], [34, -18], [25, -29.5]], [[20, 74], [12, 68], [-6, 52], [-26, 40], [-35.6, 20], [-37, 2], [-35.4, -14], [-27, -27]], [[27, 68], [38, 55], [44, 40], [48, 27]], [[-26, 41], [0, 43], [34, 50], [52, 40]]].map((l) => l.map(([p, q]) => [p, q - 10]));
-const TAKE_DOWN = [9, 10, 7, 8, 5, 6, 3, 4, 1, 2, 0];                    // in this order the stands are taken down
 const SAYS = { in: 'Two wrestlers come in', shake: 'They shake hands', take: 'They take their grip', push: 'They are wrestling', circle: 'They are wrestling', wait: 'They are wrestling', try: 'One of them tries a throw', throw: 'A throw!', ground: 'They go on wrestling on the ground', hold: 'He is on his back, the bout is over', up: 'The winner helps the other one up', brush: 'The winner brushes the sawdust off the other one', thanks: 'They shake hands', stop: 'The bout ends in a draw', out: 'They go back to the bench' };
 
 export function createSchwingetPlugin() {
   let town = null, ways = null, on = false, told = false, sec = 0, sec0 = 0, t0 = 0, pace = 1, pace0 = 1, cards = [], wet = false, next = 0, heard = 0, blown = 0, frame = 0, lastBull = null, crowd = 0, paced = -1;
-  const state = newState(), pair = [R.newBody(), R.newBody()], judge = R.newBody(), man = R.newBody(), bouts = [], events = [], O = {}, C = {}, M = {}, B = {}, walkers = [], rnd = mulberry32(0x5c77), BIG = [1.12, 1.12];
+  const state = newState(), pair = [R.newBody(), R.newBody()], judge = R.newBody(), man = R.newBody(), bouts = [], events = [], O = {}, C = {}, M = {}, B = {}, H = {}, walkers = [], rnd = mulberry32(0x5c77), BIG = [1.12, 1.12];
   const lookOf = (h) => (wet && part(h, 1, 63) < 0.85 ? R.DRY + Math.floor(part(h, 2, 63) * 5) : Math.floor(part(h, 3, 63) * R.DRY));
   const winnerLook = (add = 0) => { const b = D.finalBout(); return R.LOOKS[R.WRESTLER + ((b.win ? b.no * 5 + 3 : b.no * 3) + add) % 8]; };
 
@@ -80,15 +79,15 @@ export function createSchwingetPlugin() {
   /** What lies flat on the meadow, painted into the kept ground of the app: the ways, the shadows of the stands, the rings. `key` tells when it looks different. */
   function getGround(ctx) {
     if (!on || !ways) return null;
-    const { mode, worldW, worldH, wScale } = ctx, L = places(), gone = sec > D.DOWN, swept = Math.round((gone ? Math.max(0, Math.min(1, 1 - (sec - D.DOWN - 4900) / 700)) : 1) * 20) / 20, up = L.stands.filter((st) => !gone || D.rowsLeft(st.block, sec) > 0);
+    const { mode, worldW, worldH, wScale } = ctx, L = places(), strewn = L.rings.map((_, i) => Math.round(D.sawdust(i, sec) * 16) / 16), up = L.stands.filter((st) => D.rowsLeft(st.block, sec) > 0);
     return {
-      key: `schwinget${swept}/${up.length}`,
+      key: `schwinget${strewn.join()}/${up.length}`,
       paint(g, scale, ox, oy, rect = null) {
         const at = (o) => [ox + o.u * worldW * scale, oy + o.v * worldH * scale], k = 4 * wScale * scale, [mx, my] = at(L.trodden), was = g.globalAlpha;
         if (rect && (mx + 75 * k < rect.x0 || mx - 75 * k > rect.x1 || my + 45 * k < rect.y0 || my - 45 * k > rect.y1)) return;
         R.takeTime(99); R.drawTrodden(g, mx, my, k, mode, TREAD);
         for (const st of up) R.drawStandShade(g, ...at(st.all[0].at), k, mode, st.all[0]);
-        g.globalAlpha = was * swept; if (swept > 0) L.rings.forEach((o, i) => R.drawRing(g, ...at(o), k, mode, i)); g.globalAlpha = was;
+        L.rings.forEach((o, i) => { if (strewn[i] > 0) { g.globalAlpha = was * strewn[i]; R.drawRing(g, ...at(o), k, mode, i); } }); g.globalAlpha = was;
       },
     };
   }
@@ -108,7 +107,9 @@ export function createSchwingetPlugin() {
     const veiled = (a, f) => (g, x, y) => { if (a >= 0.995) { f(g, x, y); return; } if (a <= 0.01) return; const was = g.globalAlpha; g.globalAlpha = was * a; f(g, x, y); g.globalAlpha = was; };
     const spot = (x, y, z) => { project(x, y, z, P); return { u: P.u, v: P.v, d16: P.d16 }; };
     const card = (o, id, title, sub, specs, story, r = 24, moves = false) => { const c = { kind: 'municipal_event', id: `schwinget:${id}`, wx: o.u * worldW, wy: o.v * worldH, radiusCss: r, title, sub, specs, story, egg: 'schwinget' }; if (moves) c.moves = true; cards.push(c); };
-    const people = k > 3.6, clear = sec >= D.DOWN, packing = (from) => (clear ? Math.max(0, Math.min(1, (D.DOWN + from - sec) / 40)) : 1);
+    const people = k > 3.6, clear = sec >= D.DOWN, early = sec < D.READY;
+    /** Things come one after the other in the morning and go one after the other in the evening: seconds after the helpers began. */
+    const packing = (gone, come) => D.clamp01(clear ? (D.DOWN + gone - sec) / 40 : early ? (sec - D.UP - come) / 40 : 1);
 
     // the ground: trodden grass, the rings
     if (!ctx.groundKept) { const f = getGround(ctx); list.push({ layer: 'ground_y', sortY: -9e8, draw: (g) => f.paint(g, cam.scale, ctx.toX(0), ctx.toY(0)) }); }
@@ -117,8 +118,9 @@ export function createSchwingetPlugin() {
     D.eventsAt(sec, events); const busy = [false, false, false, false, false], goal = D.RINGS.map((r) => [r.p, r.q]), round = D.roundAt(sec) >= 0, late = clear || sec > W + 240;
     D.RINGS.forEach((ring, i) => {
       const o = L.rings[i], fin = i === 0 && sec >= D.FINAL - 240 && sec < W + D.CARRY + 60; D.boutsAt(sec, i, bouts); busy[i] = bouts.length > 0;
-      if (!late) {
-        put(L.tables[i], 1.4, 1.9, (g, x, y) => R.drawJudges(g, x, y, k, mode), { free: L.tables[i] });
+      const set = packing(0, 3300 + i * 90);
+      if (!late && set > 0) {
+        put(L.tables[i], 1.4, 1.9, veiled(set, (g, x, y) => R.drawJudges(g, x, y, k, mode)), { free: L.tables[i] });
         const n = !people || sec < D.MARCH + 130 || inside(sec, D.LUNCH) ? 0 : fin || round ? 5 : 2 + (i % 3); if (n) put(L.benches[i], 2.2, 1.6, (g, x, y) => R.drawWaiting(g, x, y, k, mode, D.BENCHES[i].a, n, i), { free: L.benches[i] });
       }
       if (!people || !ctx.inView(X(o), Y(o), 12 * k)) return;
@@ -139,14 +141,15 @@ export function createSchwingetPlugin() {
         if (judged !== null) all.push([judged, () => R.drawPerson(g, judge, x, y, k, R.FOLK.judge, mode, 1.05)]);
         all.sort((a, b) => a[0] - b[0]); for (const q of all) q[1]();
       }, { nudge: 0.4, free: KEYS[i] });
-      // in the breaks somebody rakes the outer rings
-      if (i && !round && !drawn.length && !clear && sec > D.MARCH + 200 && !(sec > D.FINAL - 60)) { const r = 1.2 + 4.3 * (0.5 - 0.5 * Math.cos(sec * 0.012 + i * 2)), a = (sec * 0.55) / 3.4 + i * 1.3; put(fixed(ring.p + Math.cos(a) * r, ring.q + Math.sin(a) * r, o.z), 2.4, 2, (g, x, y) => R.drawRaker(g, x, y, k, mode, a + PI / 2, sec * 0.55, 0.55, sec)); }
+      // in the breaks somebody rakes the outer rings, and in the morning each one while the sawdust comes in
+      const strew = early && sec > D.UP + i * 420 && sec < D.UP + i * 420 + 410;
+      if (strew || (i && !round && !drawn.length && !clear && sec > D.MARCH + 200 && !(sec > D.FINAL - 60))) { const r = 1.2 + 4.3 * (0.5 - 0.5 * Math.cos(sec * 0.012 + i * 2)), a = (sec * 0.55) / 3.4 + i * 1.3; put(fixed(ring.p + Math.cos(a) * r, ring.q + Math.sin(a) * r, o.z), 2.4, 2, (g, x, y) => R.drawRaker(g, x, y, k, mode, a + PI / 2, sec * 0.55, 0.55, sec)); }
     });
 
     // stands and crowd
     gaze(L.rows, busy, goal); const seen = [];
     for (const st of L.stands) {
-      const n = clear ? D.rowsLeft(st.block, sec) : st.all.length, r = st.all[0]; if (st.n !== n) { st.n = n; st.rows = st.all.slice(0, n); for (const q of st.all.slice(n)) { q.pic = null; q.codes.fill(-2); } st.fresh = true; } if (!n) continue;
+      const n = D.rowsLeft(st.block, sec), r = st.all[0]; if (st.n !== n) { st.n = n; st.rows = st.all.slice(0, n); for (const q of st.all.slice(n)) { q.pic = null; q.codes.fill(-2); } st.fresh = true; } if (!n) continue;
       const c = Math.abs(Math.sin(r.a)) * r.w * 0.5 + 5, s = Math.abs(Math.cos(r.a)) * r.w * 0.25 + 3, sx = X(r.at), sy = Y(r.at); if (!ctx.inView(sx, sy, Math.max(c, s) * k)) { if (st.pic && frame - st.seen > 400) { st.pic = null; for (const q of st.all) q.pic = null; } continue; }
       st.seen = frame; seen.push(st);
       const wx = r.at.u * worldW, wy = r.at.v * worldH, bounds = { ex: c * m, eyUp: (s + 5) * m, eyDn: s * m };
@@ -155,7 +158,7 @@ export function createSchwingetPlugin() {
     paintCrowd(seen, k, mode, tSec);
 
     // tent, tables, grill, prizes, water, flags
-    const tentAt = packing(3900), outAt = packing(2600), hunger = D.hungry(sec);
+    const tentAt = packing(3900, 900), outAt = packing(2600, 2200), hunger = D.hungry(sec);
     const guest = (o, i, a) => { const long = 80 + 60 * part(i, 1, 54), ph = 100 * part(i, 2, 54), n = Math.floor((sec + ph) / long), x = sec + ph - n * long; if (part(i, n, 55) > hunger) return; const f = Math.min(1, x / 1.5, (long - x) / 1.5), c = Math.floor(sec / 3.1 + i * 0.7), turn = (part(i, c, 56) - 0.5) * 1.3; put(o, 0.8, 2, veiled(f, (g, sx, sy) => R.drawGuest(g, sx, sy, k, mode, lookOf(i * 31 + n), part(i, c, 57) < 0.3 ? R.SIT.talk : R.SIT.stand, a + turn)), { free: o }); };
     if (tentAt > 0) put(L.tent, 9.5, 5.4, veiled(tentAt, (g, x, y) => R.drawTent(g, x, y, k, mode)), { nudge: 2, free: L.tent });
     if (outAt > 0) {
@@ -163,16 +166,16 @@ export function createSchwingetPlugin() {
         const sit = (back) => { if (people) for (let j = back ? 0 : 3; j < (back ? 3 : 6); j++) { const h = i * 6 + j, a = D.atTable(h, sec); if (a <= 0) continue; const n = part(h, Math.floor(sec / 2.6 + part(h, 3, 51) * 9), 52); veiled(a, () => R.drawGuest(g, x + (j % 3 - 1) * 0.68 * k, y + (back ? -0.34 : 0.32) * k, k, mode, lookOf(h * 7 + 3), n < 0.22 ? R.SIT.drink : n < 0.42 ? R.SIT.chat : n < 0.55 ? R.SIT.left : n < 0.7 ? R.SIT.right : R.SIT.ahead, back ? PI / 2 : -PI / 2))(g, x, y); } };
         sit(true); R.drawTable(g, x, y, k, mode, i); sit(false);
       }), { free: o }));
-      if (people && !clear) L.cooks.forEach((o, i) => put(o, 0.8, 2.1, (g, x, y) => { R.walker(0, 0, PI / 2, 0, 0, 1, man, { load: part(Math.floor(sec / 1.7 + i * 0.6), i, 53) < 0.7 ? 1 : 0.5, bow: 0.3 + 0.3 * Math.sin(sec * 2.1 + i) }); R.drawPerson(g, man, x, y, k, R.FOLK.cook, mode); }, { free: o }));
+      if (people && !clear && sec > D.UP + 2700) L.cooks.forEach((o, i) => put(o, 0.8, 2.1, (g, x, y) => { R.walker(0, 0, PI / 2, 0, 0, 1, man, { load: part(Math.floor(sec / 1.7 + i * 0.6), i, 53) < 0.7 ? 1 : 0.5, bow: 0.3 + 0.3 * Math.sin(sec * 2.1 + i) }); R.drawPerson(g, man, x, y, k, R.FOLK.cook, mode); }, { free: o }));
       put(L.grill, 3, 1.4, veiled(outAt, (g, x, y) => R.drawGrill(g, x, y, k, mode, tSec)), { free: L.grill });
       if (sec > hm(7) && sec < hm(17, 40)) put(L.grill, 5, 7, (g, x, y) => drawSmokePuffs(g, x - 1.1 * k, y - k, k * 0.25, tSec, ctx.wind, { count: 7, rate: 0.16, drift: 16, rise: 20, baseSz: 1.6, growSz: 5.5, alpha: mode === 'night' ? 0.25 : 0.42, isNight: mode === 'night', isSunset: mode === 'sunset' }), { nudge: 0.3, free: KEYS[5] });
       if (people && hunger > 0) { L.queue.forEach((o, i) => guest(o, i, -PI / 2)); L.bar.forEach((o, i) => guest(o, 20 + i, -PI / 2)); }
     }
-    if (!clear) put(L.prizes, 4, 3.2, (g, x, y) => R.drawPrizes(g, x, y, k, mode), { free: L.prizes });
-    if (packing(4300) > 0) put(L.trough, 2.1, 1.7, veiled(packing(4300), (g, x, y) => R.drawTrough(g, x, y, k, mode, tSec)), { free: L.trough });
+    if (!clear && packing(0, 3800) > 0) put(L.prizes, 4, 3.2, veiled(packing(0, 3800), (g, x, y) => R.drawPrizes(g, x, y, k, mode)), { free: L.prizes });
+    if (packing(4300, 500) > 0) put(L.trough, 2.1, 1.7, veiled(packing(4300, 500), (g, x, y) => R.drawTrough(g, x, y, k, mode, tSec)), { free: L.trough });
     { const n = Math.round(14 * Math.min(1, Math.max(0, (sec - hm(7)) / 3200)) * (sec > D.LEAVES ? Math.max(0, 1 - (sec - D.LEAVES) / 2300) : 1)); if (n > 0) put(L.bikes, 7, 1.4, (g, x, y) => R.drawBikes(g, x, y, k, mode, n), { free: L.bikes }); }
-    if (clear) put(L.stack, 3.6, 2, (g, x, y) => R.drawStack(g, x, y, k, mode, (D.takenDown(sec) / L.rows.length) * Math.min(1, Math.max(0, (D.CLOSES - 120 - sec) / 780))), { free: L.stack });
-    if (packing(4600) > 0) L.poles.forEach((o, i) => put(o, 3, 9.6, veiled(packing(4600), (g, x, y) => R.drawFlagpole(g, x, y, k, D.POLES[i].kind, mode, tSec + i * 1.7, wind)), { nudge: -1, free: o }));
+    if (clear || early) put(L.stack, 3.6, 2, (g, x, y) => R.drawStack(g, x, y, k, mode, (D.takenDown(sec) / L.rows.length) * D.clamp01(early ? (sec - D.OPENS) / 60 : (D.CLOSES - 120 - sec) / 780)), { free: L.stack });
+    if (packing(4600, 200) > 0) L.poles.forEach((o, i) => put(o, 3, 9.6, veiled(packing(4600, 200), (g, x, y) => R.drawFlagpole(g, x, y, k, D.POLES[i].kind, mode, tSec + i * 1.7, wind)), { nudge: -1, free: o }));
 
     // music, flag thrower
     const music = D.musicAt(sec);
@@ -208,13 +211,8 @@ export function createSchwingetPlugin() {
       card(b, 'bull', 'The bull', { coming: 'On the way from the Stockengut', waiting: 'Standing next to the prizes', entering: 'Walking to the middle ring', prize: 'With the winner', leaving: 'Going home', home: 'Going home' }[stage], [['Prize for', 'The winner of the day']], 'The winner gets a bull with a wreath of flowers.', 24, true);
     }
 
-    // the last helpers carry the planks away
-    if (clear && people && sec < D.CLOSES - 60) for (let i = 0; i < 7; i++) {
-      const long = 74, x = (sec + i * 21.3) / long, n = Math.floor(x), f = x - n, s = D.STANDS[TAKE_DOWN[Math.min(10, Math.floor((sec - D.DOWN) / 440))]], ca = Math.cos(s.a), sa = Math.sin(s.a), l = (part(i, n, 61) - 0.5) * s.w * 0.7, load = f < 0.52;
-      const pts = [[s.p + ca * 1.6 - sa * l, s.q + sa * 1.6 + ca * l], s.q < 18 ? [i % 3 - 1, 20] : [i % 3 - 1, 24], [D.STACK_AT.p + (part(i, n, 62) - 0.5) * 3, D.STACK_AT.q - 1.8]], [A, H, E] = pts, l1 = Math.hypot(H[0] - A[0], H[1] - A[1]), l2 = Math.hypot(E[0] - H[0], E[1] - H[1]);
-      const go = load ? Math.min(1, f / 0.48) : 1 - Math.min(1, (f - 0.54) / 0.44), d = go * (l1 + l2), j = d < l1 ? 0 : 1, w = j ? (d - l1) / l2 : d / l1, S = pts[j], T = pts[j + 1], a = Math.atan2(T[1] - S[1], T[0] - S[0]) + (load ? 0 : PI), v = go > 0 && go < 1 ? 1.1 : 0;
-      put(fixed(S[0] + (T[0] - S[0]) * w, S[1] + (T[1] - S[1]) * w), 2.4, 2.1, (g, x2, y2) => R.drawPlank(g, x2, y2, k, mode, a, d * (load ? 1 : -1) + 100, v, load));
-    }
+    // helpers with planks: from the stack to the stands in the morning, back again in the evening
+    if (people && (clear || early)) for (let i = 0; i < D.HELPERS; i++) { if (!D.helperAt(i, sec, H)) continue; const { p, q, a, way, v, load, alpha } = H; put(fixed(p, q), 2.4, 2.1, veiled(alpha, (g, x, y) => R.drawPlank(g, x, y, k, mode, a, way, v, load))); }
 
     // what one can tap
     card(L.middle, 'main', 'Kilchberger Schwinget', stageOf(sec, W), [['First held', '1927, founded by Dr. Emil Huber'], ['Here since', '1932'], ['Wrestlers', 'The 60 best of Switzerland, by invitation'], ['Tickets', 'Go to the wrestling clubs'], ['Real one', 'Every six years']], 'Swiss wrestling at the Stockengut. In this model it takes place every year on the first Saturday of September.', 34);
@@ -223,7 +221,7 @@ export function createSchwingetPlugin() {
   }
 
   function stageOf(t, W) {
-    if (t < hm(7)) return 'Everything is set up'; if (t < D.MARCH) return 'People are arriving'; if (t < D.MARCH + 170) return 'The wrestlers come in'; const r = D.roundAt(t); if (r >= 0) return `Round ${r + 1}`;
+    if (t < D.READY) return 'The helpers are setting up'; if (t < hm(7)) return 'Everything is set up'; if (t < D.MARCH) return 'People are arriving'; if (t < D.MARCH + 170) return 'The wrestlers come in'; const r = D.roundAt(t); if (r >= 0) return `Round ${r + 1}`;
     if (inside(t, D.LUNCH)) return 'Lunch break'; if (t >= D.FINAL && t < W + 10) return 'The last bout, called Schlussgang'; if (t > W && t < D.PRIZE - 100) return 'The winner is carried round the ring'; if (t >= D.PRIZE - 100 && t < D.HOME) return 'Prize giving';
     return t >= D.DOWN ? 'The helpers are clearing up' : t >= D.HOME ? 'People are going home' : t > hm(15, 38) ? 'Break before the last bout' : 'Break';
   }
@@ -275,7 +273,7 @@ export function createSchwingetPlugin() {
       if (v.big > 0.7) for (let i = 0; i < 3; i++) put(L.rows[Math.floor(part(v.no, i, 82) * L.rows.length)].at, { id: `schwinget:bell${i}`, sound: 'cowbell', shot: true, wait: 0.5 + i * 0.37, level: 0.7 });
     }
     if (lastBull && lastBull.v && rnd() < step * 0.9) { project(lastBull.x, lastBull.y, lastBull.z, P); put({ u: P.u, v: P.v, x: lastBull.x, y: lastBull.y, z: lastBull.z }, { id: 'schwinget:bullbell', sound: 'cowbell', shot: true, level: 0.6 + 0.4 * rnd(), rate: 0.72 }); }
-    if (sec > D.DOWN && sec < D.DOWN + 4850 && rnd() < step * 0.5) put(row(TAKE_DOWN[Math.min(10, Math.floor((sec - D.DOWN) / 440))]), { id: 'schwinget:hammer', sound: 'hammer', shot: true, level: 0.5 + 0.4 * rnd(), rate: 0.9 + 0.2 * rnd() });
+    if (((sec > D.DOWN && sec < D.DOWN + 4850) || (sec > D.UP && sec < D.READY - 60)) && rnd() < step * 0.5) put(row(D.workAt(sec)), { id: 'schwinget:hammer', sound: 'hammer', shot: true, level: 0.5 + 0.4 * rnd(), rate: 0.9 + 0.2 * rnd() });
     return out;
   }
 

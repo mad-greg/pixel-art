@@ -42,14 +42,13 @@ const ART = {
   diver: () => sky('#a7dbee') + alps(22, '#8fb4c6', '#fff') + lake(26, '#2f8db5') + r(3, 7, 2.2, 21, '#d6dde1') + r(3, 7, 13, 1.5, '#eef2f4') + l('M5 12h6M5 16h6M5 20h6', '#d6dde1', 0.8) + l('M27.5 12L25 18.5', '#d8302f', 3) + l('M25.5 18L23.5 24', '#efc39d', 2.2) + l('M27.6 12L29.4 6.5', '#efc39d', 1.9) + c(23.2, 23.6, 1.9, '#efc39d') + l('M20 31q3.5-3.5 7 0', '#fff', 1.2),
   meteor: () => sky('#0f1631') + NIGHT + l('M32 6L18 17', '#fff7d6', 1.5) + l('M26.5 10.5L18 17', '#ffffff', 2) + c(17.5, 17.4, 1.4, '#fff') + l('M14 6L8 11', '#cbd9ff', 1) + lake(29, '#172a4d') + p('M0 30Q10 25 18 30Z', '#1b2a2c') + l('M22 33L29 37', 'rgba(255,247,214,.4)', 1),
   cow: () => sky('#bfe3f2') + p('M0 24Q18 17 40 23V40H0Z', '#77b356') + p('M9 21q0-3 4-3h13q3 0 3 4v7H9Z', '#8f7a68') + r(10, 27, 2.3, 7, '#6f5d4f') + r(15, 28, 2.3, 6, '#6f5d4f') + r(22, 28, 2.3, 6, '#6f5d4f') + r(26, 27, 2.3, 7, '#6f5d4f') + p('M27 15.5q5-2 7 1l-1 6.5q-2.5 2-4.5 0Z', '#8f7a68') + e(32, 22.6, 2.3, 1.7, '#e9dccd') + l('M27.5 15l-2-2.5M33.5 15l2-2.5', '#efe6d2', 1.1) + p('M26.5 24.5h4l.8 4h-5.6Z', '#d9a63c') + c(28.5, 29, 0.7, '#8a6420') + l('M9 21l-2 6', '#6f5d4f', 1),
-  heron: () => sky('#d9e8e4') + e(20, 15, 28, 5, 'rgba(255,255,255,.6)') + lake(25, '#7fa9ad') + l('M19 24V34M22.5 24V34', '#8a7a4a', 1) + p('M11 25q2-7 10-7.5 5 0 6 3.5-3 4-8 4.5Z', '#8b99a5') + l('M25 19.5q3.5-3.5 1-7t1-6', '#eef2f4', 2.2) + c(27.8, 6.5, 1.7, '#eef2f4') + p('M29 5.8L37 7.5L29 7.8Z', '#d9a63c') + l('M27.5 5.3L22.5 6.2', '#2b3342', 0.9) + l('M5 38V26M8 39V28M35 38V27', '#7d9a5b', 1.2),
   hedgehog: () => sky('#26304b') + stars([[6, 6], [30, 5], [22, 11]]) + p('M0 27Q20 23 40 27V40H0Z', '#4d5a34') + p('M8 32q-1-12 11-12 8 0 11 7l4.5 3.5-1 1.5Z', '#6b5240') + l('M11 25l-2.5-2.5M14 22l-2-3M18 20.5l-.8-3.5M22 21l1-3.5M26 23.5l2.5-2.5M9.5 28.5l-3-1', '#8f7560', 1.3) + p('M27 26q5 0 7.5 4.5l-1 1.5H26Z', '#c9a685') + c(30.5, 28.5, 0.7, '#1c1a18') + c(34.4, 30.6, 0.9, '#1c1a18') + r(12, 31.5, 2.5, 2, '#c9a685') + r(24, 31.5, 2.5, 2, '#c9a685') + p('M4 35l3-1.5 2 2ZM30 36l3-1.5 2 2Z', '#c2702f'),
   paddle_steamer: () => sky('#bfe0f0') + alps(21, '#94b5c6', '#fff') + lake(24, '#2f7fa6') + p('M3 24h34l-2.5 5H6Z', '#f7f9fa') + r(3.5, 26, 32, 0.9, '#c9a24a') + r(8, 19, 23, 5, '#f2ead8') + r(8, 18, 23, 1.2, '#fff') + [[10, 20.5], [14, 20.5], [25, 20.5], [28.5, 20.5]].map(([x, y]) => r(x, y, 2, 2, '#4a6b80')).join('') + p('M15 28a5 5.5 0 0 1 10 0Z', '#e6d3a4') + l('M20 28v-4.5M20 28l-3-3.5M20 28l3-3.5', '#a07a34', 0.8) + p('M18.5 18l.6-8h2.8l.6 8Z', '#e8dcc0') + r(18.9, 10, 3.2, 1.9, '#2b3342') + p('M21 9q3-5 8-3.5t7-2.5q-1 5.5-7 5t-8 1Z', '#fff', 'opacity=".75"') + r(34, 17, 0.8, 7, '#8a7a5a') + r(34.8, 17, 4, 3.2, '#d8302f'),
 };
 
 // ---- what there is to find. Before it is found the album shows only a `riddle`, and on request two hints: who or what it is, and what is needed to get there. A riddle
 // may tell the hour or the place, never both: at least one of them has to be worked out. The name, the story and the exact time and place come afterwards.
-// The album is about Kilchberg: the roadster, the cyclist, the fox, the owl and the umbrellas are in the diorama, but on purpose not listed here. `date` is [month, day], [month, weekday, which one of the month] or 'full moon'; `is` tells by what was tapped, `seen` by what goes on -------
+// The album is about Kilchberg: the roadster, the cyclist, the fox, the owl, the heron and the umbrellas are in the diorama, but on purpose not listed here. `date` is [month, day], [month, weekday, which one of the month] or 'full moon'; `is` tells by what was tapped, `seen` by what goes on -------
 const day = (id) => (x) => String(x.id || '').startsWith(id);
 export const FINDS = [
   { id: 'bells', name: 'Church bells',
@@ -82,11 +81,6 @@ export const FINDS = [
     hint: ['A duck with her ducklings.', 'They are there from 05:45 to 07:30.'],
     story: 'Ducklings can swim when they are one day old. They stay close to their mother for about two months, until they can fly. Two families live in the diorama.', when: 'Dry mornings from spring to autumn, 05:45 to 07:30', where: 'Off the Navillepark and off the Sulzergut',
     is: (x) => /duckling_parade/.test(x.id), date: [6, 12], time: '06:30', at: [0.4887, 0.6487, 1], meet: /^micro_magic:dawn_duckling_parade/ },
-  { id: 'heron', name: 'Grey heron',
-    riddle: 'I wear grey and stand on long legs. I fish without a rod, and I have more patience than you. At 09:00 I stand where the land ends and my breakfast begins.',
-    hint: ['A grey heron.', 'Look at the shore of the lake by the Sulzergut.'],
-    story: 'Grey herons stand still in shallow water until a fish comes close. They also catch mice in the meadows. In flight you can tell them by the bent neck.', when: 'By day', where: 'Shore of the lake, often at the Sulzergut',
-    is: day('heron:'), date: [6, 12], time: '09:00', at: [0.335, 0.7967, 1], meet: 'heron:sulzergut' },
   { id: 'cow', name: 'Cows with bells',
     riddle: 'We all wear a bell, but nobody ever opens the door. On a dry day in June at 10:00 we are having breakfast. We are still having it at noon.',
     hint: ['Cows.', 'They are on the meadow at the Stockengut.'],
@@ -95,7 +89,7 @@ export const FINDS = [
   { id: 'schwinget', name: 'Kilchberger Schwinget',
     riddle: 'We shake hands, grab each other by the shorts and end up in the sawdust. We meet where the cows live, on the first Saturday after the last day of August. Come at 16:30 for the last fight.',
     hint: ['The Kilchberger Schwinget, Swiss wrestling.', 'It is on the first Saturday of September, at the Stockengut.'],
-    story: 'Schwingen is Swiss wrestling. Emil Huber started the Kilchberger Schwinget in 1927. Since 1932 it has taken place at the Stockengut, every six years. There are no tickets: wrestlers and spectators are invited. In the diorama it happens every year.', when: 'First Saturday of September, 06:00 to 19:50', where: 'Meadow at the Stockengut',
+    story: 'Schwingen is Swiss wrestling. Emil Huber started the Kilchberger Schwinget in 1927. Since 1932 it has taken place at the Stockengut, every six years. There are no tickets: wrestlers and spectators are invited. In the diorama it happens every year. Helpers build the stands early in the morning and take them down again in the evening.', when: 'First Saturday of September, 05:40 to 19:50', where: 'Meadow at the Stockengut',
     date: [9, 6, 1], time: '16:33', weather: 'sunny', at: [0.478, 0.2135, 1] },
   { id: 'chocolatier', name: 'Chocolatier',
     riddle: 'All day I make something brown and sweet. In my break I want something brown and bitter. I come out at 10:15 and at 15:00, but not in the rain.',

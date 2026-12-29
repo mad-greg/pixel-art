@@ -4,9 +4,9 @@
  *
  * Places are metres from the middle of the arena: p to the right in the picture, q towards the viewer.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=24.0';
-import { Line, project } from '../town/net.js?v=24.0';
-import { ease, clamp01, makeBout } from './schwingen.js?v=24.0';
+import { hashCoords, mulberry32 } from './rng.js?v=24.1';
+import { Line, project } from '../town/net.js?v=24.1';
+import { ease, clamp01, makeBout } from './schwingen.js?v=24.1';
 
 const TAU = 6.283185307, PI = Math.PI, hm = (h, m, s = 0) => h * 3600 + m * 60 + s;
 export const part = (a, b, c = 0) => hashCoords(a, b, c) / 4294967296;      // 0..1, always the same for the same numbers
@@ -42,7 +42,7 @@ export const TABLES_OUT = Array.from({ length: 9 }, (_, i) => ({ p: 45 + (i % 3)
 export const HORNS = [{ p: -3.6, q: 8.9, a: 1.95 }, { p: -0.6, q: 8.4, a: 1.8 }, { p: 2.4, q: 8.9, a: 1.65 }], THROWER_AT = { p: 0.4, q: 0.6 };
 
 // ---- the hours ---------------------------------------------------------------------------------------------------------------------------------------------
-export const OPENS = hm(6, 0), MARCH = hm(8, 0), LUNCH = [hm(11, 50), hm(13, 12)], FINAL = hm(16, 30), LEAVES = hm(17, 8), CLOSES = hm(19, 50);
+export const OPENS = hm(5, 40), UP = hm(5, 45), READY = hm(6, 56), MARCH = hm(8, 0), LUNCH = [hm(11, 50), hm(13, 12)], FINAL = hm(16, 30), LEAVES = hm(17, 8), CLOSES = hm(19, 50);
 /** The rounds, called Gänge: from when to when a new pair still begins. */
 export const ROUNDS = [[hm(8, 10), hm(9, 14)], [hm(9, 32), hm(10, 34)], [hm(10, 52), LUNCH[0] - 60], [hm(13, 15), hm(14, 14)], [hm(14, 32), hm(15, 38)]];
 /** Alphorns and the flag thrower: always in the breaks, off and on. */
@@ -229,8 +229,29 @@ export function marcherAt(i, t, ways, o) {
 export function carryAt(t, ways, o) { const s = (t - wonAt() - CARRY - 4) * 0.9, line = ways.carry; if (t < wonAt() + CARRY || s > line.len) return null; line.at(Math.max(0, s), 0, o); o.v = s > 0 ? 0.9 : 0; o.way = Math.max(0, s); o.up = ease((t - wonAt() - CARRY) / 2.6) * ease(((line.len - s) / 0.9) / 2.4); return o; }
 export const carried = (ways) => wonAt() + CARRY + 4 + ways.carry.len / 0.9;
 
-/** Rows of a stand that are still there: in the evening the helpers take them down from the back. */
+/** Rows of a stand that are there: early in the morning the helpers build them from the front, one stand after the other, in the evening they take them down from the back. */
 export const DOWN = hm(17, 52);
-export function rowsLeft(block, t) { if (t < DOWN) return STANDS[block].rows; const order = [9, 10, 7, 8, 5, 6, 3, 4, 1, 2, 0], n = order.indexOf(block) * 440, x = (t - DOWN - n) / 85; return Math.max(0, Math.min(STANDS[block].rows, STANDS[block].rows - Math.floor(x))); }
-export const takenDown = (t) => (t < DOWN ? 0 : ROWS.filter((r) => r.i >= rowsLeft(r.block, t)).length);
+const ORDER = [9, 10, 7, 8, 5, 6, 3, 4, 1, 2, 0], EACH = 440, EACH_UP = 375;      // the order in which they are taken down; they are built the other way round
+export function rowsLeft(block, t) {
+  const all = STANDS[block].rows, n = ORDER.indexOf(block); if (t >= READY && t < DOWN) return all;
+  const x = t < READY ? Math.floor((t - UP - (10 - n) * EACH_UP) / 72) : all - Math.floor((t - DOWN - n * EACH) / 85); return Math.max(0, Math.min(all, x));
+}
+/** The stand the helpers work at. */
+export function workAt(t) { const n = Math.max(0, Math.min(10, Math.floor(t < READY ? (t - UP) / EACH_UP : (t - DOWN) / EACH))); return ORDER[t < READY ? 10 - n : n]; }
+/** How much sawdust lies in a ring, 0..1: strewn in the morning in one ring after the other, swept up at the end. */
+export const sawdust = (i, t) => (t < READY ? clamp01((t - UP - i * 420) / 380) : t > DOWN ? clamp01(1 - (t - DOWN - 4900) / 700) : 1);
+/**
+ * Where helper `i` of the seven is: { p, q, a: which way he looks, way, v, load, alpha }. In the evening he carries a plank from the stand to the stack and comes back
+ * for the next one, in the morning from the stack to the stand. Null when nobody works.
+ */
+export const HELPERS = 7;
+export function helperAt(i, t, o) {
+  const early = t < READY, from = early ? UP : DOWN, to = early ? READY : CLOSES - 60; if (t < from || t >= to) return null;
+  const long = 74, x = (t + i * 21.3) / long, n = Math.floor(x), f = x - n, load = f < 0.52, away = early ? !load : load, nA = !early && !load ? n + 1 : n, nE = early && !load ? n + 1 : n;
+  const s = STANDS[workAt(Math.max(from, nA * long - i * 21.3))], ca = Math.cos(s.a), sa = Math.sin(s.a), l = (part(i, nA, 61) - 0.5) * s.w * 0.7;
+  const A = [s.p + ca * 1.6 - sa * l, s.q + sa * 1.6 + ca * l], H = [(i % 3) - 1, s.q < 18 ? 20 : 24], E = [STACK_AT.p + (part(i, nE, 62) - 0.5) * 3, STACK_AT.q - 1.8], l1 = Math.hypot(H[0] - A[0], H[1] - A[1]), l2 = Math.hypot(E[0] - H[0], E[1] - H[1]);
+  const done = clamp01(load ? f / 0.48 : (f - 0.54) / 0.44), d = (away ? done : 1 - done) * (l1 + l2), S = d < l1 ? A : H, T = d < l1 ? H : E, w = d < l1 ? d / l1 : (d - l1) / l2;
+  o.p = S[0] + (T[0] - S[0]) * w; o.q = S[1] + (T[1] - S[1]) * w; o.a = Math.atan2(T[1] - S[1], T[0] - S[0]) + (away ? 0 : PI); o.way = d * (away ? 1 : -1) + 100; o.v = done > 0 && done < 1 ? 1.1 : 0; o.load = load; o.alpha = ease((t - from) / 2) * ease((to - t) / 2); return o;
+}
+export const takenDown = (t) => (t >= READY && t < DOWN ? 0 : ROWS.filter((r) => r.i >= rowsLeft(r.block, t)).length);
 export { clamp01, ease };

@@ -53,6 +53,16 @@ console.log('places');
   let hop = 0; const a = {}, b = {}; for (let t = hm(7, 13); t < hm(17, 13); t += 0.5) { const p = D.bullAt(t, ways, a), q = D.bullAt(t + 0.5, ways, b); if (p && q) hop = Math.max(hop, Math.hypot(a.x - b.x, a.y - b.y)); } check('the bull never jumps', hop < 1.2, `${hop.toFixed(2)} m`);
 }
 
+console.log('building and taking down');
+{
+  const all = D.STANDS.map((_, b) => b), rows = (t) => all.map((b) => D.rowsLeft(b, t)), full = D.STANDS.map((s) => s.rows); let back = 0, still = 0; const o = {}, q = {}; let hop = 0;
+  for (let t = D.OPENS; t < D.READY + 60; t += 5) rows(t + 5).forEach((n, b) => { if (n < rows(t)[b]) back++; }); for (let t = D.DOWN; t < D.CLOSES; t += 5) rows(t + 5).forEach((n, b) => { if (n > rows(t)[b]) still++; });
+  check('nothing stands at the start, everything before the first people come', rows(D.UP).every((n) => !n) && rows(D.READY - 60).join() === full.join() && D.READY < hm(7) && D.RINGS.every((_, i) => D.sawdust(i, D.UP) === 0 && D.sawdust(i, D.READY - 60) === 1));
+  check('the stands only grow in the morning and only shrink in the evening', !back && !still && rows(D.CLOSES - 60).every((n) => !n));
+  for (const [a, b] of [[D.UP, D.READY], [D.DOWN, D.CLOSES - 60]]) for (let i = 0; i < D.HELPERS; i++) for (let t = a; t < b - 0.5; t += 0.5) { D.helperAt(i, t, o); D.helperAt(i, t + 0.5, q); hop = Math.max(hop, Math.hypot(o.p - q.p, o.q - q.q)); }
+  check('no helper ever jumps', hop < 1.6, `${hop.toFixed(2)} m in half a second`);
+}
+
 console.log('plugin');
 {
   const make = () => { const p = createSchwingetPlugin(); p.init(); return p; }, W = 27971, H = 12293, cam = { scale: 1, dpr: 1 };
@@ -60,7 +70,7 @@ console.log('plugin');
   const run = (p, ctx) => { p.update(0.1, ctx); const l = p.getDrawables(cam, ctx); for (const d of l) d.draw(pencil()); return l; };
   { const p = make(), was = sheets; let n = 0; for (const c of [ctxAt(hm(11), 6), ctxAt(hm(5)), ctxAt(hm(21)), ctxAt(hm(11), 5, 'deterministic')]) { n += run(p, c).length + p.getInspectables().length + p.getAudioSignals().length; } check('nothing on other days and at other hours', n === 0 && sheets === was); }
   const facts = (l) => JSON.stringify(l.filter((d) => d.wx).map((d) => [Math.round(d.wx * 10), Math.round(d.wy * 10)])); let same = true; const cards = new Map(), broken = [];
-  for (const t of [hm(6, 30), hm(7, 40), hm(8, 1), hm(9), hm(9, 21), hm(12, 10), hm(16, 32), D.wonAt() + 60, D.PRIZE + 160, hm(17, 12), hm(18, 20), hm(19, 20)]) {
+  for (const t of [D.UP + 30, hm(6, 5), hm(6, 30), D.READY + 30, hm(7, 40), hm(8, 1), hm(9), hm(9, 21), hm(12, 10), hm(16, 32), D.wonAt() + 60, D.PRIZE + 160, hm(17, 12), hm(18, 20), hm(19, 20)]) {
     const p = make(), q = make(), one = run(p, ctxAt(t)), two = run(q, ctxAt(t)); same = same && facts(one) === facts(two) && one.length > 3;
     for (const c of p.getInspectables()) { cards.set(c.id, c); if (!c.title || !c.sub || !c.story || c.egg !== 'schwinget' || !Number.isFinite(c.wx + c.wy) || c.specs.some((s) => !s[1])) broken.push(c.id); }
     for (const d of one) if (!Number.isFinite(d.sortY)) broken.push('sortY');
