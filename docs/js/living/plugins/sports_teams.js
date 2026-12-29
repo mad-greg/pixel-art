@@ -30,10 +30,10 @@
  *   - Viewport-culled with fit-zoom LOD (s < 0.35) and detail zoom (s >= 0.35)
  */
 
-import { hashCoords, hashString } from '../../sim/rng.js?v=26.0';
-import { townOf } from '../../town/town.js?v=26.0';
-import { shadeHex } from '../../render/vehicles.js?v=26.0';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=26.0';
+import { hashCoords, hashString } from '../../sim/rng.js?v=27.0';
+import { townOf } from '../../town/town.js?v=27.0';
+import { shadeHex } from '../../render/vehicles.js?v=27.0';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=27.0';
 
 const DAY_SEC = 86400;
 const Z_METERS_TO_PX = 3.4;

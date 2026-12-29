@@ -13,14 +13,16 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=26.0';
-import { UNIT } from '../../render/solid.js?v=26.0';
-import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=26.0';
-import { shadeHex } from '../../render/vehicles.js?v=26.0';
-import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=26.0';
-import { createVesselSim } from '../../sim/vessel_sim.js?v=26.0';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=26.0';
+import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=27.0';
+import { boarder, drawBoarder } from '../../render/rowing.js?v=27.0';
+import { UNIT, frameOf, indexOf } from '../../render/solid.js?v=27.0';
+import { drawBoat, drawSkiff } from '../../render/boats.js?v=27.0';
+import { shadeHex } from '../../render/vehicles.js?v=27.0';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=27.0';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=27.0';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=27.0';
 
+const SUP_LOOKS = [{ ...boarder(21), board: 0 }, { ...boarder(34), board: 1 }];
 const BERTHS = readBerths(HARBOUR_BOATS);
 const berthCards = [];
 
@@ -194,10 +196,6 @@ export function createVesselsPlugin() {
           const sv = v.v;
           const wx = su * worldW;
           const wy = sv * worldH;
-          const speedMag = Math.min(1, v.speedRatio);
-          const boardCol = (v.appearance && v.appearance.board) || (mySupIdx === 0 ? '#38bdf8' : '#fbbf24');
-          const shirtCol = (v.appearance && v.appearance.shirt) || (mySupIdx === 0 ? '#f43f5e' : '#0d9488');
-          const hairCol = (v.appearance && v.appearance.hair) || '#2d241c';
           const dirX = v.dirX;
           const dirY = v.dirY;
 
@@ -231,42 +229,10 @@ export function createVesselsPlugin() {
               const len = Math.hypot(rawDx, rawDy) || 1;
               const tx = rawDx / len;
               const ty = rawDy / len;
-              const px = Math.max(1.0, 1.15 * s);
-              drawPaddleBoard(targetCtx, drawCam, wx, wy, tx, ty, wScale, mode, safeTSec, speedMag, mySupIdx);
-
-              drawMiniPersonV2(targetCtx, sx, sy - 0.5 * px, s * 0.88, {
-                coatCol: shadeHex(shirtCol, 1.0, mode),
-                pantsCol: '#1e293b',
-                hairCol,
-                isNight: false,
-                phase: 0,
-                canvasW: drawCam.width,
-                canvasH: drawCam.height,
-              });
-
-              const strokePhase = safeTSec * 1.35 + mySupIdx * 2.1;
-              const stroke = Math.sin(strokePhase);
-              const bladeX = sx + tx * (0.9 + stroke * 1.6) * px;
-              const bladeY = sy + ty * (0.9 + stroke * 1.6) * px + 1.0 * px;
-              targetCtx.strokeStyle = '#334155';
-              targetCtx.lineWidth = Math.max(1.0, 0.9 * s);
-              targetCtx.beginPath();
-              targetCtx.moveTo(sx + tx * 0.5 * px, sy - 4.0 * px);
-              targetCtx.lineTo(bladeX, bladeY);
-              targetCtx.stroke();
-
-              const dipProg = (((strokePhase / (Math.PI * 2)) % 1) + 1) % 1;
-              if (dipProg < 0.60) {
-                drawWaterRipples(targetCtx, bladeX, bladeY, px * 0.55, dipProg, {
-                  count: 2,
-                  speed: 1.0,
-                  minR: 1.2,
-                  maxR: 4.5,
-                  isNight: false,
-                  isSunset,
-                  alpha: 0.54,
-                });
-              }
+              const gl = Math.hypot(tx, ty * 2) || 1, gx = tx / gl, gy = (ty * 2) / gl, idx = indexOf(gx, gy);
+              const grow = Math.max(1, Math.min(1.7, 0.13 / Math.max(1e-4, drawCam.scale / (drawCam.dpr > 0 ? drawCam.dpr : 1))));
+              const speed = Math.max(0, Number.isFinite(v.speedMps) ? v.speedMps : 0);
+              drawBoarder(targetCtx, drawCam, frameOf(drawCam, wx, wy, idx, wScale, grow), { dx: gx, dy: gy, v: speed }, idx, safeTSec, mode, SUP_LOOKS[mySupIdx % 2], 'stands');
             },
           });
         } else if (v.kind === 'skiff') {

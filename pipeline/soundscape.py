@@ -98,6 +98,9 @@ SHOTS = {
     "cheer": dict(src=[267247, 101319, 264377, 99634, 99633], n=5, ends=1.6, sec=(2.5, 6), band=(150, 8000), sr=22050, kb=32),
     "clap": dict(src=[432329, 177083, 243800, 371602], n=4, ends=1.5, sec=(3, 6), band=(200, 9000), sr=22050, kb=32),
     "hammer": dict(src=[419186], n=4, sec=(0.2, 1.6), band=(150, 9000), sr=32000, kb=40),
+    # a trainer calls to a crew: shouts of a coach at the edge of a field, sent through a horn loudspeaker; the words cannot be made out
+    "megaphone": dict(src=[368276, 379969], n=6, sec=(0.4, 2), band=(300, 5000), sr=22050, kb=32,
+                      horn={368276: [(0, 1.38, 1), (0.6, 1.38, 0.94)], 379969: [(2.05, 3.1, 1), (3.55, 5.05, 0.95), (3.95, 5.05, 1.05), (6.75, 7.5, 1)]}),
     "cat": dict(src=[334434, 432759, 200336], n=4, sec=(0.25, 1.4), band=(250, 9000), sr=32000, kb=48),
     "dog_big": dict(src=[390805, 410555, 155309], n=5, sec=(0.15, 1.6), band=(150, 8000), sr=22050, kb=40),
     "dog_small": dict(src=[418154, 170015, 420448], n=5, sec=(0.12, 1.6), band=(250, 9000), sr=32000, kb=48),
@@ -257,7 +260,30 @@ def voiced(y):
     return float(np.mean(np.array(got) > 0.55)) if got else 0.0
 
 
+def horn(x, pitch):
+    """What a hand-held megaphone makes of a voice: no low and no high tones, two resonances of the horn, and an amplifier that is too small."""
+    x = signal.resample(x, int(len(x) / pitch))
+    x = band(x / (np.max(np.abs(x)) + 1e-9), 480, 3600)
+    x = np.tanh(5.5 * x / (np.sqrt(np.percentile(level(x) ** 2, 95)) * 3))
+    y = 0.45 * x
+    for f, q in ((950, 3.2), (2100, 4.0)):
+        b, a = signal.iirpeak(f, q, fs=SR)
+        y += signal.lfilter(b, a, x)
+    y = band(y, 420, 4200)
+    late = np.zeros(len(y) + int(0.2 * SR))                          # the hull and the water throw a little of it back
+    late[:len(y)] = y
+    for s, g in ((0.031, 0.22), (0.074, 0.12), (0.13, 0.06)):
+        late[int(s * SR):int(s * SR) + len(y)] += g * y
+    return late
+
+
 def calls(cid, o):
+    if "horn" in o:
+        x = fetch(cid)
+        for a, b, pitch in o["horn"][cid]:
+            y = horn(x[int(a * SR):int(b * SR)], pitch)
+            yield 99.0 - a, fades(y / np.sqrt(np.percentile(level(y) ** 2, 90)), 0.012, 0.12)
+        return
     x = band(fetch(cid), *o["band"])
     if o.get("clean"):
         x = denoise(x)

@@ -177,3 +177,5 @@ The cowbells were recorded in Switzerland by Hicham Chahidi and come from the [I
 | cowbell | [Switzerland Cows, VachesCloches.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cowbell | [Switzerland Cows, VachesCloches1.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
 | cowbell | [Switzerland Cows, VachesCloches2.wav](https://archive.org/details/SwitzerlandCows) | Hicham Chahidi | [CC0](http://creativecommons.org/publicdomain/zero/1.0/) |
+| megaphone | [SIMPEL SPELEN.wav](https://freesound.org/s/368276/) | klankbeeld | [CC BY](http://creativecommons.org/licenses/by/3.0/) |
+| megaphone | [ER BUITEN - WILLEM HIJ IS ER BUITEN.WAV](https://freesound.org/s/379969/) | klankbeeld | [CC BY](http://creativecommons.org/licenses/by/3.0/) |

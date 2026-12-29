@@ -5,8 +5,8 @@
  * once per heading, light and variant at the resolution of the pictures, and kept. Wakes, smoke and flags are drawn live.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=26.0';
-import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=26.0';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=27.0';
+import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=27.0';
 
 const TEAK = [186, 146, 102];
 const WHITE = [244, 242, 236];
@@ -402,11 +402,11 @@ function paintSkiff(heading, mode) {
   return out;
 }
 
-const BOARDS = [[56, 189, 248], [251, 191, 36], [244, 114, 96]];
+const BOARDS = [[56, 189, 248], [251, 191, 36], [244, 114, 96], [250, 246, 236], [92, 196, 160], [246, 148, 186], [206, 168, 112]];
 
 /** Paddle board of 3.3 m, without the paddler. */
-function paintBoard(heading, mode, variant) {
-  const st = makeStage({ reach: 2.4, height: 0.6 }, heading, mode);
+export function paintBoard(heading, mode, variant, fine = 1) {
+  const st = makeStage({ reach: 2.4, height: 0.6 }, heading, mode, 0, fine);
   const line = hullLine(3.3, 0.86, 0.58, 14);
   waterShade(st, line, 0.3, mode);
   const c = BOARDS[variant % BOARDS.length];
@@ -718,14 +718,4 @@ export function drawSkiff(g, cam, wx, wy, tx, ty, wScale, mode, tSec, speed) {
   oar(-near);
   blit(g, sprite, f, Math.sin(beat) * 0.03 * f.k);
   oar(near);
-}
-
-/** Paddle board with its trail; the paddler is added by the caller. */
-export function drawPaddleBoard(g, cam, wx, wy, tx, ty, wScale, mode, tSec, speed, variant) {
-  const [gx, gy] = onGround(tx, ty);
-  const index = indexOf(gx, gy);
-  const sprite = boat('board', index, mode, variant);
-  const f = frameOf(cam, wx, wy, index, wScale, growth(cam));
-  if (speed > 0.08) drawWake(g, straightTrail(f, sprite, gx, gy, 6), f, sprite, speed * 0.6, mode, tSec, 0.36);
-  blit(g, sprite, f);
 }

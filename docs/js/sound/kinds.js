@@ -16,7 +16,7 @@ export const KINDS = {
   // the lake: small waves on a gravel shore; a source stands for a stretch of it
   shore: ['lake_waves', 64, 4], wave: ['lake_waves', 60, 3], boat_motor: ['boat', 80, 3], ship_engine: ['boat', 80, 2], ship_horn: ['boat', 106, 1], rigging: ['boat', 60, 3],
   // the paddle steamer of 1835 with her slow wheels, her bell; the oars of the Weidlinge
-  paddle_beat: ['boat', 74, 1], ship_steam: ['boat', 64, 1], ship_bell: ['boat', 90, 2], oar: ['boat', 56, 3],
+  paddle_beat: ['boat', 74, 1], ship_steam: ['boat', 64, 1], ship_bell: ['boat', 90, 2], oar: ['boat', 56, 3], megaphone: ['people', 92, 1],
   splash: ['people', 72, 3], plop: ['waterfowl', 54, 2],
   // people; the whistle is a pure high tone, which pierces at any level: far below what it measures
   // a dozen people who talk, eight children who play, two hundred people; there are several recordings of each, and two play at a time (see CROWDS)

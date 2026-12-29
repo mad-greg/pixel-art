@@ -5,10 +5,10 @@
  *   - On Tuesday and Thursday mornings the work boat of the lake station: from the Navillegut to three places, where two people take samples of the water.
  * Where everybody is follows from the time alone (../../sim/lake_events.js); the pictures are in ../../render/lake_events.js.
  */
-import { BEAT, BELLS, CALLS, DONE, GATE, LAKE, OPEN, POINTS, READY, SHUT, TRAVELLERS, WATCHERS, deckOf, depthOf, guestsAt, isMinervaDay, isResearchDay, isStorm, onShip, planOf, researchAt, run, shipAt, smooth, travellerAt, uOf, vOf, weidlingAt, whenAt } from '../../sim/lake_events.js?v=26.0';
-import { BRIDGE, deckHeight, drawCrew, drawMinerva, drawTackle, drawTub, drawWeidling, forget } from '../../render/lake_events.js?v=26.0';
-import { BOATMEN, CAPTAIN, SAILOR, crew, drawFigure, onlooker, passenger } from '../../render/lake_figures.js?v=26.0';
-import { RISE, frameOf, indexOf } from '../../render/solid.js?v=26.0';
+import { BEAT, BELLS, CALLS, DONE, GATE, LAKE, OPEN, POINTS, READY, SHUT, TRAVELLERS, WATCHERS, deckOf, depthOf, guestsAt, isMinervaDay, isResearchDay, isStorm, onShip, planOf, researchAt, run, shipAt, smooth, travellerAt, uOf, vOf, weidlingAt, whenAt } from '../../sim/lake_events.js?v=27.0';
+import { BRIDGE, deckHeight, drawCrew, drawMinerva, drawTackle, drawTub, drawWeidling, forget } from '../../render/lake_events.js?v=27.0';
+import { BOATMEN, CAPTAIN, SAILOR, crew, drawFigure, onlooker, passenger } from '../../render/lake_figures.js?v=27.0';
+import { RISE, frameOf, indexOf } from '../../render/solid.js?v=27.0';
 
 const clockName = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
 /** Who stays on board: metres ahead, side (1: towards the viewer), sitting or not. */
