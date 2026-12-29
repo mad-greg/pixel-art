@@ -2,13 +2,13 @@
  * People of the Schwinget, drawn from the joints of js/sim/schwingen.js: rounded limbs with a lit side, seen by the camera of the pictures. Used live for the
  * wrestlers and once per posture for the crowd on the benches (schwinget.js).
  */
-import { RISE } from './solid.js?v=24.2';
+import { RISE } from './solid.js?v=25.0';
 
-const TINT = { day: [1, 1, 1, 0], sunset: [1.05, 0.88, 0.74, 4], night: [0.42, 0.47, 0.64, 6] };
+const TINT = { day: [1, 1, 1, 0], sunset: [1.05, 0.88, 0.74, 4], night: [0.42, 0.47, 0.64, 6], lamp: [0.86, 0.74, 0.58, 6] };      // lamp: at night under the lamps of a festival
 const mem = new Map();
 /** A colour in the light of `mode`, `f` times as bright. */
 export function tone(rgb, mode, f = 1) {
-  const key = (((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]) * 8 + (mode === 'night' ? 2 : mode === 'sunset' ? 1 : 0)) * 1024 + Math.round(f * 200); let c = mem.get(key);
+  const key = (((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]) * 8 + (mode === 'night' ? 2 : mode === 'sunset' ? 1 : mode === 'lamp' ? 3 : 0)) * 1024 + Math.round(f * 200); let c = mem.get(key);
   if (!c) { const t = TINT[mode] || TINT.day; c = `rgb(${rgb.map((v, i) => Math.max(0, Math.min(255, Math.round(v * t[i] * f + t[3])))).join(',')})`; if (mem.size > 3000) mem.clear(); mem.set(key, c); }
   return c;
 }

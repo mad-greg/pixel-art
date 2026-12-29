@@ -8,9 +8,9 @@
  * - The roof is open on dry, warm days and closed in rain, snow and cold.
  */
 
-import { townOf } from '../../town/town.js?v=24.2';
-import { unproject } from '../../town/net.js?v=24.2';
-import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=24.2';
+import { townOf } from '../../town/town.js?v=25.0';
+import { unproject } from '../../town/net.js?v=25.0';
+import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=25.0';
 
 const TWO_HOURS_SEC = 7200;
 const DAY_SEC = 86400;

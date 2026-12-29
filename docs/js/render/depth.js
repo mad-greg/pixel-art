@@ -145,7 +145,7 @@ export function createDepthManager() {
       };
       timerId = setTimeout(() => finish(null), 15000);
       try {
-        worker = new Worker(new URL('./depth_worker.js?v=24.2', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./depth_worker.js?v=25.0', import.meta.url), { type: 'module' });
         worker.onmessage = (ev) => finish(ev.data && ev.data.ok ? ev.data.result : null);
         worker.onerror = () => finish(null);
         worker.postMessage({ url: new URL(relUrl, document.baseURI).href, kind });
@@ -156,7 +156,7 @@ export function createDepthManager() {
   }
 
   /** Depth of everything that can hide a vehicle or a person: with trees in leaf, or (bare) seen through the branches. */
-  function loadDepthMap(assetVer = '24.2', bare = false) {
+  function loadDepthMap(assetVer = '25.0', bare = false) {
     if (depthBare === bare) return Promise.resolve();
     depthBare = bare;
     return readPicture(`assets/kilchberg_depth${bare ? '_bare' : ''}.png?v=${assetVer}`, 'depth').then((d) => {
@@ -169,7 +169,7 @@ export function createDepthManager() {
   }
 
   /** What the picture shows at every point (surface codes of the renderer: 0 outside, 5 street, 9 lake, ...). */
-  function loadSurface(assetVer = '24.2') {
+  function loadSurface(assetVer = '25.0') {
     return readPicture(`assets/kilchberg_surface.png?v=${assetVer}`, 'surface').then((s) => {
       if (!s) return;
       surface = s.codes;
@@ -187,7 +187,7 @@ export function createDepthManager() {
   }
 
   /** Height of the ground at every point of the picture, one value for 32 x 32 of its pixels. */
-  function loadGround(assetVer = '24.2') {
+  function loadGround(assetVer = '25.0') {
     return readPicture(`assets/kilchberg_ground.png?v=${assetVer}`, 'ground').then((g) => { if (g) ground = g; });
   }
 
@@ -690,6 +690,46 @@ export function createDepthManager() {
     }
   }
 
+  // ---- things that are cut out along an outline, without copying points out of a canvas and back -----------------------------------------------------------
+  const covers = new WeakMap(); const ends = new Map();
+  /** What stands in front of a box around (wx, wy): the outline of all that can be seen, in the points of the world, to clip with; null: nothing hides it; false: everything is hidden. */
+  function coverOf(wx, wy, bounds, d16, worldW, worldH, extraVertPx) {
+    const dc = cachedDepthConstants; const inv = ((animData && animData.canvas_width) || 28024) / Math.max(1, worldW); const kx = depthW / worldW; const ky = depthH / worldH; const most = extraVertPx * (0.25 / dc.mppMaster);
+    const x0 = Math.floor((wx - bounds.ex) * kx) - 2; const y0 = Math.floor((wy - bounds.eyUp) * ky) - 2; const w = Math.ceil((wx + bounds.ex) * kx) + 3 - x0; const h = Math.ceil((wy + bounds.eyDn) * ky) + 3 - y0;
+    if (!hiddenCells || hiddenCells.length < w * h) hiddenCells = new Uint8Array(Math.max(4096, w * h * 2));
+    const q = hiddenCells; let n = 0;
+    for (let j = 0; j < h; j++) {
+      const dy = y0 + j; const down = ((dy + 0.5) / ky - wy) * inv; const d = down >= 0 ? d16 - down * dc.depthSlopeGround : d16 - Math.min(-down, most) * dc.depthSlopeVert; const edge = j === 0 || j === h - 1 || dy < 0 || dy >= depthH;
+      for (let i = 0; i < w; i++) { const dx = x0 + i; const at = dy * depthW + dx; n += q[j * w + i] = !edge && i > 0 && i < w - 1 && dx >= 0 && dx < depthW && occMask[at] && d > depthU16[at] ? 1 : 0; }
+    }
+    if (!n) return null; if (n === (w - 2) * (h - 2)) return false;
+    // from middle to middle of the cells: pieces of outline [from, to], the hidden side on the same hand; then joined into rings
+    ends.clear(); const W = 2 * w; const link = (x, y, u, v) => ends.set(y * W + x, v * W + u);
+    for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) {
+      const o = j * w + i; const c = q[o] | (q[o + 1] << 1) | (q[o + w + 1] << 2) | (q[o + w] << 3); if (c === 0 || c === 15) continue;
+      const x = 2 * i + 1; const y = 2 * j + 1; const T = [x, y - 1]; const R = [x + 1, y]; const B = [x, y + 1]; const L = [x - 1, y]; const go = (p, r) => link(p[0], p[1], r[0], r[1]);
+      if (c === 1) go(T, L); else if (c === 2) go(R, T); else if (c === 3) go(R, L); else if (c === 4) go(B, R); else if (c === 5) { go(T, L); go(B, R); } else if (c === 6) go(B, T); else if (c === 7) go(B, L);
+      else if (c === 8) go(L, B); else if (c === 9) go(T, B); else if (c === 10) { go(R, T); go(L, B); } else if (c === 11) go(R, B); else if (c === 12) go(L, R); else if (c === 13) go(T, R); else go(L, T);
+    }
+    const path = new Path2D(); const X = (p) => (x0 + 0.5 + (p % W) / 2) / kx; const Y = (p) => (y0 + 0.5 + Math.floor(p / W) / 2) / ky;
+    path.rect((x0 - 2) / kx, (y0 - 2) / ky, (w + 4) / kx, (h + 4) / ky);
+    while (ends.size) {
+      const start = ends.keys().next().value; const ring = []; let p = start; while (ends.has(p)) { ring.push(p); const r = ends.get(p); ends.delete(p); p = r; }
+      const m = ring.length; if (m < 3) continue;                       // a soft line through the middles of the pieces
+      for (let i = 0; i <= m; i++) { const a = ring[i % m]; const b = ring[(i + 1) % m]; const x = (X(a) + X(b)) / 2; const y = (Y(a) + Y(b)) / 2; if (i === 0) path.moveTo(x, y); else path.quadraticCurveTo(X(a), Y(a), x, y); }
+      path.closePath();
+    }
+    return path;
+  }
+  /** Draws a thing behind what stands in front of it. `d.cover` stands for a thing that never leaves its place (its outline is made once); null: it moves. */
+  function drawCovered(ctx, cam, d, worldW, worldH, drawFn) {
+    if (!depthU16 || !occMask) { drawFn(ctx); return; }
+    let m; const old = d.cover ? covers.get(d.cover) : null;
+    if (old && old.of === depthU16 && old.worldW === worldW) m = old.m; else { m = coverOf(d.wx, d.wy, d.bounds, d.d16, worldW, worldH, d.extraVertPx != null ? d.extraVertPx : 4); if (d.cover) covers.set(d.cover, { of: depthU16, worldW, m }); }
+    if (m === null) { depthFrameStats.direct++; drawFn(ctx); return; } if (m === false) { depthFrameStats.fullCull++; return; }
+    depthFrameStats.partial++; ctx.save(); const t = ctx.getTransform(); ctx.translate(cam.offsetX, cam.offsetY); ctx.scale(cam.scale, cam.scale); ctx.clip(m, 'evenodd'); ctx.setTransform(t); drawFn(ctx); ctx.restore();
+  }
+
   function isOccUV(u, v) {
     if (!occMask || depthW <= 0 || depthH <= 0) return false;
     const dx = Math.floor(u * depthW);
@@ -773,6 +813,7 @@ export function createDepthManager() {
     getDepthConstants,
     evalWalkerD16,
     neverCovered,
+    drawCovered,
     isOccludedAt,
     bodyBetween,
     resetDepthStats,

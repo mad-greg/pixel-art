@@ -5,8 +5,8 @@
  * Places are metres in the plane of the lake as the picture shows it, as in lake_events.js. The far shore lies outside the picture: boats and swimmers fade
  * out and in where the picture ends. Where everybody is follows from the time alone: the same second, the same picture.
  */
-import { mulberry32 } from './rng.js?v=24.2';
-import { guestOf, layWay, pull, smooth } from './lake_events.js?v=24.2';
+import { mulberry32 } from './rng.js?v=25.0';
+import { guestOf, layWay, pull, smooth } from './lake_events.js?v=25.0';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), at_ = (h, m, s = 0) => h * 3600 + m * 60 + s;
 /** A place in a picture of the Seebad, three times as large as the tiles seen at twice their size, from which the places here were read. */

@@ -10,9 +10,9 @@
  *   - 'landmark': Dual-track SBB Typ L/N railway signals reacting to train proximity
  */
 
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=24.2';
-import { drawCarriage } from '../../render/rail.js?v=24.2';
-import { blitGlow, drawSwissClockDial } from '../draw.js?v=24.2';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=25.0';
+import { drawCarriage } from '../../render/rail.js?v=25.0';
+import { blitGlow, drawSwissClockDial } from '../draw.js?v=25.0';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);

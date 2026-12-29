@@ -5,20 +5,21 @@
  * Whatever keeps its shape is painted once per size and light and then only placed. The crowd is painted row by row: everybody on a bench is taken from a sheet with
  * all looks and postures, and a row is put together anew only when somebody in it moves. So hundreds of people cost some forty pictures.
  */
-import { blitGlow } from '../living/draw.js?v=24.2';
-import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=24.2';
-import { hashCoords, mulberry32 } from '../sim/rng.js?v=24.2';
-import { drawParts } from './animals.js?v=24.2';
-import { paintBody, paintShade, tone } from './schwing_body.js?v=24.2';
-import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=24.2';
+import { blitGlow } from '../living/draw.js?v=25.0';
+import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=25.0';
+import { hashCoords, mulberry32 } from '../sim/rng.js?v=25.0';
+import { drawParts } from './animals.js?v=25.0';
+import { paintBody, paintShade, tone } from './schwing_body.js?v=25.0';
+import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=25.0';
 
 const part = (a, b, c) => hashCoords(a, b, c) / 4294967296;             // 0..1, always the same for the same numbers
 const TAU = 6.2832, VIEW = [0, 0.8660254, 0.5], WOOD = [186, 148, 102], DARK = [128, 98, 66];
 
 // ---- a pencil in metres ------------------------------------------------------------------------------------------------------------------------------------
 /** Draws faces and lines in metres round (x, y), turned by `a`: l along, w across (at a = 0 towards the viewer), z up. */
+const LAMP = { amb: [0.72, 0.64, 0.56], sun: [0.24, 0.2, 0.15] };      // at night, under lamps
 export function pen(g, x, y, k, mode, a = 0) {
-  const c = Math.cos(a), s = Math.sin(a), { amb, sun } = LIGHT[mode];
+  const c = Math.cos(a), s = Math.sin(a), { amb, sun } = LIGHT[mode] || LAMP;
   const X = (l, w) => x + (c * l - s * w) * k, Y = (l, w, z) => y + ((s * l + c * w) * 0.5 - z * RISE) * k, turn = (n) => [c * n[0] - s * n[1], s * n[0] + c * n[1], n[2]];
   const lit = (rgb, m, f = 1) => { const d = Math.max(0, dot(m, SUN)); return `rgb(${rgb.map((v, i) => Math.max(0, Math.min(255, Math.round(v * (amb[i] + sun[i] * d * 1.12) * f)))).join(',')})`; };
   const path = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p[0], p[1]), Y(p[0], p[1], p[2])) : g.moveTo(X(p[0], p[1]), Y(p[0], p[1], p[2])))); };
@@ -36,7 +37,7 @@ export function pen(g, x, y, k, mode, a = 0) {
     dot(l, w, z, r, rgb, f = 1, flat = 1) { g.fillStyle = tone(rgb, mode, f); g.beginPath(); g.ellipse(X(l, w), Y(l, w, z), r * k, r * flat * k, 0, 0, TAU); g.fill(); },
     /** Shadow on the grass of a thing with these corners, up to height z of each, and the dark right under it. */
     shade(foot, z) {
-      if (mode !== 'night') { const f = mode === 'sunset' ? 1.2 : 1, pts = []; for (const [l, w] of foot) for (const h of [0, z]) pts.push([X(l, w) + h * 0.4 * f * k, Y(l, w, 0) - h * 0.497 * f * k]); g.fillStyle = mode === 'sunset' ? 'rgba(26,18,46,0.28)' : 'rgba(16,22,46,0.30)'; g.beginPath(); hull(pts).forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); g.fill(); }
+      if (mode !== 'night' && mode !== 'lamp') { const f = mode === 'sunset' ? 1.2 : 1, pts = []; for (const [l, w] of foot) for (const h of [0, z]) pts.push([X(l, w) + h * 0.4 * f * k, Y(l, w, 0) - h * 0.497 * f * k]); g.fillStyle = mode === 'sunset' ? 'rgba(26,18,46,0.28)' : 'rgba(16,22,46,0.30)'; g.beginPath(); hull(pts).forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); g.fill(); }
       g.fillStyle = 'rgba(8,11,22,0.26)'; path(foot.map(([l, w]) => [l, w, 0])); g.closePath(); g.fill();
     },
   };
@@ -150,9 +151,10 @@ function place(g, b, look, sit, way, x, y, f) {
   n.q.used = turn; g.drawImage(n.q.g.canvas, n.x, n.y, b.w, b.h, x - (b.w / 2) * f, y - (1 + UP * b.kk) * f, b.w * f, b.h * f);
 }
 /** One of the crowd somewhere on the ground, looking along `a`. */
-export function drawGuest(g, x, y, k, mode, look, sit, a) { const b = bookOf(sizeOf(k), mode); under(g, x, y, k, mode); place(g, b, look, sit, wayOf(a), x, y, k / b.kk); }
+/** `size`: the k to take the painted figure from, when this one is smaller than the others (a child). */
+export function drawGuest(g, x, y, k, mode, look, sit, a, size = k) { const b = bookOf(sizeOf(size), mode); under(g, x, y, k, mode); place(g, b, look, sit, wayOf(a), x, y, k / b.kk); }
 /** The same walking: `way` metres walked so far. */
-export function drawGoing(g, x, y, k, mode, look, a, way) { const b = bookOf(sizeOf(k), mode), n = Math.floor((((way / 1.84) % 1) + 1) * STEPS) % STEPS; under(g, x, y, k, mode); place(g, b, look, GAIT + n, (wayOf(a) >> 1) * 2, x, y, k / b.kk); }
+export function drawGoing(g, x, y, k, mode, look, a, way, size = k) { const b = bookOf(sizeOf(size), mode), n = Math.floor((((way / 1.84) % 1) + 1) * STEPS) % STEPS; under(g, x, y, k, mode); place(g, b, look, GAIT + n, (wayOf(a) >> 1) * 2, x, y, k / b.kk); }
 /** The shadow of one person, the same for everybody. */
 function under(g, x, y, k, mode) { lay(g, picture('shade', k, mode, [0.7, 1.6, 1.7, 0.4], (q, cx, cy, kk) => { joints(SITS[SIT.stand], 0, 0, 1.57, 1, body); solo[0].o = body; solo[0].x = cx; solo[0].y = cy; paintShade(q, solo, kk, mode, 1); }), x, y, k); }
 export const wayOf = (a) => ((Math.round((a / TAU) * WAYS) % WAYS) + WAYS) % WAYS;

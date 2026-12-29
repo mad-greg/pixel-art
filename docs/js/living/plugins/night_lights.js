@@ -10,8 +10,8 @@
  * towns around have (js/render/towns.js); it goes as one comes closer.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=24.2';
-import { eachWindow, townLights } from '../town_lights.js?v=24.2';
+import { hashCoords } from '../../sim/rng.js?v=25.0';
+import { eachWindow, townLights } from '../town_lights.js?v=25.0';
 
 const LATEST = { winter: 16.6, spring: 19.2, summer: 20.8, autumn: 18.2 }; // about when the first lights come on
 const PRESET_HOUR = { night: 21.25, sunset: 19.6 };
@@ -51,6 +51,7 @@ export function createNightLightsPlugin(opts = {}) {
       const ox = ctx.toX(0);
       const oy = ctx.toY(0);
       const pad = 20;
+      const hidden = (ctx.shared && ctx.shared.coveredWindows) || []; // roofs of a festival that stand in front of a house: [u0, v0, u1, v1]
       let lit = 0;
       let out = 0;
       g.save();
@@ -59,6 +60,7 @@ export function createNightLightsPlugin(opts = {}) {
         const y = oy + w[1] * ky;
         const ww = w[2] * kx;
         const hh = w[3] * ky;
+        for (const q of hidden) if (w[0] + w[2] > q[0] * L.W && w[0] < q[2] * L.W && w[1] + w[3] > q[1] * L.H && w[1] < q[3] * L.H) return;
         if (x + ww < -pad || y + hh < -pad || x > cam.width + pad || y > cam.height + pad) return;
         const h = hashCoords(w[4], i, 0x5a17);
         const turn = (h & 0xffff) / 65536; // lit while the share is above this

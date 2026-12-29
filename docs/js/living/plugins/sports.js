@@ -14,9 +14,9 @@
  * Counts reported under livingCounts (sportsPlayers, sportsSpectators), NEVER simStats.pedestrians.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=24.2';
-import { createSportsSim } from '../../sim/sports_sim.js?v=24.2';
-import { blitGlow, drawBall, drawMiniPersonV2, drawSpot } from '../draw.js?v=24.2';
+import { shadeHex } from '../../render/vehicles.js?v=25.0';
+import { createSportsSim } from '../../sim/sports_sim.js?v=25.0';
+import { blitGlow, drawBall, drawMiniPersonV2, drawSpot } from '../draw.js?v=25.0';
 
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const SPEC_COATS = ['#334155', '#0d9488', '#d97706', '#64748b', '#7c3aed', '#2563eb'];
@@ -64,6 +64,7 @@ function isOutdoorSportsSuppressedByWeather(ctx) {
   return false;
 }
 
+const SCHOOL = 'sports_gemeindehaus_multisport';      // nobody plays there while the Dorffest stands on it
 export function createSportsPlugin() {
   let counts = { sportsPlayers: 0, sportsSpectators: 0 };
   let cachedInspectables = [];
@@ -431,7 +432,7 @@ export function createSportsPlugin() {
         for (let fi = 0; fi < extraSports.length; fi++) {
           const fld = extraSports[fi];
           const fid = fld.id || `extra_sport_${fi}`;
-          if (!sim.isVenueActive(fid)) continue;
+          if (!sim.isVenueActive(fid) || (ctx.shared.schoolTaken && fid === SCHOOL)) continue;
           counts.sportsPlayers += fld.kind === 'tennis' ? 2 : (fld.kind === 'football' ? 10 : 4);
           if (s < 0.25) continue;
           if (!ctx.boxInView(fld.u - 0.018, fld.v - 0.018, fld.u + 0.018, fld.v + 0.018)) continue;
@@ -570,6 +571,7 @@ export function createSportsPlugin() {
       if (!ctx || !sportsSim || isOutdoorSportsSuppressedByWeather(ctx) || ctx.isNight) return [];
       const data = ctx.animData || {}, main = data.ambient && data.ambient.vignettes && data.ambient.vignettes.sportplatz_hochweid, tc = data.ambient && data.ambient.vignettes && data.ambient.vignettes.tc_kilchberg, facts = [];
       const place = (id, u, v) => {
+        if (ctx.shared.schoolTaken && id === SCHOOL) return;
         if (!sportsSim.isVenueActive(id.startsWith('tc_') ? 'tc_kilchberg' : id)) return;
         const p = sportsSim.getSoccerPitch(id), t = sportsSim.getTennisCourt(id);
         if (p) facts.push({ what: 'pitch', id, u, v, kicks: p.kickCount || 0, goals: p.goalCount || 0, whistles: p.whistleCount || 0, power: p.lastKickPower });

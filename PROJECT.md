@@ -206,7 +206,11 @@ them together with the residents who are there.
 | 20 June and 19 July, 09:00-18:30 | The ghost of the Minerva, first steamship on Lake Zurich (launched 20 June 1835, first trip 19 July 1835), stops off Bendlikon at 09:20, 13:51, 15:04 and 17:51; rowing boats bring the passengers | `plugins/lake_events.js`, `sim/lake_events.js` |
 | Tuesday and Thursday, 08:15-11:35, not in a storm | Research boat of the Limnological Station takes water samples at three places | `plugins/lake_events.js` |
 | Second Sunday of August, 07:30-09:50, not in a storm | Seeüberquerung: boats take the swimmers to Küsnacht (07:45 to 08:16), they start together at 08:45, swim in one big group and arrive at the Seebad between 09:28 and 09:33; the passenger ships wait at the Bendlikon pier in that time (`setHold` in `sim/vessel_sim.js`) | `plugins/lake_crossing.js`, `sim/lake_crossing.js`, `render/lake_crossing.js` |
+| Thursday to Saturday of ISO week 33 (the last days of the summer holidays), in the model every year | Dorffest on the school grounds by the Alte Landstrasse: built from Wednesday 07:00, open Thursday 18-24, Friday 17-02, Saturday 13-02, taken down on Sunday 08:00-14:30. The guests are residents and visitors who go there by `town/days.js` (`D.fest`); as many are drawn as the town has sent. Next real one: 19-21 August 2027 | `plugins/dorffest.js`, `sim/dorffest.js`, `render/dorffest.js`, `sound/fest.js` |
 | First Saturday of September, 05:40-19:50 | Kilchberger Schwinget on the meadow at the Stockengut: helpers build it 05:45-06:56 and take it down from 17:52; wrestling 08:10-15:40, last bout 16:30, prize giving 16:50 | `plugins/schwinget.js`, `sim/schwinget_day.js`, `sim/schwingen.js` |
+
+Things that stand behind trees or houses may set `cover` (an object that stands for them, or null if they move) next to `depthMasked`: they are then clipped along an
+outline that is worked out once (`drawCovered` in `render/depth.js`), without copying points out of a canvas. That is much cheaper for large things.
 
 People of such scenes are told to the town with `town.setExtras(list)`: vehicles stop for them like for anybody else. The roadster and the cyclist start
 at a place on the map; no address belongs to them. All of this is checked by `tests/tier2_v22_occasions.mjs` and the `tests/tier2_v23_*.mjs`.

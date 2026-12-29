@@ -6,8 +6,9 @@
  *
  * The result is a list of ways per person: { t, to, act, by, ... } in seconds of the day; life.js lets them walk, ride and drive.
  */
-import { dayInfo } from './calendar.js?v=24.2';
-import { hash, homeOf, isHere } from './residents.js?v=24.2';
+import { dayInfo } from './calendar.js?v=25.0';
+import { DOORS as FEST } from '../sim/dorffest.js?v=25.0';
+import { hash, homeOf, isHere } from './residents.js?v=25.0';
 
 // minutes from door to door: public transport, car, bicycle; and by which end of the town one leaves
 const TOWNS = {
@@ -326,6 +327,16 @@ export function createDays(pop, where, corners) {
         }
       }
 
+      // the Dorffest: families in the afternoon, the young late, couples in the evening
+      if (D.fest >= 0 && D.fest < 3 && !gone) {
+        const go = [0.09, 0.14, 0.27][D.fest], door = [...FEST].sort((a, b) => metres(HOME, a) - metres(HOME, b))[0], begins = [1080, 1020, 780][D.fest], last = 1412;
+        const visit = (who, a, z, len, wish) => { const list = who.filter((p) => p && p.c.age > 0); if (!list.length) return null; for (const l of [len, len * 0.6]) { const b = stay(list, door, 'festival', Math.max(a, begins + 4), z, Math.round(l), { wish: Math.max(wish, begins + 6) }); if (b) return b; } return null; };
+        const young = here.filter((p) => p.c.age < 13), fest = new Set();
+        if (young.length && r() < go * 1.5) { const who = [...young, ...couple.slice(0, r() < 0.6 ? 2 : 1)]; if (visit(who, 780, 1330, 100 + r() * 90, D.fest === 2 ? 800 + r() * 330 : 1080 + r() * 60)) who.forEach((p) => fest.add(p)); }
+        else if (!young.length && couple.length && r() < go * (h.people.some((p) => p.age > 74) ? 0.55 : 1.1)) { if (visit(couple, 780, last, 90 + r() * 120, D.fest === 2 && r() < 0.35 ? 830 + r() * 160 : 1070 + r() * 170)) couple.forEach((p) => fest.add(p)); }
+        for (const p of here) if (!fest.has(p) && p.c.age > 12 && p.c.age < 82 && r() < go * (p.c.age < 30 ? 1.9 : 0.3)) visit([p], 780, last, 110 + r() * 130, p.c.age < 30 ? 1130 + r() * 160 : 1050 + r() * 190);
+      }
+
       // church, Sunday's bread
       if (D.off && !trip) for (const p of here) if (p.c.church && r() < 0.42) stay([p, ...here.filter((q) => q !== p && q.c.age < 12 && r() < 0.5 && small.length && adults[0] === p)], p.c.church, 'church', 570, 665, 64 + Math.floor(r() * 16));      // the service begins at ten; some come early, some with the last bell
       if (D.weekend && r() < 0.22) { const p = one(here.filter((q) => q.c.age > 8)); if (p) stay([p], 'poi_bakery_dorf', 'bakery', Math.max(from, 470), 640, 6); }
@@ -633,6 +644,7 @@ export function createDays(pop, where, corners) {
     if (D.dow < 6 && !D.holiday) for (let k = 0; k < 24; k++) { const s = 490 + Math.round(r() * 500); party(1, one(NEXT), way(0.25, 0.3, 0.45), 'appointment', [{ s, e: s + 45, at: offices.length ? one(offices) : 'poi_gemeindehaus' }]); }
     for (let k = 0; k < (D.weekend ? 16 : 7); k++) { const s = 800 + Math.round(r() * 190); party(r() < 0.6 ? 1 : 2, one(NEXT), way(0.2, 0.45, 0.35), 'visit', [{ s, e: s + 70, at: r() < 0.7 ? 'poi_sanatorium' : '@Stockenstrasse 124' }]); }
     if (warm) for (let k = 0; k < (D.weekend ? 26 : 9); k++) { const s = 690 + Math.round(r() * 260); party(1 + Math.floor(r() * 3), one(NEXT), r() < 0.45 ? 'bike' : way(0.35, 0.5, 0.15), 'bathing', [{ s, e: s + 150, at: 'poi_seebad', open: true, warm: true }]); }
+    if (D.fest >= 0 && D.fest < 3) for (let k = 0; k < [12, 26, 48][D.fest]; k++) { const from = [1090, 1035, 795][D.fest], s = from + Math.round((D.fest === 2 && r() < 0.5 ? 0.4 : 1) * r() * (1290 - from)); party(size(), one(NEXT), way(0.35, 0.4, 0.25), 'festival', [{ s, e: Math.min(1405, s + 90 + Math.round(r() * 120)), at: one(FEST) }]); }
     if (D.weekend) for (let k = 0; k < 14; k++) { const s = 620 + Math.round(r() * Math.max(60, Math.min(420, D.dusk - 700))); const m = r() < 0.3 ? 1 : 2, a = one(rests), z = one(corners).place, k1 = s + 8 + Math.round(r() * 30), k2 = k1 + metres(a, z) / 72; party(m, one(NEXT), r() < 0.4 ? 'walk' : way(0.5, 0.4, 0.1), 'promenade_walk', a === z ? [{ s, e: k1, at: a, open: true }] : [{ s, e: k1, at: a, open: true }, { s: k2, e: k2 + 3 + Math.round(r() * 12), at: z, by: 'walk', open: true }]); }
     return out;
   }

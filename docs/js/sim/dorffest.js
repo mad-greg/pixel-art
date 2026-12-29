@@ -1,0 +1,186 @@
+/**
+ * The Dorffest Kilchberg on the school grounds by the Alte Landstrasse: where everything stands, what happens when, how many people are there and what they do.
+ * Everything follows from the time since the first evening; nothing here draws.
+ *
+ * The real one is held in odd years on the last days of the summer holidays, next from Thursday, 19 to Saturday, 21 August 2027; here it is every year. What stands
+ * where follows the map of the guide of 2022, with fewer stands, because the town is a model of 2,000 people.
+ *
+ * Places are metres from the middle of the grounds: p to the right in the picture, q towards the viewer.
+ */
+import { hashCoords, mulberry32 } from './rng.js?v=25.0';
+import { dayNumber } from '../town/buses.js?v=25.0';
+import { weekStart } from '../town/calendar.js?v=25.0';
+
+export const TAU = 6.283185307, PI = Math.PI, HOUR = 3600, DAY = 86400;
+export const part = (a, b, c = 0) => hashCoords(a, b, c) / 4294967296;      // 0..1, always the same for the same numbers
+export const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+export const ease = (x) => { const t = clamp01(x); return t * t * (3 - 2 * t); };
+
+// ---- the place ---------------------------------------------------------------------------------------------------------------------------------------------
+export const MIDDLE = { x: -146.2151, y: 159.4852, z: 82.7254 };         // metres east and north; metres above 400 m
+export const toTown = (p, q) => [MIDDLE.x + 0.2079 * p + 0.9781 * q, MIDDLE.y + 0.9781 * p - 0.2079 * q];
+// height of the ground over its middle in tenths of a metre, every ten metres, p from -90 and q from -60
+const HIGH = [
+  [67, 65, 56, 50, 48, 53, 39, 32, 30, 31, 21, 13, 10, 15, -9], [60, 40, 44, 30, 15, 21, 13, 14, 5, 6, 16, 13, 6, -4, -12], [37, 14, 14, 14, 13, 12, 13, 12, 16, 6, 16, 2, -16, -16, -17],
+  [34, 14, 13, 12, 11, 10, 11, 10, 6, 5, 2, 1, -7, -22, -22], [25, 12, 12, 11, 10, 10, 10, 10, 5, 2, 0, 0, -10, -21, -30], [17, 11, 10, 9, 9, 4, 1, 0, 2, 3, 1, 1, 1, -21, -49], [9, 7, 2, 1, -1, -4, -2, 0, 1, 0, 0, 0, -9, -33, -56],
+  [-2, -2, 2, -2, -16, -15, -15, -4, 0, -4, -13, -34, -33, -59, -73], [6, -9, -19, -20, -22, -23, -24, -25, -27, -27, -31, -33, -34, -72, -75], [15, -17, -23, -24, -25, -26, -27, -29, -30, -31, -61, -68, -70, -72, -100],
+  [13, 11, -28, -27, -27, -29, -32, -38, -59, -62, -65, -73, -88, -101, -108], [-27, -31, -36, -41, -46, -49, -53, -56, -65, -66, -75, -104, -109, -139, -151],
+];
+export function groundAt(p, q) {
+  const a = Math.max(0, Math.min(13.999, (p + 90) / 10)), b = Math.max(0, Math.min(10.999, (q + 60) / 10)), i = Math.floor(a), j = Math.floor(b), f = a - i, h = b - j;
+  return MIDDLE.z + 0.1 * ((HIGH[j][i] * (1 - f) + HIGH[j][i + 1] * f) * (1 - h) + (HIGH[j + 1][i] * (1 - f) + HIGH[j + 1][i + 1] * f) * h);
+}
+
+// ---- what stands there: `up` when it is built and `down` when it is taken away, both in minutes after the helpers begin ---------------------------------------
+export const STAGE = { p: -65.5, q: 16.5, up: 60, down: 250 }, TENT = { p: -45, q: 30.5, up: 10, down: 300 }, CARS = { p: -20.5, q: 25.5, up: 30, down: 200 };
+export const HORSES = { p: -8.2, q: -18.8, up: 150, down: 120 }, JET = { p: 14.5, q: -18.5, up: 90, down: 160 };
+export const CHURCH = { p: -66, q: -28, up: 300, down: 20 }, BUNGEE = { p: -54.5, q: -31.5, up: 270, down: 40 }, GOAL = { p: -60.5, q: -18.8, up: 320, down: 15 }, TANK = { p: 24.8, q: -11, up: 240, down: 60 }, ENGINE = { p: 0.8, q: -13.6, up: 1960, down: 5 };
+/** Stands: `a` turns them, `kind` tells render/dorffest.js what is sold. */
+export const STANDS = [
+  { p: -57.4, q: 14.4, kind: 'grill', name: 'Sausages from the grill', by: 'A sports club from the village', up: 200, down: 90 }, { p: -52.2, q: 14.6, kind: 'beer', name: 'Drinks', by: 'A sports club from the village', up: 210, down: 85 },
+  { p: -4.6, q: 26.2, kind: 'crepes', name: 'Crêpes and pizza', by: 'The gymnastics club', up: 220, down: 80 }, { p: 0.6, q: 26.6, kind: 'candy', name: 'Candy floss and glitter tattoos', by: 'The parents\' association', up: 230, down: 70 },
+  { p: 15.4, q: -34.4, kind: 'ice', name: 'Ice cream', by: 'The women\'s association', up: 250, down: 60 }, { p: 21.4, q: -34.2, kind: 'crafts', name: 'Market stall', by: 'Made by people from the village', up: 260, down: 50 }, { p: 3.6, q: -31.2, kind: 'bar', name: 'Beach bar', by: 'The women\'s association', up: 255, down: 55 },
+];
+export const TABLES = Array.from({ length: 9 }, (_, i) => ({ p: -73.2 + (i % 5) * 4.1 + (i > 4 ? 1.6 : 0), q: i > 4 ? 39.6 : 35.4, no: i, up: 280 + i * 6, down: 30 + i * 6 })).filter((t) => t.p < -56.5);
+export const INSIDE = Array.from({ length: 10 }, (_, i) => ({ p: -7.4 + (i % 5) * 3.7, q: i < 5 ? 0.3 : 3.1, no: 20 + i }));      // tables under the front half of the tent, from its middle
+export const CHAIRS = [[-0.6, -26.6], [1.6, -26.2], [3.8, -26.5], [6, -26.1], [8, -27]].map(([p, q], no) => ({ p, q, no }));
+export const POLES = [[-74.8, 22.4], [-74.5, 31], [-57.2, 19.4], [-56.2, 42], [-34.2, 19.4], [-33.6, 37], [-6.5, 17], [4.4, 29.4]].map(([p, q]) => ({ p, q }));
+/** Chains of coloured bulbs from pole to pole. */
+export const CHAINS = [[0, 2], [0, 1], [2, 3], [1, 3], [2, 4], [4, 5], [4, 6], [6, 7]];
+export const STACK = { p: -36, q: 40.4 }, LORRY = { p: -40.5, q: 21.2 };
+/** Where one comes in: from the Schulstrasse, from the Alte Landstrasse, from the Kreuzstrasse. */
+export const GATES = [{ p: -78, q: 22 }, { p: 33, q: 21 }, { p: -13, q: -55 }];
+
+/** The same for the residents: places on the pavement by the three gates, as town/days.js writes them. */
+export const DOORS = ['+Dorffest/2988', '+Dorffest/2349', '+Dorffest/2332'];
+
+// ---- the hours ---------------------------------------------------------------------------------------------------------------------------------------------
+const at = (day, h, m = 0) => day * DAY + h * HOUR + m * 60;
+export const UP = at(-1, 7), READY = at(0, 17, 20), DOWN = at(3, 8), GONE = at(3, 14, 30);
+/** Open: Thursday, Friday, Saturday, each into the night. */
+export const OPEN = [[at(0, 18), at(1, 0)], [at(1, 17), at(2, 2)], [at(2, 13), at(3, 2)]];
+/** Who plays when. `kind`: which music and which people on the stage. */
+export const SHOWS = [
+  [at(0, 18, 30), at(0, 19, 30), 'brass', 'Village music'], [at(0, 20, 15), at(0, 23, 15), 'band', 'Dance music'],
+  [at(1, 18, 30), at(1, 20), 'brass', 'Village music'], [at(1, 21), at(1, 24, 30), 'band', 'Dance music'],
+  [at(2, 17), at(2, 18, 15), 'brass', 'Village music'], [at(2, 19), at(2, 20, 15), 'brass', 'Village music'], [at(2, 21), at(2, 25), 'band', 'Dance music'],
+].map(([from, to, kind, name]) => ({ from, to, kind, name }));
+
+/** Seconds since the Thursday of the festival began, from the clock of the app; null when it is another week. */
+export function festTime(c) {
+  if (!c || c.month !== 8 || !c.year || !c.dayOfMonth || !Number.isFinite(c.zurichSecOfDay)) return null;
+  const T = (dayNumber(c.year, 8, c.dayOfMonth) - weekStart(c.year, 33) - 3) * DAY + c.zurichSecOfDay; return T >= UP && T < GONE ? T : null;
+}
+export const openAt = (T) => OPEN.findIndex(([a, b]) => T >= a && T < b);
+export const showAt = (T) => { for (const s of SHOWS) if (T >= s.from && T < s.to) { const x = (T - s.from) % 1500; return x > 1320 && T < s.to - 200 ? { ...s, rest: true } : s; } return null; };
+export const nextShow = (T) => SHOWS.find((s) => s.from > T && s.from - T < 8 * HOUR) || null;
+/** 0..1 how far something is built: it takes `long` seconds, in the morning and at the end. */
+export const built = (o, T, long = 420) => (T < READY ? clamp01((T - UP - o.up * 60) / long) : T > DOWN ? clamp01((DOWN + o.down * 60 + long - T) / long) : 1);
+
+/** How many of a hundred are there: used until the town knows its own people, and after midnight, when its day is over. */
+const FULL = [[at(0, 17, 50), 0], [at(0, 19), 40], [at(0, 20, 30), 66], [at(0, 22), 52], [at(0, 23, 20), 18], [at(1, 0, 4), 0], [at(1, 16, 50), 0], [at(1, 18, 30), 45], [at(1, 20, 30), 82], [at(1, 22, 30), 74], [at(1, 24), 40], [at(2, 1), 20], [at(2, 2, 4), 0],
+  [at(2, 12, 50), 0], [at(2, 14, 30), 46], [at(2, 16, 30), 58], [at(2, 19), 84], [at(2, 21, 30), 100], [at(2, 23, 30), 64], [at(3, 0, 30), 36], [at(3, 1, 30), 14], [at(3, 2, 4), 0]];
+export function curve(T) { for (let i = 1; i < FULL.length; i++) if (T < FULL[i][0]) { const [a, x] = FULL[i - 1], [b, y] = FULL[i]; return T < a ? 0 : (x + ((y - x) * (T - a)) / (b - a)) / 100; } return 0; }
+
+// ---- who is where ------------------------------------------------------------------------------------------------------------------------------------------
+/**
+ * The guests. Everybody has a number; the lower it is, the earlier one comes and the later one goes. `g`: the group they are in, painted together; what they do there is
+ * `does`: sit, queue, dance, watch, drink (at a high table), rest (in a deck chair), stroll, ride.
+ */
+export const GROUPS = [];
+const r = mulberry32(0xd0f2);
+const group = (o) => { GROUPS.push({ id: GROUPS.length, all: [], pic: null, ...o }); return GROUPS[GROUPS.length - 1]; };
+const seat = (g, p, q, a, does) => g.all.push({ p, q, a, does, no: 0, look: r(), ph: r() * 60, hue: r(), small: r() });
+for (const t of TABLES) { const g = group({ p: t.p, q: t.q, kind: 'table', table: t }); for (let j = 0; j < 6; j++) seat(g, (j % 3 - 1) * 0.68, j < 3 ? -0.62 : 0.6, j < 3 ? PI / 2 : -PI / 2, 'sit'); }
+for (const t of INSIDE) { const g = group({ p: TENT.p + t.p, q: TENT.q + t.q, kind: 'inside', table: t }); for (let j = 0; j < 6; j++) seat(g, (j % 3 - 1) * 0.68, j < 3 ? -0.62 : 0.6, j < 3 ? PI / 2 : -PI / 2, 'sit'); }
+STANDS.forEach((s, i) => { const g = group({ p: s.p, q: s.q + 2.6, kind: 'queue', stand: i }); for (let j = 0; j < 6; j++) seat(g, (j < 3 ? -0.8 : 0.7) + (r() - 0.5) * 0.5, -0.3 + (j % 3) * 0.85 + r() * 0.3, j % 3 && r() < 0.3 ? r() * TAU : -PI / 2 + (r() - 0.5) * 0.6, 'queue'); });
+for (let i = 0; i < 6; i++) { const g = group({ p: STAGE.p - 5 + (i % 3) * 5, q: 24.4 + Math.floor(i / 3) * 3.2, kind: 'dance' }); for (let j = 0; j < 8; j++) seat(g, -1.9 + (j % 4) * 1.25 + (r() - 0.5) * 0.7, (j < 4 ? -0.8 : 0.6) + (r() - 0.5) * 0.8, -PI / 2 + (r() - 0.5) * 0.8, 'dance'); }
+const around = (o, R, n, a0, a1, kind = 'watch') => { for (let k = 0; k < n; k++) { const m = a0 + ((a1 - a0) * (k + 0.5)) / n, g = group({ p: o.p + Math.cos(m) * R, q: o.q + Math.sin(m) * R, kind }); for (let j = 0; j < 4; j++) seat(g, (r() - 0.5) * 2.2, (r() - 0.5) * 1.3, m + PI + (r() - 0.5) * 0.7, 'watch'); } };
+around(HORSES, 6.8, 4, 0.2, PI - 0.1); around(JET, 10.4, 5, -0.2, 2.5); around(CHURCH, 6.6, 2, 0.2, 1.7); around(BUNGEE, 5.6, 2, 0.6, 2.2); around(TANK, 3.4, 1, 1.9, 2.9);
+for (let i = 0; i < 5; i++) { const g = group({ p: CARS.p - 9.5 + i * 4.6, q: CARS.q + 8.2, kind: 'watch' }); for (let j = 0; j < 4; j++) seat(g, (j - 1.5) * 0.9 + (r() - 0.5) * 0.3, (r() - 0.5) * 1.2, -PI / 2 + (r() - 0.5) * 0.8, 'watch'); }
+{ const g = group({ p: ENGINE.p - 1, q: ENGINE.q + 3, kind: 'watch' }); for (let j = 0; j < 5; j++) seat(g, -2 + j * 0.9, (r() - 0.5) * 0.9, -PI / 2 + (r() - 0.5), 'watch'); }
+{ const g = group({ p: 3.7, q: -26.4, kind: 'chairs' }); CHAIRS.forEach((c) => seat(g, c.p - 3.7, c.q + 26.4, PI / 2 + (r() - 0.5) * 0.3, 'rest')); }
+/** High tables to stand at. */
+export const HIGH_TABLES = [[-60.4, 21.6], [-52.6, 20.6], [-1.8, 32.2], [9.2, -28.6], [22, -27.4]].map(([p, q], no) => ({ p, q, no, up: 290 + no * 5, down: 25 + no * 5 }));
+for (const t of HIGH_TABLES) { const g = group({ p: t.p, q: t.q, kind: 'high', table: t }); for (let j = 0; j < 4; j++) { const a = 0.5 + j * 1.6 + r() * 0.4; seat(g, Math.cos(a) * 0.72, Math.sin(a) * 0.72, a + PI, 'drink'); } }
+export const STROLLERS = [];
+/** Ways over the grounds, from place to place. */
+const LANES = [
+  [[-78, 22], [-72, 22.3], [-63, 21.8], [-55, 19.8], [-47, 21.9], [-35, 22.8], [-33.6, 18], [-20, 17.6], [-9, 19.5], [-3, 21.5], [6, 21.5], [20, 21], [33, 21]],
+  [[-78, 22], [-74, 32.4], [-58, 32.8], [-55.8, 39.6], [-46, 39.6], [-34, 38.4], [-33, 34.5], [-9, 34.4], [-6.8, 31], [3.8, 31.6], [14, 24], [33, 21]],
+  [[33, 21], [6, 21.5], [-5.5, 20], [-12, 14], [-15.6, 4], [-15.4, -8], [-3, -10.4], [6, -9.6], [6.1, -22], [9, -30.6], [22.8, -30], [25.4, -16.6]],
+  [[-13, -55], [-15, -44], [-16.6, -34], [-17.2, -24], [-15.5, -10.4], [-3, -10.2], [6, -9.8], [6.1, -22], [12, -30.6], [24, -30]],
+  [[-13, -55], [-16, -36], [-17, -20], [-15.5, -2], [-14, 10], [-8, 18.6], [-20, 17.6], [-33.8, 18], [-35, 22.6], [-50, 21.4], [-62, 22]],
+  [[-78, 22], [-77, 8], [-73.6, -4], [-72.6, -13.4], [-62, -23.4], [-57, -25.4], [-52, -24], [-52.4, -14]],
+].map((pts) => { const s = [0]; for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, s, len: s[s.length - 1] }; });
+for (let i = 0; i < 44; i++) STROLLERS.push({ lane: LANES[i % LANES.length], ph: r() * 9999, v: 0.75 + 0.4 * r(), side: (r() - 0.5) * 1.5, look: r(), no: 0, mate: i % 3 === 0 ? 0.7 : 0, pause: r() });
+/** Everybody in one row, mixed, so that all places fill up together; the first who come go to the stands, the last to the dance floor. */
+export const GUESTS = (() => {
+  const all = [...GROUPS.flatMap((g) => g.all.map((w) => ({ w, n: r() * (g.kind === 'inside' ? 1.25 : g.kind === 'queue' ? 0.8 : 1) }))), ...STROLLERS.map((w) => ({ w, n: r() * 0.7 }))].sort((a, b) => a.n - b.n);
+  all.forEach(({ w }, i) => { w.no = i; }); return all.length;
+})();
+/** 0..1: is number `no` there, when `n` guests are? Comes and goes softly. */
+export const here = (no, n) => clamp01((n - no) / 2);
+
+/** Somebody strolling: { p, q, a, way, alpha }: walks a lane, stops now and then to look, and comes back another time. */
+export function strollerAt(s, T, o) {
+  const L = s.lane, id = Math.floor(s.look * 1e6), wait = 16 + 40 * s.pause, long = L.len / s.v + wait, x = T + s.ph * 7, n = Math.floor(x / long), t = x - n * long, back = (id + n) % 2 === 0;
+  const stop = L.len * (0.2 + 0.6 * part(id, n, 3)), way = t * s.v < stop ? t * s.v : Math.max(stop, (t - wait) * s.v); o.stands = way === stop;
+  const m = back ? L.len - way : way; let i = 1; while (i < L.s.length - 1 && L.s[i] < m) i++;
+  const [ap, aq] = L.pts[i - 1], [bp, bq] = L.pts[i], h = (m - L.s[i - 1]) / (L.s[i] - L.s[i - 1] || 1), l = L.s[i] - L.s[i - 1] || 1, e = back ? -1 : 1; let tp = (bp - ap) / l, tq = (bq - aq) / l;
+  // round the corners in a bend
+  const nx = L.pts[i + 1], pr = L.pts[i - 2], soft = 1.8, left = L.s[i] - m, gone = m - L.s[i - 1];
+  const p0 = ap + (bp - ap) * h, q0 = aq + (bq - aq) * h; o.p = p0; o.q = q0;
+  const turn = (c, near) => { const l2 = Math.hypot(c[0], c[1]) || 1, w = 0.5 * (1 - near / soft); tp = tp * (1 - w) + (c[0] / l2) * w; tq = tq * (1 - w) + (c[1] / l2) * w; };
+  if (nx && left < soft) turn([nx[0] - bp, nx[1] - bq], left); else if (pr && gone < soft) turn([ap - pr[0], aq - pr[1]], gone);
+  const tl = Math.hypot(tp, tq) || 1; tp /= tl; tq /= tl;
+  o.p += -tq * s.side; o.q += tp * s.side; o.a = Math.atan2(tq * e, tp * e); if (o.stands) o.a += part(id, n, 4) < 0.5 ? 1.5 : -1.5; o.way = way; o.alpha = ease(Math.min(t, long - t) / 3); return o;
+}
+
+// ---- rides -------------------------------------------------------------------------------------------------------------------------------------------------
+/** A ride that goes round: `run` seconds of it, then `rest` to get on and off. { a: angle, v: 0..1, n: which ride, x: seconds into it, on: is it going } */
+export function rideAt(T, run, rest, top, o = {}) {
+  const c = run + rest, n = Math.floor(T / c), x = T - n * c, up = 9; o.n = n; o.x = x; o.on = x < run; o.v = x < run ? Math.min(ease(x / up), ease((run - x) / up)) : 0;
+  const path = (t) => { t = Math.min(t, run); const f = (y) => { const z = clamp01(y / up); return up * (z ** 3 - z ** 4 / 2); }; return t < up ? f(t) : t < run - up ? up / 2 + t - up : up / 2 + (run - 2 * up) + (up / 2 - f(run - t)); };      // the area below ease()
+  o.a = (n * path(run) + path(x)) * top; return o;
+}
+export const CAROUSEL = { run: 95, rest: 45, seats: 14, R: [3.9, 2.7] }, JETS = { run: 110, rest: 55, seats: 12, R: 6.2 }, BUMPER = { run: 130, rest: 50, cars: 7, L: 8.6, W: 4.5 };
+export const taken = (ride, n, i, full) => part(ride * 1000 + i, n, 21) < full;
+
+/**
+ * The dodgems: every ride is worked out from its beginning, a twentieth of a second at a time: everybody steers somewhere, most of them into somebody else.
+ * bumps: [seconds into the ride, p, q, how hard].
+ */
+let game = null;
+export function carsAt(T, full) {
+  const c = BUMPER.run + BUMPER.rest, n = Math.floor(T / c), x = T - n * c;
+  if (!game || game.n !== n || x < game.t - 0.06) {
+    const q = mulberry32(0x3f1 + n); game = { n, t: 0, q, bumps: [], last: {}, cars: Array.from({ length: BUMPER.cars }, (_, i) => ({ i, x: -7 + i * 2.3, y: 3.3, a: -1.57, v: 0, w: 0, go: 0, tx: 0, ty: 0, spin: 0, hue: i, on: taken(3, n, i, Math.max(0.45, full)) })) };
+  }
+  const g = game, D = 0.05, { L, W } = BUMPER; let steps = 0;
+  const bump = (id, x, y, s) => { if (g.t > (g.last[id] || -9) + 1.4) g.bumps.push([g.t, x, y, s]); g.last[id] = g.t; };      // who leans against the other bumps once
+  while (g.t + D <= x && g.t < BUMPER.run + 12 && steps++ < 3000) {
+    g.t += D; const end = g.t > BUMPER.run - 9;
+    for (const k of g.cars) {
+      if (!k.on) continue;
+      if (g.t > k.go) { k.go = g.t + 1.2 + 2.6 * g.q(); const o = g.cars[Math.floor(g.q() * g.cars.length)]; if (g.q() < 0.6 && o !== k) { k.tx = o.x; k.ty = o.y; } else { k.tx = (g.q() * 2 - 1) * (L - 1); k.ty = (g.q() * 2 - 1) * (W - 1); } }
+      if (end) { k.tx = -7 + k.i * 2.3; k.ty = 3.3; }
+      const dx = k.tx - k.x, dy = k.ty - k.y, d = Math.hypot(dx, dy); let w = Math.atan2(dy, dx) - k.a; w -= Math.round(w / TAU) * TAU;
+      const want = end && d < 0.5 ? 0 : (end ? Math.min(1.6, d) : 2.5) * (Math.abs(w) > 1.6 ? 0.55 : 1); k.v += (want - k.v) * D * 2.2; k.a += (Math.max(-1.9, Math.min(1.9, w * 2.2)) * Math.min(1, k.v) + k.spin) * D; k.spin *= 1 - 2.5 * D;
+      k.w *= 1 - 3.4 * D; k.h = (k.h || 0) * (1 - 3.4 * D); k.x += (Math.cos(k.a) * k.v + k.w) * D; k.y += (Math.sin(k.a) * k.v + k.h) * D;
+      const hit = (s) => { if (s > 0.8) bump(k.i, k.x, k.y, Math.min(1, s / 3)); };
+      if (Math.abs(k.x) > L - 0.8) { const e = Math.sign(k.x); hit(Math.abs(Math.cos(k.a) * k.v)); k.x = e * (L - 0.8); k.w = -e * 0.9; k.v *= 0.35; k.go = Math.min(k.go, g.t + 0.5); }
+      if (Math.abs(k.y) > W - 0.8) { const e = Math.sign(k.y); hit(Math.abs(Math.sin(k.a) * k.v)); k.y = e * (W - 0.8); k.h = -e * 0.9; k.v *= 0.35; k.go = Math.min(k.go, g.t + 0.5); }
+    }
+    for (let i = 0; i < g.cars.length; i++) for (let j = 0; j < i; j++) {
+      const a = g.cars[i], b = g.cars[j], dx = a.x - b.x, dy = a.y - b.y, d = Math.hypot(dx, dy) || 0.01; if (d > 1.62) continue;
+      const ux = dx / d, uy = dy / d, f = (1.62 - d) / 2, rel = (Math.cos(b.a) * b.v - Math.cos(a.a) * a.v) * ux + (Math.sin(b.a) * b.v - Math.sin(a.a) * a.v) * uy, A = a.on, B = b.on; if (A) { a.x += ux * f * (B ? 1 : 2); a.y += uy * f * (B ? 1 : 2); } if (B) { b.x -= ux * f * (A ? 1 : 2); b.y -= uy * f * (A ? 1 : 2); }
+      if (rel > 0.5) { if (rel > 0.9) bump(10 + i * 10 + j, (a.x + b.x) / 2, (a.y + b.y) / 2, Math.min(1, rel / 4)); const s = rel * 0.75; if (A) { a.w = ux * s; a.h = uy * s; a.v *= 0.4; a.spin = (g.q() - 0.5) * 2.4; a.go = Math.min(a.go, g.t + 0.6); } if (B) { b.w = -ux * s; b.h = -uy * s; b.v *= 0.4; b.spin = (g.q() - 0.5) * 2.4; b.go = Math.min(b.go, g.t + 0.6); } }
+    }
+  }
+  g.x = x; return g;
+}
+/** Children in the bouncy church, on the trampoline and at the goal: how high they are at `T`. */
+export const hop = (T, i, every = 1.15) => { const e = every * (0.85 + 0.3 * part(i, 1, 31)), x = (T / e + part(i, 2, 31)) % 1; return 4 * x * (1 - x); };
+/** Somebody shoots at the goal with holes every nine seconds. { kick: 0..1 the leg, x: 0..1 the ball on its way or -1, hole, in } */
+export function shotAt(T) { const n = Math.floor(T / 9), x = T - n * 9, hole = part(n, 1, 41) < 0.35; return { n, kick: ease((x - 2.4) / 0.35) * (1 - ease((x - 2.9) / 0.5)), run: ease((x - 1) / 1.6), x: x > 2.7 && x < 3.5 ? (x - 2.7) / 0.8 : -1, hole, side: part(n, 2, 41) * 2 - 1, high: part(n, 3, 41) }; }

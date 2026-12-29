@@ -4,12 +4,12 @@
  *
  * Everything is at one scale: 2,000 of 9,528 residents, so also one of 4.76 of those who come from outside and of the cars that pass. Timetables are the real ones.
  */
-import { WAY } from './net.js?v=24.2';
-import { SIZES } from './roads.js?v=24.2';
-import { createBuses } from './buses.js?v=24.2';
-import { createFolk } from './folk.js?v=24.2';
-import { hash } from './residents.js?v=24.2';
-import { dayInfo } from './calendar.js?v=24.2';
+import { WAY } from './net.js?v=25.0';
+import { SIZES } from './roads.js?v=25.0';
+import { createBuses } from './buses.js?v=25.0';
+import { createFolk } from './folk.js?v=25.0';
+import { hash } from './residents.js?v=25.0';
+import { dayInfo } from './calendar.js?v=25.0';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];
@@ -579,7 +579,7 @@ export function createLife(net, roads, walkers, rnd) {
   return {
     folk, setPeople: (what) => folk.setPeople(what), setBuses(specs) { buses.set(specs); folk.forget(); }, buses, setPost, setDuties, duties, ownDrive, parkNear, carTrip, bikeTrip, gateNear, setRunners, aims, flow,
     get wants() { return `${dutyKey}|${runWanted ? runWanted.length : 0}`; }, get runners() { return runners; }, reset, placing, tick,
-    get people() { return folk.residents; }, get byId() { return folk.byId; }, stops, lines, get tours() { return tours; }, plat, bays, get sec() { return sec; },
+    get people() { return folk.residents; }, get guests() { return folk.visitors; }, get byId() { return folk.byId; }, stops, lines, get tours() { return tours; }, plat, bays, get sec() { return sec; },
   };
 }
 
@@ -587,7 +587,7 @@ export const ACT = {
   home: 'At home', asleep: 'Asleep', ill: 'Ill in bed', home_office: 'Working from home', work: 'At work', visit_work: 'With a customer', commute_home: 'Off duty', school: 'At school', nursery: 'At the nursery', after_school: 'At the after-school club', holiday_club: 'At the holiday club', study: 'At university',
   school_run: 'Taking the children to school', school_fetch: 'Fetching the children from school', bring: 'Taking the children there', fetch: 'Fetching the children', shop_coop: 'Shopping at Coop', shop_out: 'Out for the big shop', bakery: 'Buying bread', cafe: 'At the café', lunch: 'At lunch', dining: 'Out for a meal', post: 'At the post office',
   appointment: 'At an appointment', office_visit: 'At the town hall', farm_shop: 'At the farm shop', promenade_walk: 'Out for a walk', evening_walk: 'Evening stroll', short_walk: 'A short walk', dog_walk: 'Walking the dog', run: 'Running', play: 'Out to play', friends: 'With friends',
-  tennis: 'Playing tennis', football: 'Playing football', swim: 'Swimming', gym: 'At the gym', yoga: 'Yoga class', dance: 'Dance class', music: 'Music lesson', scouts: 'With the scouts', choir: 'Choir practice', cards: 'Playing cards', church: 'At church', bathing: 'At the Seebad', sailing: 'Sailing',
+  festival: 'At the Dorffest', tennis: 'Playing tennis', football: 'Playing football', swim: 'Swimming', gym: 'At the gym', yoga: 'Yoga class', dance: 'Dance class', music: 'Music lesson', scouts: 'With the scouts', choir: 'Choir practice', cards: 'Playing cards', church: 'At church', bathing: 'At the Seebad', sailing: 'Sailing',
   bike_tour: 'On a bike tour', hike: 'Hiking', ski: 'Skiing', relatives: 'With relatives', city: 'In the city', museum: 'At the museum', theatre: 'At the theatre', city_evening: 'An evening in the city', holidays: 'On holiday', visit: 'Visiting', lindt: 'At the Lindt Home of Chocolate',
   sports: 'Doing sports', errand_village: 'Errands in the village', evening_drive: 'Evening drive', postal_round: 'On the post round',
 };

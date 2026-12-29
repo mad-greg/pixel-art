@@ -8,9 +8,9 @@
  * and NEVER feeds into simulation state or PRNG seeds.
  */
 
-import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=24.2';
-import { newPicture } from '../render/solid.js?v=24.2';
-import { newStamps } from '../render/stamps.js?v=24.2';
+import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=25.0';
+import { newPicture } from '../render/solid.js?v=25.0';
+import { newStamps } from '../render/stamps.js?v=25.0';
 
 export const LAYER_ORDER = Object.freeze([
   'water_fx',
@@ -346,7 +346,8 @@ export class LivingEngine {
 
       for (let j = 0; j < bucket.length; j++) {
         const d = bucket[j];
-        if (d.depthMasked && canDepthMask) {
+        if (d.depthMasked && canDepthMask && d.cover !== undefined) depthMgr.drawCovered(ctx, cam, d, worldW, worldH, (targetCtx) => d.draw(targetCtx, cam, this._ctx));
+        else if (d.depthMasked && canDepthMask) {
           depthMgr.drawDepthMasked(
             ctx,
             cam,

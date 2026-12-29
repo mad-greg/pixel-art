@@ -2,9 +2,9 @@
  * What there is to tell about somebody or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
-import { townOfName } from './days.js?v=24.2';
-import { whoIs } from './residents.js?v=24.2';
-import { dayInfo } from './calendar.js?v=24.2';
+import { townOfName } from './days.js?v=25.0';
+import { whoIs } from './residents.js?v=25.0';
+import { dayInfo } from './calendar.js?v=25.0';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };
@@ -29,7 +29,7 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     return placeName(to);
   }
   /** What somebody on foot is about: "At the post office" while they are still walking reads "On the way to the post office". */
-  const AHEAD = { shop_coop: 'to Coop', shop_out: 'to the big shop', sports: 'to sport', bakery: 'to the bakery', visit_work: 'to a customer', friends: 'to friends', relatives: 'to relatives', tennis: 'to tennis', football: 'to football', swim: 'to the indoor pool', yoga: 'to a yoga class', dance: 'to a dance class', music: 'to a music lesson', scouts: 'to the scouts', choir: 'to choir practice', cards: 'to a game of cards', sailing: 'to the boat', visit: 'to a visit', city: 'to the city', city_evening: 'to an evening in the city', dining: 'to a meal', holidays: 'on holiday', commute_home: 'home', home: 'home', asleep: 'home', ill: 'home', bring: 'with the children', fetch: 'to fetch the children' };
+  const AHEAD = { shop_coop: 'to Coop', shop_out: 'to the big shop', festival: 'to the Dorffest', sports: 'to sport', bakery: 'to the bakery', visit_work: 'to a customer', friends: 'to friends', relatives: 'to relatives', tennis: 'to tennis', football: 'to football', swim: 'to the indoor pool', yoga: 'to a yoga class', dance: 'to a dance class', music: 'to a music lesson', scouts: 'to the scouts', choir: 'to choir practice', cards: 'to a game of cards', sailing: 'to the boat', visit: 'to a visit', city: 'to the city', city_evening: 'to an evening in the city', dining: 'to a meal', holidays: 'on holiday', commute_home: 'home', home: 'home', asleep: 'home', ill: 'home', bring: 'with the children', fetch: 'to fetch the children' };
   const heading = (act) => { const w = AHEAD[act] || (/^At /.test(ACT[act] || '') ? `to ${ACT[act].slice(3)}` : ''); return w === 'on holiday' ? 'Off on holiday' : w ? `On the way ${w}` : ''; };
   const BUSY = new Set(['work', 'visit_work', 'school', 'nursery', 'holiday_club', 'after_school', 'home_office', 'study']);
 
