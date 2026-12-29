@@ -5,12 +5,12 @@
  * Whatever keeps its shape is painted once per size and light and then only placed. The crowd is painted row by row: everybody on a bench is taken from a sheet with
  * all looks and postures, and a row is put together anew only when somebody in it moves. So hundreds of people cost some forty pictures.
  */
-import { blitGlow } from '../living/draw.js?v=25.0';
-import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=25.0';
-import { hashCoords, mulberry32 } from '../sim/rng.js?v=25.0';
-import { drawParts } from './animals.js?v=25.0';
-import { paintBody, paintShade, tone } from './schwing_body.js?v=25.0';
-import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=25.0';
+import { blitGlow } from '../living/draw.js?v=25.1';
+import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=25.1';
+import { hashCoords, mulberry32 } from '../sim/rng.js?v=25.1';
+import { drawParts } from './animals.js?v=25.1';
+import { paintBody, paintShade, tone } from './schwing_body.js?v=25.1';
+import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=25.1';
 
 const part = (a, b, c) => hashCoords(a, b, c) / 4294967296;             // 0..1, always the same for the same numbers
 const TAU = 6.2832, VIEW = [0, 0.8660254, 0.5], WOOD = [186, 148, 102], DARK = [128, 98, 66];
@@ -441,7 +441,7 @@ export function drawPlank(g, x, y, k, mode, a, way, v, load) {
   man(far); if (load) { const p = pen(g, x, y, k, mode, a); p.box(-2, 2, -0.16, 0.16, 0.86, 0.92, WOOD, [208, 172, 122]); } man(-far);
 }
 /** Planks and posts stacked on the grass, `f` 0..1 of all there are. */
-export function drawStack(g, x, y, k, mode, f) { const n = Math.min(10, Math.ceil(f * 10)); if (n > 0) lay(g, picture(`stack${n}`, k, mode, [3.4, 3, 4.4, 1.6], (q, cx, cy, kk) => { const s = pen(q, cx, cy, kk, mode); s.shade(rect(0, 0, 2.6, 0.9), n * 0.13); for (let i = 0; i < n; i++) { const z = 0.05 + i * 0.13; if (i) for (const l of [-1.8, 1.8]) s.box(l - 0.05, l + 0.05, -0.8, 0.8, z - 0.05, z, DARK); for (let j = 0; j < 5; j++) s.box(-2.5 + ((i * 7 + j * 3) % 5) * 0.05, 2.4 + ((i * 3 + j * 5) % 5) * 0.05, -0.85 + j * 0.34, -0.55 + j * 0.34, z, z + 0.08, WOOD, j % 2 ? [208, 172, 122] : [196, 158, 108]); } }), x, y, k); }
+export function drawStack(g, x, y, k, mode, f, a = 0) { const n = Math.min(10, Math.ceil(f * 10)); if (n > 0) lay(g, picture(`stack${n}${a}`, k, mode, [3.4, 3, 4.4, 1.6], (q, cx, cy, kk) => { const s = pen(q, cx, cy, kk, mode, a); s.shade(rect(0, 0, 2.6, 0.9), n * 0.13); for (let i = 0; i < n; i++) { const z = 0.05 + i * 0.13; if (i) for (const l of [-1.8, 1.8]) s.box(l - 0.05, l + 0.05, -0.8, 0.8, z - 0.05, z, DARK); for (let j = 0; j < 5; j++) s.box(-2.5 + ((i * 7 + j * 3) % 5) * 0.05, 2.4 + ((i * 3 + j * 5) % 5) * 0.05, -0.85 + j * 0.34, -0.55 + j * 0.34, z, z + 0.08, WOOD, j % 2 ? [208, 172, 122] : [196, 158, 108]); } }), x, y, k); }
 /** Somebody drawing the sawdust smooth again with a broad rake. */
 export function drawRaker(g, x, y, k, mode, a, way, v, t) {
   walker(0, 0, a, way, v, 1, body, { load: 1 }); const s = Math.sin(t * 2.2) * 0.35, ca = Math.cos(a), sa = Math.sin(a), hx = x + body[15] * k, hy = y + (body[16] * 0.5 - body[17] * RISE) * k, tip = 1.5 + s, X = (l, w) => x + (ca * l - sa * w) * k, Y = (l, w) => y + (sa * l + ca * w) * 0.5 * k;

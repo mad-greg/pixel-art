@@ -7,9 +7,9 @@
  *
  * Places are metres from the middle of the grounds: p to the right in the picture, q towards the viewer.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=25.0';
-import { dayNumber } from '../town/buses.js?v=25.0';
-import { weekStart } from '../town/calendar.js?v=25.0';
+import { hashCoords, mulberry32 } from './rng.js?v=25.1';
+import { dayNumber } from '../town/buses.js?v=25.1';
+import { weekStart } from '../town/calendar.js?v=25.1';
 
 export const TAU = 6.283185307, PI = Math.PI, HOUR = 3600, DAY = 86400;
 export const part = (a, b, c = 0) => hashCoords(a, b, c) / 4294967296;      // 0..1, always the same for the same numbers
@@ -32,22 +32,28 @@ export function groundAt(p, q) {
 }
 
 // ---- what stands there: `up` when it is built and `down` when it is taken away, both in minutes after the helpers begin ---------------------------------------
-export const STAGE = { p: -65.5, q: 16.5, up: 60, down: 250 }, TENT = { p: -45, q: 30.5, up: 10, down: 300 }, CARS = { p: -20.5, q: 25.5, up: 30, down: 200 };
+/**
+ * The school, its yard, the court and the football field all lie at the same angle in the picture, and so does the whole festival. `on(l, w)` turns places along the front
+ * of the school (l to the right, w away from it, towards the viewer) into p and q; the front stands at w = 9.5, from l = -46 to -21, the court goes from -39.5 to -15.5 and 14.9 to 27.8.
+ */
+export const TILT = -0.24, TC = Math.cos(TILT), TS = Math.sin(TILT);
+export const from = (o, l, w) => ({ p: o.p + TC * l - TS * w, q: o.q + TS * l + TC * w }), on = (l, w) => from({ p: 0, q: 0 }, l, w);
+export const STAGE = { ...on(-66, 2.2), up: 60, down: 250 }, TENT = { ...on(-51.6, 21.35), up: 10, down: 300 }, CARS = { ...on(-27.5, 21.35), up: 30, down: 200 };
 export const HORSES = { p: -8.2, q: -18.8, up: 150, down: 120 }, JET = { p: 14.5, q: -18.5, up: 90, down: 160 };
-export const CHURCH = { p: -66, q: -28, up: 300, down: 20 }, BUNGEE = { p: -54.5, q: -31.5, up: 270, down: 40 }, GOAL = { p: -60.5, q: -18.8, up: 320, down: 15 }, TANK = { p: 24.8, q: -11, up: 240, down: 60 }, ENGINE = { p: 0.8, q: -13.6, up: 1960, down: 5 };
-/** Stands: `a` turns them, `kind` tells render/dorffest.js what is sold. */
+export const CHURCH = { ...on(-57.6, -42.8), up: 300, down: 20 }, BUNGEE = { ...on(-46, -42.8), up: 270, down: 40 }, GOAL = { ...on(-54.3, -32.4), up: 320, down: 15 }, TANK = { p: 24.8, q: -11, up: 240, down: 60 }, ENGINE = { p: 0.8, q: -13.8, up: 1960, down: 5 };
+/** Stands: `kind` tells render/dorffest.js what is sold. */
 export const STANDS = [
-  { p: -57.4, q: 14.4, kind: 'grill', name: 'Sausages from the grill', by: 'A sports club from the village', up: 200, down: 90 }, { p: -52.2, q: 14.6, kind: 'beer', name: 'Drinks', by: 'A sports club from the village', up: 210, down: 85 },
-  { p: -4.6, q: 26.2, kind: 'crepes', name: 'Crêpes and pizza', by: 'The gymnastics club', up: 220, down: 80 }, { p: 0.6, q: 26.6, kind: 'candy', name: 'Candy floss and glitter tattoos', by: 'The parents\' association', up: 230, down: 70 },
-  { p: 15.4, q: -34.4, kind: 'ice', name: 'Ice cream', by: 'The women\'s association', up: 250, down: 60 }, { p: 21.4, q: -34.2, kind: 'crafts', name: 'Market stall', by: 'Made by people from the village', up: 260, down: 50 }, { p: 3.6, q: -31.2, kind: 'bar', name: 'Beach bar', by: 'The women\'s association', up: 255, down: 55 },
+  { ...on(-56.8, 2.6), kind: 'grill', name: 'Sausages from the grill', by: 'A sports club from the village', up: 200, down: 90 }, { ...on(-52, 2.6), kind: 'beer', name: 'Drinks', by: 'A sports club from the village', up: 210, down: 85 },
+  { ...on(-11.6, 24.4), kind: 'crepes', name: 'Crêpes and pizza', by: 'The gymnastics club', up: 220, down: 80 }, { ...on(-7.2, 24.4), kind: 'candy', name: 'Candy floss and glitter tattoos', by: 'The parents\' association', up: 230, down: 70 },
+  { ...on(22.4, -28.6), kind: 'ice', name: 'Ice cream', by: 'The women\'s association', up: 250, down: 60 }, { ...on(27, -28.6), kind: 'crafts', name: 'Market stall', by: 'Made by people from the village', up: 260, down: 50 }, { p: 3.6, q: -31.2, kind: 'bar', name: 'Beach bar', by: 'The women\'s association', up: 255, down: 55 },
 ];
-export const TABLES = Array.from({ length: 9 }, (_, i) => ({ p: -73.2 + (i % 5) * 4.1 + (i > 4 ? 1.6 : 0), q: i > 4 ? 39.6 : 35.4, no: i, up: 280 + i * 6, down: 30 + i * 6 })).filter((t) => t.p < -56.5);
-export const INSIDE = Array.from({ length: 10 }, (_, i) => ({ p: -7.4 + (i % 5) * 3.7, q: i < 5 ? 0.3 : 3.1, no: 20 + i }));      // tables under the front half of the tent, from its middle
-export const CHAIRS = [[-0.6, -26.6], [1.6, -26.2], [3.8, -26.5], [6, -26.1], [8, -27]].map(([p, q], no) => ({ p, q, no }));
-export const POLES = [[-74.8, 22.4], [-74.5, 31], [-57.2, 19.4], [-56.2, 42], [-34.2, 19.4], [-33.6, 37], [-6.5, 17], [4.4, 29.4]].map(([p, q]) => ({ p, q }));
+export const TABLES = Array.from({ length: 9 }, (_, i) => ({ ...on(-74 + (i % 3) * 4, 18 + Math.floor(i / 3) * 4), no: i, up: 280 + i * 6, down: 30 + i * 6 }));
+export const INSIDE = Array.from({ length: 10 }, (_, i) => ({ l: -7.4 + (i % 5) * 3.7, w: i < 5 ? 0.3 : 3.1, no: 20 + i }));      // tables under the front half of the tent, from its middle
+export const SAND = from(STANDS[6], 0, 4), CHAIRS = [[-4.2, 4.9], [-2, 5.2], [0.2, 4.9], [2.4, 5.3], [4.4, 4.6]].map(([l, w], no) => ({ ...from(STANDS[6], l, w), no }));
+export const POLES = [[-75.6, 12.2], [-76.8, 28], [-60.8, 12.2], [-62.4, 28.2], [-40.6, 12.4], [-40.5, 27.4], [-13.6, 12.4], [-3.6, 28]].map(([l, w]) => on(l, w));
 /** Chains of coloured bulbs from pole to pole. */
 export const CHAINS = [[0, 2], [0, 1], [2, 3], [1, 3], [2, 4], [4, 5], [4, 6], [6, 7]];
-export const STACK = { p: -36, q: 40.4 }, LORRY = { p: -40.5, q: 21.2 };
+export const STACK = on(-53.6, 12.4), LORRY = on(-45.6, 12.4);
 /** Where one comes in: from the Schulstrasse, from the Alte Landstrasse, from the Kreuzstrasse. */
 export const GATES = [{ p: -78, q: 22 }, { p: 33, q: 21 }, { p: -13, q: -55 }];
 
@@ -91,26 +97,29 @@ export const GROUPS = [];
 const r = mulberry32(0xd0f2);
 const group = (o) => { GROUPS.push({ id: GROUPS.length, all: [], pic: null, ...o }); return GROUPS[GROUPS.length - 1]; };
 const seat = (g, p, q, a, does) => g.all.push({ p, q, a, does, no: 0, look: r(), ph: r() * 60, hue: r(), small: r() });
-for (const t of TABLES) { const g = group({ p: t.p, q: t.q, kind: 'table', table: t }); for (let j = 0; j < 6; j++) seat(g, (j % 3 - 1) * 0.68, j < 3 ? -0.62 : 0.6, j < 3 ? PI / 2 : -PI / 2, 'sit'); }
-for (const t of INSIDE) { const g = group({ p: TENT.p + t.p, q: TENT.q + t.q, kind: 'inside', table: t }); for (let j = 0; j < 6; j++) seat(g, (j % 3 - 1) * 0.68, j < 3 ? -0.62 : 0.6, j < 3 ? PI / 2 : -PI / 2, 'sit'); }
-STANDS.forEach((s, i) => { const g = group({ p: s.p, q: s.q + 2.6, kind: 'queue', stand: i }); for (let j = 0; j < 6; j++) seat(g, (j < 3 ? -0.8 : 0.7) + (r() - 0.5) * 0.5, -0.3 + (j % 3) * 0.85 + r() * 0.3, j % 3 && r() < 0.3 ? r() * TAU : -PI / 2 + (r() - 0.5) * 0.6, 'queue'); });
-for (let i = 0; i < 6; i++) { const g = group({ p: STAGE.p - 5 + (i % 3) * 5, q: 24.4 + Math.floor(i / 3) * 3.2, kind: 'dance' }); for (let j = 0; j < 8; j++) seat(g, -1.9 + (j % 4) * 1.25 + (r() - 0.5) * 0.7, (j < 4 ? -0.8 : 0.6) + (r() - 0.5) * 0.8, -PI / 2 + (r() - 0.5) * 0.8, 'dance'); }
+/** A place in a group that lies along the festival: turned with it. */
+const sit = (g, l, w, a, does) => seat(g, TC * l - TS * w, TS * l + TC * w, a + TILT, does);
+for (const t of TABLES) { const g = group({ p: t.p, q: t.q, kind: 'table', table: t }); for (let j = 0; j < 6; j++) sit(g, (j % 3 - 1) * 0.68, j < 3 ? -0.62 : 0.6, j < 3 ? PI / 2 : -PI / 2, 'sit'); }
+for (const t of INSIDE) { const g = group({ ...from(TENT, t.l, t.w), l: t.l, w: t.w, kind: 'inside', table: t }); for (let j = 0; j < 6; j++) sit(g, (j % 3 - 1) * 0.68, j < 3 ? -0.62 : 0.6, j < 3 ? PI / 2 : -PI / 2, 'sit'); }
+STANDS.forEach((s, i) => { const g = group({ ...from(s, 0, 2.6), kind: 'queue', stand: i }); for (let j = 0; j < 6; j++) sit(g, (j < 3 ? -0.8 : 0.7) + (r() - 0.5) * 0.5, -0.3 + (j % 3) * 0.85 + r() * 0.3, j % 3 && r() < 0.3 ? r() * TAU : -PI / 2 + (r() - 0.5) * 0.6, 'queue'); });
+for (let i = 0; i < 6; i++) { const g = group({ ...from(STAGE, -5 + (i % 3) * 5, 7.7 + Math.floor(i / 3) * 3.1), kind: 'dance' }); for (let j = 0; j < 8; j++) sit(g, -1.9 + (j % 4) * 1.25 + (r() - 0.5) * 0.7, (j < 4 ? -0.8 : 0.6) + (r() - 0.5) * 0.8, -PI / 2 + (r() - 0.5) * 0.8, 'dance'); }
 const around = (o, R, n, a0, a1, kind = 'watch') => { for (let k = 0; k < n; k++) { const m = a0 + ((a1 - a0) * (k + 0.5)) / n, g = group({ p: o.p + Math.cos(m) * R, q: o.q + Math.sin(m) * R, kind }); for (let j = 0; j < 4; j++) seat(g, (r() - 0.5) * 2.2, (r() - 0.5) * 1.3, m + PI + (r() - 0.5) * 0.7, 'watch'); } };
 around(HORSES, 6.8, 4, 0.2, PI - 0.1); around(JET, 10.4, 5, -0.2, 2.5); around(CHURCH, 6.6, 2, 0.2, 1.7); around(BUNGEE, 5.6, 2, 0.6, 2.2); around(TANK, 3.4, 1, 1.9, 2.9);
-for (let i = 0; i < 5; i++) { const g = group({ p: CARS.p - 9.5 + i * 4.6, q: CARS.q + 8.2, kind: 'watch' }); for (let j = 0; j < 4; j++) seat(g, (j - 1.5) * 0.9 + (r() - 0.5) * 0.3, (r() - 0.5) * 1.2, -PI / 2 + (r() - 0.5) * 0.8, 'watch'); }
-{ const g = group({ p: ENGINE.p - 1, q: ENGINE.q + 3, kind: 'watch' }); for (let j = 0; j < 5; j++) seat(g, -2 + j * 0.9, (r() - 0.5) * 0.9, -PI / 2 + (r() - 0.5), 'watch'); }
-{ const g = group({ p: 3.7, q: -26.4, kind: 'chairs' }); CHAIRS.forEach((c) => seat(g, c.p - 3.7, c.q + 26.4, PI / 2 + (r() - 0.5) * 0.3, 'rest')); }
+for (let i = 0; i < 5; i++) { const g = group({ ...from(CARS, -8 + i * 4, 6.9), kind: 'watch' }); for (let j = 0; j < 4; j++) sit(g, (j - 1.5) * 0.9 + (r() - 0.5) * 0.3, (r() - 0.5) * 0.9, -PI / 2 + (r() - 0.5) * 0.8, 'watch'); }
+{ const g = group({ ...from(ENGINE, -1, 3), kind: 'watch' }); for (let j = 0; j < 5; j++) sit(g, -2 + j * 0.9, (r() - 0.5) * 0.9, -PI / 2 + (r() - 0.5), 'watch'); }
+{ const g = group({ ...SAND, kind: 'chairs' }); CHAIRS.forEach((c) => seat(g, c.p - SAND.p, c.q - SAND.q, PI / 2 + TILT + (r() - 0.5) * 0.3, 'rest')); }
 /** High tables to stand at. */
-export const HIGH_TABLES = [[-60.4, 21.6], [-52.6, 20.6], [-1.8, 32.2], [9.2, -28.6], [22, -27.4]].map(([p, q], no) => ({ p, q, no, up: 290 + no * 5, down: 25 + no * 5 }));
+export const HIGH_TABLES = [on(-58.6, 8.2), on(-54.4, 8), on(-4.4, 25.4), { p: 10.2, q: -29 }, on(24.7, -24.6)].map((o, no) => ({ ...o, no, up: 290 + no * 5, down: 25 + no * 5 }));
 for (const t of HIGH_TABLES) { const g = group({ p: t.p, q: t.q, kind: 'high', table: t }); for (let j = 0; j < 4; j++) { const a = 0.5 + j * 1.6 + r() * 0.4; seat(g, Math.cos(a) * 0.72, Math.sin(a) * 0.72, a + PI, 'drink'); } }
 export const STROLLERS = [];
 /** Ways over the grounds, from place to place. */
+const y = (l, w) => { const o = on(l, w); return [o.p, o.q]; };
 const LANES = [
-  [[-78, 22], [-72, 22.3], [-63, 21.8], [-55, 19.8], [-47, 21.9], [-35, 22.8], [-33.6, 18], [-20, 17.6], [-9, 19.5], [-3, 21.5], [6, 21.5], [20, 21], [33, 21]],
-  [[-78, 22], [-74, 32.4], [-58, 32.8], [-55.8, 39.6], [-46, 39.6], [-34, 38.4], [-33, 34.5], [-9, 34.4], [-6.8, 31], [3.8, 31.6], [14, 24], [33, 21]],
-  [[33, 21], [6, 21.5], [-5.5, 20], [-12, 14], [-15.6, 4], [-15.4, -8], [-3, -10.4], [6, -9.6], [6.1, -22], [9, -30.6], [22.8, -30], [25.4, -16.6]],
-  [[-13, -55], [-15, -44], [-16.6, -34], [-17.2, -24], [-15.5, -10.4], [-3, -10.2], [6, -9.8], [6.1, -22], [12, -30.6], [24, -30]],
-  [[-13, -55], [-16, -36], [-17, -20], [-15.5, -2], [-14, 10], [-8, 18.6], [-20, 17.6], [-33.8, 18], [-35, 22.6], [-50, 21.4], [-62, 22]],
+  [[-78, 22], y(-75, 7.4), y(-60.4, 7.4), y(-57, 12.4), y(-39, 12.4), y(-13.6, 13.4), y(-12.6, 20.9), y(-2, 21.2), [20, 21], [33, 21]],
+  [[-78, 22], y(-75.4, 9), y(-75, 15.8), y(-63.2, 15.8), y(-62.9, 28), y(-39.2, 28), y(-39.2, 12.6), y(-13.6, 13.4), y(-12.6, 20.9), y(-2, 21.2), [20, 21], [33, 21]],
+  [[33, 21], y(-2, 21.2), y(-12.6, 20.9), y(-13.8, 13), [-13, 10], [-15.6, 4], [-15.4, -8], [-4.4, -9.2], [6, -10], [6.1, -22], [10, -31], [16, -28.6], [22, -28], [25.6, -16.6]],
+  [[-13, -55], [-15, -44], [-16.6, -34], [-17.2, -24], [-15.5, -10.4], [-4.4, -9], [6, -10], [6.1, -22], [10, -31], [16, -28.6], [22, -28]],
+  [[-13, -55], [-16, -36], [-17, -20], [-15.5, -2], [-14, 10], y(-14, 12.6), y(-39, 12.6), y(-57, 12.6), y(-60.4, 7.6), y(-73, 7.4)],
   [[-78, 22], [-77, 8], [-73.6, -4], [-72.6, -13.4], [-62, -23.4], [-57, -25.4], [-52, -24], [-52.4, -14]],
 ].map((pts) => { const s = [0]; for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); return { pts, s, len: s[s.length - 1] }; });
 for (let i = 0; i < 44; i++) STROLLERS.push({ lane: LANES[i % LANES.length], ph: r() * 9999, v: 0.75 + 0.4 * r(), side: (r() - 0.5) * 1.5, look: r(), no: 0, mate: i % 3 === 0 ? 0.7 : 0, pause: r() });

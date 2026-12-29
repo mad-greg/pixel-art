@@ -4,13 +4,13 @@
  * sim/dorffest.js says what is where and when, render/dorffest.js draws. This file puts both together and lets the festival live from the town: as many guests are
  * drawn as residents and visitors have gone there according to town/days.js. Guests are painted in groups, and a group is painted anew only when somebody in it moves.
  */
-import * as F from '../../sim/dorffest.js?v=25.0';
-import * as R from '../../render/dorffest.js?v=25.0';
-import * as S from '../../render/schwinget.js?v=25.0';
-import { BAR, WALTZ, tuneAt } from '../../sound/fest.js?v=25.0';
-import { project } from '../../town/net.js?v=25.0';
-import { townOf } from '../../town/town.js?v=25.0';
-import { drawSmokePuffs } from '../draw.js?v=25.0';
+import * as F from '../../sim/dorffest.js?v=25.1';
+import * as R from '../../render/dorffest.js?v=25.1';
+import * as S from '../../render/schwinget.js?v=25.1';
+import { BAR, WALTZ, tuneAt } from '../../sound/fest.js?v=25.1';
+import { project } from '../../town/net.js?v=25.1';
+import { townOf } from '../../town/town.js?v=25.1';
+import { drawSmokePuffs } from '../draw.js?v=25.1';
 
 const POOLS = ['255,196,110', '255,140,190', '130,180,255', '255,170,220'], { part, clamp01, ease } = F, BPS = 2;
 const fixed = (p, q, z = F.groundAt(p, q)) => { const [x, y] = F.toTown(p, q), o = {}; project(x, y, z, o); return { p, q, x, y, z, u: o.u, v: o.v, d16: o.d16 }; };
@@ -21,14 +21,14 @@ function places() {
   F.GROUPS.forEach((g) => Object.assign(g, { at: fixed(g.p, g.q), codes: new Int8Array(g.all.length).fill(-2), alphas: new Float32Array(g.all.length), done: -99, seen: -999 }));
   return (PLACES = {
     middle: fixed(-40, 14), stage: wide(F.STAGE, 3), tent: wide(F.TENT, 5), cars: wide(F.CARS, 5), horses: wide(F.HORSES, 5), jet: at(F.JET), church: at(F.CHURCH), bungee: at(F.BUNGEE), goal: at(F.GOAL), tank: at(F.TANK), engine: at(F.ENGINE), stands: F.STANDS.map(at), high: F.HIGH_TABLES.map(at),
-    chairs: F.CHAIRS.map(at), poles: F.POLES.map(at), stack: at(F.STACK), lorry: at(F.LORRY), sand: fixed(3.6, -27.4), chains: F.CHAINS.map(([a, b]) => { const A = at(F.POLES[a]), B = at(F.POLES[b]); return { ...A, dl: F.POLES[b].p - F.POLES[a].p, dw: F.POLES[b].q - F.POLES[a].q, dz: B.z - A.z, low: Math.max(A.v, B.v) }; }),
+    chairs: F.CHAIRS.map(at), poles: F.POLES.map(at), stack: at(F.STACK), lorry: at(F.LORRY), sand: at(F.SAND), chains: F.CHAINS.map(([a, b]) => { const A = at(F.POLES[a]), B = at(F.POLES[b]); return { ...A, dl: F.POLES[b].p - F.POLES[a].p, dw: F.POLES[b].q - F.POLES[a].q, dz: B.z - A.z, low: Math.max(A.v, B.v), near: (F.POLES[b].q > F.POLES[a].q ? B : A).d16 }; }),
     inside: F.GROUPS.filter((g) => g.kind === 'inside'), outside: F.GROUPS.filter((g) => g.kind !== 'inside' && g.kind !== 'chairs'), beach: F.GROUPS.find((g) => g.kind === 'chairs'), smoke: keys(1)[0],
     all: F.toTown(-25, 0),
   });
 }
 /** What the roofs hide of the houses behind them, as parts of the picture. */
 let covers = null;
-const COVERS = () => { if (!covers) { const L = places(), A = L.middle, B = fixed(A.p + 10, A.q, A.z), C = fixed(A.p, A.q + 10, A.z), du = (B.u - A.u) / 10, dv = (C.v - A.v) / 5; covers = [[L.cars, 9.7, -7.7, -2.4], [L.tent, 10, -6.4, -3], [L.stage, 6, -6.6, -3]].map(([o, w, a, b]) => [o.u - w * du, o.v + a * dv, o.u + w * du, o.v + b * dv]); } return covers; };
+const COVERS = () => { if (!covers) { const L = places(), A = L.middle, B = fixed(A.p + 10, A.q, A.z), C = fixed(A.p, A.q + 10, A.z), du = (B.u - A.u) / 10, dv = (C.v - A.v) / 5; covers = [[L.cars, 9.7, -7.7, -2.4], [L.tent, 10, -6.4, -3], [L.stage, 6, -6.6, -3]].flatMap(([o, w, a, b]) => Array.from({ length: 6 }, (_, i) => { const l = -w + ((2 * w) / 6) * i, m = l + (2 * w) / 6, t = (F.TS * (l + m)) / 4; return [o.u + l * du, o.v + (a + t) * dv, o.u + m * du, o.v + (b + t) * dv]; })); } return covers; };
 
 export function createDorffestPlugin() {
   let town = null, T = null, T0 = 0, t0 = 0, pace = 1, pace0 = 1, n = 0, want = 0, wet = false, cards = [], next = 0, frame = 0, counted = -9, heard = 0, shown = 0, begun = 0, played = -1, waltz = -1, bumped = 0, there = 0;
@@ -109,8 +109,8 @@ export function createDorffestPlugin() {
     const cars = there(F.CARS, 4800), cr = there(F.HORSES, 4200), jr = there(F.JET, 3600); let game = null;
     if (cars > 0) { put(L.cars, 11, 7, ((g, x, y) => {
       veiled(step(cars, 0, 0.25), () => R.drawFloor(g, x, y, k, mode, on))(g); if (cars > 0.7) { game = on ? F.carsAt(T, crowd) : null; const all = game ? game.cars : F.carsAt(0, 0).cars.map((c, i) => ({ ...c, x: -7 + i * 2.3, y: 3.3, a: -1.57, on: false })); const h = 0.35 * S.RISE * k;
-        for (const c of [...all].sort((a, b) => a.y - b.y)) if (cars >= 0.72 + c.i * 0.035) R.drawBumper(g, x + c.x * k, y + c.y * 0.5 * k - h, k, mode, c.a, c.i, game && c.on);
-        if (game) for (const b of game.bumps) { const f = (game.x - b[0]) / 0.32; if (f >= 0 && f < 1 && b[3] > 0.3) R.drawSpark(g, x + b[1] * k, y + b[2] * 0.5 * k - h - 0.5 * k, k, f); } }
+        for (const c of [...all].sort((a, b) => F.TS * (a.x - b.x) + F.TC * (a.y - b.y))) if (cars >= 0.72 + c.i * 0.035) R.drawBumper(g, x + (F.TC * c.x - F.TS * c.y) * k, y + (F.TS * c.x + F.TC * c.y) * 0.5 * k - h, k, mode, c.a + F.TILT, c.i, game && c.on);
+        if (game) for (const b of game.bumps) { const f = (game.x - b[0]) / 0.32; if (f >= 0 && f < 1 && b[3] > 0.3) R.drawSpark(g, x + (F.TC * b[1] - F.TS * b[2]) * k, y + (F.TS * b[1] + F.TC * b[2]) * 0.5 * k - h - 0.5 * k, k, f); } }
       veiled(step(cars, 0.35, 0.65), () => R.drawFloorRoof(g, x, y, k, mode, on, T))(g);
     }), { nudge: 2.4, near: L.cars.near, high: 4 }); }
     if (cr > 0) { put(L.horses, 6, 7, ((g, x, y) => R.drawCarousel(g, x, y, k, mode, HORSE.a, F.CAROUSEL.seats, F.CAROUSEL.R, (i) => on && people && F.taken(1, HORSE.n, i, 0.25 + 0.65 * crowd), on, T, cr)), { nudge: 2.4, near: L.horses.near, high: 5 }); }
@@ -130,7 +130,7 @@ export function createDorffestPlugin() {
     if (chairs > 0 && L.beach.pic) put(L.beach.at, 6, 2, (g, x, y) => R.layGroup(g, L.beach, x, y, k), { nudge: 0.3 });
 
     // bulbs from pole to pole
-    const poles = clamp01(there({ up: 120, down: 180 }, 1200)); if (poles > 0) { L.poles.forEach((o) => put(o, 2, 5, veiled(poles, (g, x, y) => R.drawPole(g, x, y, k, mode)))); if (poles > 0.6) L.chains.forEach((o, i) => { const mid = { u: o.u, v: o.v, d16: o.d16 }; put(o.mid || (o.mid = mid), Math.abs(o.dl) + 1, 6 + Math.abs(o.dw) * 0.5, (g, x, y) => R.drawChain(g, x, y, k, mode, i, o.dl, o.dw, o.dz, on), { nudge: ((o.low - o.v) * worldH) / m + 1.5, down: Math.max(0, o.dw * 0.5) + 1 }); }); }
+    const poles = clamp01(there({ up: 120, down: 180 }, 1200)); if (poles > 0) { L.poles.forEach((o) => put(o, 2, 5, veiled(poles, (g, x, y) => R.drawPole(g, x, y, k, mode)))); if (poles > 0.6) L.chains.forEach((o, i) => { const mid = { u: o.u, v: o.v, d16: o.d16 }; put(o.mid || (o.mid = mid), Math.abs(o.dl) + 1, 6 + Math.abs(o.dw) * 0.5, (g, x, y) => R.drawChain(g, x, y, k, mode, i, o.dl, o.dw, o.dz, on), { nudge: ((o.low - o.v) * worldH) / m + 1.5, down: Math.max(0, o.dw * 0.5) + 1, near: o.near }); }); }
 
     // everybody who strolls over the grounds
     if (people && n > 0.5 && on) for (const s of F.STROLLERS) {
@@ -142,7 +142,7 @@ export function createDorffestPlugin() {
     // helpers: from the lorry to whatever is being built, and back
     const works = T < F.READY - 600 ? T > F.UP && ((T + F.DAY) % F.DAY) > 7 * 3600 && ((T + F.DAY) % F.DAY) < 18 * 3600 && (T < F.UP + 11 * 3600 || (T > 15 * 3600 && T < 16.9 * 3600)) : T > F.DOWN;
     if (works) {
-      const away = T > F.DOWN; put(L.lorry, 5, 4, veiled(Math.min(ease((T - (away ? F.DOWN : F.UP)) / 60), away ? ease((F.GONE - 60 - T) / 60) : 1), (g, x, y) => R.drawLorry(g, x, y, k, mode)), { nudge: 0.6 }); put(L.stack, 3.6, 2, (g, x, y) => S.drawStack(g, x, y, k, mode, away ? 0.3 + 0.6 * clamp01((T - F.DOWN) / 9000) * clamp01((F.GONE - T) / 5000) : 0.8 * clamp01(1 - (T - F.UP) / 20000)));
+      const away = T > F.DOWN; put(L.lorry, 5, 4, veiled(Math.min(ease((T - (away ? F.DOWN : F.UP)) / 60), away ? ease((F.GONE - 60 - T) / 60) : 1), (g, x, y) => R.drawLorry(g, x, y, k, mode)), { nudge: 0.6 }); put(L.stack, 3.6, 2, (g, x, y) => S.drawStack(g, x, y, k, mode, away ? 0.3 + 0.6 * clamp01((T - F.DOWN) / 9000) * clamp01((F.GONE - T) / 5000) : 0.8 * clamp01(1 - (T - F.UP) / 20000), F.TILT));
       if (people) for (let i = 0; i < 10; i++) { const h = helperAt(i, away); if (h) put(fixed(h.p, h.q), 2.4, 2.1, veiled(h.alpha, (g, x, y) => S.drawPlank(g, x, y, k, mode, h.a, h.way, h.v, h.load)), { free: null }); }
     }
 
@@ -162,7 +162,7 @@ export function createDorffestPlugin() {
   const PARTS = [F.STAGE, F.TENT, F.CARS, F.HORSES, F.JET, F.BUNGEE, F.CHURCH, ...F.STANDS];
   function helperAt(i, away) {
     const base = away ? F.DOWN : F.UP, min = (T - base) / 60, on = PARTS.filter((o) => { const s = away ? o.down : o.up; return min > s - 12 && min < s + 34; }); const goal = on.length ? on[i % on.length] : PARTS[(i + Math.floor(min / 30)) % PARTS.length];
-    const from = [F.LORRY.p + 1 + (i % 3), F.LORRY.q + 1.6], gx = goal.p + (part(i, goal.up, 91) - 0.5) * 8, gq = goal.q + (goal.q > 0 ? 4 : 5) * (i % 2 ? 1 : -0.6), via = goal.p > -34 && goal.q < 5 ? [[-33.6, 18], [-15.5, 14], [-15.5, -9]] : [], pts = [from, ...via, [gx, gq]], s = [0]; for (let j = 1; j < pts.length; j++) s.push(s[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
+    const from = [F.LORRY.p + 1 + (i % 3), F.LORRY.q + 1.6], gx = goal.p + (part(i, goal.up, 91) - 0.5) * 8, gq = goal.q + (goal.q > 0 ? 4 : 5) * (i % 2 ? 1 : -0.6), via = goal.p > -34 && goal.q < 5 ? [F.on(-39, 12.6), F.on(-14, 12.6)].map((o) => [o.p, o.q]).concat([[-15.5, 2], [-15.5, -9]]) : [], pts = [from, ...via, [gx, gq]], s = [0]; for (let j = 1; j < pts.length; j++) s.push(s[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
     const len = s[s.length - 1], v = 1.05, wait = 9, c = 2 * (len / v + wait), x = (T + i * c * 0.31 + 1e6 * c) % c, there = x > len / v && x < len / v + wait, back = x >= len / v + wait, home = x > 2 * len / v + wait, w = there ? len : back ? Math.max(0, len - (x - len / v - wait) * v) : x * v; let j = 1; while (j < s.length - 1 && s[j] < w) j++;
     const f = (w - s[j - 1]) / (s[j] - s[j - 1] || 1), a = pts[j - 1], b = pts[j], e = back ? -1 : 1; return { p: a[0] + (b[0] - a[0]) * f, q: a[1] + (b[1] - a[1]) * f, a: Math.atan2((b[1] - a[1]) * e, (b[0] - a[0]) * e), way: w, v: there || home ? 0 : 1, load: back !== away ? 0 : 1, alpha: 1 };
   }

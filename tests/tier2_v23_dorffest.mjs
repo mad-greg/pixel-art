@@ -36,8 +36,10 @@ console.log('building');
 
 console.log('people');
 {
-  const box = (o, l, w) => [o.p - l, o.p + l, o.q - w, o.q + w], inBox = (b, p, q) => p > b[0] && p < b[1] && q > b[2] && q < b[3], round = (o, r) => (p, q) => Math.hypot(p - o.p, q - o.q) < r;
+  const box = (o, l, w) => ({ o, l, w }), inBox = (b, p, q) => { const x = p - b.o.p, y = q - b.o.q; return Math.abs(F.TC * x + F.TS * y) < b.l && Math.abs(F.TC * y - F.TS * x) < b.w; }, round = (o, r) => (p, q) => Math.hypot(p - o.p, q - o.q) < r;
   const solid = [['stage', (p, q) => inBox(box(F.STAGE, 5.2, 3), p, q)], ['tent', (p, q) => inBox(box(F.TENT, 9.4, 4.9), p, q)], ['dodgems', (p, q) => inBox(box(F.CARS, 9, 5), p, q)], ['carousel', round(F.HORSES, 5)], ['jets', round(F.JET, 7.2)], ['tank', round(F.TANK, 1.5)], ['engine', (p, q) => inBox(box(F.ENGINE, 4, 1.1), p, q)], ['church', (p, q) => inBox(box(F.CHURCH, 3, 2.4), p, q)], ['trampoline', (p, q) => inBox(box(F.BUNGEE, 3.8, 1.1), p, q)], ...F.STANDS.map((s) => [s.kind, (p, q) => inBox(box(s, 1.6, 1), p, q)])];
+  // the court with its white lines, as it is drawn on the ground: the dodgems stand in the middle of it and along its sides
+  const court = [[-34.8, 23.9], [-11.5, 18.2], [-8.5, 30.7], [-31.8, 36.7]], mid = [0, 1].map((i) => court.reduce((n, c) => n + c[i] / 4, 0)); check('the dodgems stand along the court, in its middle', Math.hypot(F.CARS.p - mid[0], F.CARS.q - mid[1]) < 0.4 && Math.abs(Math.atan2(court[1][1] - court[0][1], court[1][0] - court[0][0]) - F.TILT) < 0.03);
   const through = new Set(), o = {}, a = {}; let jump = 0;
   for (const s of F.STROLLERS) for (let T = at(2, 14); T < at(2, 14) + 900; T += 0.5) { F.strollerAt(s, T, o); if (o.alpha > 0.3) for (const [n, hit] of solid) if (hit(o.p, o.q)) through.add(`${n} ${o.p.toFixed(0)},${o.q.toFixed(0)}`); if (o.alpha > 0.1) { const { p, q } = o; F.strollerAt(s, T + 0.1, a); if (a.alpha > 0.1) jump = Math.max(jump, Math.hypot(a.p - p, a.q - q)); } }
   check('nobody walks through a tent, a stand or a ride', through.size === 0, [...through].slice(0, 8).join(' | ')); check('and nobody jumps', jump < 0.3, `${jump.toFixed(2)} m in 1/10 s`);
