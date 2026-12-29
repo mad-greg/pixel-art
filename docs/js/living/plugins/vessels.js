@@ -17,11 +17,11 @@ import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=27.0';
 import { boarder, drawBoarder } from '../../render/rowing.js?v=27.0';
 import { UNIT, frameOf, indexOf } from '../../render/solid.js?v=27.0';
 import { drawBoat, drawSkiff } from '../../render/boats.js?v=27.0';
-import { shadeHex } from '../../render/vehicles.js?v=27.0';
 import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=27.0';
+import { atEdge, xOf, yOf } from '../../sim/lake_events.js?v=27.0';
 import { createVesselSim } from '../../sim/vessel_sim.js?v=27.0';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=27.0';
 
+const clockName = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
 const SUP_LOOKS = [{ ...boarder(21), board: 0 }, { ...boarder(34), board: 1 }];
 const BERTHS = readBerths(HARBOUR_BOATS);
 const berthCards = [];
@@ -130,17 +130,13 @@ export function createVesselsPlugin() {
           counts.ships++;
           const wx = v.u * worldW;
           const wy = v.v * worldH;
-          const isSteamer = v.kind === 'zsg_steamer';
+          const isSteamer = v.kind === 'zsg_steamer', edge = isSteamer && v.call !== null ? atEdge(xOf(v.u), yOf(v.v), 60) : 1;
           const isPaddle = !!v.isPaddleSteamer;
           const isMotor = v.kind === 'motorboat';
-          const steamerTitle = isPaddle
-            ? v.name.replace(/^ZSG /, '')
-            : 'MS Helvetia';
-          const steamerSub = v.held
-            ? 'Waiting at the pier until the swimmers have crossed the lake'
-            : v.isDocked
+          const steamerTitle = v.name.replace(/^ZSG /, ''), toZurich = v.to === 'north', calls = v.stops || v.call === null;
+          const steamerSub = v.isDocked
             ? 'At the pier in Bendlikon'
-            : (isPaddle ? 'Old paddle steamer on Lake Zurich' : 'Passenger boat on Lake Zurich');
+            : (isPaddle ? 'Old paddle steamer' : 'Passenger ship') + (toZurich ? ', on the way to Zurich' : ', coming from Zurich');
 
           inspectables.push({
             kind: 'boat',
@@ -157,8 +153,8 @@ export function createVesselsPlugin() {
               ? [
                 ['Vessel', isPaddle ? `Paddle steamer, built ${v.builtYear || 1909}` : 'Motor ship'],
                 ['Run by', 'ZSG'],
-                ['Status', v.isDocked ? 'At the pier' : 'On the lake'],
-                ['Route', 'Zürich, Bendlikon, Thalwil'],
+                ...(calls && v.call !== null ? [[v.leaving ? 'Left at' : 'Leaves at', clockName(v.call)]] : []),
+                ['Next stop', !calls ? (v.calls === 'long' ? (toZurich ? 'Zürich Bürkliplatz' : 'Thalwil') : v.call === 46200 ? 'Erlenbach' : v.call === 58680 ? 'Küsnacht' : toZurich ? 'Zürich Bürkliplatz' : 'Thalwil') : toZurich ? 'Zürich Bürkliplatz' : v.isDocked || v.leaving ? 'Rüschlikon' : 'Kilchberg'],
                 ['Speed', `${Math.round((Number.isFinite(v.speedMps) ? v.speedMps : 0) * 3.6)} km/h`],
               ]
               : [
@@ -185,7 +181,9 @@ export function createVesselsPlugin() {
             depthMasked: false,                                        // drawBoat hides itself behind the shore
             draw(targetCtx, drawCam) {
               const kind = isSteamer ? (isPaddle ? 'paddle' : 'ship') : (isMotor ? 'runabout' : 'yacht');
+              const a = edge, was = targetCtx.globalAlpha; if (a < 1) targetCtx.globalAlpha = was * a;
               drawBoat(targetCtx, depthMgr, drawCam, shipForDraw, kind, stSnap, sIdx, worldW, worldH, wScale, mode, safeTSec);
+              targetCtx.globalAlpha = was;
             },
           });
         } else if (v.kind === 'sup') {

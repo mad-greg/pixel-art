@@ -51,13 +51,13 @@ console.log('the swimmers');
 console.log('other boats');
 {
   const reg = createDefaultKilchbergRegistry(), sim = createVesselSim(read('kilchberg_animations.json'), reg), ctx = at(8, 9, 0, 9); ctx.shared.vesselSim = sim;
-  const p = createLakeCrossingPlugin(); p.init(ctx); p.update(0, ctx); let low = 1e9, who = '', held = 0; const guests = L.guestsAt();
+  const p = createLakeCrossingPlugin(); p.init(ctx); p.update(0, ctx); let low = 1e9, who = '', ships = 0; const guests = L.guestsAt();
   for (let t = L.OPEN + 1500; t < L.SHUT; t += 0.5) {
     sim.updateToTime(t, 'day', null, { clockMode: 'manual', zurichSecOfDay: t, season: 'summer', hours: t / 3600, speedMultiplier: 1 }, reg, { season: 'summer', condition: 'sunny', temperatureC: 24 });
-    const G = guests(t); for (const v of sim.getVessels()) { if (!v.visible) continue; if (v.held) held++; for (const g of G) { const d = Math.hypot(g.xM - v.xM, g.yM - v.yM) - (v.kind === 'zsg_steamer' ? 22 : v.hullLengthM / 2) - (/boat|escort/.test(g.id) ? 3.5 : 1); if (d < low) { low = d; who = `${g.id} and ${v.id} at ${hm(t)}`; } } }
+    const G = guests(t); for (const v of sim.getVessels()) { if (!v.visible) continue; if (v.kind === 'zsg_steamer' && t < L.LAST) ships++; for (const g of G) { const d = Math.hypot(g.xM - v.xM, g.yM - v.yM) - (v.kind === 'zsg_steamer' ? 22 : v.hullLengthM / 2) - (/boat|escort/.test(g.id) ? 3.5 : 1); if (d < low) { low = d; who = `${g.id} and ${v.id} at ${hm(t)}`; } } }
   }
-  check('no boat and no ship comes near them', low > 1.5, `${low.toFixed(1)} m, ${who}`); check('the ship waits at the pier', held > 0, `${Math.round(held / 120)} minutes`);
-  ctx.clock.dayOfMonth = 10; ctx.clock.dayOfWeek = 1; p.update(0, ctx); let after = 0; for (let t = L.START; t < L.LAST; t += 30) { sim.updateToTime(t, 'day', null, { clockMode: 'manual', zurichSecOfDay: t, season: 'summer', hours: t / 3600, speedMultiplier: 1 }, reg, { season: 'summer', condition: 'sunny', temperatureC: 24 }); after += sim.getVessels().filter((v) => v.held).length; } check('and sails again on the next day', after === 0);
+  check('no boat and no ship comes near them', low > 1.5, `${low.toFixed(1)} m, ${who}`); check('no passenger ship is out before the last swimmer is there', ships === 0, `${ships}`);
+  ctx.clock.dayOfMonth = 10; ctx.clock.dayOfWeek = 1; p.update(0, ctx); check('and everything is as always the next day', sim.getGuests().length === 0);
 }
 
 console.log('cards and sounds');

@@ -11,6 +11,8 @@
  *   4 = motorboat (yields to Kursschiff, sailboats, skiffs, SUPs)
  */
 
+const PIER = Object.freeze([Object.freeze({ pierId: 'bendlikon', poiId: 'poi_bendlikon_pier', name: 'Kilchberg ZH (See) · Bendlikon Pier', frac: 0.5327, dwellSec: 5.5 })]);
+
 export const KILCHBERG_VESSELS = Object.freeze([
   Object.freeze({
     id: 'zsg_ms_helvetia',
@@ -19,35 +21,49 @@ export const KILCHBERG_VESSELS = Object.freeze([
     isPaddleSteamer: false,
     animShipId: 'zsg_ms_helvetia',
     priorityClass: 1,
-    seasons: Object.freeze(['spring', 'summer', 'autumn', 'winter']),
     hullLengthM: 50.0,
     hullBeamM: 12.0,
     maxSpeedMps: 6.8,
     closed: false,
-    schedule: Object.freeze({
-      mode: 'timetable',
-      // Real ZSG Kleine Seerundfahrt (~26 min from Bürkliplatz :00/:30 departures -> :26/:56 at Kilchberg ZH See)
-      minutesPastHour: Object.freeze([24, 54]),
-      firstHour: 8,
-      lastHour: 20,
-      // ZSG winter timetable (Nov–Mar): sparse midday Kursschiff calls at Kilchberg ZH (See) (~11:15..16:15), none at night
-      winterMinutesPastHour: Object.freeze([13]),
-      winterActiveHours: Object.freeze([11, 13, 15, 16]),
-      stops: Object.freeze([
-        Object.freeze({
-          pierId: 'bendlikon',
-          poiId: 'poi_bendlikon_pier',
-          name: 'Kilchberg ZH (See) · Bendlikon Pier',
-          frac: 0.5327,
-          dwellSec: 5.5,
-        }),
-      ]),
-    }),
+    calls: 'south', stops: true, out: 0,
+    schedule: Object.freeze({ mode: 'timetable', stops: PIER }),      // the times are in ../sim/ship_timetable.js
     periodicFallback: Object.freeze({
       mode: 'periodic',
       phase: 0.22,
       speedMps: 6.8,
     }),
+    diurnal: Object.freeze({ day: true, sunset: true, night: true }),
+  }),
+
+  Object.freeze({
+    id: 'zsg_ms_linth',
+    name: 'MS Linth',
+    kind: 'zsg_steamer',
+    isPaddleSteamer: false,
+    animShipId: 'zsg_ms_helvetia',
+    priorityClass: 1,
+    hullLengthM: 50.0,
+    hullBeamM: 12.0,
+    maxSpeedMps: 6.8,
+    closed: false,
+    calls: 'north', stops: true, out: 70, liveOnly: true,
+    schedule: Object.freeze({ mode: 'timetable', stops: PIER }),
+    diurnal: Object.freeze({ day: true, sunset: true, night: true }),
+  }),
+
+  Object.freeze({
+    id: 'zsg_ms_waedenswil',
+    name: 'MS Wädenswil',
+    kind: 'zsg_steamer',
+    isPaddleSteamer: false,
+    animShipId: 'zsg_ms_helvetia',
+    priorityClass: 1,
+    hullLengthM: 50.0,
+    hullBeamM: 12.0,
+    maxSpeedMps: 6.8,
+    closed: false,
+    calls: 'long', stops: false, out: 150, liveOnly: true,
+    schedule: Object.freeze({ mode: 'timetable', stops: PIER }),
     diurnal: Object.freeze({ day: true, sunset: true, night: true }),
   }),
 
@@ -59,27 +75,13 @@ export const KILCHBERG_VESSELS = Object.freeze([
     isPaddleSteamer: true,
     animShipId: 'zsg_ms_helvetia',
     priorityClass: 1,
-    seasons: Object.freeze(['spring', 'summer']),
     hullLengthM: 54.0,
     hullBeamM: 12.6,
     maxSpeedMps: 6.4,
     closed: false,
-    schedule: Object.freeze({
-      mode: 'timetable',
-      minutesPastHour: Object.freeze([30]),
-      firstHour: 10,
-      lastHour: 19,
-      stops: Object.freeze([
-        Object.freeze({
-          pierId: 'bendlikon',
-          poiId: 'poi_bendlikon_pier',
-          name: 'Kilchberg ZH (See) · Bendlikon Pier',
-          frac: 0.5327,
-          dwellSec: 6.5,
-        }),
-      ]),
-    }),
-    diurnal: Object.freeze({ day: true, sunset: true, night: false }),
+    calls: 'stadt_zuerich', stops: false, out: 150, liveOnly: true,
+    schedule: Object.freeze({ mode: 'timetable', stops: PIER }),
+    diurnal: Object.freeze({ day: true, sunset: true, night: true }),
   }),
 
   Object.freeze({
@@ -90,27 +92,13 @@ export const KILCHBERG_VESSELS = Object.freeze([
     isPaddleSteamer: true,
     animShipId: 'zsg_ms_helvetia',
     priorityClass: 1,
-    seasons: Object.freeze(['spring', 'summer']),
     hullLengthM: 54.0,
     hullBeamM: 12.6,
     maxSpeedMps: 6.4,
     closed: false,
-    schedule: Object.freeze({
-      mode: 'timetable',
-      minutesPastHour: Object.freeze([0]),
-      firstHour: 11,
-      lastHour: 18,
-      stops: Object.freeze([
-        Object.freeze({
-          pierId: 'bendlikon',
-          poiId: 'poi_bendlikon_pier',
-          name: 'Kilchberg ZH (See) · Bendlikon Pier',
-          frac: 0.5327,
-          dwellSec: 6.5,
-        }),
-      ]),
-    }),
-    diurnal: Object.freeze({ day: true, sunset: true, night: false }),
+    calls: 'stadt_rapperswil', stops: false, out: 150, liveOnly: true,
+    schedule: Object.freeze({ mode: 'timetable', stops: PIER }),
+    diurnal: Object.freeze({ day: true, sunset: true, night: true }),
   }),
 
   Object.freeze({

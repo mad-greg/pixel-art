@@ -22,6 +22,7 @@
 import { HARBOUR_BOATS } from './harbour_boats.js?v=27.0';
 import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=27.0';
 import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=27.0';
+import { lane, planOf } from './ship_timetable.js?v=27.0';
 
 const PERIOD_SEC = 1800.0;
 const DAY_SEC = 86400.0;
@@ -236,65 +237,25 @@ function normalizeDaySec(sec) {
   return r < 0 ? r + DAY_SEC : r;
 }
 
-/** The middle of the stop at the pier, in seconds after the beginning of the trip, or null if there is no stop. */
-function midOfStop(sched) {
-  for (let t = 0; t < sched.activeSec; t += 0.25) { const st = evalStopSchedule(sched, t, 0); if (st.isDwelling && st.dwellProgress >= 0.45) return t; }
-  return null;
+const STAY = 45, SLOW = 36, AWAY = Object.freeze({ active: false, frac: -1, speedRatio: 0, isDwelling: false, dwellProgress: 0 });
+/** Where a ship of the timetable is: it lies at the pier until the minute of its departure, or goes by at that time. */
+function evalTimetableFerry(v, sec, plan) {
+  const own = plan[v.calls]; if (!own) return AWAY;
+  for (const way of v.lanes) for (const at of Array.isArray(own) ? own : own[way.to]) {
+    const q = sec - at + way.leaves;
+    if (q < 0 || q >= way.sched.activeSec) continue;
+    const st = evalStopSchedule(way.sched, q, 0);
+    return { active: st.frac >= 0 && st.frac <= 1, frac: st.frac, speedRatio: st.speedRatio, isDwelling: st.isDwelling, dwellProgress: st.dwellProgress, way, at };
+  }
+  return AWAY;
 }
-
-let _ferrySeason = 'summer';
-const _ALL_HOURS = Object.freeze(Array.from({ length: 24 }, (_, i) => i));
-
-/** `hold`: [from, to] in seconds of the day, or null. A ship at the pier in that time stays there until it is over; the later trips of that time are cancelled. */
-function evalTimetableFerry(v, zurichSecOfDay, hold = null) {
-  const sched = v.stopSched;
-  const spSched = v.schedule;
-  if (!sched || !(sched.activeSec > 0) || !spSched || !Array.isArray(spSched.minutesPastHour)) {
-    return { active: false, frac: -1, speedRatio: 0, isDwelling: false, dwellProgress: 0 };
-  }
-  const sec = normalizeDaySec(zurichSecOfDay);
-  const firstHour = Number.isFinite(spSched.firstHour) ? spSched.firstHour : 7;
-  const lastHour = Number.isFinite(spSched.lastHour) ? spSched.lastHour : 21;
-  const isWinterTT = _ferrySeason === 'winter' && Array.isArray(spSched.winterMinutesPastHour);
-  const mins = isWinterTT ? spSched.winterMinutesPastHour : spSched.minutesPastHour;
-  const hours = isWinterTT && Array.isArray(spSched.winterActiveHours) ? spSched.winterActiveHours : _ALL_HOURS;
-  const dur = sched.activeSec;
-
-  if (hold) {
-    const sec_ = normalizeDaySec(zurichSecOfDay), lies = v.liesAt === undefined ? (v.liesAt = midOfStop(sched)) : v.liesAt;
-    if (lies !== null) {
-      const deps = hours.filter((h) => h >= firstHour && h <= lastHour).flatMap((h) => mins.map((m) => h * 3600 + m * 60)).filter((d) => d + lies >= hold[0] && d + lies <= hold[1]).sort((a, b) => a - b);
-      if (deps.length) {
-        const late = hold[1] - deps[0] - lies, on = sec_ - deps[0], q = on <= lies ? on : on <= lies + late ? lies : on - late;
-        if (q >= 0 && q <= dur) { const st = evalStopSchedule(sched, Math.min(q, dur - 1e-4), 0); return { active: st.frac >= 0 && st.frac <= 1, frac: st.frac, speedRatio: st.speedRatio, isDwelling: st.isDwelling, dwellProgress: st.dwellProgress, held: on > lies && on < lies + late }; }
-        if (sec_ >= deps[0] && sec_ < hold[1] + dur) return { active: false, frac: -1, speedRatio: 0, isDwelling: false, dwellProgress: 0 };
-      }
-    }
-  }
-
-  for (let hi = 0; hi < hours.length; hi++) {
-    const h = hours[hi];
-    if (h < firstHour || h > lastHour) continue;
-    for (let mi = 0; mi < mins.length; mi++) {
-      const depSec = h * 3600 + mins[mi] * 60;
-      let elapsed = sec - depSec;
-      if (elapsed < 0 && depSec + dur > DAY_SEC) {
-        elapsed = sec + DAY_SEC - depSec;
-      }
-      if (elapsed >= 0 && elapsed <= dur) {
-        const safeElapsed = Math.min(elapsed, Math.max(0, dur - 1e-4));
-        const st = evalStopSchedule(sched, safeElapsed, 0);
-        return {
-          active: st.frac >= 0 && st.frac <= 1,
-          frac: st.frac,
-          speedRatio: st.speedRatio,
-          isDwelling: st.isDwelling,
-          dwellProgress: st.dwellProgress,
-        };
-      }
-    }
-  }
-  return { active: false, frac: -1, speedRatio: 0, isDwelling: false, dwellProgress: 0 };
+/** The ways of a ship and, for each, the seconds from its beginning to the pier. */
+function lanesOf(sp, ship, speed, stopFrac) {
+  const make = (to, out) => {
+    const s = lane(ship, sp.stops ? stopFrac : null, out, to === 'north'), sched = buildStopSchedule(s.length_m, speed, sp.stops ? [s.frac] : [], sp.stops ? STAY : 0, SLOW, 0), stay = sched.segs.find((g) => g.type === 'dwell');
+    return { to, ship: s, sched, leaves: stay ? stay.t1 : s.frac * sched.activeSec };
+  };
+  return sp.calls === 'south' || sp.calls === 'north' ? [make(sp.calls, sp.out)] : [make('south', sp.out), make('north', sp.out + 60)];
 }
 
 function defaultPriorityForKind(kind) {
@@ -489,9 +450,7 @@ export function createVesselSim(animData, specs = null) {
         leisureTier = kindCounters[kind];
       }
 
-      const stopSched = (kind === 'zsg_steamer' && animShip)
-        ? buildStopSchedule(routeLenM, maxSpeedMps, stopFrac != null ? [stopFrac] : [], dwellSec, 5.0, 0.0)
-        : null;
+      const lanes = kind === 'zsg_steamer' && animShip && sp.calls ? lanesOf(sp, animShip, maxSpeedMps, stopFrac) : null;
 
       vessels.push({
         id: sp.id,
@@ -509,7 +468,7 @@ export function createVesselSim(animData, specs = null) {
         maxSpeedMps,
         closed: sp.closed != null ? !!sp.closed : !!(animShip && animShip.closed),
         schedule: sp.schedule || { mode: 'loop', phase: basePhase },
-        stopSched,
+        calls: sp.calls || null, stops: !!sp.stops, liveOnly: !!sp.liveOnly, lanes, painted: animShip, call: null, to: null,
         stopFrac,
         dwellSec,
         pierId: stopInfo ? stopInfo.pierId : (kind === 'zsg_steamer' ? 'bendlikon' : null),
@@ -568,8 +527,7 @@ export function createVesselSim(animData, specs = null) {
   function isVesselAllowed(v, mode, profile, isLiveMode) {
     if (v.kind === 'zsg_steamer') {
       if (!isLiveMode) {
-        // Keep historic paddle steamers inactive in deterministic ?t= mode for v14 parity
-        if (v.isPaddleSteamer) return false;
+        if (v.liveOnly) return false;                                  // with ?t= only the one ship goes round
         return isActiveInMode(v, mode);
       }
       if (Array.isArray(v.seasons) && !v.seasons.includes(profile.season)) {
@@ -649,7 +607,7 @@ export function createVesselSim(animData, specs = null) {
     let dirY = 0;
 
     if (v.kind === 'zsg_steamer' && v.animShip && v.animShip.pts) {
-      if (isLiveMode && zurichSec != null && v.schedule && v.schedule.mode === 'timetable' && Array.isArray(v.schedule.minutesPastHour)) {
+      if (isLiveMode && zurichSec != null && v.lanes) {
         if (!v.visible) {
           v.isDocked = false;
           v.dwellProg = 0;
@@ -658,17 +616,19 @@ export function createVesselSim(animData, specs = null) {
           v.speedRatio = 0;
           return;
         }
-        const st = evalTimetableFerry(v, zurichSec, hold);
-        v.held = !!st.held;
+        const st = evalTimetableFerry(v, zurichSec, plan);
+        if (st.way) { v.animShip = st.way.ship; v.routeLenM = st.way.ship.length_m; v.to = st.way.to; v.call = st.at; }
         v.visible = st.active && st.frac >= 0 && st.frac <= 1;
         v.frac = st.frac;
         v.speedRatio = st.speedRatio;
         v.speedMps = v.visible ? v.maxSpeedMps * st.speedRatio : 0;
         v.isDocked = v.visible && st.isDwelling;
         v.dwellProg = v.visible ? st.dwellProgress : 0;
-        v.approaching = v.visible && !st.isDwelling && v.stopFrac != null && st.frac >= v.stopFrac - 0.08 && st.frac < v.stopFrac;
+        v.leaving = v.visible && v.stops && st.frac > st.way.ship.frac;
+        v.approaching = v.visible && v.stops && !st.isDwelling && st.frac >= st.way.ship.frac - 0.05 && st.frac < st.way.ship.frac;
         if (!v.visible) return;
       } else {
+        v.animShip = v.painted; v.to = 'south'; v.call = null; v.routeLenM = (v.painted && v.painted.length_m) || v.routeLenM;
         const st = evalWithStationStop(tCur, v.routeLenM, v.maxSpeedMps, v.stopFrac, v.dwellSec, v.basePhase, 5.0, 6.0);
         v.visible = v.visible && st.frac >= 0 && st.frac <= 1;
         v.frac = st.frac;
@@ -753,7 +713,7 @@ export function createVesselSim(animData, specs = null) {
     return b.id < a.id;
   }
 
-  const guests = new Map(); let hold = null;
+  const guests = new Map(); let plan = planOf({});
   /** Boats of other scenes, to which all but the ships of the timetable give way: a function of the second of the day. */
   function setGuests(at, scene = 'events') { if (at) guests.set(scene, at); else guests.delete(scene); }
   const allGuests = (sec) => { const list = []; for (const at of guests.values()) list.push(...at(sec)); return list; };
@@ -1162,7 +1122,7 @@ export function createVesselSim(animData, specs = null) {
     const isLiveMode = !!(clockSnapshot && clockSnapshot.clockMode !== 'deterministic');
     const zurichSec = isLiveMode ? normalizeDaySec(clockSnapshot.zurichSecOfDay) : null;
     const profile = computeLakeLeisureProfile(clockSnapshot, weatherSnapshot, normMode);
-    _ferrySeason = profile.season;
+    if (isLiveMode) plan = planOf({ year: clockSnapshot.year, month: clockSnapshot.month, dayOfMonth: clockSnapshot.dayOfMonth, season: profile.season });
     const profileKey = `${profile.level}|${profile.season}|${profile.sailboats}|${profile.sups}|${profile.skiff ? 1 : 0}|${profile.motorboat ? 1 : 0}`;
     const jumpNonce = isLiveMode ? (clockSnapshot.jumpNonce ?? 0) : null;
     const isRewinding = !!(isLiveMode && clockSnapshot.isRewinding);
@@ -1507,7 +1467,6 @@ export function createVesselSim(animData, specs = null) {
     getTelemetry,
     setGuests,
     /** The ships of the timetable wait at the pier in this time of the day ([from, to] in seconds), because the lake is not free. */
-    setHold(times) { hold = times || null; },
     getGuests: () => (guests.size && lastZurichSec !== null ? allGuests(lastZurichSec) : []),
   };
 }

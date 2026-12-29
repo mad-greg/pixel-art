@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const DOCS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs'), load = (f) => import(path.join(DOCS, 'js', f)), json = (f) => JSON.parse(fs.readFileSync(path.join(DOCS, 'data', f), 'utf8'));
 const VER = /\?v=([\d.]+)/.exec(fs.readFileSync(path.join(DOCS, 'js/town/town.js'), 'utf8'))[0];
-const R = await load(`sim/rowing.js${VER}`), { createRowingPlugin } = await load(`living/plugins/rowing.js${VER}`), { HARBOUR_BOATS } = await load(`sim/harbour_boats.js${VER}`), D = await load(`sim/seebad_day.js${VER}`);
+const R = await load(`sim/rowing.js${VER}`), { lane } = await load(`sim/ship_timetable.js${VER}`), { createRowingPlugin } = await load(`living/plugins/rowing.js${VER}`), { HARBOUR_BOATS } = await load(`sim/harbour_boats.js${VER}`), D = await load(`sim/seebad_day.js${VER}`);
 const { createLand, LAKE_Z } = await load(`nature/land.js${VER}`), { unproject } = await load(`town/net.js${VER}`), { KINDS } = await load(`sound/kinds.js${VER}`);
 let failed = 0;
 const check = (name, ok, more = '') => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${name}${more !== '' ? `  (${more})` : ''}`); if (!ok) failed++; };
@@ -56,7 +56,7 @@ check('not in a storm, in fog or in heavy rain', R.isRough({ windSpeedKmh: 50 })
 
 console.log('paddle boards');
 {
-  const ship = json('kilchberg_animations.json').ships.find((s) => s.id === 'zsg_ms_helvetia').pts.map((p) => [p[0] * W, p[1] * H]), toShip = (x, y) => { let m = 1e9; for (let i = 1; i < ship.length; i++) { const [a, b] = [ship[i - 1], ship[i]], l = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / l)); m = Math.min(m, Math.hypot(x - a[0] - u * (b[0] - a[0]), y - a[1] - u * (b[1] - a[1]))); } return m; };
+  const painted = json('kilchberg_animations.json').ships.find((s) => s.id === 'zsg_ms_helvetia'), ways = [[0, false], [70, true]].map(([o, b]) => lane(painted, 0.5327, o, b).pts.filter((_, i) => i % 4 === 0).map((p) => [p[0] * W, p[1] * H])), toShip = (x, y) => { let m = 1e9; for (const ship of ways) for (let i = 1; i < ship.length; i++) { const [a, b] = [ship[i - 1], ship[i]], l = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1, u = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / l)); m = Math.min(m, Math.hypot(x - a[0] - u * (b[0] - a[0]), y - a[1] - u * (b[1] - a[1]))); } return m; };
   const buoys = D.BUOYS.map(([e, n]) => { const q = D.at(e, n); return [q.u * W, q.v * H]; }); let fast = 0, ferry = 1e9, swim = 1e9, moored = 1e9, dry = 0;
   for (const b of R.BAYS) { const T = b.laps * b.lap; let o = null; for (let u = b.from ? -16 : 0; u < T + (b.from ? 16 : 0); u += 1) for (const s of [1.7]) { const q = R.boardAt(b, u, T, s, {}); if (o) fast = Math.max(fast, Math.hypot(q.x - o.x, q.y - o.y)); o = q; if (!inside(q)) continue; ferry = Math.min(ferry, toShip(q.x, q.y)); swim = Math.min(swim, ...buoys.map((p) => Math.hypot(p[0] - q.x, p[1] - q.y))); moored = Math.min(moored, clear(q.x, q.y)); if (u > 5 && u < T - 5 && q.x < 2900 && !wet(q.x, q.y)) dry++; } }
   check('a board moves no faster than somebody can paddle', fast < 2.3, `${fast.toFixed(2)} m/s`); check('clear of the way of the ship, of the Seebad and of moored boats', ferry > 25 && swim > 30 && moored > 8, [ferry, swim, moored].map((v) => v.toFixed(0)).join(', ')); check('always on the water', dry === 0, dry);

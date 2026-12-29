@@ -58,7 +58,7 @@ LOOPS = {
     "bike_wheel": dict(src=[433861], sec=3, flat=1, band=(900, 10000), sr=32000, kb=40),
     "mower": dict(src=[216378], sec=6, band=(60, 5000), sr=22050, kb=32),
     # water
-    "shore": dict(src=[388970], sec=16, band=(120, 7000), sr=22050, kb=40),
+    "shore": dict(src=[388970], sec=16, band=(120, 7000), sr=22050, kb=32),
     "boat_motor": dict(src=[394287], sec=4, band=(50, 3500), sr=22050, kb=24),
     "ship_engine": dict(src=[55025], sec=3, band=(35, 1600), sr=22050, kb=24),
     "rigging": dict(src=[179906], sec=8, band=(250, 9000), sr=32000, kb=40),
@@ -99,7 +99,7 @@ SHOTS = {
     "clap": dict(src=[432329, 177083, 243800, 371602], n=4, ends=1.5, sec=(3, 6), band=(200, 9000), sr=22050, kb=32),
     "hammer": dict(src=[419186], n=4, sec=(0.2, 1.6), band=(150, 9000), sr=32000, kb=40),
     # a trainer calls to a crew: shouts of a coach at the edge of a field, sent through a horn loudspeaker; the words cannot be made out
-    "megaphone": dict(src=[368276, 379969], n=6, sec=(0.4, 2), band=(300, 5000), sr=22050, kb=32,
+    "megaphone": dict(src=[368276, 379969], n=6, sec=(0.4, 2), band=(300, 5000), sr=22050, kb=16,
                       horn={368276: [(0, 1.38, 1), (0.6, 1.38, 0.94)], 379969: [(2.05, 3.1, 1), (3.55, 5.05, 0.95), (3.95, 5.05, 1.05), (6.75, 7.5, 1)]}),
     "cat": dict(src=[334434, 432759, 200336], n=4, sec=(0.25, 1.4), band=(250, 9000), sr=32000, kb=48),
     "dog_big": dict(src=[390805, 410555, 155309], n=5, sec=(0.15, 1.6), band=(150, 8000), sr=22050, kb=40),

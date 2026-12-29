@@ -171,5 +171,3 @@ export function guestsAt() {
 }
 /** The buoys are taken away. */
 export const BACK_AT = LAST + 700;
-/** The ships of the timetable wait at the pier in Bendlikon from the first swimmer until the last boat is gone. */
-export const HOLD = [START + 800, LAST + 430];

@@ -35,7 +35,7 @@ export const DIRECTOR_LANDMARKS = Object.freeze({
 });
 
 const SBB_STOP_MINUTES = Object.freeze([4, 12, 17, 25, 34, 42, 47, 55]);
-const ZSG_DOCK_MINUTES = Object.freeze([15, 45]);
+const ZSG_DOCK_MINUTES = Object.freeze([1.5, 56.5]);
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);

@@ -16,6 +16,11 @@ const TURN = Math.PI / 32;                                               // one 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const smooth = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
 
+/** How far a place on the lake is from the two cut edges of the model that cross the ways of the boats, to the north and to the south; below zero it is outside. */
+export const toEdge = (x, y) => Math.min((y < 1230 ? 2938 + (y - 703) * 0.1935 : 3040 - (y - 1230) * 0.0455) - x, x - 831 - (y - 2123) * 0.4535);
+/** A boat comes out of the edge and goes into it softly: 0 at the edge, 1 a little further in. */
+export const atEdge = (x, y, over = 24) => smooth(toEdge(x, y) / over);
+
 /** A smooth way through points, measured in metres. The first and the last point only give the direction at the ends. */
 export function layWay(points) {
   const X = [], Y = [], S = []; let len = 0;
@@ -57,7 +62,7 @@ export function pull(len, v, ramp) {
 
 export const OPEN = 9 * 3600, SHUT = 18.5 * 3600;
 export const STAY = 480;                                                 // seconds she lies off Bendlikon
-export const CALLS = [[9, 20, 1], [13, 51, -1], [15, 4, 1], [17, 51, -1]].map(([h, m, way], n) => ({ n, way, at: h * 3600 + m * 60, name: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` }));      // way 1: on to Rapperswil; -1: back to Zurich
+export const CALLS = [[9, 20, 1], [13, 20, -1], [14, 42, 1], [17, 20, -1]].map(([h, m, way], n) => ({ n, way, at: h * 3600 + m * 60, name: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` }));      // way 1: on to Rapperswil; -1: back to Zurich
 /** The ghost of the Minerva sails on the day she was launched (20 June 1835) and on the day of her first trip (19 July 1835). */
 export const isMinervaDay = (c) => !!c && ((c.month === 6 && c.dayOfMonth === 20) || (c.month === 7 && c.dayOfMonth === 19));
 
@@ -96,7 +101,7 @@ export function shipAt(t, o = {}) {
   const s = run(c, t), a = c.at, b = a + STAY;
   o.c = c; o.s = s; o.dx = ALONG[0] * c.way; o.dy = ALONG[1] * c.way; o.x = STOP[0] + o.dx * s; o.y = STOP[1] + o.dy * s;
   o.r = t < a - SLOW ? 1 : t < a ? (a - t) / SLOW : t < b ? 0 : Math.min(1, (t - b) / PICK); o.v = V * o.r;
-  o.alpha = Math.min(smooth((s + before(c.way)) / 160), smooth((behind(c.way) - s) / 160)); o.near = -c.way;      // the side towards the viewer: +1 starboard
+  o.alpha = Math.min(smooth((s + before(c.way)) / 160), smooth((behind(c.way) - s) / 160), atEdge(o.x, o.y, 60)); o.near = -c.way;      // the side towards the viewer: +1 starboard
   o.stage = t < a - 200 ? 'comes' : t < a ? 'slows' : t < b ? 'lies' : 'goes';
   return o;
 }

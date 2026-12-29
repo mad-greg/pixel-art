@@ -2,7 +2,7 @@
  * The Seeüberquerung on the second Sunday of August: people gather at the Seebad, boats take them across the lake, and from about nine o'clock they come back
  * swimming, watched over by three boats and expected at the steps. Where everybody is follows from the time alone (../../sim/lake_crossing.js).
  */
-import { BACK_AT, COUNT, GATE, HOLD, OPEN, SEATS, SHUT, START, SWIMMERS, WATCHERS, boatAt, guestsAt, isCrossingDay, landAt, sinceFinish, swimmerAt, watcherAt } from '../../sim/lake_crossing.js?v=27.0';
+import { BACK_AT, COUNT, GATE, OPEN, SEATS, SHUT, START, SWIMMERS, WATCHERS, boatAt, guestsAt, isCrossingDay, landAt, sinceFinish, swimmerAt, watcherAt } from '../../sim/lake_crossing.js?v=27.0';
 import { isStorm, smooth, uOf, vOf } from '../../sim/lake_events.js?v=27.0';
 import { drawBuoy, drawCrossingBoat, drawFar, drawWading } from '../../render/lake_crossing.js?v=27.0';
 import { drawSwimmer } from '../../render/bathers.js?v=27.0';
@@ -19,10 +19,10 @@ export function createLakeCrossingPlugin() {
   let on = false, sec = 0, sec0 = 0, t0 = 0, pace = 1, pace0 = 1, cards = [], sim = null, calm = 1, seen = -1, heard = 0;
   const S = SWIMMERS.map(() => ({})), G = SWIMMERS.map(() => ({})), B = [{}, {}, {}, {}], W = WATCHERS.map(() => ({})), boats = [null, null, null, null];
 
-  function tell(ctx) {                                                   // the other boats keep clear, and the ships wait at the pier
+  function tell(ctx) {                                                   // the other boats keep clear
     const s = ctx.shared && ctx.shared.vesselSim, want = on ? s : null; if (want === sim) return;
-    if (sim && sim.setGuests) { sim.setGuests(null, 'crossing'); if (sim.setHold) sim.setHold(null); }
-    if (want && want.setGuests) { want.setGuests(guestsAt(), 'crossing'); if (want.setHold) want.setHold(HOLD); }
+    if (sim && sim.setGuests) { sim.setGuests(null, 'crossing'); }
+    if (want && want.setGuests) { want.setGuests(guestsAt(), 'crossing'); }
     sim = want || null;
   }
   function update(_dt, ctx) {

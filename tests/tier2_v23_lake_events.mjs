@@ -48,7 +48,7 @@ console.log('where');
 }
 
 console.log('other boats');
-for (const [name, minerva, research, from, to] of [['Minerva', true, false, 9 * 3600 + 500, 9 * 3600 + 2100], ['Minerva in the afternoon', true, false, 13 * 3600 + 2280, 13 * 3600 + 4000], ['research boat', false, true, 8 * 3600 + 1700, 8 * 3600 + 2400]]) {
+for (const [name, minerva, research, from, to] of [['Minerva', true, false, 9 * 3600 + 500, 9 * 3600 + 2100], ['Minerva in the afternoon', true, false, 13 * 3600 + 420, 13 * 3600 + 2140], ['Minerva later', true, false, 14 * 3600 + 1740, 14 * 3600 + 3460], ['research boat', false, true, 8 * 3600 + 1700, 8 * 3600 + 2400]]) {
   const sim = createVesselSim(read('kilchberg_animations.json'), createDefaultKilchbergRegistry()), guests = L.guestsAt(minerva, research); sim.setGuests(guests); let low = 1e9, who = '';
   for (let t = from; t < to; t += 0.25) {
     sim.updateToTime(t, 'day', null, { clockMode: 'manual', zurichSecOfDay: t, season: 'summer', hours: t / 3600, speedMultiplier: 1 }, createDefaultKilchbergRegistry.cached || (createDefaultKilchbergRegistry.cached = createDefaultKilchbergRegistry()), { season: 'summer', condition: 'sunny', temperatureC: 24 });
