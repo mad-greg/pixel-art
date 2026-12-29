@@ -2,9 +2,9 @@
  * What there is to tell about somebody or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
-import { townOfName } from './days.js?v=23.8';
-import { isHere } from './residents.js?v=23.8';
-import { dayInfo } from './calendar.js?v=23.8';
+import { townOfName } from './days.js?v=23.9';
+import { isHere } from './residents.js?v=23.9';
+import { dayInfo } from './calendar.js?v=23.9';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };
@@ -50,7 +50,8 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     if (isOff(me.place)) {
       if (me.place === 'off:holidays') return { state: 'away', part: 'off', text: 'Away on holiday' };
       if (c.outside && !(leg && isOff(leg.to) && leg.act !== 'commute_home')) return { state: 'away', part: 'off', text: `In ${townName(c.town)}` };
-      const act = leg && leg.to === me.place && leg.act !== 'home' ? ACT[leg.act] : null;
+      const act = leg && leg.to === me.place && leg.act !== 'home' ? ACT[leg.act] : null, way = act && !leg.group && sec < arrival(me, leg) - 60 ? heading(leg.act) : '';
+      if (way) return { state: 'away', part: 'off', text: `${way}, ${townName(me.place.slice(4))}` };
       return { state: 'away', part: 'off', text: act ? `${act}, ${townName(me.place.slice(4))}` : `In ${townName(me.place.slice(4))}` };
     }
     if (me.place !== 'home') { const act = leg && leg.to === me.place ? leg.act : 'work'; const at = whereabouts(me, { to: me.place }); return { state: 'inside', part: BUSY.has(act) ? 'busy' : 'out', text: `${ACT[act] || 'Indoors'}${at && !(ACT[act] || '').includes(at) ? `, ${at}` : ''}` }; }
@@ -68,10 +69,21 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     if (leg.ride) return `${leg.ride.kind === 'bus' ? 'bus ' : ''}${leg.ride.line} ${isOff(leg.to) ? 'at' : 'here at'} ${clockOf(leg.ride.at)}`;
     return { walk: 'on foot', run: 'running', bike: 'by bicycle', car: 'by car', bus: 'by bus', train: 'by train' }[leg.by] || '';
   }
+  /** What one does on the way itself: it begins at the door. Everything else begins when one is there. */
+  const onTheWay = (leg) => leg.set != null || /walk$|^(run|bring|school_run|holidays|commute_home|evening_drive|postal_round)$/.test(leg.act);
+  /** When somebody is there, in seconds of the day: as it was, or as it looks now. */
+  function arrival(me, leg, from = leg.left ?? leg.at) {
+    if (leg.there !== undefined) return leg.there;
+    const { sec } = clock(), now_ = leg === me.legs[me.leg] && me.place !== leg.to, w = now_ && live(me.walker) && me.walker.state === 'walk' ? me.walker : null, train = leg.ride && isOff(leg.to);
+    if (w && !train && !(leg.hop && me.hopped !== leg) && w.left > 0) return sec + w.left / Math.max(0.6, w.pace);
+    const s = from + (leg.way || 0) + (train && now_ && live(me.walker) && sec > leg.ride.at + 90 ? sec - leg.ride.at + 480 : 0);
+    return now_ && !isOff(leg.to) && !isOff(me.place) ? Math.max(s, sec + 60) : s;
+  }
   /** The day as a list: { at, what, where, how, state: 'past' | 'now' | 'next', skipped }. */
   function plan(me) {
     const sec = clock().sec, rows = [];
     if (me.start && me.start !== 'home' && !me.c.visitor && !me.c.outside) rows.push({ s: 0, what: me.start === 'off:holidays' ? 'Away on holiday' : 'At work through the night', where: isOff(me.start) && me.start !== 'off:holidays' ? townName(me.start.slice(4)) : '', how: '', state: me.leg < 0 ? 'now' : 'past' });
+    let last = 0;
     me.legs.forEach((leg, i) => {
       if (leg.set != null && leg.set < i && leg.to !== 'home') {      // one walk through several streets is one line
         const q = rows[rows.length - 1], at = placeName(leg.to);
@@ -80,9 +92,12 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
         return;
       }
       const state = i < me.leg ? 'past' : i === me.leg ? 'now' : 'next', inside = state !== 'past' && !(state === 'now' && me.place === leg.to) && folk.staysIn(me, leg), partner = leg.group ? folk.all.filter((q) => q !== me && q.c.family === me.c.family && q.legs.some((l) => l.group === leg.group)).map((q) => q.c.name.split(' ')[0]) : [];
-      rows.push({ s: leg.at, what: leg.to === 'home' ? 'Home' : me.c.outside && leg.act === 'commute_home' ? `Back to ${townName(leg.to.slice(4))}` : ACT[leg.act] || 'Out and about', where: leg.act === 'commute_home' ? '' : whereabouts(me, leg), how: how(me, leg), company: partner.length && partner.length < 7 ? `with ${list(partner)}` : '', state, skipped: inside ? (leg.warm ? 'only if it gets warm' : 'only if the weather is kind') : '' });
+      const left = leg.left ?? Math.max(leg.at, i > me.leg ? last : 0), s = onTheWay(leg) ? left : Math.max(last, arrival(me, leg, left)), way = how(me, leg); last = s;
+      const gone = state === 'now' && leg.ride && !isOff(leg.from) && me.place !== leg.to && live(me.walker) && sec > leg.ride.at + 90;      // the train did not wait
+      const sets = gone ? 'takes the next one' : !onTheWay(leg) && !leg.ride && !leg.hop && !isOff(leg.from) && !inside ? `${sec >= left ? 'left' : 'leaves'} at ${clockOf(left)}` : '';
+      rows.push({ s, what: leg.to === 'home' ? 'Home' : me.c.outside && leg.act === 'commute_home' ? `Back to ${townName(leg.to.slice(4))}` : ACT[leg.act] || 'Out and about', where: leg.act === 'commute_home' ? '' : whereabouts(me, leg), how: [way, sets].filter(Boolean).join(', '), company: partner.length && partner.length < 7 ? `with ${list(partner)}` : '', state, skipped: inside ? (leg.warm ? 'only if it gets warm' : 'only if the weather is kind') : '' });
     });
-    for (const [a, b] of me.desk || []) rows.push({ s: a * 60, until: b * 60, what: 'Working from home', where: '', how: '', state: sec >= b * 60 ? 'past' : sec >= a * 60 ? 'now' : 'next' });
+    for (const [a, b] of me.desk || []) rows.push({ s: a * 60, until: b * 60, what: 'Working from home', where: '', how: '', state: sec >= b * 60 ? 'past' : sec < a * 60 ? 'next' : me.place === 'home' && !live(me.walker) && !me.vehicle ? 'now' : 'past' });
     rows.sort((a, b) => a.s - b.s);
     if (rows.some((r) => r.state === 'now' && r.until)) for (const r of rows) if (r.state === 'now' && !r.until) r.state = 'past';
     for (const r of rows) { r.at = r.s <= 0 ? '' : clockOf(r.s); r.until = r.until ? clockOf(r.until) : ''; r.where = r.where && r.what.includes(r.where) ? '' : r.where; }

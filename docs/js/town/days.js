@@ -6,8 +6,8 @@
  *
  * The result is a list of ways per person: { t, to, act, by, ... } in seconds of the day; life.js lets them walk, ride and drive.
  */
-import { dayInfo } from './calendar.js?v=23.8';
-import { hash, homeOf, isHere } from './residents.js?v=23.8';
+import { dayInfo } from './calendar.js?v=23.9';
+import { hash, homeOf, isHere } from './residents.js?v=23.9';
 
 // minutes from door to door: public transport, car, bicycle; and by which end of the town one leaves
 const TOWNS = {
@@ -398,7 +398,7 @@ export function createDays(pop, where, corners) {
         if (like('cards') && (D.dow === 2 || D.dow === 4) && old) stay([p], one(['poi_cafe_chez_fritz', '@Stockenstrasse 124']), 'cards', 835, 1010, 140);
         if (like('bike') && D.weekend && D.season !== 'winter' && r() < 0.35) { const s = slot([p], 470, 800, 110, 26); if (s > 0) away([p], 'Albis', 'bike_tour', s, s + 100, 'bike'); }
         if (like('lake') && D.m >= 6 && D.m <= 8) { if (r() < (D.weekend || off ? 0.42 : 0.25)) stay(D.weekend && kids.length && p === couple[0] ? [p, ...here.filter((q) => q.c.age < 13 && free(q, 780, 1080))] : [p], 'poi_seebad', 'bathing', D.weekend || off ? 600 : 1030, D.weekend || off ? 1190 : 1240, D.weekend || off ? 60 + Math.round(r() * 130) : 40 + Math.round(r() * 60), { open: true, warm: true }); }
-        if (like('sail') && D.weekend && D.m > 4 && D.m < 10 && r() < 0.22) stay([p], '@Seestrasse 30', 'sailing', 660, 1080, 210);
+        if (like('sail') && D.weekend && D.m > 4 && D.m < 10 && r() < 0.22) stay([p], 'poi_bendlikon_pier', 'sailing', 660, 1080, 210);
 
         // errands, the doctor, the hairdresser
         if (!D.off && off) {
@@ -649,7 +649,7 @@ export function createDays(pop, where, corners) {
     const add = (t, to, act, by, b, more = {}) => {
       const a = b && b.open && !/^off/.test(to);
       const key = hash(`${who}|${to}|${by}`, Math.round(t / 6)), sec = Math.max(30, Math.min(86340, Math.round(t * 60 + (key % 50))));
-      legs.push({ t: legs.length ? Math.max(sec, legs[legs.length - 1].t + 1) : sec, to, from: cur, act, by, end: Math.min(86400, Math.round((b ? b.e : 1440) * 60)), indoor: !a, open: !!(b && b.open), warm: !!(b && b.warm), roam: /walk$/.test(act), car: by === 'car' ? (b && b.car !== undefined ? b.car : car && car.k) ?? null : null, town: b && b.town ? b.town : null, slot: legs.length, bag: (b && b.bag) || null, pram: !!(b && b.pram), lift: !!(b && b.lift), set: null, after: (b && b.after) || null, ...more });
+      legs.push({ begin: b && to !== 'home' && act !== 'commute_home' ? Math.round(b.s * 60) : null, t: legs.length ? Math.max(sec, legs[legs.length - 1].t + 1) : sec, to, from: cur, act, by, end: Math.min(86400, Math.round((b ? b.e : 1440) * 60)), indoor: !a, open: !!(b && b.open), warm: !!(b && b.warm), roam: /walk$/.test(act), car: by === 'car' ? (b && b.car !== undefined ? b.car : car && car.k) ?? null : null, town: b && b.town ? b.town : null, slot: legs.length, bag: (b && b.bag) || null, pram: !!(b && b.pram), lift: !!(b && b.lift), set: null, after: (b && b.after) || null, ...more });
       cur = to;
     };
     /** Out of the town again, or home. */
@@ -666,7 +666,10 @@ export function createDays(pop, where, corners) {
     };
     p.B.sort((a, b) => a.s - b.s || a.e - b.e);
     for (const b of p.B) {
-      if (b.at === 'home') { if (cur !== 'home') leave(b); end = Math.max(end, b.e); continue; }
+      if (b.at === 'home') {                                             // the desk at home waits while one takes the children to school
+        const q = p.B.find((x) => x.at !== 'home' && x.s >= b.s && x.s - (x.out || 0) < b.e);
+        if (cur !== 'home') leave(b); end = Math.max(end, q ? Math.min(b.e, q.s - (q.out || 0)) : b.e); continue;
+      }
       const off = b.at.startsWith('off:');
       if (b.at === cur && last && last.act !== b.act && /walk$/.test(b.act)) continue;      // the walk was there already
       if (b.at === cur && (p.outside || b.s - end <= (off ? 30 + 2 * (b.out || 0) : 40))) { end = Math.max(end, b.e); if (legs.length) { const l = legs[legs.length - 1]; l.end = Math.min(86400, end * 60); if (c.age < 13 && CARE.test(b.act)) l.act = b.act; } last = b.by === 'walk' && last ? { ...last, back: b.back } : b; continue; }
