@@ -3,13 +3,13 @@
  * bungee trampoline, goal wall, diving tank, fire engine, stands, chains of lights. Built in metres (p to the right, q towards the viewer, z up) with the pencil
  * of render/schwinget.js; whatever keeps its shape is painted once per size and light and then only placed.
  */
-import { TC, TILT, TS } from '../sim/dorffest.js?v=25.1';
-import { blitGlow } from '../living/draw.js?v=25.1';
-import { joints, newBody } from '../sim/schwingen.js?v=25.1';
-import { mulberry32 } from '../sim/rng.js?v=25.1';
-import { paintBody, tone } from './schwing_body.js?v=25.1';
-import { RISE } from './solid.js?v=25.1';
-import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=25.1';
+import { TC, TILT, TS } from '../sim/dorffest.js?v=25.2';
+import { blitGlow } from '../living/draw.js?v=25.2';
+import { joints, newBody } from '../sim/schwingen.js?v=25.2';
+import { mulberry32 } from '../sim/rng.js?v=25.2';
+import { paintBody, tone } from './schwing_body.js?v=25.2';
+import { RISE } from './solid.js?v=25.2';
+import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=25.2';
 
 const TAU = 6.2832, PI = Math.PI, body = newBody();
 const WHITE = [246, 243, 234], RED = [202, 58, 50], ORANGE = [240, 146, 38], YELLOW = [246, 202, 74], BLUE = [54, 112, 184], GREEN = [78, 148, 92], PINK = [232, 128, 164], TEAL = [58, 158, 160], STEEL = [150, 156, 166], DARK = [46, 48, 58], WOOD = [190, 150, 102];
@@ -166,7 +166,7 @@ export function drawBeams(g, x, y, k, mode, beat, strong) {
 }
 
 // ---- dodgems -----------------------------------------------------------------------------------------------------------------------------------------------
-export const HALL2 = { L: 9.2, W: 5.1, Z: 0.35, TOP: 5.1 };
+export const HALL2 = { L: 9.2, W: 5.1, Z: 0.35, TOP: 6.2 };
 export function drawFloor(g, x, y, k, mode, on) {
   lay(g, picture(`df-floor${on ? 1 : 0}`, k, mode, wider([9.8, 8, 12.6, 3.4]), (q, cx, cy, kk) => {
     const s = turned(q, cx, cy, kk, mode), { L, W, Z } = HALL2, f = on ? night(mode, 2.2) : 1; s.shade(rect(0, 0, L, W), 4.6);
@@ -204,7 +204,7 @@ export function drawBumper(g, x, y, k, mode, a, no, rider) {
     const s = pen(q, cx, cy, kk, mode, (n / 24) * TAU), c = PAINT[no % 7], round = (L, W, z, col, m = 1) => { const p = []; for (let i = 0; i < 24; i++) { const t = (i / 24) * TAU, r = (v, e) => Math.sign(v) * Math.abs(v) ** e; p.push([L * r(Math.cos(t), 0.65), W * r(Math.sin(t), 0.65), z]); } q.fillStyle = s.lit(col, [0, 0, 1], m); q.beginPath(); p.forEach((v, i) => (i ? q.lineTo(s.X(v[0], v[1]), s.Y(...v)) : q.moveTo(s.X(v[0], v[1]), s.Y(...v)))); q.closePath(); q.fill(); };
     q.fillStyle = 'rgba(10,12,24,0.3)'; q.beginPath(); q.ellipse(cx, cy, 0.95 * kk, 0.5 * kk, 0, 0, TAU); q.fill();
     for (let i = 0; i < 4; i++) round(0.98, 0.7, 0.1 + i * 0.06, [44, 44, 54], f * (0.8 + i * 0.1)); for (let i = 0; i < 6; i++) round(0.84, 0.56, 0.32 + i * 0.05, c, f * (0.72 + i * 0.055)); round(0.42, 0.4, 0.6, [58, 50, 60], f);
-    if (rider) figure({ ...s, X: (l, w) => s.X(l, w), Y: s.Y }, P0([0, 0, 0.4], [0, 0.05, 0, 0], [0.42, 0.12, 0.74], [0.42, -0.12, 0.74], [0.4, 0.1, 0.2], [0.4, -0.1, 0.2]), -0.18, 0, 0.12, (n / 24) * TAU, LOOKS[(no * 5 + 2) % DRY], 0.9);
+    if (rider) figure({ ...s, X: (l, w) => s.X(l, w), Y: s.Y }, P0([0, 0, 0.4], [0, 0.05, 0, 0], [0.42, 0.12, 0.74], [0.42, -0.12, 0.74], [0.4, 0.1, 0.2], [0.4, -0.1, 0.2]), -0.18, 0, 0.22, (n / 24) * TAU, LOOKS[(no * 5 + 2) % DRY], 1.06);
     s.line([[0.42, -0.24, 0.72], [0.42, 0.24, 0.72]], [40, 40, 48], 0.07, f); const nose = s.X(0.82, 0), ny = s.Y(0.82, 0, 0.5); q.fillStyle = 'rgb(255,250,220)'; q.beginPath(); q.arc(nose, ny, 0.08 * kk, 0, TAU); q.fill();
     s.line([[-0.78, 0, 0.5], [-0.86, 0, 2.6]], STEEL, 0.04, f);
   }), x, y, k);

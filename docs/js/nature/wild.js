@@ -5,8 +5,8 @@
  * It decides five times a second; what is drawn lies smoothly in between. Everything random comes from one seeded source, so a frozen
  * moment always looks the same.
  */
-import { KIND, LAKE_Z } from './land.js?v=25.1';
-import { FEET, LAND, SKY, WATER } from './species.js?v=25.1';
+import { KIND, LAKE_Z } from './land.js?v=25.2';
+import { FEET, LAND, SKY, WATER } from './species.js?v=25.2';
 
 export const DT = 0.2;
 const seeded = (seed) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };

@@ -5,7 +5,7 @@
  * turning, banking and beating wings come from the geometry, not from a second drawing. Curves are laid out once.
  */
 
-import { facing, place } from './stamps.js?v=25.1';
+import { facing, place } from './stamps.js?v=25.2';
 
 const HX = 1; const HY = 0.5; const UP = 0.866;                       // a metre across, towards the viewer and upwards on the screen
 

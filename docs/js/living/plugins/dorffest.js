@@ -4,13 +4,13 @@
  * sim/dorffest.js says what is where and when, render/dorffest.js draws. This file puts both together and lets the festival live from the town: as many guests are
  * drawn as residents and visitors have gone there according to town/days.js. Guests are painted in groups, and a group is painted anew only when somebody in it moves.
  */
-import * as F from '../../sim/dorffest.js?v=25.1';
-import * as R from '../../render/dorffest.js?v=25.1';
-import * as S from '../../render/schwinget.js?v=25.1';
-import { BAR, WALTZ, tuneAt } from '../../sound/fest.js?v=25.1';
-import { project } from '../../town/net.js?v=25.1';
-import { townOf } from '../../town/town.js?v=25.1';
-import { drawSmokePuffs } from '../draw.js?v=25.1';
+import * as F from '../../sim/dorffest.js?v=25.2';
+import * as R from '../../render/dorffest.js?v=25.2';
+import * as S from '../../render/schwinget.js?v=25.2';
+import { BAR, WALTZ, tuneAt } from '../../sound/fest.js?v=25.2';
+import { project } from '../../town/net.js?v=25.2';
+import { townOf } from '../../town/town.js?v=25.2';
+import { drawSmokePuffs } from '../draw.js?v=25.2';
 
 const POOLS = ['255,196,110', '255,140,190', '130,180,255', '255,170,220'], { part, clamp01, ease } = F, BPS = 2;
 const fixed = (p, q, z = F.groundAt(p, q)) => { const [x, y] = F.toTown(p, q), o = {}; project(x, y, z, o); return { p, q, x, y, z, u: o.u, v: o.v, d16: o.d16 }; };
@@ -28,11 +28,11 @@ function places() {
 }
 /** What the roofs hide of the houses behind them, as parts of the picture. */
 let covers = null;
-const COVERS = () => { if (!covers) { const L = places(), A = L.middle, B = fixed(A.p + 10, A.q, A.z), C = fixed(A.p, A.q + 10, A.z), du = (B.u - A.u) / 10, dv = (C.v - A.v) / 5; covers = [[L.cars, 9.7, -7.7, -2.4], [L.tent, 10, -6.4, -3], [L.stage, 6, -6.6, -3]].flatMap(([o, w, a, b]) => Array.from({ length: 6 }, (_, i) => { const l = -w + ((2 * w) / 6) * i, m = l + (2 * w) / 6, t = (F.TS * (l + m)) / 4; return [o.u + l * du, o.v + (a + t) * dv, o.u + m * du, o.v + (b + t) * dv]; })); } return covers; };
+const COVERS = () => { if (!covers) { const L = places(), A = L.middle, B = fixed(A.p + 10, A.q, A.z), C = fixed(A.p, A.q + 10, A.z), du = (B.u - A.u) / 10, dv = (C.v - A.v) / 5; covers = [[L.cars, 9.7, -8.7, -3.4], [L.tent, 10, -6.4, -3], [L.stage, 6, -6.6, -3]].flatMap(([o, w, a, b]) => Array.from({ length: 6 }, (_, i) => { const l = -w + ((2 * w) / 6) * i, m = l + (2 * w) / 6, t = (F.TS * (l + m)) / 4; return [o.u + l * du, o.v + (a + t) * dv, o.u + m * du, o.v + (b + t) * dv]; })); } return covers; };
 
 export function createDorffestPlugin() {
   let town = null, T = null, T0 = 0, t0 = 0, pace = 1, pace0 = 1, n = 0, want = 0, wet = false, cards = [], next = 0, frame = 0, counted = -9, heard = 0, shown = 0, begun = 0, played = -1, waltz = -1, bumped = 0, there = 0;
-  const HORSE = {}, JETR = {}, W = {}, lookOf = (w) => (wet && w.look < 0.8 ? S.DRY + Math.floor(w.hue * 5) : Math.floor(w.look * S.DRY));
+  const HORSE = {}, JETR = {}, W = {}, SEAT = {}, SPOT = {}, lookOf = (w) => (wet && w.look < 0.8 ? S.DRY + Math.floor(w.hue * 5) : Math.floor(w.look * S.DRY));
 
   /** How many residents and visitors are at the festival now, by the town's own plans; after midnight, when its day begins anew, the late guests of the evening. */
   function countThem() {
@@ -108,8 +108,13 @@ export function createDorffestPlugin() {
     // rides
     const cars = there(F.CARS, 4800), cr = there(F.HORSES, 4200), jr = there(F.JET, 3600); let game = null;
     if (cars > 0) { put(L.cars, 11, 7, ((g, x, y) => {
-      veiled(step(cars, 0, 0.25), () => R.drawFloor(g, x, y, k, mode, on))(g); if (cars > 0.7) { game = on ? F.carsAt(T, crowd) : null; const all = game ? game.cars : F.carsAt(0, 0).cars.map((c, i) => ({ ...c, x: -7 + i * 2.3, y: 3.3, a: -1.57, on: false })); const h = 0.35 * S.RISE * k;
-        for (const c of [...all].sort((a, b) => F.TS * (a.x - b.x) + F.TC * (a.y - b.y))) if (cars >= 0.72 + c.i * 0.035) R.drawBumper(g, x + (F.TC * c.x - F.TS * c.y) * k, y + (F.TS * c.x + F.TC * c.y) * 0.5 * k - h, k, mode, c.a + F.TILT, c.i, game && c.on);
+      veiled(step(cars, 0, 0.25), () => R.drawFloor(g, x, y, k, mode, on))(g); if (cars > 0.7) { game = on ? F.carsAt(T) : null; const all = game ? game.cars : F.carsAt(0).cars.map((c, i) => ({ ...c, x: -7 + i * 2.3, y: 3.3, a: -1.57, on: false })); const h = 0.35 * S.RISE * k;
+        const X = (l, w) => x + (F.TC * l - F.TS * w) * k, Y = (l, w) => y + (F.TS * l + F.TC * w) * 0.5 * k;
+        for (const c of [...all].sort((a, b) => F.TS * (a.x - b.x) + F.TC * (a.y - b.y))) if (cars >= 0.72 + c.i * 0.035) { const o = game ? F.parked(c, game.x, SPOT) : c; R.drawBumper(g, X(o.x, o.y), Y(o.x, o.y) - h, k, mode, o.a + F.TILT, c.i, game && F.driver(c, game.x, game.n, SEAT).sits); }
+        if (game && people && game.x > F.BUMPER.run) for (const c of all) {      // out of the car and over the edge, or the other way
+          const w = F.driver(c, game.x, game.n, SEAT).walks; if (w < 0) continue; const o = F.parked(c, game.x, SPOT), l = o.x + 0.5 + ((-7 + c.i * 2.3) - o.x) * w, d = o.y + (6.3 - o.y) * w, was = g.globalAlpha;
+          g.globalAlpha = was * clamp01((1 - w) * 5); S.drawGoing(g, X(l, d), Y(l, d) - h * clamp01((5.4 - d) * 3), k, mode, (c.i * 5 + 2) % S.DRY, (SEAT.next ? -1.57 : 1.57) + F.TILT, (SEAT.next ? 1 - w : w) * (6.3 - o.y)); g.globalAlpha = was;
+        }
         if (game) for (const b of game.bumps) { const f = (game.x - b[0]) / 0.32; if (f >= 0 && f < 1 && b[3] > 0.3) R.drawSpark(g, x + (F.TC * b[1] - F.TS * b[2]) * k, y + (F.TS * b[1] + F.TC * b[2]) * 0.5 * k - h - 0.5 * k, k, f); } }
       veiled(step(cars, 0.35, 0.65), () => R.drawFloorRoof(g, x, y, k, mode, on, T))(g);
     }), { nudge: 2.4, near: L.cars.near, high: 4 }); }
@@ -176,7 +181,7 @@ export function createDorffestPlugin() {
     if (pace <= 0 || pace > 1.6 || jump) { played = waltz = -1; bumped = T; return out; }
     if (show) { const t = T - show.from + 0.6, i = Math.floor(t / BAR), v = show.rest || t >= show.to - show.from ? -1 : tuneAt(i * BAR); if (i !== played) { const late = t - 0.6 - i * BAR; if (v >= 0 && late < 0.08) put(L.stage, { id: `dorffest:music${i % 2}`, sound: `fest_${show.kind}`, shot: true, always: true, exact: true, wait: Math.max(0, -late), variant: v, rate: 1, level: 1 }); else if (v < 0 && played >= 0) put(L.outside[20].at, { id: 'dorffest:clap', sound: 'clap', shot: true, exact: true, level: 0.4 + 0.6 * crowd, rate: 1, loud: 82 }); played = i; } } else played = -1;
     if (HORSE.on) { const t = HORSE.x + 0.6, i = Math.floor(t / WALTZ); if (i !== waltz && t < F.CAROUSEL.run - 6) { const late = t - 0.6 - i * WALTZ; if (late < 0.08) put(L.horses, { id: `dorffest:waltz${i % 2}`, sound: 'fest_waltz', shot: true, always: true, exact: true, wait: Math.max(0, -late), variant: (HORSE.n + i) % 3, rate: 1, level: 1 }); waltz = i; } } else waltz = -1;
-    const g = F.carsAt(T, crowd), c = F.BUMPER.run + F.BUMPER.rest, x0 = bumped - g.n * c; let k = 0; for (const b of g.bumps) if (b[0] > x0 && b[0] <= g.x && b[3] > 0.35 && k < 2) { k++; put(L.cars, { id: `dorffest:bump${k}`, sound: 'fest_bump', shot: true, level: 0.35 + 0.65 * b[3], rate: 0.85 + 0.3 * part(Math.floor(b[0] * 20), g.n, 96) }); }
+    const g = F.carsAt(T), c = F.BUMPER.run + F.BUMPER.rest, x0 = bumped - g.n * c; let k = 0; for (const b of g.bumps) if (b[0] > x0 && b[0] <= g.x && b[3] > 0.35 && k < 2) { k++; put(L.cars, { id: `dorffest:bump${k}`, sound: 'fest_bump', shot: true, level: 0.35 + 0.65 * b[3], rate: 0.85 + 0.3 * part(Math.floor(b[0] * 20), g.n, 96) }); }
     if ((x0 < 0.4 && g.x >= 0.4) || (x0 < F.BUMPER.run - 9 && g.x >= F.BUMPER.run - 9)) put(L.cars, { id: 'dorffest:horn', sound: 'fest_horn', shot: true, level: 1 }); bumped = T;
     return out;
   }

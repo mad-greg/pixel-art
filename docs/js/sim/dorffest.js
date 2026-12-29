@@ -7,9 +7,9 @@
  *
  * Places are metres from the middle of the grounds: p to the right in the picture, q towards the viewer.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=25.1';
-import { dayNumber } from '../town/buses.js?v=25.1';
-import { weekStart } from '../town/calendar.js?v=25.1';
+import { hashCoords, mulberry32 } from './rng.js?v=25.2';
+import { dayNumber } from '../town/buses.js?v=25.2';
+import { weekStart } from '../town/calendar.js?v=25.2';
 
 export const TAU = 6.283185307, PI = Math.PI, HOUR = 3600, DAY = 86400;
 export const part = (a, b, c = 0) => hashCoords(a, b, c) / 4294967296;      // 0..1, always the same for the same numbers
@@ -153,7 +153,7 @@ export function rideAt(T, run, rest, top, o = {}) {
   const path = (t) => { t = Math.min(t, run); const f = (y) => { const z = clamp01(y / up); return up * (z ** 3 - z ** 4 / 2); }; return t < up ? f(t) : t < run - up ? up / 2 + t - up : up / 2 + (run - 2 * up) + (up / 2 - f(run - t)); };      // the area below ease()
   o.a = (n * path(run) + path(x)) * top; return o;
 }
-export const CAROUSEL = { run: 95, rest: 45, seats: 14, R: [3.9, 2.7] }, JETS = { run: 110, rest: 55, seats: 12, R: 6.2 }, BUMPER = { run: 130, rest: 50, cars: 7, L: 8.6, W: 4.5 };
+export const CAROUSEL = { run: 95, rest: 45, seats: 14, R: [3.9, 2.7] }, JETS = { run: 110, rest: 55, seats: 12, R: 6.2 }, BUMPER = { run: 150, rest: 26, cars: 7, L: 8.6, W: 4.5 };
 export const taken = (ride, n, i, full) => part(ride * 1000 + i, n, 21) < full;
 
 /**
@@ -161,10 +161,21 @@ export const taken = (ride, n, i, full) => part(ride * 1000 + i, n, 21) < full;
  * bumps: [seconds into the ride, p, q, how hard].
  */
 let game = null;
-export function carsAt(T, full) {
+/** Does somebody drive car i in ride n? All cars are taken, except when hardly anybody is there. */
+export const rides = (n, i) => curve((n + 0.5) * (BUMPER.run + BUMPER.rest)) > 0.1 || taken(3, n, i, 0.6);
+/** In the break the drivers get out one after the other and the next ones get in: { sits, walks: 0..1 on the way from the car to the edge, or -1, next } */
+export function driver(c, x, n, o) {
+  const { run, rest } = BUMPER, out = (x - run - 3 - c.i * 0.5) / 3.4, into = (run + rest - 1 - (6 - c.i) * 0.5 - x) / 3.4, late = x > run + rest / 2, will = late ? rides(n + 1, c.i) : c.on;
+  const t = late ? into : out; o.next = late; o.sits = will && t <= 0; o.walks = will && t > 0 && t < 1 ? t : -1; return o;
+}
+/** Where a car stands in the break: it is put back into the row when nobody sits in it. */
+export function parked(c, x, o) {
+  const f = ease((x - BUMPER.run - 10) / 4), a = -PI / 2, w = c.a - a; o.x = c.x + (-7 + c.i * 2.3 - c.x) * f; o.y = c.y + (3.3 - c.y) * f; o.a = a + (w - Math.round(w / TAU) * TAU) * (1 - f); return o;
+}
+export function carsAt(T) {
   const c = BUMPER.run + BUMPER.rest, n = Math.floor(T / c), x = T - n * c;
   if (!game || game.n !== n || x < game.t - 0.06) {
-    const q = mulberry32(0x3f1 + n); game = { n, t: 0, q, bumps: [], last: {}, cars: Array.from({ length: BUMPER.cars }, (_, i) => ({ i, x: -7 + i * 2.3, y: 3.3, a: -1.57, v: 0, w: 0, go: 0, tx: 0, ty: 0, spin: 0, hue: i, on: taken(3, n, i, Math.max(0.45, full)) })) };
+    const q = mulberry32(0x3f1 + n); game = { n, t: 0, q, bumps: [], last: {}, cars: Array.from({ length: BUMPER.cars }, (_, i) => ({ i, x: -7 + i * 2.3, y: 3.3, a: -1.57, v: 0, w: 0, go: 0, tx: 0, ty: 0, spin: 0, hue: i, on: rides(n, i) })) };
   }
   const g = game, D = 0.05, { L, W } = BUMPER; let steps = 0;
   const bump = (id, x, y, s) => { if (g.t > (g.last[id] || -9) + 1.4) g.bumps.push([g.t, x, y, s]); g.last[id] = g.t; };      // who leans against the other bumps once
@@ -172,10 +183,11 @@ export function carsAt(T, full) {
     g.t += D; const end = g.t > BUMPER.run - 9;
     for (const k of g.cars) {
       if (!k.on) continue;
-      if (g.t > k.go) { k.go = g.t + 1.2 + 2.6 * g.q(); const o = g.cars[Math.floor(g.q() * g.cars.length)]; if (g.q() < 0.6 && o !== k) { k.tx = o.x; k.ty = o.y; } else { k.tx = (g.q() * 2 - 1) * (L - 1); k.ty = (g.q() * 2 - 1) * (W - 1); } }
+      // round the floor like everybody, or straight into somebody
+      if (g.t > k.go) { k.go = g.t + 1.2 + 2.6 * g.q(); const o = g.cars[Math.floor(g.q() * g.cars.length)]; if (g.q() < 0.36 && o !== k) { k.tx = o.x; k.ty = o.y; } else { const m = Math.atan2(k.y / W, k.x / L) + 1 + 0.6 * g.q(), far = 0.62 + 0.26 * g.q(); k.tx = Math.cos(m) * L * far; k.ty = Math.sin(m) * W * far; } }
       if (end) { k.tx = -7 + k.i * 2.3; k.ty = 3.3; }
       const dx = k.tx - k.x, dy = k.ty - k.y, d = Math.hypot(dx, dy); let w = Math.atan2(dy, dx) - k.a; w -= Math.round(w / TAU) * TAU;
-      const want = end && d < 0.5 ? 0 : (end ? Math.min(1.6, d) : 2.5) * (Math.abs(w) > 1.6 ? 0.55 : 1); k.v += (want - k.v) * D * 2.2; k.a += (Math.max(-1.9, Math.min(1.9, w * 2.2)) * Math.min(1, k.v) + k.spin) * D; k.spin *= 1 - 2.5 * D;
+      const want = end && d < 0.5 ? 0 : (end ? Math.min(1.6, d) : 2.9) * (Math.abs(w) > 1.6 ? 0.55 : 1); k.v += (want - k.v) * D * 2.2; k.a += (Math.max(-1.9, Math.min(1.9, w * 2.2)) * Math.min(1, k.v) + k.spin) * D; k.spin *= 1 - 2.5 * D;
       k.w *= 1 - 3.4 * D; k.h = (k.h || 0) * (1 - 3.4 * D); k.x += (Math.cos(k.a) * k.v + k.w) * D; k.y += (Math.sin(k.a) * k.v + k.h) * D;
       const hit = (s) => { if (s > 0.8) bump(k.i, k.x, k.y, Math.min(1, s / 3)); };
       if (Math.abs(k.x) > L - 0.8) { const e = Math.sign(k.x); hit(Math.abs(Math.cos(k.a) * k.v)); k.x = e * (L - 0.8); k.w = -e * 0.9; k.v *= 0.35; k.go = Math.min(k.go, g.t + 0.5); }
