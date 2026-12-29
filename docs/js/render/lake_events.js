@@ -3,18 +3,18 @@
  * the work boat of the lake station with its winch. A hull is painted once for each heading, light and size, in layers, so that people stand between the two
  * bulwarks; wheels, oars, foam, smoke, lines and people are drawn live.
  */
-import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=24.1';
-import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=24.1';
-import { drawFigure } from './lake_figures.js?v=24.1';
+import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=24.2';
+import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=24.2';
+import { drawFigure } from './lake_figures.js?v=24.2';
 
 const DARK = [44, 42, 48], OCHRE = [220, 186, 112], WOOD = [166, 122, 80], DECKS = [198, 162, 116], CREAM = [238, 230, 210], GREEN = [52, 84, 72];
 const SIZES = [1, 2, 4, 6];                                              // times the resolution of the picture
 const sizeOf = (k) => SIZES.find((n) => (n / MPP) >= k * 0.76) || 6;
-const css = (rgb, mode, d = 0.8) => { const { amb, sun } = LIGHT[mode]; return `rgb(${rgb.map((v, i) => Math.min(255, Math.round(v * (amb[i] + sun[i] * d)))).join(',')})`; };
+export const css = (rgb, mode, d = 0.8) => { const { amb, sun } = LIGHT[mode]; return `rgb(${rgb.map((v, i) => Math.min(255, Math.round(v * (amb[i] + sun[i] * d)))).join(',')})`; };
 
 const MOST = 26, kept = new Map();                                       // models kept; the one unused for longest goes
 /** A model in layers from the store. A size that is new is painted one layer per picture; until then a smaller one serves, at first the coarsest. */
-function model(name, layers, k, paint, still) {
+export function model(name, layers, k, paint, still) {
   const want = sizeOf(k), get = (n) => { const key = `${name}|${n}`; let m = kept.get(key); if (m) kept.delete(key); else m = { parts: {}, n: 0 }; kept.set(key, m); return m; };
   const add = (m, n, must) => { while (m.n < layers.length) { const l = layers[m.n], s = inTime(() => paint(l, l === 'mirror' ? 1 : n), must); if (!s) return false; m.parts[l] = s; m.n++; if (!must) return m.n === layers.length; } return true; };
   let m = get(want);
@@ -30,7 +30,7 @@ function model(name, layers, k, paint, still) {
 export const forget = () => kept.clear();
 
 /** The sides of an open boat between two outlines: outer faces that look at us, and the inside of those that do not. */
-function sides(st, low, high, outer, inner, which) {
+export function sides(st, low, high, outer, inner, which) {
   const n = low.length, mid = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, nrm = [high[i][1] - high[j][1], high[j][0] - high[i][0], 0], mx = (high[i][0] + high[j][0]) / 2, my = (high[i][1] + high[j][1]) / 2, out = nrm[0] * mx * 0.02 + nrm[1] * my < 0 ? nrm.map((v) => -v) : nrm;
@@ -274,24 +274,26 @@ export function drawWeidling(g, f, q, index, t, mode, still, { people, man }) {
 
 // ---------------------------------------------------------------------------------------------------------------- the boat of the lake station
 
+/** A cabin for the helmsman: windows all round, a mast with a radar bar and an aerial. */
+export function wheelhouse(st, white, snow, mast = true) {
+  const z0 = FLOOR + 0.1, z1 = 1.55, z2 = 2.45, low = houseLine(0.35, 2.35, 0.92, 0.5, 0), high = low.map(([l, w]) => [l > 1.8 ? l - 0.3 : l, w * 0.9]);
+  const n = low.length, order = low.map((_, i) => i).sort((a, b) => st.near(low[a]) - st.near(low[b]));
+  for (const i of order) {
+    const j = (i + 1) % n, e = [low[j][0] - low[i][0], low[j][1] - low[i][1]], nrm = [e[1], -e[0], 0.1], c = [(low[i][0] + low[j][0]) / 2 - 1.3, (low[i][1] + low[j][1]) / 2]; if (nrm[0] * c[0] + nrm[1] * c[1] < 0) { nrm[0] = -nrm[0]; nrm[1] = -nrm[1]; }
+    const p = (q, z) => { const t = (z - z0) / (z2 - z0); return [low[q][0] + (high[q][0] - low[q][0]) * t, low[q][1] + (high[q][1] - low[q][1]) * t, z]; };
+    st.face([p(i, z0), p(j, z0), p(j, z1), p(i, z1)], nrm, white); st.face([p(i, z1), p(j, z1), p(j, z2), p(i, z2)], nrm, white);
+    const long = Math.hypot(e[0], e[1]) > 0.7, a = 0.08, q = (u, z) => { const s = p(i, z), r = p(j, z); return s.map((v, m) => v + (r[m] - v) * u); };
+    if (long && nrm[0] < -0.5) { st.face([q(0.36, z0), q(0.64, z0), q(0.64, z2 - 0.12), q(0.36, z2 - 0.12)], nrm, [92, 110, 126]); st.glass([q(0.06, z1), q(0.3, z1), q(0.3, z2 - 0.16), q(0.06, z2 - 0.16)], nrm); st.glass([q(0.7, z1), q(0.94, z1), q(0.94, z2 - 0.16), q(0.7, z2 - 0.16)], nrm); } else st.glass([q(long ? a : 0, z1), q(long ? 1 - a : 1, z1), q(long ? 1 - a : 1, z2 - 0.16), q(long ? a : 0, z2 - 0.16)], nrm);
+  }
+  const roof = houseLine(0.1, 2.3, 0.98, 0.5, 0); st.face(raise(roof, 2.53), [0, 0, 1], snow ? [246, 249, 252] : white); st.line([...raise(roof, 2.49), raise(roof, 2.49)[0]], [170, 180, 190], 0.09); if (!mast) return;
+  st.line([[0.9, 0, 2.55], [0.9, 0, 3.5]], [220, 224, 228], 0.06); st.line([[0.9, -0.4, 3.2], [0.9, 0.4, 3.2]], [250, 250, 250], 0.14); st.line([[1.6, 0.5, 2.55], [1.45, 0.5, 4.1]], [60, 64, 70], 0.035);
+}
 const TUB = hullLine(7.4, 2.5, 0.3, 14), tubRim = (l) => 0.98 + 0.3 * Math.max(0, l / 3.7) ** 2, FLOOR = 0.5;
 export const FRAME = { l: -4.35, z: 3.0, foot: -3.1 }, WINCH = [-2.0, 0], CRATE = [-0.75, 0.62];      // where the line hangs, the drum, the crate with the bottles
 function paintTub(layer, fine, heading, mode, snow) {
   const st = makeStage({ reach: 5.0, height: 3.4, up: 6.2, down: 3.3 }, heading, mode, 0, fine), { g } = st, inner = TUB.map(([l, w]) => [l * 0.97, w * 0.92]), bowNear = st.near([1, 0, 0]) > 0;
   const white = [240, 243, 245], alu = [196, 204, 212], blue = [44, 98, 150];
-  const cabin = () => {
-    const z0 = FLOOR + 0.1, z1 = 1.55, z2 = 2.45, low = houseLine(0.35, 2.35, 0.92, 0.5, 0), high = low.map(([l, w]) => [l > 1.8 ? l - 0.3 : l, w * 0.9]);
-    const n = low.length, order = low.map((_, i) => i).sort((a, b) => st.near(low[a]) - st.near(low[b]));
-    for (const i of order) {
-      const j = (i + 1) % n, e = [low[j][0] - low[i][0], low[j][1] - low[i][1]], nrm = [e[1], -e[0], 0.1], c = [(low[i][0] + low[j][0]) / 2 - 1.3, (low[i][1] + low[j][1]) / 2]; if (nrm[0] * c[0] + nrm[1] * c[1] < 0) { nrm[0] = -nrm[0]; nrm[1] = -nrm[1]; }
-      const p = (q, z) => { const t = (z - z0) / (z2 - z0); return [low[q][0] + (high[q][0] - low[q][0]) * t, low[q][1] + (high[q][1] - low[q][1]) * t, z]; };
-      st.face([p(i, z0), p(j, z0), p(j, z1), p(i, z1)], nrm, white); st.face([p(i, z1), p(j, z1), p(j, z2), p(i, z2)], nrm, white);
-      const long = Math.hypot(e[0], e[1]) > 0.7, a = 0.08, q = (u, z) => { const s = p(i, z), r = p(j, z); return s.map((v, m) => v + (r[m] - v) * u); };
-      if (long && nrm[0] < -0.5) { st.face([q(0.36, z0), q(0.64, z0), q(0.64, z2 - 0.12), q(0.36, z2 - 0.12)], nrm, [92, 110, 126]); st.glass([q(0.06, z1), q(0.3, z1), q(0.3, z2 - 0.16), q(0.06, z2 - 0.16)], nrm); st.glass([q(0.7, z1), q(0.94, z1), q(0.94, z2 - 0.16), q(0.7, z2 - 0.16)], nrm); } else st.glass([q(long ? a : 0, z1), q(long ? 1 - a : 1, z1), q(long ? 1 - a : 1, z2 - 0.16), q(long ? a : 0, z2 - 0.16)], nrm);
-    }
-    const roof = houseLine(0.1, 2.3, 0.98, 0.5, 0); st.face(raise(roof, 2.53), [0, 0, 1], snow ? [246, 249, 252] : white); st.line([...raise(roof, 2.49), raise(roof, 2.49)[0]], [170, 180, 190], 0.09);
-    st.line([[0.9, 0, 2.55], [0.9, 0, 3.5]], [220, 224, 228], 0.06); st.line([[0.9, -0.4, 3.2], [0.9, 0.4, 3.2]], [250, 250, 250], 0.14); st.line([[1.6, 0.5, 2.55], [1.45, 0.5, 4.1]], [60, 64, 70], 0.035);
-  };
+  const cabin = () => wheelhouse(st, white, snow);
   const frame = () => {                                                  // the A-frame over the stern, its block, the motor on its bracket
     block(st, -4.15, -3.75, -near2 * 0.95, -near2 * 0.45, 0.45, 1.55, [52, 58, 66], [84, 92, 102]); st.line([[-3.7, -near2 * 0.7, 1.1], [-3.95, -near2 * 0.7, 0.1]], [70, 76, 84], 0.2);
     for (const s of [-near2, near2]) st.line([[FRAME.foot, s * 0.95, tubRim(-3) - 0.1], [FRAME.l + 0.05, s * 0.42, FRAME.z]], [236, 172, 48], 0.13);

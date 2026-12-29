@@ -5,12 +5,12 @@
  * Whatever keeps its shape is painted once per size and light and then only placed. The crowd is painted row by row: everybody on a bench is taken from a sheet with
  * all looks and postures, and a row is put together anew only when somebody in it moves. So hundreds of people cost some forty pictures.
  */
-import { blitGlow } from '../living/draw.js?v=24.1';
-import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=24.1';
-import { hashCoords, mulberry32 } from '../sim/rng.js?v=24.1';
-import { drawParts } from './animals.js?v=24.1';
-import { paintBody, paintShade, tone } from './schwing_body.js?v=24.1';
-import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=24.1';
+import { blitGlow } from '../living/draw.js?v=24.2';
+import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=24.2';
+import { hashCoords, mulberry32 } from '../sim/rng.js?v=24.2';
+import { drawParts } from './animals.js?v=24.2';
+import { paintBody, paintShade, tone } from './schwing_body.js?v=24.2';
+import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=24.2';
 
 const part = (a, b, c) => hashCoords(a, b, c) / 4294967296;             // 0..1, always the same for the same numbers
 const TAU = 6.2832, VIEW = [0, 0.8660254, 0.5], WOOD = [186, 148, 102], DARK = [128, 98, 66];
@@ -62,7 +62,7 @@ export const pictureStats = () => ({ points: sum, pictures: kept.size, people: [
 export function forget() { for (const q of kept.values()) q.c.width = 0; kept.clear(); books.clear(); sum = 0; }
 
 /** The picture `key` for size k: { c, cx, cy, kk }; box: how far it reaches in metres to the left, up, right, down. Null while there is no time to paint it, then another size of it is taken. */
-function picture(key, k, mode, box, paint, largest = 99) {
+export function picture(key, k, mode, box, paint, largest = 99) {
   const kk = Math.min(largest, sizeOf(k)), id = `${key}|${mode}|${kk}`; let q = kept.get(id);
   if (!q) {
     if (spare <= 0) { for (const s of SIZES) if ((q = kept.get(`${key}|${mode}|${s}`))) { q.used = turn; return q; } }
@@ -71,7 +71,7 @@ function picture(key, k, mode, box, paint, largest = 99) {
   }
   q.used = turn; return q;
 }
-const lay = (g, q, x, y, k) => { const f = k / q.kk; g.imageSmoothingEnabled = true; g.drawImage(q.c, x - q.cx * f, y - q.cy * f, q.c.width * f, q.c.height * f); };
+export const lay = (g, q, x, y, k) => { const f = k / q.kk; g.imageSmoothingEnabled = true; g.drawImage(q.c, x - q.cx * f, y - q.cy * f, q.c.width * f, q.c.height * f); };
 
 // ---- the ground --------------------------------------------------------------------------------------------------------------------------------------------
 export const RING = 7;                                                 // radius of a ring in metres
@@ -98,7 +98,7 @@ export function drawTrodden(g, x, y, k, mode, lines) {
 }
 
 // ---- the crowd ---------------------------------------------------------------------------------------------------------------------------------------------
-const P0 = (hips, body, rh, lh, ra = [0.34, 0.12, 0.06], la = [0.32, -0.13, 0.06]) => Float32Array.from([...hips, ...body, ...rh, ...lh, ...ra, ...la]);
+export const P0 = (hips, body, rh, lh, ra = [0.34, 0.12, 0.06], la = [0.32, -0.13, 0.06]) => Float32Array.from([...hips, ...body, ...rh, ...lh, ...ra, ...la]);
 const SEAT = [-0.06, 0, 0.5], UPRIGHT = [0.06, 0, 0.7], FEET = [[0.08, 0.12, 0.06], [0.04, -0.12, 0.06]];
 /** Postures on a bench. `gets` names them for the plugin. */
 const SITS = [
@@ -210,8 +210,8 @@ export function joinRows(st, rows) {
 }
 
 // ---- things of wood and cloth ------------------------------------------------------------------------------------------------------------------------------
-const rect = (l, w, L, W) => [[l - L, w - W], [l + L, w - W], [l + L, w + W], [l - L, w + W]];
-function mug(s, l, w, z) { s.box(l - 0.05, l + 0.05, w - 0.05, w + 0.05, z, z + 0.13, [232, 182, 66]); s.box(l - 0.05, l + 0.05, w - 0.05, w + 0.05, z + 0.13, z + 0.17, [255, 252, 240]); }
+export const rect = (l, w, L, W) => [[l - L, w - W], [l + L, w - W], [l + L, w + W], [l - L, w + W]];
+export function mug(s, l, w, z) { s.box(l - 0.05, l + 0.05, w - 0.05, w + 0.05, z, z + 0.13, [232, 182, 66]); s.box(l - 0.05, l + 0.05, w - 0.05, w + 0.05, z + 0.13, z + 0.17, [255, 252, 240]); }
 const plate = (s, l, w, z) => { s.dot(l, w, z, 0.12, [246, 246, 242], 1, 0.5); s.line([[l - 0.07, w, z + 0.03], [l + 0.06, w + 0.02, z + 0.03]], [150, 84, 44], 0.05); };
 
 /** The beer tent: white cloth over 14 by 8 metres, open to the front, with a counter, barrels and lamps. */

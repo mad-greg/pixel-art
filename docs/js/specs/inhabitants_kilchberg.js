@@ -1,5 +1,5 @@
 /**
- * Default Named Kilchberg Inhabitant Specifications (20 authentic Swiss residents).
+ * Twenty invented residents without names, used until the 2,000 of kilchberg_citizens.json are loaded.
  *
  * Every `home.poiId` and local `targetPoi` references a real POI ID in
  * `docs/data/kilchberg_animations.json` (`network.pois[]`).
@@ -8,8 +8,8 @@
 
 export const KILCHBERG_INHABITANTS = Object.freeze([
   Object.freeze({
-    id: 'inhab_anna_meier',
-    name: 'Anna Meier',
+    id: 'inhab_01',
+    name: 'Kilchberg citizen',
     role: 'Architect · Zürich HB Commuter',
     home: Object.freeze({ poiId: 'poi_res_bendlikon', label: 'Quartier Bendlikon' }),
     workplace: Object.freeze({ poiId: 'zurich_hb_via_s8', label: 'Zürich HB (via S8)' }),
@@ -25,8 +25,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_lukas_keller',
-    name: 'Lukas Keller',
+    id: 'inhab_02',
+    name: 'Kilchberg citizen',
     role: 'Maître Chocolatier · Lindt & Sprüngli',
     home: Object.freeze({ poiId: 'poi_res_schooren', label: 'Quartier Schooren' }),
     workplace: Object.freeze({ poiId: 'poi_lindt_plaza', label: 'Lindt Home of Chocolate' }),
@@ -42,8 +42,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_clara_huber',
-    name: 'Clara Huber',
+    id: 'inhab_03',
+    name: 'Kilchberg citizen',
     role: 'Primary Teacher · Schulhaus Dorfstrasse',
     home: Object.freeze({ poiId: 'poi_res_schwelle', label: 'Quartier Schwelle' }),
     workplace: Object.freeze({ poiId: 'poi_schulhaus_dorf', label: 'Schulhaus Dorfstrasse' }),
@@ -59,8 +59,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_matteo_schmid',
-    name: 'Matteo Schmid',
+    id: 'inhab_04',
+    name: 'Kilchberg citizen',
     role: 'Student · Campus Kilchberg',
     home: Object.freeze({ poiId: 'poi_res_boendler', label: 'Quartier Böndler' }),
     workplace: Object.freeze({ poiId: 'poi_campus_kilchberg', label: 'Campus Kilchberg' }),
@@ -76,8 +76,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_helena_brunner',
-    name: 'Helena Brunner',
+    id: 'inhab_05',
+    name: 'Kilchberg citizen',
     role: 'Senior Nurse · Sanatorium Kilchberg',
     home: Object.freeze({ poiId: 'poi_res_moenchhof', label: 'Quartier Mönchhof' }),
     workplace: Object.freeze({ poiId: 'poi_sanatorium', label: 'Sanatorium Kilchberg' }),
@@ -92,8 +92,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_reto_zimmermann',
-    name: 'Reto Zimmermann',
+    id: 'inhab_06',
+    name: 'Kilchberg citizen',
     role: 'Municipal Clerk · Gemeindehaus Kilchberg',
     home: Object.freeze({ poiId: 'poi_res_horn', label: 'Quartier Horn' }),
     workplace: Object.freeze({ poiId: 'poi_gemeindehaus', label: 'Gemeindehaus Kilchberg' }),
@@ -109,8 +109,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_sophie_steiner',
-    name: 'Sophie Steiner',
+    id: 'inhab_07',
+    name: 'Kilchberg citizen',
     role: 'Financial Analyst · Bürkliplatz Commuter',
     home: Object.freeze({ poiId: 'poi_res_schooren', label: 'Quartier Schooren' }),
     workplace: Object.freeze({ poiId: 'zurich_via_165', label: 'Zürich Bürkliplatz (via Bus 165)' }),
@@ -125,8 +125,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_walter_moser',
-    name: 'Walter Moser',
+    id: 'inhab_08',
+    name: 'Kilchberg citizen',
     role: 'Retired Watchmaker & Dog Walker',
     home: Object.freeze({ poiId: 'poi_res_stocken', label: 'Quartier Stocken' }),
     workplace: Object.freeze({ poiId: 'poi_morfanlage', label: 'Morfanlage Lakeside Park' }),
@@ -142,8 +142,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_nina_baumann',
-    name: 'Nina Baumann',
+    id: 'inhab_09',
+    name: 'Kilchberg citizen',
     role: 'Lake Swimmer & Physiotherapist',
     home: Object.freeze({ poiId: 'poi_res_bendlikon', label: 'Quartier Bendlikon' }),
     workplace: Object.freeze({ poiId: 'poi_sanatorium', label: 'Sanatorium Kilchberg' }),
@@ -158,8 +158,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_fabian_graf',
-    name: 'Fabian Graf',
+    id: 'inhab_10',
+    name: 'Kilchberg citizen',
     role: 'Software Engineer · Zürich HB Commuter',
     home: Object.freeze({ poiId: 'poi_res_im_breitloo', label: 'Quartier Im Breitloo' }),
     workplace: Object.freeze({ poiId: 'zurich_hb_via_s8', label: 'Zürich HB (via S24)' }),
@@ -174,8 +174,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_elena_widmer',
-    name: 'Elena Widmer',
+    id: 'inhab_11',
+    name: 'Kilchberg citizen',
     role: 'Museum Guide · Lindt Home of Chocolate',
     home: Object.freeze({ poiId: 'poi_res_lebern', label: 'Quartier Lebern' }),
     workplace: Object.freeze({ poiId: 'poi_lindt_plaza', label: 'Lindt Home of Chocolate' }),
@@ -190,8 +190,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_martin_frei',
-    name: 'Martin Frei',
+    id: 'inhab_12',
+    name: 'Kilchberg citizen',
     role: 'Church Organist · Reformierte Kirche',
     home: Object.freeze({ poiId: 'poi_res_schwelle', label: 'Quartier Schwelle' }),
     workplace: Object.freeze({ poiId: 'poi_kirche', label: 'Reformierte Kirche Kilchberg' }),
@@ -207,8 +207,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_lea_weber',
-    name: 'Lea Weber',
+    id: 'inhab_13',
+    name: 'Kilchberg citizen',
     role: 'Pupil · Schulhaus Alte Landstrasse',
     home: Object.freeze({ poiId: 'poi_res_boendler', label: 'Quartier Böndler' }),
     workplace: Object.freeze({ poiId: 'poi_schulhaus_alte_landstr', label: 'Schulhaus Alte Landstrasse' }),
@@ -224,8 +224,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_thomas_bucher',
-    name: 'Thomas Bucher',
+    id: 'inhab_14',
+    name: 'Kilchberg citizen',
     role: 'Harbor Master · Bendlikon Pier',
     home: Object.freeze({ poiId: 'poi_res_moenchhof', label: 'Quartier Mönchhof' }),
     workplace: Object.freeze({ poiId: 'poi_bendlikon_pier', label: 'Bendlikon Pier (ZSG)' }),
@@ -240,8 +240,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_mirjam_hofer',
-    name: 'Mirjam Hofer',
+    id: 'inhab_15',
+    name: 'Kilchberg citizen',
     role: 'Tennis Coach · TC Kilchberg',
     home: Object.freeze({ poiId: 'poi_res_stocken', label: 'Quartier Stocken' }),
     workplace: Object.freeze({ poiId: 'poi_schulhaus_brunnenmoos', label: 'TC Kilchberg / Hochweid' }),
@@ -256,8 +256,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_daniel_wyss',
-    name: 'Daniel Wyss',
+    id: 'inhab_16',
+    name: 'Kilchberg citizen',
     role: 'Doctor · Zürich University Hospital Commuter',
     home: Object.freeze({ poiId: 'poi_res_horn', label: 'Quartier Horn' }),
     workplace: Object.freeze({ poiId: 'zurich_hb_via_s8', label: 'Zürich HB (via S8)' }),
@@ -272,8 +272,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_sarah_fischer',
-    name: 'Sarah Fischer',
+    id: 'inhab_17',
+    name: 'Kilchberg citizen',
     role: 'Botanist & Dog Owner · Navillepark',
     home: Object.freeze({ poiId: 'poi_res_bendlikon', label: 'Quartier Bendlikon' }),
     workplace: Object.freeze({ poiId: 'poi_navillepark', label: 'Navillepark & Sulzergut' }),
@@ -289,8 +289,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_marco_berger',
-    name: 'Marco Berger',
+    id: 'inhab_18',
+    name: 'Kilchberg citizen',
     role: 'Artisan Baker · Dorfplatz',
     home: Object.freeze({ poiId: 'poi_res_lebern', label: 'Quartier Lebern' }),
     workplace: Object.freeze({ poiId: 'poi_fountain_kirche', label: 'Dorfplatz Bäckerei' }),
@@ -305,8 +305,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_katrin_roth',
-    name: 'Katrin Roth',
+    id: 'inhab_19',
+    name: 'Kilchberg citizen',
     role: 'Historian · C.F. Meyer-Haus',
     home: Object.freeze({ poiId: 'poi_res_im_breitloo', label: 'Quartier Im Breitloo' }),
     workplace: Object.freeze({ poiId: 'poi_fountain_cf_meyer', label: 'C.F. Meyer-Haus' }),
@@ -322,8 +322,8 @@ export const KILCHBERG_INHABITANTS = Object.freeze([
   }),
 
   Object.freeze({
-    id: 'inhab_jonas_suter',
-    name: 'Jonas Suter',
+    id: 'inhab_20',
+    name: 'Kilchberg citizen',
     role: 'Rowing Club Member & Commuter',
     home: Object.freeze({ poiId: 'poi_res_moenchhof', label: 'Quartier Mönchhof' }),
     workplace: Object.freeze({ poiId: 'zurich_via_165', label: 'Zürich Enge (via Bus 165)' }),

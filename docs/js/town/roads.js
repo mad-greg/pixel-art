@@ -3,8 +3,8 @@
  * speed that every rule allows: keep a gap from which one can still stop, stop before crossings that somebody uses, enter a
  * junction only with the right of way and with room behind it, pass people and cyclists with a distance or not at all.
  */
-import { across, bend, lineOf, WAY } from './net.js?v=24.1';
-import { createRescue } from './rescue.js?v=24.1';
+import { across, bend, lineOf, WAY } from './net.js?v=24.2';
+import { createRescue } from './rescue.js?v=24.2';
 
 export const SIZES = Object.freeze({
   car: [4.3, 1.78], van: [5.4, 2.0], truck: [8.6, 2.4], bus: [11.6, 2.5], bus_artic: [17.6, 2.5], bike: [1.8, 0.6], moped: [2.1, 0.9],
@@ -309,7 +309,7 @@ export function createRoads(net, rnd) {
     for (const f of T.foes) {
       const F = f.turn;
       for (const h of F.held) {
-        if (h === v) continue;
+        if (h === v || h.meet === v) continue;                             // one that stands back for us, where we can pass (rescue.js)
         const o = where(h, F);
         if (o !== o || h.S - h.L - o < f.foe1) return no(v, 'cut', h);
       }
@@ -748,6 +748,7 @@ export function createRoads(net, rnd) {
     if (cap < 0.1 && v.still < 10) return;
     if (v.still > 150 && v.was === 'touch') v.free = now + 8; else if (v.still > 10) v.slim = now + 8;
     if (v.still > 16 && v.was === 'touch') rescue.makeRoom(v, 3.6);                          // stuck beside something: back a little and look again
+    if (v.still > 9 && v.was === 'touch' && v.of && v.of.state === 'back' && !v.of.blocks) v.of.home = v.of.inside = true;      // we turn in where somebody waits to come out: in again, until we are there
     const most = v.free > now ? 0.36 : v.slim > now ? 0.24 : v.force > now ? 0.1 : -0.05;        // whoever has waited long may squeeze by, mirrors folded in
     if ((v.turnOf = !v.turnOf)) { if (v.guarded < cap) { cap = v.guarded; v.why = 'touch'; } if (v.round !== undefined) v.latWish = v.round; return; }      // every other step
     v.guarded = 40; v.round = undefined;
@@ -891,9 +892,9 @@ export function createRoads(net, rnd) {
       for (const d of [0.5, 1.1]) if (!near && v.r - d > door - 0.3) { const q = backAt(v, Math.max(door, v.r - d)); near = brushes(v, q.x, q.y, q.z, q.tx, q.ty); }
       v.lull = near ? (v.lull || 0) + dt : 0;
       if (v.lull > 1.5) { near.shy = v; near.shyAt = now; }            // both wait for each other: a step away from the car
-      const m = near ? 0 : Math.max(0, Math.min(1.1 * dt, v.r - door));
+      const to = v.inside ? v.L : door, m = near ? 0 : Math.max(0, Math.min(1.1 * dt, v.r - to));
       v.r0 = v.r; v.r -= m; v.v = m / dt; v.still = 0; v.blinker = 'hazard';
-      if (v.r <= door + 0.01) { v.home = false; v.v = 0; v.later = now + 15; unblock(v); }
+      if (v.r <= to + 0.01) { v.home = v.inside = false; v.v = 0; v.later = now + 15; unblock(v); }
       return;
     }
     if (!v.blocks && !(v.later > now)) {                   // wait beside the house until the street is free
@@ -909,7 +910,7 @@ export function createRoads(net, rnd) {
       for (const h of L.cross) if (h.s > s0 - 0.5 && h.s < s1 + 0.5 && h.cross.on.length) ok = false;
       if (ok) { v.blocks = [block(L, Math.max(0, s0), s1, v)]; if (f) v.blocks.push(block(f, Math.max(0, across(L, f, s1) - 1), across(L, f, s0) + 1, v)); }
     }
-    const stopAt = v.blocks ? 1e9 : door;
+    const stopAt = v.blocks ? 1e9 : v.later > now ? Math.min(v.r, door) : door;
     cap = Math.min(cap, stopSpeed(stopAt - v.r, 1.0), Math.sqrt(0.25 + 2 * 0.9 * Math.max(0, o.line.len - v.r)));
     for (let d = 0.4; d < 3.4; d += 1) {
       if (v.r + d > o.line.len + 1) break;

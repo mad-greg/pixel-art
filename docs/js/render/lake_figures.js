@@ -2,8 +2,8 @@
  * People of the two lake scenes, in metres and with hands that hold something: passengers of 1835 in top hats and bonnets, boatmen, sailors, and the two
  * scientists of the lake station at their work. `x, y` are the feet (or the seat) on the canvas, `k` canvas points per metre.
  */
-import { shadeHex } from './vehicles.js?v=24.1';
-import { place } from './stamps.js?v=24.1';
+import { shadeHex } from './vehicles.js?v=24.2';
+import { place } from './stamps.js?v=24.2';
 
 const pick = (l, n) => l[((n % l.length) + l.length) % l.length];
 const COATS = ['#2f3b57', '#3d3a38', '#4a5a3c', '#5a3a2e', '#6b2f38', '#33505a', '#54436a', '#7a6446'], LEGS = ['#d8ccb0', '#8d8674', '#5c5a5e', '#b8a98c', '#403d42'], HATS = ['#26242a', '#26242a', '#3a332e', '#7c7a78', '#d6c8a8'];
@@ -27,6 +27,17 @@ export const crew = (cold, wet) => [
 ];
 const MODERN = ['#d2574a', '#3f7fc0', '#efb13d', '#4e9b6a', '#e9e6de', '#5a4f8f', '#2f8f9b', '#d77fa0'];
 export const onlooker = (n, cold) => ({ id: `o${n}${+cold}`, kind: 'crew', coat: pick(MODERN, n * 7 + (n >> 3)), legs: pick(['#39455c', '#c4b594', '#4d4a48', '#5f7892'], n >> 2), hat: n % 5 < 2 ? 'cap' : n % 5 === 2 ? 'sun' : 'none', hatCol: pick(['#f2efe6', '#30415f', '#b9433a', '#d8c48e'], n >> 4), hair: pick(HAIR, n >> 1), tail: n % 3 === 0, tall: n % 7 === 0 ? 0.72 : 0.94 + (n % 5) * 0.02 });
+
+const SKIN_ = '#ecc29c', ROBES = ['#e8e4da', '#4f8fb8', '#d9705a', '#f0c04a', '#6aa583', '#8a76a8', '#dfe6ec', '#3f5f8a'], SUITS = ['#1d3f86', '#b3273a', '#22252d', '#0d7a74', '#6a3fa0', '#d9662c', '#2f6f3f'], CAPS = ['#ff7a2f', '#ffd23f', '#ff4f7b', '#f7f7f2', '#49c6e5'];
+/** The colours of a swimmer for a number. */
+export const swimColours = (n) => ({ suit: pick(SUITS, n * 5 + (n >> 2)), cap: pick(CAPS, n * 3 + (n >> 3)), robe: pick(ROBES, n * 3 + (n >> 1)) });
+/** A swimmer on land: `wear` is 'robe' (a bathrobe or a large towel) or 'suit' (just out of the water, or in the boat with the cap on). */
+export function bather(n, wear) {
+  const q = swimColours(n), robe = wear === 'robe';
+  return { id: `c${n}${robe ? 'r' : 's'}`, kind: 'crew', coat: robe ? q.robe : q.suit, arms: robe ? undefined : SKIN_, legs: SKIN_, boot: SKIN_, hat: robe ? 'none' : 'swim', hatCol: q.cap, hair: pick(HAIR, n >> 1), tail: robe && n % 3 === 0, tall: 0.92 + (n % 5) * 0.025 };
+}
+export const RESCUERS = [0, 1].map((i) => ({ id: `rescue${i}`, kind: 'crew', coat: '#c8322b', legs: '#2f3947', vest: '#f0a52c', hat: i ? 'none' : 'cap', hatCol: '#c8322b', hair: HAIR[i * 2], tail: !!i, tall: 1 }));
+export const CLUB = [0, 1, 2, 3].map((i) => ({ id: `club${i}`, kind: 'crew', coat: '#1f5f8b', legs: ['#39455c', '#c4b594', '#4d4a48', '#39455c'][i], hat: i % 2 ? 'none' : 'cap', hatCol: '#f2efe6', hair: HAIR[(i * 3 + 1) % 5], tail: i === 1, tall: 0.96 + i * 0.02 }));
 
 const dark = new Map();
 const darker = (c, f) => { const key = `${c}|${f}`; let d = dark.get(key); if (!d) { if (dark.size > 600) dark.clear(); d = `rgb(${c.slice(4, -1).split(',').map((v) => Math.round(v * f)).join(',')})`; dark.set(key, d); } return d; };
@@ -62,10 +73,10 @@ export function paintFigure(g, x, y, k, o, p, mode) {
     if (o.shawl) { g.fillStyle = c(o.shawl); g.beginPath(); g.moveTo(X(nx) - 0.24 * s, Y(neck - 0.14)); g.quadraticCurveTo(X(nx), Y(neck + 0.12), X(nx) + 0.24 * s, Y(neck - 0.14)); g.lineTo(X(nx + 0.02), Y(hip + 0.13)); g.closePath(); g.fill(); g.strokeStyle = c(o.shawl, 0.8); g.lineWidth = 0.035 * s; g.beginPath(); g.moveTo(X(nx + 0.05), Y(neck - 0.02)); g.lineTo(X(nx + 0.02), Y(hip + 0.15)); g.stroke(); }
     arm(f, hands[0], o.shawl ? c(o.shawl, 0.9) : coat);
   } else {
-    const legs = c(o.legs), legs2 = c(o.legs, 0.76), boot = c('#2d2a2c');
+    const legs = c(o.legs), legs2 = c(o.legs, 0.76), boot = c(o.boot || '#2d2a2c');
     if (sit) for (const [d, col] of [[0.07, legs2], [-0.07, legs]]) { g.strokeStyle = col; g.lineWidth = 0.19 * s; g.beginPath(); g.moveTo(X(hx) + d * s, Y(hip)); g.lineTo(X(0.36) + d * s, Y(hip + 0.02)); g.lineTo(X(0.38) + d * s, Y(-0.12)); g.stroke(); }
     else for (const [d, col, way] of [[0.09, legs2, -1], [-0.09, legs, 1]]) { const ft = way * step * 0.2; g.strokeStyle = col; g.lineWidth = 0.19 * s; g.beginPath(); g.moveTo(X(hx) + d * s, Y(hip)); g.lineTo(X(low * 0.3 + ft * 0.6) + d * s, Y(hip * 0.5 + low * 0.1)); g.lineTo(X(ft) + d * s, Y(0.09)); g.stroke(); line(X(ft) + d * s, Y(0.06), X(ft + 0.09) + d * s, Y(0.05), 0.13, boot); }
-    arm(-f, hands[1], shade);
+    arm(-f, hands[1], o.arms ? c(o.arms, 0.84) : shade);
     if (o.tails && !sit) { g.fillStyle = shade; g.beginPath(); g.moveTo(X(-0.02), Y(hip + 0.16)); g.lineTo(X(-0.26), Y(hip - 0.28)); g.lineTo(X(-0.04), Y(hip - 0.24)); g.closePath(); g.fill(); }
     line(X(hx) + 0.03 * s, Y(hip + 0.1), X(nx) + 0.03 * s, Y(neck - 0.13), 0.44, shade); line(X(hx) - 0.05 * s, Y(hip + 0.1), X(nx) - 0.05 * s, Y(neck - 0.12), 0.32, coat);
     if (o.vest) {
@@ -73,7 +84,7 @@ export function paintFigure(g, x, y, k, o, p, mode) {
       if (o.kind === 'crew') { line(X(hx + 0.02), Y(hip + 0.17), X(nx + 0.02), Y(neck - 0.13), 0.36, v); line(X(hx + 0.02) - 0.15 * s, Y(hip + 0.27), X(hx + 0.02) + 0.15 * s, Y(hip + 0.27), 0.05, c('#e8ecee')); line(X(hx + 0.03), Y(hip + 0.06), X(nx + 0.03), Y(neck - 0.04), 0.035, c(o.vest, 0.6)); } else line(X(hx + 0.07), Y(hip + 0.08), X(nx + 0.07), Y(neck - 0.16), o.tails ? 0.13 : 0.3, v);
       if (o.tails) line(X(nx + 0.06), Y(neck - 0.04), X(nx + 0.08), Y(neck - 0.12), 0.09, c('#f4f0e6'));      // a white neckcloth
     }
-    arm(f, hands[0], c(o.coat, 0.93));
+    arm(f, hands[0], c(o.arms || o.coat, 0.93));
   }
   // head and hat
   const qx = X(nx + 0.02 + lean * 0.06), qy = Y(neck + 0.16 - lean * 0.05), r = 0.185 * s;
@@ -97,6 +108,8 @@ export function paintFigure(g, x, y, k, o, p, mode) {
     g.strokeStyle = shadeHex(o.hat === 'sun' ? '#8b7d5a' : '#a4412f', 1, mode); g.lineWidth = 0.045 * q; g.beginPath(); g.moveTo(-0.16 * q, -0.13 * q); g.lineTo(0.16 * q, -0.13 * q); g.stroke();
   } else if (o.hat === 'cap') {
     g.fillStyle = hat; g.beginPath(); g.arc(0, -0.03 * q, 0.2 * q, Math.PI, 0); g.closePath(); g.fill(); g.strokeStyle = hat2; g.lineWidth = 0.06 * q; g.beginPath(); g.moveTo(0, -0.04 * q); g.lineTo(f * 0.29 * q, -0.03 * q); g.stroke();
+  } else if (o.hat === 'swim') {                                         // a bathing cap
+    g.fillStyle = hat; g.beginPath(); g.arc(-f * 0.01 * q, -0.015 * q, 0.198 * q, Math.PI * 0.97, Math.PI * 2.03); g.quadraticCurveTo(0, -0.05 * q, -0.198 * q, 0); g.closePath(); g.fill(); g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.ellipse(-0.06 * q, -0.13 * q, 0.06 * q, 0.03 * q, -0.5, 0, 6.2832); g.fill();
   } else if (o.hat === 'wool') {
     g.fillStyle = hat; g.beginPath(); g.arc(0, -0.04 * q, 0.205 * q, Math.PI, 0); g.closePath(); g.fill(); g.strokeStyle = hat2; g.lineWidth = 0.08 * q; g.beginPath(); g.moveTo(-0.18 * q, -0.05 * q); g.lineTo(0.18 * q, -0.05 * q); g.stroke(); g.fillStyle = hat2; g.beginPath(); g.arc(0, -0.26 * q, 0.07 * q, 0, 6.2832); g.fill();
   } else if (o.hat === 'hood') {

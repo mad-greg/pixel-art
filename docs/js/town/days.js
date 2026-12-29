@@ -6,8 +6,8 @@
  *
  * The result is a list of ways per person: { t, to, act, by, ... } in seconds of the day; life.js lets them walk, ride and drive.
  */
-import { dayInfo } from './calendar.js?v=24.1';
-import { hash, homeOf, isHere } from './residents.js?v=24.1';
+import { dayInfo } from './calendar.js?v=24.2';
+import { hash, homeOf, isHere } from './residents.js?v=24.2';
 
 // minutes from door to door: public transport, car, bicycle; and by which end of the town one leaves
 const TOWNS = {
@@ -40,7 +40,7 @@ export function createDays(pop, where, corners) {
   const offices = [...new Set([...workers, ...pop.citizens].filter((c) => c.job && c.job.at[0] === '~' && HANDS_ON.test(c.job.title)).map((c) => c.job.at))];
   const nurseries = [...new Set(pop.citizens.filter((c) => c.does === 'small' && c.school).map((c) => c.school.at))];
   /** Brothers and sisters go to the same nursery, the others to the nearest. */
-  const nurseryOf = (h) => { const q = h.people.find((c) => c.does === 'small' && c.school); return q ? q.school.at : [...nurseries].sort((a, b) => metres(homeOf(h, 0), a) - metres(homeOf(h, 0), b))[0]; };
+  const nurseryOf = (h) => { const q = h.people.find((c) => c.does === 'small' && c.school); return q ? q.school.at : [...nurseries].sort((a, b) => metres(homeOf(h, 0), a) - metres(homeOf(h, 0), b))[0] || homeOf(h, 0); };
   corners = corners || [];
   /** Where one sits down for a while on a walk. */
   const rests = [...LAKE, 'poi_fountain_kirche', 'poi_fountain_cf_meyer', 'poi_stockengut', ...corners.filter((q) => q.seat).map((q) => q.place)];
@@ -118,8 +118,10 @@ export function createDays(pop, where, corners) {
     const foot = (a, b, p) => Math.max(2, metres(a, b) / (p && p.c.age > 78 ? 48 : p && p.c.age < 7 ? 62 : 76) + 1);
     const free = (p, a, z) => p.B.every((b) => b.e + (b.back || 0) <= a || b.s - (b.out || 0) >= z);
     /** One of several places: the nearer the likelier, everybody has their favourites, and where others go at that hour one goes less often. */
+    /** The more are there at that hour already, the fewer still choose the place; when it is full, hardly anybody does. */
+    const room = (n) => (n > 4 ? 0.02 : 1) / (1 + 2.5 * n);
     const choose = (list, t, from = HOME, far = 520) => {
-      const w = list.map((p) => Math.exp(-metres(from, p) / far) * (0.25 + 1.5 * unit(h.id, hash(p))) * (LAKE.includes(p) ? 2 : 1) / (1 + 2.5 * done.meet.count(p, t)));
+      const w = list.map((p) => Math.exp(-metres(from, p) / far) * (0.25 + 1.5 * unit(h.id, hash(p))) * (LAKE.includes(p) ? 2 : 1) * room(done.meet.count(p, t)));
       let s = r() * w.reduce((a, b) => a + b, 0);
       for (let i = 0; i < list.length; i++) if ((s -= w[i]) < 0) return list[i];
       return list[0];

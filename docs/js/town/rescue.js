@@ -3,6 +3,7 @@
  * who waits for whom, and since when.
  *   - a ring of vehicles that wait for each other: whoever has room behind goes back a few metres and lets the others go first;
  *     if there is no room, the queue behind makes some, last one first,
+ *   - two buses that meet where there is only room for one: one of them goes back far enough, once, and stays there until the other is through,
  *   - a street that does not move: cars on their way there take another one,
  *   - somebody who has waited long behind something that stands in the way: those who come towards it let them pass.
  */
@@ -10,10 +11,13 @@ const LONG = 8;                        // metres: buses and lorries
 const REVERSE = 0.9;                   // metres per second
 
 export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, where, stiff, depth, route, chain, block, bodyBeside }) {
-  const counts = { rings: 0, word: 0, back: 0, detours: 0, letPast: 0 };
+  const counts = { rings: 0, word: 0, back: 0, detours: 0, letPast: 0, meets: 0 };
   const jam = new Float32Array(lanes.length);      // seconds that a lane costs more than usual at the moment
   const found = [], G = {};
   let now = 0, looked = -1, turnOf = 0;
+
+  /** Is this junction really in use by h? Not if h only stands in front of v and cannot move before v has made room. */
+  const uses = (h, v) => h !== v.meet && !(v.still > 40 && h === v.of && h.of === v && h.still > 30);
 
   // ---- going back ---------------------------------------------------------------------------------------------------------------
   /** How many metres are free behind a vehicle, up to `want`; and who is in the way there. */
@@ -26,8 +30,8 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
         const p = v.path[i], T = p.obj;
         if (p.type === 'drive') return [room, null, 'drive'];
         if (p.type === 'turn' && !v.grants.includes(T)) {                                                   // back into a junction only when nobody uses it
-          if (T.held.length) return [room, T.held[0], 'junction'];
-          for (const f of T.foes) if (f.turn.held.length) return [room, f.turn.held[0], 'junction'];
+          const held = T.held.find((h) => uses(h, v)); if (held) return [room, held, 'junction'];
+          for (const f of T.foes) { const h = f.turn.held.find((h) => uses(h, v)); if (h) return [room, h, 'junction']; }
         }
         for (const h of T.cross || []) if (h.cross.on.length && p.o + h.s > end - h.stop - 1 && p.o + h.s < v.S - v.L + 1) return [room, null, 'zebra'];
       }
@@ -42,7 +46,13 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
           if (e > -0.12 && e > depth(me.x, me.y, me.tx, me.ty, me.l, me.w, q) + 0.02) return [room, q.v, 'body'];
         }
         people.near(G.x, G.y, (b - a) / 2 + 2.5, found);
-        for (const w of found) { const dx = w.x - G.x, dy = w.y - G.y, f = dx * G.tx + dy * G.ty; if (f < 0 && f > -(b - a) / 2 - 2 && Math.abs(dx * G.ty - dy * G.tx) < v.W / 2 + 1.1 && Math.abs(w.z - G.z) < 2.5) return [room, null, 'person']; }
+        for (const w of found) {
+          const dx = w.x - G.x, dy = w.y - G.y, f = dx * G.tx + dy * G.ty, side = Math.abs(dx * G.ty - dy * G.tx) - v.W / 2;
+          if (!(f < 0 && f > -(b - a) / 2 - 2 && side < 1.1 && Math.abs(w.z - G.z) < 2.5)) continue;
+          if (v.still > 30 || v.meet) { w.shy = v; w.shyAt = now; }                                                       // they see that it wants to go back
+          if (v.still > (v.meet ? 15 : 45) && side > 0.3 && !(w.v > 0.1)) continue;                                             // somebody who stands beside its way and stays there
+          return [room, null, 'person'];
+        }
       }
       room = d;
     }
@@ -59,7 +69,7 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
   /** Go back, or have the ones behind go back first. */
   function makeRoom(v, want, deep = 0, out = 0, keen = false, behind = null) {
     if (v.reverse) return true;
-    if (v.halt) return false;
+    if (v.halt || v.meet || (!deep && v.goes > now)) return false;          // it stays where it is, or has the word to go
     if (deep) v.yields = Math.max(v.yields || 0, now + 4);             // asked by those in front: do not roll forward again before they are out
     else if (v.yields > now || v.rescued > now - 12) return false;
     if (!out) out = Math.max(outOfJunction(v), outOfPassing(v));
@@ -202,6 +212,49 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
     }
   }
 
+  // ---- two long ones meet ---------------------------------------------------------------------------------------------------------
+  const meets = [], sweep = [], bodies = [];
+  /** The bodies of a vehicle whose front is at S, appended to `out`; `lat` as it stands in its lane. */
+  function outline(v, S, lat, out) {
+    for (let i = 0; i < (v.box2 ? 2 : 1); i++) { const a = i * JOINT, b = v.box2 && !i ? JOINT : v.L, B = stiff(v, S, lat, a, b, {}); B.l = (b - a) / 2; B.w = v.W / 2; out.push(B); }
+    return out;
+  }
+  /** How far v has to go back so that o can drive past it, close to the kerb and with a hand's breadth to spare; Infinity if that does not help. */
+  function wayFor(o, v) {
+    sweep.length = 0;
+    for (let f = 0; f < 62 && o.S + f < o.len; f += 1.2) outline(o, o.S + f, o.lat + Math.max(-0.4 * f, Math.min(0.4 * f, 0.3 - o.lat)), sweep);
+    for (let d = 0; d <= 36; d += 0.6) {
+      if (v.S - d - v.L < v.path[0].a + 0.5) return Infinity;
+      bodies.length = 0; outline(v, v.S - d, v.lat, bodies);
+      if (!bodies.some((b) => sweep.some((q) => Math.abs(q.z - b.z) < 2.5 && depth(b.x, b.y, b.tx, b.ty, b.l, b.w, q) > 0.14))) return d;
+    }
+    return Infinity;
+  }
+  const back = (v, d) => { v.reverse = { behind: null, to: v.S - d, until: now + 15 + d * 1.8, far: true, keen: false }; v.rescued = now; giveUp(v); };
+  function meetings() {
+    for (let i = meets.length - 1; i >= 0; i--) {
+      const m = meets[i], { v, o } = m, B = v.box, Q = o.box;
+      const by = B && Q ? (Q.x - B.x) * B.tx + (Q.y - B.y) * B.ty < -(v.L + o.L) / 2 + 2 : true;
+      if (by || now > m.until || v.state !== 'drive' || o.state !== 'drive' || !all.includes(v) || !all.includes(o)) { meets.splice(i, 1); v.meet = null; v.met = o.met = now; v.yields = 0; o.goes = 0; continue; }
+      o.leave = now + 3; o.goes = now + 2; o.yields = 0;
+      if (v.reverse) continue;
+      if (v.S > m.to + 0.7) { back(v, v.S - m.to); m.at = now; continue; }
+      v.yields = now + 2.5;
+      if (o.v > 0.3) m.at = now; else if (now - m.at > 9 && (FOR[o.why] === 1 || FOR[o.was] === 1) && o.why !== 'junction' && m.more++ < 4 && m.to - 4.2 - v.L > v.path[0].a + 0.5) { m.to -= 4.2; m.at = now; m.until += 8; }      // still not enough for the other one: a little more
+    }
+    for (const v of all) {
+      if (v.L <= LONG || v.still < 6 || v.halt || v.meet || v.goes > now || v.met > now - 15 || v.state !== 'drive' || v.path[v.k].type === 'drive') continue;
+      const o = v.of;
+      if (!o || !o.path || o === v || o.L <= LONG || o.halt || o.meet || o.goes > now || o.state !== 'drive' || o.v > 0.3 || !v.box || !o.box) continue;
+      if (v.box.tx * o.box.tx + v.box.ty * o.box.ty > -0.2 || Math.hypot(v.box.x - o.box.x, v.box.y - o.box.y) > (v.L + o.L) / 2 + 8) continue;
+      const a = wayFor(o, v), b = wayFor(v, o), [x, y, d] = a <= b ? [v, o, a] : [o, v, b];                    // the one that has less far to go
+      if (d === Infinity) { v.met = now; continue; }
+      const m = { v: x, o: y, to: x.S - (d ? d + 0.6 : 0), until: now + 50 + d * 2, at: now, more: 0 };
+      x.meet = y; y.goes = now + 2; y.reverse = null; y.leave = now + 3; y.yields = 0; if (d) back(x, x.S - m.to); else { x.reverse = null; x.yields = now + 2.5; }
+      meets.push(m); counts.meets++;
+    }
+  }
+
   // ---- another way ----------------------------------------------------------------------------------------------------------------
   function jams() {
     for (let i = 0; i < jam.length; i++) if (jam[i] > 0) jam[i] = Math.max(0, jam[i] - 5);
@@ -263,7 +316,7 @@ export function createRescue({ all, lanes, turns, people, hull, REACH, JOINT, wh
     if (t < looked) looked = t - 1;
     if (t - looked < 1) return;
     looked = t; turnOf++;
-    jams(); closeUp(); rings(); asked();
+    jams(); closeUp(); meetings(); rings(); asked();
     for (let i = turnOf % 4; i < all.length; i += 4) if (all[i].state === 'drive') detour(all[i]);
   }
 

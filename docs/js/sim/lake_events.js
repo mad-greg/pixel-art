@@ -7,8 +7,8 @@
  * Places are metres in the plane of the lake as the picture shows it: x to the right, y towards the viewer (half as high on the screen).
  * Everything is worked out from the time alone: the same second, the same picture.
  */
-import { mulberry32 } from './rng.js?v=24.1';
-import { uvToMeters } from './spatial.js?v=24.1';
+import { mulberry32 } from './rng.js?v=24.2';
+import { uvToMeters } from './spatial.js?v=24.2';
 
 const W = 27971 * 0.11, H = 12293 * 0.22;                                // metres that the picture shows across and into the distance
 export const uOf = (x) => x / W, vOf = (y) => y / H, xOf = (u) => u * W, yOf = (v) => v * H;
@@ -270,9 +270,11 @@ export function depthOf(o) {
 // ---------------------------------------------------------------------------------------------------------------- for the other boats
 
 /** What the other boats have to keep clear of at second `t`, in the metres of the vessel simulation. */
+const M_ = {}, N_ = {};
+/** A boat of ours as the simulation of the other boats knows them: speed in metres per second, half its length and some room. */
+export const guestOf = (id, q, v, radius) => { const u = uOf(q.x), w = vOf(q.y); uvToMeters(u, w, M_); uvToMeters(uOf(q.x + q.dx), vOf(q.y + q.dy), N_); const dx = N_.xM - M_.xM, dy = N_.yM - M_.yM, l = Math.hypot(dx, dy) || 1; return { id, kind: 'guest', visible: true, priorityClass: 0, u, v: w, xM: M_.xM, yM: M_.yM, dirX: dx / l, dirY: dy / l, vxM: (dx / l) * v, vyM: (dy / l) * v, speedMps: v, hullRadiusM: radius }; };
 export function guestsAt(minerva, research) {
-  const S = {}, R = {}, B = [{}, {}, {}], M = {}, N = {};
-  const guest = (id, q, v, radius) => { const u = uOf(q.x), w = vOf(q.y); uvToMeters(u, w, M); uvToMeters(uOf(q.x + q.dx), vOf(q.y + q.dy), N); const dx = N.xM - M.xM, dy = N.yM - M.yM, l = Math.hypot(dx, dy) || 1; return { id, kind: 'guest', visible: true, priorityClass: 0, u, v: w, xM: M.xM, yM: M.yM, dirX: dx / l, dirY: dy / l, vxM: (dx / l) * v, vyM: (dy / l) * v, speedMps: v, hullRadiusM: radius }; };
+  const S = {}, R = {}, B = [{}, {}, {}], guest = guestOf;
   return (t) => {
     const list = [];
     if (minerva) {

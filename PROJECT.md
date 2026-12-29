@@ -102,14 +102,14 @@ says, once per person and working day (`DRIVES` and the part on the car in `days
 The figures and their sources stand in `pipeline/data/population_kilchberg.json` (made by `python -m pipeline.population_figures`),
 the flats of the building register in `dwellings_kilchberg.json`. `python -m pipeline.generate_citizens` makes the residents from them.
 
-**All residents are invented, and none of them has an address.** Names, jobs and lives are drawn by lot from the statistics. A real house must never
+**All residents are invented, and none of them has an address.** Jobs and lives are drawn by lot from the statistics. A real house must never
 look as if one knew who lives in it, so these rules hold, and `T1.V15.03` and `T2.V15.09` check them:
 
-- `kilchberg_citizens.json` names only the part of Kilchberg a household belongs to, one of nine with at least 40 households each.
+- `kilchberg_citizens.json` gives only the part of Kilchberg a household belongs to, one of nine with at least 40 households each.
 - Residents appear and disappear on the public way, never at a front door, and every day at another place of their part (`homeOf()` in `residents.js`,
   `homes` in `kilchberg_town.json`). Cars spend every night in another driveway or garage. Offices are only `~Horn/7`: somewhere in Horn.
 - Nobody has a name, an age, a job or a family on the page: a card says "Kilchberg citizen", "Worker from Horgen" or "Visitor from Zug" (`whoIs()` in
-  `residents.js`), where they are and what their day is like. The names in the file only tell people apart in the tests.
+  `residents.js`), where they are and what their day is like. The file has no names either, only numbers (`cit_0001`, `wrk_0001`).
 - Houses have no card. Only what moves, and the scenes of the diorama, can be tapped.
 - Whoever is at home is not shown on the map. A parked car says nothing about its owner. There is no search for people.
 
@@ -205,6 +205,7 @@ them together with the residents who are there.
 | 6 December, 16:45 to midnight | Samichlaus, Schmutzli, their donkey and two helpers walk 11.3 km through the village and stop at 60 places | `plugins/samichlaus.js`, `render/samichlaus.js` |
 | 20 June and 19 July, 09:00-18:30 | The ghost of the Minerva, first steamship on Lake Zurich (launched 20 June 1835, first trip 19 July 1835), stops off Bendlikon at 09:20, 13:51, 15:04 and 17:51; rowing boats bring the passengers | `plugins/lake_events.js`, `sim/lake_events.js` |
 | Tuesday and Thursday, 08:15-11:35, not in a storm | Research boat of the Limnological Station takes water samples at three places | `plugins/lake_events.js` |
+| Second Sunday of August, 07:30-09:50, not in a storm | Seeüberquerung: boats take the swimmers to Küsnacht (07:45 to 08:16), they start together at 08:45, swim in one big group and arrive at the Seebad between 09:28 and 09:33; the passenger ships wait at the Bendlikon pier in that time (`setHold` in `sim/vessel_sim.js`) | `plugins/lake_crossing.js`, `sim/lake_crossing.js`, `render/lake_crossing.js` |
 | First Saturday of September, 05:40-19:50 | Kilchberger Schwinget on the meadow at the Stockengut: helpers build it 05:45-06:56 and take it down from 17:52; wrestling 08:10-15:40, last bout 16:30, prize giving 16:50 | `plugins/schwinget.js`, `sim/schwinget_day.js`, `sim/schwingen.js` |
 
 People of such scenes are told to the town with `town.setExtras(list)`: vehicles stop for them like for anybody else. The roadster and the cyclist start

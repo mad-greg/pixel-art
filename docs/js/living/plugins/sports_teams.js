@@ -30,10 +30,10 @@
  *   - Viewport-culled with fit-zoom LOD (s < 0.35) and detail zoom (s >= 0.35)
  */
 
-import { hashCoords, hashString } from '../../sim/rng.js?v=24.1';
-import { townOf } from '../../town/town.js?v=24.1';
-import { shadeHex } from '../../render/vehicles.js?v=24.1';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=24.1';
+import { hashCoords, hashString } from '../../sim/rng.js?v=24.2';
+import { townOf } from '../../town/town.js?v=24.2';
+import { shadeHex } from '../../render/vehicles.js?v=24.2';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=24.2';
 
 const DAY_SEC = 86400;
 const Z_METERS_TO_PX = 3.4;
@@ -115,39 +115,39 @@ const FC_ROLES = ['GK', 'DEF', 'DEF', 'MID', 'MID', 'FWD'];
 
 // Deterministic fallback citizens when kilchberg_citizens.json is not yet loaded
 const FALLBACK_CITIZENS = [
-  { id: 'fb_fc_h0', name: 'Lukas Meier', age: 29, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#2d241c', coat: '#1d4ed8', neighborhood: 'Bendlikon' },
-  { id: 'fb_fc_h1', name: 'Fabian Keller', age: 26, ageGroup: 'adult', archetype: 'remote_worker', hair: '#5c4028', coat: '#1d4ed8', neighborhood: 'Dorf' },
-  { id: 'fb_fc_h2', name: 'Simon Weber', age: 31, ageGroup: 'adult', archetype: 'car_commuter', hair: '#8a6842', coat: '#1d4ed8', neighborhood: 'Hochweid' },
-  { id: 'fb_fc_h3', name: 'Marc Brunner', age: 24, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#3a3430', coat: '#1d4ed8', neighborhood: 'Schooren' },
-  { id: 'fb_fc_h4', name: 'Noah Baumann', age: 22, ageGroup: 'adult', archetype: 'local_worker_lindt', hair: '#b89458', coat: '#1d4ed8', neighborhood: 'Bendlikon' },
-  { id: 'fb_fc_h5', name: 'Janic Steiner', age: 27, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#2d241c', coat: '#1d4ed8', neighborhood: 'Dorf' },
-  { id: 'fb_fc_a0', name: 'Tobias Schmid', age: 30, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#5c4028', coat: '#dc2626', neighborhood: 'Adliswil' },
-  { id: 'fb_fc_a1', name: 'Daniel Frei', age: 28, ageGroup: 'adult', archetype: 'car_commuter', hair: '#3a3430', coat: '#dc2626', neighborhood: 'Hochweid' },
-  { id: 'fb_fc_a2', name: 'Patrick Huber', age: 33, ageGroup: 'adult', archetype: 'remote_worker', hair: '#8a6842', coat: '#dc2626', neighborhood: 'Dorf' },
-  { id: 'fb_fc_a3', name: 'Manuel Moser', age: 25, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#2d241c', coat: '#dc2626', neighborhood: 'Schooren' },
-  { id: 'fb_fc_a4', name: 'Reto Graf', age: 29, ageGroup: 'adult', archetype: 'local_worker_retail', hair: '#b89458', coat: '#dc2626', neighborhood: 'Bendlikon' },
-  { id: 'fb_fc_a5', name: 'Sandro Zimmermann', age: 23, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#5c4028', coat: '#dc2626', neighborhood: 'Dorf' },
-  { id: 'fb_fc_hb0', name: 'Martin Widmer', age: 44, ageGroup: 'adult', archetype: 'local_worker_teacher', hair: '#3a3430', coat: '#1e3a8a', neighborhood: 'Hochweid' },
-  { id: 'fb_fc_hb1', name: 'Joel Hofer', age: 19, ageGroup: 'teen', archetype: 'sekundarschule', hair: '#8a6842', coat: '#1d4ed8', neighborhood: 'Dorf' },
-  { id: 'fb_fc_hb2', name: 'Timon Fischer', age: 21, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#2d241c', coat: '#1d4ed8', neighborhood: 'Bendlikon' },
-  { id: 'fb_fc_ab0', name: 'Stefan Wyss', age: 46, ageGroup: 'adult', archetype: 'car_commuter', hair: '#5c4028', coat: '#991b1b', neighborhood: 'Adliswil' },
-  { id: 'fb_fc_ab1', name: 'Nico Bieri', age: 20, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#3a3430', coat: '#dc2626', neighborhood: 'Schooren' },
-  { id: 'fb_fc_ab2', name: 'Robin Lüthi', age: 24, ageGroup: 'adult', archetype: 'remote_worker', hair: '#b89458', coat: '#dc2626', neighborhood: 'Dorf' },
-  { id: 'fb_run_0', name: 'Nina Brunner', age: 34, ageGroup: 'adult', archetype: 'remote_worker', hair: '#5c4028', coat: '#0284c7', neighborhood: 'Bendlikon' },
-  { id: 'fb_run_1', name: 'Lea Schneider', age: 29, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#8a6842', coat: '#16a34a', neighborhood: 'Schooren' },
-  { id: 'fb_run_2', name: 'David Gerber', age: 38, ageGroup: 'adult', archetype: 'car_commuter', hair: '#2d241c', coat: '#ea580c', neighborhood: 'Dorf' },
-  { id: 'fb_run_3', name: 'Sarah Müller', age: 31, ageGroup: 'adult', archetype: 'local_worker_sanatorium', hair: '#b89458', coat: '#7c3aed', neighborhood: 'Hochweid' },
-  { id: 'fb_run_4', name: 'Florian Bachmann', age: 41, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#3a3430', coat: '#db2777', neighborhood: 'Bendlikon' },
-  { id: 'fb_run_5', name: 'Elena Roth', age: 27, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#5c4028', coat: '#0d9488', neighborhood: 'Schooren' },
-  { id: 'fb_run_6', name: 'Pascal Kunz', age: 35, ageGroup: 'adult', archetype: 'remote_worker', hair: '#2d241c', coat: '#2563eb', neighborhood: 'Dorf' },
-  { id: 'fb_bv_0', name: 'Céline Vogler', age: 25, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#b89458', coat: '#0284c7', neighborhood: 'Schooren' },
-  { id: 'fb_bv_1', name: 'Jonas Sutter', age: 27, ageGroup: 'adult', archetype: 'remote_worker', hair: '#5c4028', coat: '#0ea5e9', neighborhood: 'Bendlikon' },
-  { id: 'fb_bv_2', name: 'Laura Hartmann', age: 24, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#8a6842', coat: '#f97316', neighborhood: 'Dorf' },
-  { id: 'fb_bv_3', name: 'Marco Bühler', age: 28, ageGroup: 'adult', archetype: 'local_worker_lindt', hair: '#2d241c', coat: '#fb923c', neighborhood: 'Schooren' },
-  { id: 'fb_tc_0', name: 'Andrea Kägi', age: 42, ageGroup: 'adult', archetype: 'remote_worker', hair: '#8a6842', coat: '#f8fafc', neighborhood: 'Dorf' },
-  { id: 'fb_tc_1', name: 'Thomas Staub', age: 45, ageGroup: 'adult', archetype: 'car_commuter', hair: '#3a3430', coat: '#f1f5f9', neighborhood: 'Hochweid' },
-  { id: 'fb_tc_2', name: 'Katrin Zbinden', age: 39, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#5c4028', coat: '#047857', neighborhood: 'Bendlikon' },
-  { id: 'fb_tc_3', name: 'Christoph Hug', age: 48, ageGroup: 'adult', archetype: 'local_worker_municipal', hair: '#2d241c', coat: '#059669', neighborhood: 'Dorf' },
+  { id: 'fb_fc_h0', age: 29, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#2d241c', coat: '#1d4ed8', neighborhood: 'Bendlikon' },
+  { id: 'fb_fc_h1', age: 26, ageGroup: 'adult', archetype: 'remote_worker', hair: '#5c4028', coat: '#1d4ed8', neighborhood: 'Dorf' },
+  { id: 'fb_fc_h2', age: 31, ageGroup: 'adult', archetype: 'car_commuter', hair: '#8a6842', coat: '#1d4ed8', neighborhood: 'Hochweid' },
+  { id: 'fb_fc_h3', age: 24, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#3a3430', coat: '#1d4ed8', neighborhood: 'Schooren' },
+  { id: 'fb_fc_h4', age: 22, ageGroup: 'adult', archetype: 'local_worker_lindt', hair: '#b89458', coat: '#1d4ed8', neighborhood: 'Bendlikon' },
+  { id: 'fb_fc_h5', age: 27, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#2d241c', coat: '#1d4ed8', neighborhood: 'Dorf' },
+  { id: 'fb_fc_a0', age: 30, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#5c4028', coat: '#dc2626', neighborhood: 'Adliswil' },
+  { id: 'fb_fc_a1', age: 28, ageGroup: 'adult', archetype: 'car_commuter', hair: '#3a3430', coat: '#dc2626', neighborhood: 'Hochweid' },
+  { id: 'fb_fc_a2', age: 33, ageGroup: 'adult', archetype: 'remote_worker', hair: '#8a6842', coat: '#dc2626', neighborhood: 'Dorf' },
+  { id: 'fb_fc_a3', age: 25, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#2d241c', coat: '#dc2626', neighborhood: 'Schooren' },
+  { id: 'fb_fc_a4', age: 29, ageGroup: 'adult', archetype: 'local_worker_retail', hair: '#b89458', coat: '#dc2626', neighborhood: 'Bendlikon' },
+  { id: 'fb_fc_a5', age: 23, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#5c4028', coat: '#dc2626', neighborhood: 'Dorf' },
+  { id: 'fb_fc_hb0', age: 44, ageGroup: 'adult', archetype: 'local_worker_teacher', hair: '#3a3430', coat: '#1e3a8a', neighborhood: 'Hochweid' },
+  { id: 'fb_fc_hb1', age: 19, ageGroup: 'teen', archetype: 'sekundarschule', hair: '#8a6842', coat: '#1d4ed8', neighborhood: 'Dorf' },
+  { id: 'fb_fc_hb2', age: 21, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#2d241c', coat: '#1d4ed8', neighborhood: 'Bendlikon' },
+  { id: 'fb_fc_ab0', age: 46, ageGroup: 'adult', archetype: 'car_commuter', hair: '#5c4028', coat: '#991b1b', neighborhood: 'Adliswil' },
+  { id: 'fb_fc_ab1', age: 20, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#3a3430', coat: '#dc2626', neighborhood: 'Schooren' },
+  { id: 'fb_fc_ab2', age: 24, ageGroup: 'adult', archetype: 'remote_worker', hair: '#b89458', coat: '#dc2626', neighborhood: 'Dorf' },
+  { id: 'fb_run_0', age: 34, ageGroup: 'adult', archetype: 'remote_worker', hair: '#5c4028', coat: '#0284c7', neighborhood: 'Bendlikon' },
+  { id: 'fb_run_1', age: 29, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#8a6842', coat: '#16a34a', neighborhood: 'Schooren' },
+  { id: 'fb_run_2', age: 38, ageGroup: 'adult', archetype: 'car_commuter', hair: '#2d241c', coat: '#ea580c', neighborhood: 'Dorf' },
+  { id: 'fb_run_3', age: 31, ageGroup: 'adult', archetype: 'local_worker_sanatorium', hair: '#b89458', coat: '#7c3aed', neighborhood: 'Hochweid' },
+  { id: 'fb_run_4', age: 41, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#3a3430', coat: '#db2777', neighborhood: 'Bendlikon' },
+  { id: 'fb_run_5', age: 27, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#5c4028', coat: '#0d9488', neighborhood: 'Schooren' },
+  { id: 'fb_run_6', age: 35, ageGroup: 'adult', archetype: 'remote_worker', hair: '#2d241c', coat: '#2563eb', neighborhood: 'Dorf' },
+  { id: 'fb_bv_0', age: 25, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#b89458', coat: '#0284c7', neighborhood: 'Schooren' },
+  { id: 'fb_bv_1', age: 27, ageGroup: 'adult', archetype: 'remote_worker', hair: '#5c4028', coat: '#0ea5e9', neighborhood: 'Bendlikon' },
+  { id: 'fb_bv_2', age: 24, ageGroup: 'adult', archetype: 'bus_commuter', hair: '#8a6842', coat: '#f97316', neighborhood: 'Dorf' },
+  { id: 'fb_bv_3', age: 28, ageGroup: 'adult', archetype: 'local_worker_lindt', hair: '#2d241c', coat: '#fb923c', neighborhood: 'Schooren' },
+  { id: 'fb_tc_0', age: 42, ageGroup: 'adult', archetype: 'remote_worker', hair: '#8a6842', coat: '#f8fafc', neighborhood: 'Dorf' },
+  { id: 'fb_tc_1', age: 45, ageGroup: 'adult', archetype: 'car_commuter', hair: '#3a3430', coat: '#f1f5f9', neighborhood: 'Hochweid' },
+  { id: 'fb_tc_2', age: 39, ageGroup: 'adult', archetype: 'rail_commuter', hair: '#5c4028', coat: '#047857', neighborhood: 'Bendlikon' },
+  { id: 'fb_tc_3', age: 48, ageGroup: 'adult', archetype: 'local_worker_municipal', hair: '#2d241c', coat: '#059669', neighborhood: 'Dorf' },
 ];
 
 // =============================================================================
@@ -478,7 +478,7 @@ function makeRosterPlayer(cit, role, team, kit, leg, fallbackIdx) {
   const neighborhood = (cit.home && cit.home.neighborhood) || cit.neighborhood || 'Kilchberg';
   return {
     id,
-    name: String(cit.name || 'Kilchberg Citizen'),
+    name: 'Kilchberg citizen',
     age: Number.isFinite(cit.age) ? cit.age : 28,
     ageGroup: String(cit.ageGroup || 'adult'),
     archetype: String(cit.archetype || 'resident'),

@@ -56,7 +56,7 @@ for (const [i, date] of DATES.entries()) {
   const known = (q) => q === 'home' || /^off:./.test(q) || where(q) !== null;
 
   for (const [id, p] of P) {
-    const c = p.c, name = `${date} ${c.name || id}, ${c.age}`;
+    const c = p.c, name = `${date} ${id}, ${c.age}`;
     if (!known(p.from)) fail('starts the day at a place that does not exist', `${name}: ${p.from}`);
     let last = -1, cur = p.from;
     for (const l of p.legs) {
@@ -89,7 +89,7 @@ for (const [i, date] of DATES.entries()) {
         if (cared || with_) { alone = 0; continue; }
         if (!alone) from = m;
         alone += 5;
-        if (alone === (c.age < 5 ? 35 : 45)) fail('a small child alone', `${date} ${c.name}, ${c.age}, ${q} from ${hm(from * 60)}; ${big.map((g) => `${g.name} ${placeAt(P.get(g.id), m * 60)}`).join(', ')}`);
+        if (alone === (c.age < 5 ? 35 : 45)) fail('a small child alone', `${date} ${c.id}, ${c.age}, ${q} from ${hm(from * 60)}; ${big.map((g) => `${g.id} ${placeAt(P.get(g.id), m * 60)}`).join(', ')}`);
       }
     }
   }

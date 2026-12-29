@@ -2,7 +2,7 @@
 
 Kilchberg has 9,528 residents. The diorama has 2,000 of them, so everything about them is divided by the same 4.764: how many people there are of every
 age, how many work in Zürich, in Zug or here, how many come in from Horgen or Adliswil, how many cars there are, how many children go to school.
-The figures are official (data/population_kilchberg.json); the people are not: every name, family, job and habit is invented. They live in households of the
+The figures are official (data/population_kilchberg.json); the people are not: every family, job and habit is invented, and nobody has a name, only a number. They live in households of the
 real sizes. To keep the parts of the commune as big as they are, every household draws a flat of the building register, but only the part is kept
 (quarters.py): nobody has an address, and the file has none.
 
@@ -19,17 +19,14 @@ from pathlib import Path
 
 from .config import DOCS_DIR
 from .quarters import houses
-from .resident_names import Names
 
 HERE = Path(__file__).resolve().parent / "data"
 OUT = DOCS_DIR / "data" / "kilchberg_citizens.json"
-SEED = 88022000
-YEAR = 2026
+SEED = 88022002
 TOTAL = 2000
 CARE_HOME = "Stockenstrasse 124"
 SENIOR_FLATS = ("Stockenstrasse 130", "Dorfstrasse 80", "Dorfstrasse 82")           # flats for the elderly
 OWN_SCENE = (2684137, 1241135)                                                       # the house at this place has its own scene, with its own people
-WELL_KNOWN = {"Martin Suter", "Urs Fischer", "Gottfried Keller", "Urs Meier", "Daniel Koch", "Roger Schmid", "Thomas Meyer", "Peter Weber", "Max Huber"}
 
 
 class One(dict):
@@ -158,11 +155,11 @@ def of_age(p):
                        "teach": "Classroom assistant", "home": "Illustrator", "host": "Waiter", "rounds": "Private carer", "nursery": "Nursery assistant"}.get(way, "Office junior"))
 
 
-def by_day(p):
+def by_day(p, number):
     """Not everybody in a hospital or a factory takes turns: a dentist or a planner works in the daytime, Monday to Friday."""
     j = p.get("job")
     if j and j["title"] in BY_DAY and j["way"] in ("shift", "shift2"):
-        r = random.Random(f'{p["first"]} {p["family"]} {p["age"]}')
+        r = random.Random(f'{number} {p["age"]}')
         j["way"], j["days"] = "office", days_of(r, j["load"], "office")
         j["start"], j["end"] = hours_of(r, "office", j["load"], j["title"])
 
@@ -173,8 +170,6 @@ def main():
     W = json.loads((HERE / "dwellings_kilchberg.json").read_text(encoding="utf-8"))
     real = F["residents"]["total"]
     k = TOTAL / real
-    names = Names(rng)
-    names.used |= WELL_KNOWN
 
     # ---- everybody, by the ages, sexes and nationalities of the commune ---------------------------------------------------------------------
     cells = {(key, age): n for key, by in F["residents"]["bySexNationalityAge"].items() for age, n in enumerate(by) if n}
@@ -293,32 +288,9 @@ def main():
         h["part"], h["toStation"] = b.get("part", "Schwelle"), ((b["e"] - station["e"]) ** 2 + (b["n"] - station["n"]) ** 2) ** 0.5
     rng.shuffle(households)
 
-    # ---- names ---------------------------------------------------------------------------------------------------------------------------------
     for h in households:
-        m = h["members"]
-        for p in m:
+        for p in h["members"]:
             p["home"] = h
-            p["from"] = names.origin() if p["abroad"] else None
-        if h.get("kids") or h["kind"] == "couple":
-            grown = m[: len(m) - h.get("kids", 0)]
-            if len(grown) == 2 and all(p["from"] for p in grown) and rng.random() < 0.7:
-                grown[1]["from"] = grown[0]["from"]
-            for p in grown:
-                p["family"] = names.family(p["from"])
-            if len(grown) == 2 and rng.random() < (0.62 if grown[0]["age"] < 50 else 0.85):
-                head = next((p for p in grown if p["sex"] == "m"), grown[0])
-                for p in grown:
-                    p["family"] = head["family"]
-            for p in m[len(grown):]:
-                p["family"], p["from"] = grown[-1]["family"], grown[-1]["from"]
-        else:
-            for p in m:
-                p["family"] = names.family(p["from"])
-        taken = []
-        for p in m:
-            p["first"] = names.first(p["sex"], p["age"], YEAR, p["family"], p["from"], taken)
-            taken.append(p["first"])
-
     people = [p for h in households for p in h["members"]]
 
     # ---- what they do: school, study, work, retired ------------------------------------------------------------------------------------------------
@@ -511,9 +483,7 @@ def main():
     for (place, way, title), town in zip(others, home_towns):
         sex = "f" if rng.random() < (0.72 if way in ("shift", "teach", "nursery") else 0.12 if way in ("early",) else 0.46) else "m"
         age = max(18, min(66, round(rng.gauss(42, 12))))
-        origin = names.origin() if rng.random() < 0.36 else None
-        fam = names.family(origin)
-        p = One(sex=sex, age=age, family=fam, first=names.first(sex, age, YEAR, fam, origin), does="work", job={})
+        p = One(sex=sex, age=age, does="work", job={})
         load = rng.choices([100, 80, 60, 40], [62, 18, 14, 6])[0]
         set_job(p, title, way, place_of(place), load, 0.4 if way == "office" and place != "poi_gemeindehaus" else 0)
         j = p["job"]
@@ -532,15 +502,13 @@ def main():
         j["by"] = rng.choices(list(w), list(w.values()))[0]
         p["town"] = town
         comers.append(p)
-    for p in [q for h in households for q in h["members"]] + comers:
+    for number, p in enumerate([q for h in households for q in h["members"]] + comers):
         of_age(p)
-        by_day(p)
+        by_day(p, number)
 
     # ---- the file --------------------------------------------------------------------------------------------------------------------------------------------------
-    slug = lambda s: "".join(c if c.isalnum() else "_" for c in s.lower().translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "é": "e", "è": "e", "ê": "e", "ñ": "n", "ã": "a", "á": "a", "í": "i", "ó": "o", "ć": "c", "č": "c", "ø": "o", "ń": "n"})))
-
     def person(p, i, prefix):
-        out = dict(id=f'{prefix}_{i:04d}_{slug(p["first"])}_{slug(p["family"])}', name=f'{p["first"]} {p["family"]}', sex=p["sex"], age=p["age"], does=p["does"])
+        out = dict(id=f"{prefix}_{i:04d}", sex=p["sex"], age=p["age"], does=p["does"])
         if p.get("job"):
             j = p["job"]
             out["job"] = {x: j[x] for x in ("title", "at", "way", "load", "days", "start", "end", "homeDays", "school", "by") if x in j and j[x] != ""}
@@ -559,7 +527,7 @@ def main():
             homes[-1]["members"].append(len(citizens) - 1)
     data = dict(
         schemaVersion="2.0.0", municipality="Kilchberg ZH", seed=SEED,
-        note="All of these people are invented. Their ages, households, places of work and ways to work follow official statistics; their names and lives are made up. Nobody has an address: a household only belongs to a part of the commune.",
+        note="All of these people are invented. Their ages, households, places of work and ways to work follow official statistics; their lives are made up. Nobody has a name, only a number, and nobody has an address: a household only belongs to a part of the commune.",
         scale=dict(residents=TOTAL, inReality=real, oneFor=round(real / TOTAL, 3)),
         sources=["Statistisches Amt Kanton Zürich: residents by age, sex and nationality 2025", "BFS: commuter matrix 2020, STATENT 2024, Regionalporträts 2019, Mikrozensus Mobilität und Verkehr 2021, building and dwelling register",
                  "Schule Kilchberg: school year 2026/27"],

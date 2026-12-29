@@ -93,7 +93,7 @@ class TestV15CitizensData(unittest.TestCase):
     def near(self, label: str, got: float, want: float, tolerance: float) -> None:
         self.assertLessEqual(abs(got - want), tolerance, f"{label}: {got:.3f}, the official figure is {want:.3f} (may differ by {tolerance})")
 
-    @test_meta("T1.V15.01", "2,000 residents, every one with a name, an age and a household; the file says that they are invented")
+    @test_meta("T1.V15.01", "2,000 residents, every one with an age and a household and nobody with a name; the file says that they are invented")
     def test_01_residents_and_households(self) -> None:
         self.assertEqual(len(self.people), 2000)
         self.assertIn("invented", self.data["note"])
@@ -102,7 +102,8 @@ class TestV15CitizensData(unittest.TestCase):
         ids = [c["id"] for c in everybody]
         self.assertEqual(len(ids), len(set(ids)), "an id is used twice")
         for c in everybody:
-            self.assertGreaterEqual(len(c["name"].split(" ")), 2, c["id"])
+            self.assertRegex(c["id"], r"^(cit|wrk)_\d{4}$", "an id is a number and nothing else")
+            self.assertFalse({"name", "first", "family", "firstName", "lastName"} & set(c), c["id"])
             self.assertIn(c["sex"], ("f", "m"), c["id"])
             self.assertTrue(0 <= c["age"] <= 105, c["id"])
         seen = collections.Counter(i for h in self.households for i in h["members"])

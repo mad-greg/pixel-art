@@ -36,9 +36,8 @@ for (const [i, [date, from]] of MOMENTS.entries()) {
     return { patient: true, mode: 'day', clock, weather: { condition: 'sunny', season: 'summer', temperatureC: 26, precipitationMm: 0 }, rails: computeRailPlatformStates(rail, clock, states) };
   };
   town.update(T, info());
-  /** Nobody has a name on the page. Three of them stand in names of streets and places too. */
-  const names = new RegExp(`(?<![\\p{L}-])(${[...new Set(town.life.people.flatMap((me) => (me.c.visitor ? [] : me.c.name.split(' '))))].filter((w) => /^\p{Lu}/u.test(w) && !['Meyer', 'Fritz', 'Elisabeth'].includes(w)).join('|')})(?![\\p{L}-])`, 'u');
-  const named = () => { for (const me of town.life.people) { const d = town.story.person(me.c.id), text = [d.title, d.sub, d.now, ...d.plan.flatMap((r) => [r.what, r.where, r.how, r.company])].join(' · '); if (names.test(text)) return `${me.c.name}: ${text}`; } return ''; };
+  /** Nobody has a name, neither in the data nor on the page. */
+  const named = () => { for (const me of town.life.people) { const d = town.story.person(me.c.id); if (!me.c.visitor && me.c.name !== undefined) return `${me.c.id} has a name in the data`; if (!/^(Kilchberg citizen|(Visitor|Worker) from .+)$/.test(d.title)) return `${me.c.id}: ${d.title}`; } return ''; };
   let looked = 0, over = 0, order = 0, example = '';
   const look = () => {
     for (const me of folk.residents) {

@@ -13,13 +13,13 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=24.1';
-import { UNIT } from '../../render/solid.js?v=24.1';
-import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=24.1';
-import { shadeHex } from '../../render/vehicles.js?v=24.1';
-import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=24.1';
-import { createVesselSim } from '../../sim/vessel_sim.js?v=24.1';
-import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=24.1';
+import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=24.2';
+import { UNIT } from '../../render/solid.js?v=24.2';
+import { drawBoat, drawPaddleBoard, drawSkiff } from '../../render/boats.js?v=24.2';
+import { shadeHex } from '../../render/vehicles.js?v=24.2';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=24.2';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=24.2';
+import { blitGlow, drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=24.2';
 
 const BERTHS = readBerths(HARBOUR_BOATS);
 const berthCards = [];
@@ -134,7 +134,9 @@ export function createVesselsPlugin() {
           const steamerTitle = isPaddle
             ? v.name.replace(/^ZSG /, '')
             : 'MS Helvetia';
-          const steamerSub = v.isDocked
+          const steamerSub = v.held
+            ? 'Waiting at the pier until the swimmers have crossed the lake'
+            : v.isDocked
             ? 'At the pier in Bendlikon'
             : (isPaddle ? 'Old paddle steamer on Lake Zurich' : 'Passenger boat on Lake Zurich');
 

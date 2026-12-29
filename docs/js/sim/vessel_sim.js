@@ -19,9 +19,9 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { HARBOUR_BOATS } from './harbour_boats.js?v=24.1';
-import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=24.1';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=24.1';
+import { HARBOUR_BOATS } from './harbour_boats.js?v=24.2';
+import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=24.2';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=24.2';
 
 const PERIOD_SEC = 1800.0;
 const DAY_SEC = 86400.0;
@@ -236,10 +236,17 @@ function normalizeDaySec(sec) {
   return r < 0 ? r + DAY_SEC : r;
 }
 
+/** The middle of the stop at the pier, in seconds after the beginning of the trip, or null if there is no stop. */
+function midOfStop(sched) {
+  for (let t = 0; t < sched.activeSec; t += 0.25) { const st = evalStopSchedule(sched, t, 0); if (st.isDwelling && st.dwellProgress >= 0.45) return t; }
+  return null;
+}
+
 let _ferrySeason = 'summer';
 const _ALL_HOURS = Object.freeze(Array.from({ length: 24 }, (_, i) => i));
 
-function evalTimetableFerry(v, zurichSecOfDay) {
+/** `hold`: [from, to] in seconds of the day, or null. A ship at the pier in that time stays there until it is over; the later trips of that time are cancelled. */
+function evalTimetableFerry(v, zurichSecOfDay, hold = null) {
   const sched = v.stopSched;
   const spSched = v.schedule;
   if (!sched || !(sched.activeSec > 0) || !spSched || !Array.isArray(spSched.minutesPastHour)) {
@@ -252,6 +259,18 @@ function evalTimetableFerry(v, zurichSecOfDay) {
   const mins = isWinterTT ? spSched.winterMinutesPastHour : spSched.minutesPastHour;
   const hours = isWinterTT && Array.isArray(spSched.winterActiveHours) ? spSched.winterActiveHours : _ALL_HOURS;
   const dur = sched.activeSec;
+
+  if (hold) {
+    const sec_ = normalizeDaySec(zurichSecOfDay), lies = v.liesAt === undefined ? (v.liesAt = midOfStop(sched)) : v.liesAt;
+    if (lies !== null) {
+      const deps = hours.filter((h) => h >= firstHour && h <= lastHour).flatMap((h) => mins.map((m) => h * 3600 + m * 60)).filter((d) => d + lies >= hold[0] && d + lies <= hold[1]).sort((a, b) => a - b);
+      if (deps.length) {
+        const late = hold[1] - deps[0] - lies, on = sec_ - deps[0], q = on <= lies ? on : on <= lies + late ? lies : on - late;
+        if (q >= 0 && q <= dur) { const st = evalStopSchedule(sched, Math.min(q, dur - 1e-4), 0); return { active: st.frac >= 0 && st.frac <= 1, frac: st.frac, speedRatio: st.speedRatio, isDwelling: st.isDwelling, dwellProgress: st.dwellProgress, held: on > lies && on < lies + late }; }
+        if (sec_ >= deps[0] && sec_ < hold[1] + dur) return { active: false, frac: -1, speedRatio: 0, isDwelling: false, dwellProgress: 0 };
+      }
+    }
+  }
 
   for (let hi = 0; hi < hours.length; hi++) {
     const h = hours[hi];
@@ -639,7 +658,8 @@ export function createVesselSim(animData, specs = null) {
           v.speedRatio = 0;
           return;
         }
-        const st = evalTimetableFerry(v, zurichSec);
+        const st = evalTimetableFerry(v, zurichSec, hold);
+        v.held = !!st.held;
         v.visible = st.active && st.frac >= 0 && st.frac <= 1;
         v.frac = st.frac;
         v.speedRatio = st.speedRatio;
@@ -733,12 +753,13 @@ export function createVesselSim(animData, specs = null) {
     return b.id < a.id;
   }
 
-  let guests = null;
+  const guests = new Map(); let hold = null;
   /** Boats of other scenes, to which all but the ships of the timetable give way: a function of the second of the day. */
-  function setGuests(at) { guests = at || null; }
+  function setGuests(at, scene = 'events') { if (at) guests.set(scene, at); else guests.delete(scene); }
+  const allGuests = (sec) => { const list = []; for (const at of guests.values()) list.push(...at(sec)); return list; };
 
   function stepSim(dt, tCur, mode, depthMgr, profile, isLiveMode, zurichSec, recordTelemetry = true) {
-    const visitors = guests && zurichSec !== null ? guests(zurichSec) : null;
+    const visitors = guests.size && zurichSec !== null ? allGuests(zurichSec) : null;
     // 1. Update ZSG steamers (priority 1) and active flags, then index all active vessels in spatialGrid
     spatialGrid.clear();
     for (let i = 0; i < vessels.length; i++) {
@@ -1485,6 +1506,8 @@ export function createVesselSim(animData, specs = null) {
     getPierDockState,
     getTelemetry,
     setGuests,
-    getGuests: () => (guests && lastZurichSec !== null ? guests(lastZurichSec) : []),
+    /** The ships of the timetable wait at the pier in this time of the day ([from, to] in seconds), because the lake is not free. */
+    setHold(times) { hold = times || null; },
+    getGuests: () => (guests.size && lastZurichSec !== null ? allGuests(lastZurichSec) : []),
   };
 }

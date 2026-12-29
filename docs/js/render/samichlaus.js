@@ -5,7 +5,7 @@
  * and the side from which the lantern shines, lit by the evening and by the lantern, and kept on a sheet; pictures only take it from there. So a fold of the
  * robe, the fur and the gold catch the warm light on the side where the lantern is, whichever way they walk.
  */
-import { SUN } from './solid.js?v=24.1';
+import { SUN } from './solid.js?v=24.2';
 
 const TALL = 1.16, UP = 0.8660254, TOWARDS = 0.5;                        // the camera of the pictures looks down 30 degrees and stretches heights
 export const WAYS = 24, STEPS = 12;                                      // headings, and pictures of a double step
