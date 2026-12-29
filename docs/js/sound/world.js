@@ -4,11 +4,11 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=27.0';
-import { hashString } from '../sim/rng.js?v=27.0';
-import { KIND } from '../nature/land.js?v=27.0';
-import { project } from '../town/net.js?v=27.0';
-import { H_M, W_M } from './ear.js?v=27.0';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=27.1';
+import { hashString } from '../sim/rng.js?v=27.1';
+import { KIND } from '../nature/land.js?v=27.1';
+import { project } from '../town/net.js?v=27.1';
+import { H_M, W_M } from './ear.js?v=27.1';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -98,8 +98,9 @@ export function createWorld() {
       } else if (f.what === 'court') {
         if (p && f.swing > p.swing + 0.05) shot(f.id, 'racket', f.u, f.v, 0.8 + 0.3 * part(f.swing + now));
       } else if (f.what === 'bath') {
-        loop('bath', 'children', f.u, f.v, clamp(f.swimmers / 14, 0, 0.9)); loop('bath:talk', 'people', f.u - 0.006, f.v - 0.008, clamp(f.swimmers / 18, 0, 0.8));
-        if (f.swimmers > 0) nowAndThen('bath:splash', 60 / f.swimmers, () => shot('bath', 'splash', f.u + 0.004 * part(now), f.v + 0.003, 0.45));
+        const b = f.id === 'seebad' ? 'bath' : `bath:${f.id}`;
+        loop(b, 'children', f.u, f.v, clamp(f.swimmers / 14, 0, 0.9)); loop(`${b}:talk`, 'people', f.u - 0.006, f.v - 0.008, clamp(f.swimmers / 18, 0, 0.8));
+        if (f.swimmers > 0) nowAndThen(`${b}:splash`, 60 / f.swimmers, () => shot(b, 'splash', f.u + 0.004 * part(now), f.v + 0.003, 0.45));
         if (f.diver && p && p.dive < 0.56 && f.dive >= 0.56 && f.dive < 0.7) shot('diver', 'splash', f.du, f.dv, 1);
       } else if (f.what === 'shell') {                                 // fireworks: the light first, then the bang
         const lag = far(f.u, f.v) / 343 / 3;

@@ -2,8 +2,8 @@
  * What is in the lake off the Seebad only in summer, and the people on their towels: rafts, the big inflatable octopus, yellow buoys. Built in metres with the
  * pencil of render/schwinget.js; whatever keeps its shape is painted once per size and light.
  */
-import { lay, pen, picture } from './schwinget.js?v=27.0';
-import { tone } from './schwing_body.js?v=27.0';
+import { lay, pen, picture } from './schwinget.js?v=27.1';
+import { tone } from './schwing_body.js?v=27.1';
 
 const TAU = 6.2832, YELLOW = [252, 194, 44], VIOLET = [112, 78, 186];
 const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
@@ -64,11 +64,12 @@ const SKIN = [[236, 194, 156], [226, 176, 138], [240, 204, 170], [190, 138, 100]
 const SUIT = [[29, 63, 134], [179, 39, 58], [34, 37, 45], [13, 122, 116], [106, 63, 160], [217, 102, 44], [47, 111, 63]], TOWEL = [[238, 236, 228], [84, 146, 190], [222, 112, 92], [246, 206, 92], [120, 172, 142], [146, 124, 178], [226, 140, 170], [70, 104, 150]];
 const PARASOL = [[[222, 62, 92], [240, 116, 140]], [[242, 176, 40], [250, 206, 92]], [[112, 82, 168], [150, 120, 198]], [[206, 52, 48], [246, 246, 242]], [[60, 134, 170], [120, 184, 208]]];
 
-/** Somebody lying or sitting on a towel: 0 on the back, 1 on the belly with a book, 2 sitting with a hand behind. The head points along `p.a`. */
+/** Somebody lying or sitting on a towel: 0 on the back, 1 on the belly with a book, 2 sitting with a hand behind, 3 nobody. The head points along `p.a`. */
 function person(s, kk, i, kind, w0) {
   const skin = SKIN[(i * 5 + (i >> 2)) % 6], hair = HAIR[(i * 3 + 1) % 6], suit = SUIT[(i * 3 + (i >> 1)) % 7], cloth = TOWEL[(i * 5 + 2) % 8], M = (l, w, z) => [l, w0 + w, z], full = i % 2 === 0;
   s.face([M(-0.98, -0.42, 0.02), M(0.98, -0.42, 0.02), M(0.98, 0.42, 0.02), M(-0.98, 0.42, 0.02)], [0, 0, 1], cloth);
   if (kk > 5) for (const l of [-0.8, 0.8]) s.face([M(l - 0.07, -0.42, 0.03), M(l + 0.07, -0.42, 0.03), M(l + 0.07, 0.42, 0.03), M(l - 0.07, 0.42, 0.03)], [0, 0, 1], mix(cloth, [255, 255, 255], 0.55));
+  if (kind === 3) { s.line([M(0.5, -0.2, 0.09), M(0.78, 0.12, 0.09)], mix(cloth, [255, 255, 255], 0.35), 0.26); return; }      // gone for a swim, the shirt lies there
   const g = s.g, was = g.globalAlpha; g.globalAlpha = 0.26; s.line([M(-0.8, 0.1, 0.03), M(0.6, 0.1, 0.03)], [20, 24, 40], 0.34); g.globalAlpha = was;
   if (kind === 2) {
     for (const w of [-0.1, 0.1]) s.line([M(0.3, w, 0.12), M(-0.16, w * 1.2, 0.5), M(-0.52, w, 0.08)], skin, 0.14, w < 0 ? 0.88 : 1);
@@ -83,7 +84,7 @@ function person(s, kk, i, kind, w0) {
   if (!back && i % 2) s.face([M(0.96, -0.16, 0.06), M(1.18, -0.16, 0.06), M(1.18, 0.16, 0.06), M(0.96, 0.16, 0.06)], [0, 0, 1], [248, 246, 238]);
 }
 export function drawResting(g, x, y, k, mode, p) {
-  lay(g, picture(`bather${p.i}`, k, mode, [2.7, 3.6, 3.4, 2], (c, cx, cy, kk) => {
+  lay(g, picture(`bather${p.i}${p.kind === 3 ? '_away' : ''}`, k, mode, [2.7, 3.6, 3.4, 2], (c, cx, cy, kk) => {
     const s = pen(c, cx, cy, kk, mode, p.a), S = pen(c, cx, cy, kk, mode), near = Math.cos(p.a) > 0 ? 1 : -1;
     const pole = p.shade ? [0.3, -1.0 * near] : null;
     if (pole) { c.fillStyle = mode === 'sunset' ? 'rgba(26,18,46,0.26)' : 'rgba(16,22,46,0.28)'; c.beginPath(); c.ellipse(s.X(...pole) + 0.8 * kk, s.Y(...pole, 0) - 0.2 * kk, 1.15 * kk, 0.58 * kk, 0, 0, TAU); c.fill(); }

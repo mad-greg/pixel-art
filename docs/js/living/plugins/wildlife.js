@@ -5,11 +5,11 @@
  * All of it follows from the time alone, so a frozen moment always looks the same.
  */
 
-import { createRng } from '../../sim/rng.js?v=27.0';
-import { cormorant, drawFish, drawParts, heron } from '../../render/animals.js?v=27.0';
-import { drawSplash } from '../../render/bathers.js?v=27.0';
-import { drawBird } from '../../render/birds.js?v=27.0';
-import { drawWaterRipples } from '../draw.js?v=27.0';
+import { createRng } from '../../sim/rng.js?v=27.1';
+import { cormorant, drawFish, drawParts, heron } from '../../render/animals.js?v=27.1';
+import { drawSplash } from '../../render/bathers.js?v=27.1';
+import { drawBird } from '../../render/birds.js?v=27.1';
+import { drawWaterRipples } from '../draw.js?v=27.1';
 
 // Great Cormorants (Kormoran) perched on Lake Zurich navigation buoys / wooden pilings
 const CORMORANT_BUOYS = [
