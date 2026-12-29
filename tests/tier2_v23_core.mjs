@@ -116,7 +116,7 @@ async function runTests(harness, test) {
       assert(await until(tab, '/"national_day"/.test(localStorage.getItem("kilchberg.album") || "")', 12000), 'no stamp for the fireworks');
       await tab.clickSelector('#btn-album');
       const page = await tab.evaluate("({ all: document.querySelectorAll('.stamp').length, got: document.querySelectorAll('.stamp.is-got').length, drawn: [...document.querySelectorAll('.stamp-art')].every((s) => s.childElementCount > 3), text: document.getElementById('album-count').textContent })");
-      assert(page.all >= 27 && page.got >= 1 && page.drawn && page.text === `${page.got}/${page.all}`, JSON.stringify(page));
+      assert(page.all >= 20 && page.got >= 1 && page.drawn && page.text === `${page.got}/${page.all}`, JSON.stringify(page));
       await tab.evaluate("document.querySelector('[data-stamp=national_day]').click()");
       assert(await tab.evaluate("/Take me there/.test(document.querySelector('.lc-foot').textContent)"), 'no way back to a found one');
       await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=minerva]').click()");
@@ -125,7 +125,7 @@ const open = await tab.evaluate("({ title: document.getElementById('insp-title')
       assert(!/Minerva|1835|20 June|19 July|09:20/.test(open.title + open.sub + open.text) && /ghost/.test(open.text) && /launched/.test(open.text) && /far from the shore of Bendlikon/.test(open.text), `the riddle says too much or too little: ${JSON.stringify(open)}`);
       const hints = []; for (let i = 0; i < 2; i++) { await tab.evaluate("document.querySelector('[data-hint]').click()"); hints.push(await tab.evaluate("document.getElementById('insp-specs').textContent")); }
       assert(/Minerva/.test(hints[0]) && !/20 June/.test(hints[0]) && /20 June/.test(hints[1]) && /19 July/.test(hints[1]) && await tab.evaluate("!document.querySelector('[data-hint]')"), `the hints: ${JSON.stringify(hints)}`);
-      assert(await tab.evaluate("!document.querySelector('[data-stamp=mx5], [data-stamp=cyclist]')"), 'the roadster and the cyclist are listed');
+      assert(await tab.evaluate("!document.querySelector('[data-stamp=mx5], [data-stamp=cyclist], [data-stamp=fox], [data-stamp=owl], [data-stamp=umbrellas]')"), 'something is listed that has nothing to do with Kilchberg');
       await tab.evaluate("document.querySelector('.lc-back').click(); document.querySelector('[data-stamp=national_day]').click()");
       const told = await tab.evaluate("document.getElementById('insp-title').textContent + ' | ' + document.getElementById('insp-specs').textContent");
       assert(/1 August fireworks/.test(told) && /1291/.test(told) && /Breitloo/.test(told), `no story after finding: ${told}`);

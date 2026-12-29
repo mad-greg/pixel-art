@@ -4,9 +4,9 @@
  * driveway or the garage and look for a place to park. Parents and children go together, the smallest in a pram. When something comes in between - a full
  * street, a missed bus, bad weather - they carry on with their day from where they are.
  */
-import { createDays, townOfName } from './days.js?v=23.9';
-import { hash, homeOf, openResidents } from './residents.js?v=23.9';
-import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=23.9';
+import { createDays, townOfName } from './days.js?v=24.0';
+import { hash, homeOf, openResidents, whoIs } from './residents.js?v=24.0';
+import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=24.0';
 
 const DAY = 86400;
 const part = (h) => (h % 100003) / 100003;
@@ -623,7 +623,7 @@ export function createFolk(K) {
     const fleet = (me.c.family && fleets.get(me.c.family.id)) || [], first = leg.car !== null && leg.car !== undefined ? fleet[leg.car] : null, ok = (c) => c && !c.by && !c.gone && c.at === (c.home && c.home.d);
     return ok(first) ? first : fleet.find(ok) || null;
   }
-  const nameCar = (car, me, leg) => { car.look.me = me; car.look.label = `${me.guest ? 'Visitor' : me.c.name} · ${leg.to === 'home' ? 'home' : `${isOff(leg.to) ? 'to ' : ''}${nameOf(me, leg.to)}`}`; };
+  const nameCar = (car, me, leg) => { car.look.me = me; car.look.label = `${whoIs(me.c)} · ${leg.to === 'home' ? 'home' : `${isOff(leg.to) ? 'to ' : ''}${nameOf(me, leg.to)}`}`; };
   /** Into the town by car, to a place near where one wants to go. */
   function carIn(me, leg, town, ago) {
     const car = me.car || (me.own && me.own.gone ? me.own : null);
@@ -699,7 +699,7 @@ export function createFolk(K) {
   }
 
   // ---- by bicycle -------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-  const bikeLook = (me, leg) => ({ group: 'citizenBikes', id: `citizen-bike-${me.c.id}`, me, colorIdx: me.h % 40, label: `${me.guest ? 'Visitor' : me.c.name} · by bike to ${leg.to === 'home' ? 'home' : nameOf(me, leg.to)}` });
+  const bikeLook = (me, leg) => ({ group: 'citizenBikes', id: `citizen-bike-${me.c.id}`, me, colorIdx: me.h % 40, label: `${whoIs(me.c)} · by bike to ${leg.to === 'home' ? 'home' : nameOf(me, leg.to)}` });
   function bikeTo(me, leg, ago) {
     const g = goalOf(me, leg), a = at(me.node), b = at(g.node);
     if (Math.hypot(a.x - b.x, a.y - b.y) < 160) return false;

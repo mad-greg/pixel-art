@@ -42,17 +42,14 @@ const ART = {
   diver: () => sky('#a7dbee') + alps(22, '#8fb4c6', '#fff') + lake(26, '#2f8db5') + r(3, 7, 2.2, 21, '#d6dde1') + r(3, 7, 13, 1.5, '#eef2f4') + l('M5 12h6M5 16h6M5 20h6', '#d6dde1', 0.8) + l('M27.5 12L25 18.5', '#d8302f', 3) + l('M25.5 18L23.5 24', '#efc39d', 2.2) + l('M27.6 12L29.4 6.5', '#efc39d', 1.9) + c(23.2, 23.6, 1.9, '#efc39d') + l('M20 31q3.5-3.5 7 0', '#fff', 1.2),
   meteor: () => sky('#0f1631') + NIGHT + l('M32 6L18 17', '#fff7d6', 1.5) + l('M26.5 10.5L18 17', '#ffffff', 2) + c(17.5, 17.4, 1.4, '#fff') + l('M14 6L8 11', '#cbd9ff', 1) + lake(29, '#172a4d') + p('M0 30Q10 25 18 30Z', '#1b2a2c') + l('M22 33L29 37', 'rgba(255,247,214,.4)', 1),
   cow: () => sky('#bfe3f2') + p('M0 24Q18 17 40 23V40H0Z', '#77b356') + p('M9 21q0-3 4-3h13q3 0 3 4v7H9Z', '#8f7a68') + r(10, 27, 2.3, 7, '#6f5d4f') + r(15, 28, 2.3, 6, '#6f5d4f') + r(22, 28, 2.3, 6, '#6f5d4f') + r(26, 27, 2.3, 7, '#6f5d4f') + p('M27 15.5q5-2 7 1l-1 6.5q-2.5 2-4.5 0Z', '#8f7a68') + e(32, 22.6, 2.3, 1.7, '#e9dccd') + l('M27.5 15l-2-2.5M33.5 15l2-2.5', '#efe6d2', 1.1) + p('M26.5 24.5h4l.8 4h-5.6Z', '#d9a63c') + c(28.5, 29, 0.7, '#8a6420') + l('M9 21l-2 6', '#6f5d4f', 1),
-  fox: () => sky('#1b2545') + NIGHT + moon(8, 9, 3) + p('M0 29Q20 24 40 29V40H0Z', '#2c4034') + p('M4 26q-2 5 5 6l4-1.5-3-3.5Z', '#d4692b') + c(4.4, 26.4, 1.6, '#f6efe6') + p('M10 25q6-3 14-1.5l1.5 4.5H10Z', '#d4692b') + r(11, 27, 1.8, 7, '#5b3420') + r(15, 28, 1.8, 6, '#5b3420') + r(20, 28, 1.8, 6, '#5b3420') + r(23, 27, 1.8, 7, '#5b3420') + p('M22 24l2-8 2.4 2.5h3l2-2.5.6 6 3.5 3.5-5 1.8Z', '#d4692b') + p('M27.5 25.5l8 0-5 1.8Z', '#f6efe6') + c(29, 22, 0.7, '#1c1a18') + c(35.4, 25.5, 0.7, '#1c1a18'),
   heron: () => sky('#d9e8e4') + e(20, 15, 28, 5, 'rgba(255,255,255,.6)') + lake(25, '#7fa9ad') + l('M19 24V34M22.5 24V34', '#8a7a4a', 1) + p('M11 25q2-7 10-7.5 5 0 6 3.5-3 4-8 4.5Z', '#8b99a5') + l('M25 19.5q3.5-3.5 1-7t1-6', '#eef2f4', 2.2) + c(27.8, 6.5, 1.7, '#eef2f4') + p('M29 5.8L37 7.5L29 7.8Z', '#d9a63c') + l('M27.5 5.3L22.5 6.2', '#2b3342', 0.9) + l('M5 38V26M8 39V28M35 38V27', '#7d9a5b', 1.2),
   hedgehog: () => sky('#26304b') + stars([[6, 6], [30, 5], [22, 11]]) + p('M0 27Q20 23 40 27V40H0Z', '#4d5a34') + p('M8 32q-1-12 11-12 8 0 11 7l4.5 3.5-1 1.5Z', '#6b5240') + l('M11 25l-2.5-2.5M14 22l-2-3M18 20.5l-.8-3.5M22 21l1-3.5M26 23.5l2.5-2.5M9.5 28.5l-3-1', '#8f7560', 1.3) + p('M27 26q5 0 7.5 4.5l-1 1.5H26Z', '#c9a685') + c(30.5, 28.5, 0.7, '#1c1a18') + c(34.4, 30.6, 0.9, '#1c1a18') + r(12, 31.5, 2.5, 2, '#c9a685') + r(24, 31.5, 2.5, 2, '#c9a685') + p('M4 35l3-1.5 2 2ZM30 36l3-1.5 2 2Z', '#c2702f'),
-  umbrellas: () => sky('#8b9bab') + l('M5 4l-1.5 5M14 2l-1.5 5M24 5l-1.5 5M34 3l-1.5 5M9 12l-1.5 5M37 13l-1.5 5', '#d5e2ec', 0.8) + r(0, 33, 40, 7, '#5f6b78') + [['#d8302f', 10, 22], ['#f0b429', 21, 18], ['#2f8f7a', 31, 23]].map(([q, x, y]) => p(`M${x - 7} ${y}a7 6.5 0 0 1 14 0q-1.2-1.3-2.35 0-1.15-1.3-2.35 0-1.15-1.3-2.3 0-1.15-1.3-2.35 0-1.15-1.3-2.3 0-1.15-1.3-2.35 0Z`, q) + l(`M${x} ${y}v10`, '#2b3342', 0.9)).join('') + e(12, 37, 6, 0.9, 'rgba(216,48,47,.5)') + e(29, 37, 6, 0.9, 'rgba(47,143,122,.6)'),
   paddle_steamer: () => sky('#bfe0f0') + alps(21, '#94b5c6', '#fff') + lake(24, '#2f7fa6') + p('M3 24h34l-2.5 5H6Z', '#f7f9fa') + r(3.5, 26, 32, 0.9, '#c9a24a') + r(8, 19, 23, 5, '#f2ead8') + r(8, 18, 23, 1.2, '#fff') + [[10, 20.5], [14, 20.5], [25, 20.5], [28.5, 20.5]].map(([x, y]) => r(x, y, 2, 2, '#4a6b80')).join('') + p('M15 28a5 5.5 0 0 1 10 0Z', '#e6d3a4') + l('M20 28v-4.5M20 28l-3-3.5M20 28l3-3.5', '#a07a34', 0.8) + p('M18.5 18l.6-8h2.8l.6 8Z', '#e8dcc0') + r(18.9, 10, 3.2, 1.9, '#2b3342') + p('M21 9q3-5 8-3.5t7-2.5q-1 5.5-7 5t-8 1Z', '#fff', 'opacity=".75"') + r(34, 17, 0.8, 7, '#8a7a5a') + r(34.8, 17, 4, 3.2, '#d8302f'),
-  owl: () => sky('#161f3b') + NIGHT + moon(31, 9, 5) + r(0, 30, 40, 3, '#5b4330') + p('M6 33q4 3 3 7M30 33q-2 3 0 7', 'none', 'stroke="#5b4330" stroke-width="2"') + p('M12 30q-2-16 8-17 10 1 8 17Z', '#8a6a4c') + p('M15.5 30q-1-9 4.5-9.5 5.5.5 4.5 9.5Z', '#d9c3a0') + l('M17.5 25h1M21.5 25h1M19.5 27.5h1', '#8a6a4c', 0.9) + c(16.8, 17.5, 3, '#eadcc2') + c(23.2, 17.5, 3, '#eadcc2') + c(17, 17.5, 1.5, '#1c1a18') + c(23, 17.5, 1.5, '#1c1a18') + p('M19.2 18.5h1.6L20 21Z', '#d9a63c') + l('M17 30.5v1.5M19 30.5v1.5M21.5 30.5v1.5M23.5 30.5v1.5', '#d9a63c', 1),
 };
 
 // ---- what there is to find. Before it is found the album shows only a `riddle`, and on request two hints: who or what it is, and what is needed to get there. A riddle
 // may tell the hour or the place, never both: at least one of them has to be worked out. The name, the story and the exact time and place come afterwards.
-// The roadster and the cyclist are not listed here on purpose. `date` is [month, day], [month, weekday, which one of the month] or 'full moon'; `is` tells by what was tapped, `seen` by what goes on -------
+// The album is about Kilchberg: the roadster, the cyclist, the fox, the owl and the umbrellas are in the diorama, but on purpose not listed here. `date` is [month, day], [month, weekday, which one of the month] or 'full moon'; `is` tells by what was tapped, `seen` by what goes on -------
 const day = (id) => (x) => String(x.id || '').startsWith(id);
 export const FINDS = [
   { id: 'bells', name: 'Church bells',
@@ -120,26 +117,11 @@ export const FINDS = [
     hint: ['Count Władysław Plater.', 'He walks in the park of the Broelberg, in the nights around full moon, for example on 24 December 2026.'],
     story: 'Count Władysław Plater was a Polish patriot. He fought in the uprising of 1830 against the Russian rule and then had to leave his country. He lived at the Broelberg and founded the Polish Museum in Rapperswil in 1870. He died in Kilchberg in 1889. His ghost walks only in this diorama.', when: 'Clear nights around full moon, 23:15 to 01:30', where: 'Park of the Broelberg',
     date: 'full moon', time: '23:21:15', weather: 'sunny', at: [0.2965, 0.4845, 1], meet: 'egg:plater' },
-  { id: 'fox', name: 'Fox',
-    riddle: 'In fables I am the clever one. My coat is red and my tail is thick, and farmers lock up their hens because of me. When the cows are asleep, I walk around their house.',
-    hint: ['A fox.', 'One lives at the Stockengut. Look there at night.'],
-    story: 'Foxes do not only live in the woods. Around Zurich they have moved into the towns since the 1980s, because they find food in the gardens. They eat mice, fruit and what people leave behind.', when: 'Every night', where: 'Gardens, meadows and woods. One lives at the Stockengut',
-    is: day('fox:'), date: [6, 12], time: '23:30', weather: 'sunny', at: [0.519, 0.206, 0.9], meet: 'fox:0' },
   { id: 'hedgehog', name: 'Hedgehog',
     riddle: 'I have thousands of needles and cannot sew. I get up when you go to bed, and if you come in winter, I am asleep. I live near the Dorfplatz.',
     hint: ['A hedgehog.', 'It is out at night, from spring to autumn.'],
     story: 'Hedgehogs look for beetles and worms at night. From about November to March they sleep under leaves and branches. A grown hedgehog has several thousand spines.', when: 'Nights from spring to autumn', where: 'Lawns and gardens. One lives near the Dorfplatz',
     is: day('hedgehog:'), date: [6, 12], time: '23:30', weather: 'sunny', at: [0.4406, 0.3821, 0.9], meet: 'hedgehog:0' },
-  { id: 'owl', name: 'Tawny owl',
-    riddle: 'I can look behind me without turning around, and I always ask the same question: who? I live in the tall trees of the Morfanlage. When I wake up, the other birds go to sleep.',
-    hint: ['A tawny owl.', 'It is there at night, all year.'],
-    story: 'The tawny owl is a common owl in Swiss woods and parks. The long hoot comes from the male. The female answers with a short, sharp call. They stay in the same area all their life.', when: 'Every night', where: 'Tall trees. One lives in the Morfanlage',
-    is: day('owl:'), date: [2, 20], time: '22:30', weather: 'sunny', at: [0.6718, 0.485, 1.2], meet: 'owl:0' },
-  { id: 'umbrellas', name: 'Umbrellas',
-    riddle: 'I am closed when the sky is blue. When everybody in the street looks for a roof, I am one.',
-    hint: ['An umbrella.', 'Change the weather to rain and zoom in on the streets.'],
-    story: 'In Zurich there are about 125 days a year with rain or snow. When it rains in the diorama, people open their umbrellas and close them again when it stops.', when: 'When it rains by day', where: 'Everywhere in the streets',
-    seen: (s) => s.eggs.includes('umbrellas') && s.close, date: null, time: '12:10', weather: 'rain', at: [0.45, 0.38, 0.8] },
   { id: 'meteor', name: 'Shooting stars',
     riddle: 'A comet left its dust behind, and once a year we fly through it. It happens a few days after the birthday of the country. Zoom out at 23:30 and make a wish.',
     hint: ['Shooting stars, the Perseids.', 'The best nights are 11 to 13 August, over the lake. The sky must be clear.'],

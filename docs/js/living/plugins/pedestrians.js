@@ -4,8 +4,8 @@
  * Where they go and how they get there is decided in docs/js/town/; this plugin draws them and tells about them.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=23.9';
-import { drawPerson } from '../people.js?v=23.9';
+import { townOf, stepTown } from '../../town/town.js?v=24.0';
+import { drawPerson } from '../people.js?v=24.0';
 
 export function createPedestriansPlugin() {
   let town = null;
@@ -60,10 +60,10 @@ export function createPedestriansPlugin() {
         if (looking) {
           const c = item.citizenId; const doing = item.activityLabel;
           cachedInspectables.push({
-            kind: c ? 'citizen' : 'pedestrian', id: item.id, citizenId: c || null, inhabitantId: c || null, label: item.inhabitantName, role: item.inhabitantRole, activity: item.activity, wx: item.pos.wx, wy: item.pos.wy, radiusCss: 8,
-            title: c ? item.inhabitantName : 'Villager · Kilchberg', sub: c ? `${item.inhabitantRole} · ${doing}` : `${item.originName} → ${item.destName}`,
+            kind: c ? 'citizen' : 'pedestrian', id: item.id, citizenId: c || null, inhabitantId: c || null, label: item.inhabitantName, activity: item.activity, wx: item.pos.wx, wy: item.pos.wy, radiusCss: 8,
+            title: c ? item.inhabitantName : 'Kilchberg citizen', sub: c ? doing : `${item.originName} → ${item.destName}`,
             specs: c
-              ? [['Citizen', item.inhabitantName], ['Role', item.inhabitantRole], ['Home', item.homeLabel || 'Kilchberg'], ['Activity', doing], ['Destination', item.destName]]
+              ? [['Activity', doing], ['Destination', item.destName]]
               : [['Origin', item.originName], ['Destination', item.destName], ['Role', item.role.replace(/_/g, ' ')], ['Status', item.state.replace(/_/g, ' ')]],
           });
         }

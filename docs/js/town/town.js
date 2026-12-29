@@ -2,13 +2,14 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=23.9';
-import { createRoads, SIZES } from './roads.js?v=23.9';
-import { createWalkers } from './walkers.js?v=23.9';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=23.9';
-import { createStory } from './story.js?v=23.9';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=23.9';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=23.9';
+import { whoIs } from './residents.js?v=24.0';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=24.0';
+import { createRoads, SIZES } from './roads.js?v=24.0';
+import { createWalkers } from './walkers.js?v=24.0';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=24.0';
+import { createStory } from './story.js?v=24.0';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=24.0';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=24.0';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -189,7 +190,7 @@ item.info = () => busInfo(v);
         if (v.halt) item.signals.blinker = 'hazard';
         out[L.group].push(item);
       } else if (L.group === 'citizenCars' || L.group === 'citizenBikes') {
-        item.citizenId = L.me.c.id; item.name = L.me.c.name;
+        item.citizenId = L.me.c.id; item.name = whoIs(L.me.c);
         out[L.group].push(item);
       } else if (L.group === 'duty') { item.duty = L.duty; item.dwelling = !!v.halt; out.duty.push(item); } else if (L.group === 'own') { item.look = L; item.v = v.v; out.own.push(item); } else if (L.group === 'cyclists') out.cyclists.push(item);
       else {
@@ -262,13 +263,13 @@ item.info = () => busInfo(v);
     const role = c ? (kid ? 'schoolkid' : 'village_walker') : L.role;
     const item = {
       type: c ? 'citizen' : 'pedestrian', id: p.id, pos, role, tall, state: sitting ? 'sitting' : still ? (p.wait > 0 ? 'curb_wait' : p.train ? 'platform_wait' : p.lines !== undefined && p.lines !== null || p.aboard !== undefined && p.state === 'stay' ? 'queue_bus' : 'standing') : p.on ? 'crossing' : p.v < 0.05 ? 'curb_wait' : 'walking',
-      tripLabel: c ? c.name : null, originName: p.from || 'Kilchberg', destName: p.to || 'Kilchberg', activity: act || L.role, activityLabel: p.label || (act ? ACT[act] : null) || 'Out and about',
+      tripLabel: c ? whoIs(c) : null, originName: p.from || 'Kilchberg', destName: p.to || 'Kilchberg', activity: act || L.role, activityLabel: p.label || (act ? ACT[act] : null) || 'Out and about',
       bounds: { ex: (L.hasDog || L.hasStroller || L.partnerCoat ? 7.5 : 4.5) * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
       coatCol: L.coatCol, pantsCol: L.pantsCol, hairCol: L.hairCol, bagCol: L.bagCol, hatCol: L.hatCol || (isCold && L.h % 3 === 0 && L.role !== 'jogger' ? ['#334155', '#7f1d1d', '#1e3a5f', '#e2e8f0'][(L.h >>> 6) % 4] : null), bandCol: L.bandCol || null, vestCol: kid && act === 'commute_school' ? (L.h & 1 ? '#facc15' : '#fb923c') : null,
       hasDog: L.hasDog && !sitting, dogCol: L.dogCol, hasStroller: L.hasStroller, partnerCoat: L.partnerCoat, partnerHair: L.partnerHair, stridePhase: (p.walked - (1 - f) * p.v * DT) * (kid ? 5.6 : L.role === 'jogger' ? 2.9 : 4.6),
       umbrellaCol: (isRain || (isSnow && L.h % 3 === 0)) && L.role !== 'jogger' && !kid && L.h % 5 !== 0 ? UMBRELLAS[(L.h >>> 5) % 8] : null, scarfCol: isCold && L.h % 2 ? SCARVES[(L.h >>> 8) % 6] : null, alpha: (p.alpha0 + (p.alpha - p.alpha0) * f) * veil, sitting,
     };
-    if (c) { item.citizenId = item.inhabitantId = c.id; item.inhabitantName = c.name; item.inhabitantRole = c.role || c.archetype || 'Kilchberg'; item.homeLabel = (c.home && c.home.neighborhood) || 'Kilchberg'; }
+    if (c) { item.citizenId = item.inhabitantId = c.id; item.inhabitantName = whoIs(c); }
     return item;
   }
 
@@ -351,7 +352,7 @@ item.info = () => busInfo(v);
     if (!me) return null;
     const c = me.c, leg = me.legs[me.leg] || me.now, n = story.now(me), at = uvOf(me), v = me.vehicle && me.vehicle.box ? me.vehicle : null, out = n.part === 'off' ? 'offmap' : n.state === 'home' || n.state === 'inside' ? 'indoor' : 'outdoor';
     return {
-      id: c.id, name: c.name, age: c.age, ageGroup: c.ageGroup, archetype: c.archetype, role: c.role, householdId: c.householdId, home: c.home, workplace: c.workplace || null, mobility: c.mobility || null,
+      id: c.id, name: whoIs(c), age: c.age, ageGroup: c.ageGroup, archetype: c.archetype, role: c.role, householdId: c.householdId, home: c.home, workplace: c.workplace || null, mobility: c.mobility || null,
       status: out, state: n.state, activity: leg ? leg.act : 'home', activityLabel: n.text, transport: v ? (v.kind === 'bike' ? 'bike' : 'car') : me.ride ? 'bus' : leg ? leg.by : 'walk', destination: me.walker && !me.walker.gone ? me.walker.to : null, u: at.u, v: at.v, seen: !at.off, schedule: story.plan(me),
     };
   }

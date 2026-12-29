@@ -37,6 +37,9 @@ export function roleOf(c) {
   return isHere(j.at) || j.at === 'elsewhere' ? j.title : `${j.title} in ${j.at}`;
 }
 
+/** What somebody is called on the page. Nobody has a name, an age or a job there: they are invented, and nobody shall look for a neighbour among them. */
+export const whoIs = (c) => (c.visitor ? c.role : c.outside ? `Worker from ${c.town === 'elsewhere' ? 'another town' : c.town}` : 'Kilchberg citizen');
+
 /** Days on which the scenes of the sports grounds may pick somebody, in the form the scenes read. */
 function habits(c) {
   const like = new Set(c.likes), work = c.job ? [c.job.start || 480, c.job.end || 1020] : [540, 720], out = [{ startMin: 0, endMin: work[0], activity: 'home', targetPoi: c.home.poiId }], end = [];

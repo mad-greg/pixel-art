@@ -5,9 +5,9 @@
  * that town in step with the picture and draws its vehicles.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=23.9';
-import { formatRoadName } from '../../sim/schedule.js?v=23.9';
-import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=23.9';
+import { townOf, stepTown } from '../../town/town.js?v=24.0';
+import { formatRoadName } from '../../sim/schedule.js?v=24.0';
+import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=24.0';
 
 /** How far a vehicle reaches around its place in the picture (metres-ish units of wScale): half length, sides, above, below, metres to look above the ground. */
 const REACH = {
@@ -154,7 +154,7 @@ export function createTrafficPlugin() {
         counts.cars++;
         put(c, 'car', (g, cm) => drawCar(g, cm, c.pos, c.colorIdx, wScale, mode, tSec, c.signals), () => ({
           kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 11, title: c.tripLabel || c.name, sub: 'Driving in Kilchberg',
-          specs: [['Driver', c.name], ['Mode', 'Private Car'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]],
+          specs: [['Mode', 'Private Car'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]],
         }));
       }
 
@@ -162,7 +162,7 @@ export function createTrafficPlugin() {
         for (const c of [...veh.cyclists, ...veh.citizenBikes]) {
           counts.cyclists++;
           put(c, 'bike', (g, cm) => drawBicycle(g, cm, c.pos, c.colorIdx, wScale, mode, tSec), () => (c.citizenId
-            ? { kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 10, title: c.tripLabel, sub: 'Cycling in Kilchberg', specs: [['Rider', c.name], ['Mode', 'Bicycle'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]] }
+            ? { kind: 'citizen', id: c.citizenId, citizenId: c.citizenId, radiusCss: 10, title: c.tripLabel, sub: 'Cycling in Kilchberg', specs: [['Mode', 'Bicycle'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]] }
             : { kind: 'cyclist', radiusCss: 9, title: 'Cyclist', sub: c.tripLabel || 'Riding through Kilchberg', specs: [['Mode', 'Bicycle'], ['Speed', `${Math.round(c.signals.speedKmh)} km/h`]] }));
         }
       }

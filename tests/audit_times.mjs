@@ -4,7 +4,8 @@
  *   - who has to be somewhere at a certain time comes late, or far too early,
  *   - the card of somebody on the way names an hour that is already over,
  *   - the lines of a day are not in order,
- *   - somebody wants to take a train that does not stop in Kilchberg.
+ *   - somebody wants to take a train that does not stop in Kilchberg,
+ *   - a card names a person.
  *
  *   node tests/audit_times.mjs        all moments
  *   node tests/audit_times.mjs 1/4    a quarter of them (to run the parts side by side)
@@ -35,6 +36,9 @@ for (const [i, [date, from]] of MOMENTS.entries()) {
     return { patient: true, mode: 'day', clock, weather: { condition: 'sunny', season: 'summer', temperatureC: 26, precipitationMm: 0 }, rails: computeRailPlatformStates(rail, clock, states) };
   };
   town.update(T, info());
+  /** Nobody has a name on the page. Three of them stand in names of streets and places too. */
+  const names = new RegExp(`(?<![\\p{L}-])(${[...new Set(town.life.people.flatMap((me) => (me.c.visitor ? [] : me.c.name.split(' '))))].filter((w) => /^\p{Lu}/u.test(w) && !['Meyer', 'Fritz', 'Elisabeth'].includes(w)).join('|')})(?![\\p{L}-])`, 'u');
+  const named = () => { for (const me of town.life.people) { const d = town.story.person(me.c.id), text = [d.title, d.sub, d.now, ...d.plan.flatMap((r) => [r.what, r.where, r.how, r.company])].join(' · '); if (names.test(text)) return `${me.c.name}: ${text}`; } return ''; };
   let looked = 0, over = 0, order = 0, example = '';
   const look = () => {
     for (const me of folk.residents) {
@@ -57,6 +61,7 @@ for (const [i, [date, from]] of MOMENTS.entries()) {
   check(late.length > 5 && q(late, 0.5) < 0.5 && q(late, 0.5) > -4, `${date} ${from}: people are not on time (${q(late, 0.5).toFixed(1)} min in the middle)`);
   const many = late.filter((x) => x > 5).length; check(many <= Math.max(1, late.length * 0.1), `${date} ${from}: ${many} of ${late.length} parties come more than five minutes late`);
   check(looked > 40 && over === 0, `${date} ${from}: ${over} of ${looked} cards name an hour that is over: ${example}`);
+  const who = named(); check(!who, `${date} ${from}: a card tells who somebody is, ${who.slice(0, 400)}`);
   check(order === 0, `${date} ${from}: ${order} days are not in order`);
 }
 for (const f of failures) console.log(`FAIL ${f}`);

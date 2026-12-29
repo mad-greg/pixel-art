@@ -30,10 +30,10 @@
  *   - Viewport-culled with fit-zoom LOD (s < 0.35) and detail zoom (s >= 0.35)
  */
 
-import { hashCoords, hashString } from '../../sim/rng.js?v=23.9';
-import { townOf } from '../../town/town.js?v=23.9';
-import { shadeHex } from '../../render/vehicles.js?v=23.9';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=23.9';
+import { hashCoords, hashString } from '../../sim/rng.js?v=24.0';
+import { townOf } from '../../town/town.js?v=24.0';
+import { shadeHex } from '../../render/vehicles.js?v=24.0';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=24.0';
 
 const DAY_SEC = 86400;
 const Z_METERS_TO_PX = 3.4;
@@ -1562,8 +1562,6 @@ export function createSportsTeamsPlugin() {
         const fcMode = lastState.fcMode;
 
         // Always emit inspectable when active
-        const homeNames = rosters.fcKilchbergHome.slice(0, 4).map((p) => `${p.name} (${p.role})`).join(', ');
-        const awayNames = rosters.fcKilchbergAway.slice(0, 3).map((p) => `${p.name} (${p.role})`).join(', ');
         inspectables.push({
           id: 'sports_teams_fc_kilchberg',
           kind: 'sports_team',
@@ -1572,8 +1570,6 @@ export function createSportsTeamsPlugin() {
           specs: [
             ['Place', 'Sportplatz Hochweid'],
             ['Match', `${FC_HOME_KIT.name} ${lastState.fcScoreHome}–${lastState.fcScoreAway} ${FC_AWAY_KIT.name}`],
-            ['Home (Blue)', homeNames],
-            ['Away (Red)', awayNames],
           ],
           u: fCenter[0],
           v: fCenter[1],
@@ -1776,8 +1772,6 @@ export function createSportsTeamsPlugin() {
             sub: `${runners.length} runners · ${sched.runningGroup.paceKmh.toFixed(1)} km/h`,
             specs: [
               ['Route', 'Along the lake'],
-              ['In front', runners[0].name],
-              ['Group', runners.slice(1, 5).map((r) => r.name).join(', ')],
             ],
             u: at.u,
             v: at.v,
@@ -1811,8 +1805,6 @@ export function createSportsTeamsPlugin() {
           sub: `${bv.scoreA}–${bv.scoreB}`,
           specs: [
             ['Place', 'Seebad Kilchberg'],
-            ['Blue', rosters.beachVolleyball.slice(0, 2).map((p) => p.name).join(', ')],
-            ['Orange', rosters.beachVolleyball.slice(2, 4).map((p) => p.name).join(', ')],
           ],
           u: bvC[0],
           v: bvC[1],
@@ -1955,8 +1947,6 @@ export function createSportsTeamsPlugin() {
           sub: tcMode === 'doubles_match' ? 'Playing on court 1' : 'On the clubhouse terrace',
           specs: [
             ['Place', 'Villa Spinnergut'],
-            ['Team A', tcPlayers.slice(0, 2).map((p) => p.name).join(', ')],
-            ['Team B', tcPlayers.slice(2, 4).map((p) => p.name).join(', ')],
           ],
           u: tcCenterU,
           v: tcCenterV,

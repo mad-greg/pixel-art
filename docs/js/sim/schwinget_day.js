@@ -4,9 +4,9 @@
  *
  * Places are metres from the middle of the arena: p to the right in the picture, q towards the viewer.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=23.9';
-import { Line, project } from '../town/net.js?v=23.9';
-import { ease, clamp01, makeBout } from './schwingen.js?v=23.9';
+import { hashCoords, mulberry32 } from './rng.js?v=24.0';
+import { Line, project } from '../town/net.js?v=24.0';
+import { ease, clamp01, makeBout } from './schwingen.js?v=24.0';
 
 const TAU = 6.283185307, PI = Math.PI, hm = (h, m, s = 0) => h * 3600 + m * 60 + s;
 export const part = (a, b, c = 0) => hashCoords(a, b, c) / 4294967296;      // 0..1, always the same for the same numbers

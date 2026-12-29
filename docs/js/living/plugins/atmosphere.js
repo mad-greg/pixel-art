@@ -6,14 +6,14 @@
  * simStats.pedestrians.
  */
 
-import { townLights } from '../town_lights.js?v=23.9';
-import { shadeHex } from '../../render/vehicles.js?v=23.9';
+import { townLights } from '../town_lights.js?v=24.0';
+import { shadeHex } from '../../render/vehicles.js?v=24.0';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
-} from '../draw.js?v=23.9';
+} from '../draw.js?v=24.0';
 
 const depthTo16 = (d) => Math.round(((d + 2400) / 4800) * 65535);
 

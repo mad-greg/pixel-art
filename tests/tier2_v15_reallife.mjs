@@ -595,8 +595,11 @@ async function runTests(harness, test) {
 
         // nor say where somebody lives: no card of a person names an address, no card of a house names a person
         const T = window.__trafficDebug.town, S = T.story, address = /(strasse|weg|gasse|platz|rain|halde|steig|hof)\\s?\\d/i;
+        const names = new Set(T.life.people.flatMap((me) => (me.c.visitor ? [] : me.c.name.split(' ').filter((w) => /^\\p{Lu}/u.test(w) && !['Meyer', 'Fritz', 'Elisabeth'].includes(w)))));      // these three are in names of streets and places too
+        const full = new Set(T.life.people.filter((me) => !me.c.visitor).map((me) => me.c.name));
         for (const me of T.life.people) {
-          const d = S.person(me.c.id), text = JSON.stringify([d.facts, d.now, d.plan, d.sub]);
+          const d = S.person(me.c.id), text = JSON.stringify([d.title, d.now, d.plan, d.sub]);
+          if (d.family || d.facts || !/^(Kilchberg citizen|(Visitor|Worker) from .+)$/.test(d.title) || (me.c.name !== 'Visitor' && me.c.name.split(' ').some((w) => names.has(w) && new RegExp('(^|[^\\p{L}])' + w + '($|[^\\p{L}])', 'u').test(text)))) return { ok: false, reason: 'a card tells who somebody is, ' + me.c.name + ': ' + text.slice(0, 900) };
           if (address.test(text)) return { ok: false, reason: 'an address on the card of a person: ' + text.slice(0, 300) };
           if (me.state === 'indoor' && /^(home|~)/.test(me.place) && d.seen) return { ok: false, reason: 'shown in a house: ' + me.c.id };
         }
@@ -605,6 +608,7 @@ async function runTests(harness, test) {
         const things = window.__dioramaDebug.probe().engine._inspectables; if (things.length < 5) return { ok: false, reason: 'hardly anything can be tapped: ' + things.length };
         for (const o of things) {
           const text = JSON.stringify([o.title, o.sub, o.specs, o.story]);
+          for (const n of full) if (text.includes(n)) return { ok: false, reason: 'somebody has a name: ' + text.slice(0, 300) };
           if (/building|house/i.test(o.kind) || address.test(text)) return { ok: false, reason: 'an address or a house can be tapped: ' + o.kind + ' ' + text.slice(0, 300) };
         }
 

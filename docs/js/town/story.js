@@ -2,13 +2,12 @@
  * What there is to tell about somebody or about the whole town at this moment: plain words and numbers, no HTML. The cards of the page
  * (js/ui/card.js) show it. Everything comes from the day the people really live in folk.js, nothing is made up here.
  */
-import { townOfName } from './days.js?v=23.9';
-import { isHere } from './residents.js?v=23.9';
-import { dayInfo } from './calendar.js?v=23.9';
+import { townOfName } from './days.js?v=24.0';
+import { whoIs } from './residents.js?v=24.0';
+import { dayInfo } from './calendar.js?v=24.0';
 
 const DAY = 86400;
 export const clockOf = (s) => { const t = (((Math.round(s) % DAY) + DAY) % DAY); return `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`; };
-const LIKES = { run: 'running', gym: 'the gym', museum: 'museums', friends: 'seeing friends', ski: 'skiing', yoga: 'yoga', garden: 'the garden', walk: 'long walks', football: 'football', tennis: 'tennis', lake: 'swimming in the lake', swim: 'swimming', hike: 'hiking', bike: 'cycling', sail: 'sailing', choir: 'singing in the choir', cards: 'playing cards', music: 'music', dance: 'dancing', scouts: 'the scouts', theatre: 'the theatre', reading: 'reading', cooking: 'cooking', cinema: 'the cinema', church: 'the church', games: 'games', dining: 'eating out' };
 const list = (l) => (l.length < 2 ? l.join('') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const isOff = (p) => !!p && p.startsWith('off:');
@@ -34,11 +33,20 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
   const heading = (act) => { const w = AHEAD[act] || (/^At /.test(ACT[act] || '') ? `to ${ACT[act].slice(3)}` : ''); return w === 'on holiday' ? 'Off on holiday' : w ? `On the way ${w}` : ''; };
   const BUSY = new Set(['work', 'visit_work', 'school', 'nursery', 'holiday_club', 'after_school', 'home_office', 'study']);
 
+  /** Who comes along, without a name. */
+  function company(c, them) {
+    if (!them.length) return '';
+    if (them.some((o) => o.family !== c.family)) return 'with others';
+    if (c.family && c.family.kind === 'flat share') return them.length > 1 ? 'with flatmates' : 'with a flatmate';
+    if (c.age >= 18 && them.every((o) => o.age < 16)) return them.length > 1 ? 'with the children' : 'with a child';
+    return c.family && c.family.kind === 'care' ? 'with others' : 'with the family';
+  }
+
   // ---- somebody -------------------------------------------------------------------------------------------------------------------------------------
   /** Where somebody is and what they do: { text, state, away, part }. */
   function now(me) {
     const c = me.c, leg = legOf(me), sec = clock().sec, w = live(me.walker) ? me.walker : null;
-    if (me.state === 'with' && me.with) { const n = now(me.with), pram = c.age < 3 && live(me.with.walker); return { ...n, text: `${pram ? 'In the pram' : 'Together'} with ${me.with.c.name.split(' ')[0]}: ${n.text.charAt(0).toLowerCase()}${n.text.slice(1)}` }; }
+    if (me.state === 'with' && me.with) { const n = now(me.with), pram = c.age < 3 && live(me.with.walker); return { ...n, text: `${pram ? 'In the pram' : cap(company(c, [me.with.c]))}: ${n.text.charAt(0).toLowerCase()}${n.text.slice(1)}` }; }
     if (me.ride) return { state: 'bus', part: 'out', text: `On bus ${me.ride.look && me.ride.look.line ? me.ride.look.line.spec.line : leg && leg.ride ? leg.ride.line : ''}${leg ? ` ${going(me, leg)}` : ''}`.replace('  ', ' ') };
     if (me.waits && leg && leg.ride) return { state: leg.ride.kind, part: 'off', text: `${leg.ride.kind === 'bus' ? `On bus ${leg.ride.line}` : `On the ${leg.ride.line}`}${leg.town ? ` from ${townName(leg.town)}` : ''}, here at ${clockOf(leg.ride.at)}` };
     if (me.state === 'driving' || (me.vehicle && me.vehicle.state !== 'gone')) { const bike = leg && leg.by === 'bike'; return { state: bike ? 'bike' : 'car', part: 'out', text: `${bike ? 'By bicycle' : 'By car'} ${leg ? going(me, leg) : ''}`.trim() }; }
@@ -91,11 +99,11 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
         if (i >= me.leg && q.state === 'past') q.state = 'now';
         return;
       }
-      const state = i < me.leg ? 'past' : i === me.leg ? 'now' : 'next', inside = state !== 'past' && !(state === 'now' && me.place === leg.to) && folk.staysIn(me, leg), partner = leg.group ? folk.all.filter((q) => q !== me && q.c.family === me.c.family && q.legs.some((l) => l.group === leg.group)).map((q) => q.c.name.split(' ')[0]) : [];
+      const state = i < me.leg ? 'past' : i === me.leg ? 'now' : 'next', inside = state !== 'past' && !(state === 'now' && me.place === leg.to) && folk.staysIn(me, leg), partner = leg.group ? folk.all.filter((q) => q !== me && q.c.family === me.c.family && q.legs.some((l) => l.group === leg.group)).map((q) => q.c) : [];
       const left = leg.left ?? Math.max(leg.at, i > me.leg ? last : 0), s = onTheWay(leg) ? left : Math.max(last, arrival(me, leg, left)), way = how(me, leg); last = s;
       const gone = state === 'now' && leg.ride && !isOff(leg.from) && me.place !== leg.to && live(me.walker) && sec > leg.ride.at + 90;      // the train did not wait
       const sets = gone ? 'takes the next one' : !onTheWay(leg) && !leg.ride && !leg.hop && !isOff(leg.from) && !inside ? `${sec >= left ? 'left' : 'leaves'} at ${clockOf(left)}` : '';
-      rows.push({ s, what: leg.to === 'home' ? 'Home' : me.c.outside && leg.act === 'commute_home' ? `Back to ${townName(leg.to.slice(4))}` : ACT[leg.act] || 'Out and about', where: leg.act === 'commute_home' ? '' : whereabouts(me, leg), how: [way, sets].filter(Boolean).join(', '), company: partner.length && partner.length < 7 ? `with ${list(partner)}` : '', state, skipped: inside ? (leg.warm ? 'only if it gets warm' : 'only if the weather is kind') : '' });
+      rows.push({ s, what: leg.to === 'home' ? 'Home' : me.c.outside && leg.act === 'commute_home' ? `Back to ${townName(leg.to.slice(4))}` : ACT[leg.act] || 'Out and about', where: leg.act === 'commute_home' ? '' : whereabouts(me, leg), how: [way, sets].filter(Boolean).join(', '), company: company(me.c, partner), state, skipped: inside ? (leg.warm ? 'only if it gets warm' : 'only if the weather is kind') : '' });
     });
     for (const [a, b] of me.desk || []) rows.push({ s: a * 60, until: b * 60, what: 'Working from home', where: '', how: '', state: sec >= b * 60 ? 'past' : sec < a * 60 ? 'next' : me.place === 'home' && !live(me.walker) && !me.vehicle ? 'now' : 'past' });
     rows.sort((a, b) => a.s - b.s);
@@ -104,45 +112,13 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
     return rows;
   }
 
-  function relation(c, o) {
-    const h = c.family, f = o.sex === 'f', d = o.age - c.age;
-    if (h.kind === 'flat share') return 'flatmate';
-    if (h.kind === 'care') return 'neighbour';
-    const grown = h.people.filter((q) => q.age >= 18), old = Math.max(...h.people.map((q) => q.age)), parent = (q) => q.age >= old - 16 && q.age >= 18 && (h.kind !== 'single parent' || q.age === old);
-    if (parent(c) && parent(o) && grown.length > 1) return 'partner';
-    if (parent(c) && !parent(o)) return f ? 'daughter' : 'son';
-    if (!parent(c) && parent(o)) return f ? 'mother' : 'father';
-    return Math.abs(d) < 25 ? (f ? 'sister' : 'brother') : 'family';
-  }
-  const kindOf = (h) => {
-    const n = h.people.length, kids = h.people.filter((q) => q.age < 18).length;
-    if (h.kind === 'care') return 'Room in the old people\'s home';
-    if (n === 1) return 'Lives alone';
-    if (h.kind === 'flat share') return `${n} flatmates`;
-    if (!kids && n === 2 && h.kind === 'couple') return 'Couple';
-    if (h.kind === 'single parent') return `Single parent${kids ? `, ${kids} child${kids > 1 ? 'ren' : ''}` : ''}`;
-    return kids ? `Family, ${kids} child${kids > 1 ? 'ren' : ''}` : `Family of ${n}`;
-  };
-
   function person(id) {
     const me = typeof id === 'object' ? id : folk.byId.get(String(id));
     if (!me) return null;
-    const c = me.c, h = c.family, n = now(me), where = uvOf(me), first = c.name.split(' ')[0], facts = [];
-    if (h) {
-      facts.push(['Lives in', h.kind === 'care' ? 'An old people\'s home' : h.neighborhood]);
-      if (c.job) facts.push(['Work', `${c.job.title}, ${c.job.at === 'home' ? 'at home' : c.job.at === 'rounds' ? 'from house to house' : isHere(c.job.at) ? placeName(c.job.at) : townName(c.job.at)}${c.job.load && c.job.load < 100 ? `, ${c.job.load} %` : ''}`]);
-      else if (c.school && c.school.at) facts.push([c.does === 'small' ? 'Nursery' : 'School', isHere(c.school.at) ? placeName(c.school.at) : townName(c.school.at)]);
-      const has = [...(h.cars ? [h.cars > 1 ? `${h.cars} cars` : 'a car'] : []), ...(h.bikes ? [h.bikes > 1 ? `${h.bikes} bicycles` : 'a bicycle'] : []), ...(h.dog ? ['a dog'] : [])];
-      if (has.length) facts.push([h.people.length > 1 ? 'They have' : 'Has', list(has)]);
-      if (c.pass) facts.push(['Travelcard', { ga: 'GA, all of Switzerland', regional: 'ZVV, the Zürich region', half: 'Half-fare card' }[c.pass]]);
-      const likes = c.likes.map((l) => LIKES[l]).filter(Boolean).slice(0, 4);
-      if (likes.length) facts.push(['Likes', list(likes)]);
-    } else if (c.outside) facts.push(['Lives in', cap(townName(c.town))], ['Works at', c.job.at === 'rounds' ? 'house to house' : placeName(c.job.at)]);
-    else if (c.visitor) facts.push(['Comes from', cap(townName(c.town))]);
+    const c = me.c, n = now(me), where = uvOf(me);
     return {
-      kind: 'person', id: c.id, title: c.visitor ? c.role : c.name, first, sub: c.visitor ? 'Here for the day' : `${c.age} · ${c.outside ? c.job.title : c.role}`, now: n.text, state: n.state, facts, plan: plan(me), note: me.note, look: c.appearance, age: c.age, seen: where.off !== true, inTown: !isOff(me.place) || me.state === 'driving' || live(me.walker) || !!me.ride,
-      family: h && h.kind !== 'care' ? h.people.filter((q) => q.id !== c.id).sort((a, b) => b.age - a.age).map((q) => { const m = folk.byId.get(q.id); return { id: q.id, name: q.name, age: q.age, rel: relation(c, q), now: m ? now(m).text : '' }; }) : [],
-      invented: !!h, u: where.u, v: where.v,
+      kind: 'person', id: c.id, title: whoIs(c), sub: c.visitor ? 'Here for the day' : c.outside ? 'Here for work' : '', now: n.text, state: n.state, plan: plan(me), note: me.note, look: c.appearance, age: c.age,
+      seen: where.off !== true, inTown: !isOff(me.place) || me.state === 'driving' || live(me.walker) || !!me.ride, u: where.u, v: where.v,
     };
   }
 
@@ -192,11 +168,11 @@ export function createStory({ folk, life, net, clock, placeName, ACT, uvOf }) {
   /** Who sits in a bus. */
   function aboard(v) {
     if (!v) return [];
-    const { sec } = clock(), line = v.look.line.spec.line, out = folk.riding.filter((me) => me.ride === v).map((me) => { const leg = legOf(me); return { id: me.c.id, name: me.c.visitor ? me.c.role : me.c.name, now: me.off ? `gets off at ${me.off.name}` : leg && isOff(leg.to) ? `to ${townName(leg.to.slice(4))}` : '' }; });
+    const { sec } = clock(), line = v.look.line.spec.line, out = folk.riding.filter((me) => me.ride === v).map((me) => { const leg = legOf(me); return { id: me.c.id, name: whoIs(me.c), now: me.off ? `gets off at ${me.off.name}` : leg && isOff(leg.to) ? `to ${townName(leg.to.slice(4))}` : '' }; });
     for (const me of folk.all) {                                        // those who come from another town and are not here yet
       const leg = me.waits ? legOf(me) : me.legs[me.leg + 1], r = leg && leg.ride;
       if (!r || r.kind !== 'bus' || r.line !== line || !(me.state === 'offmap' || me.waits) || isOff(leg.to) || r.at < sec - 400 || r.at > sec + 1500) continue;
-      if (v.halts.some((h) => h.st === r.st && Math.abs((((h.due || h.start || 0) % DAY) + DAY) % DAY - r.at) < 90)) out.push({ id: me.c.id, name: me.c.visitor ? me.c.role : me.c.name, now: `from ${townName(leg.town || me.place.slice(4))}, gets off at ${r.st.name}` });
+      if (v.halts.some((h) => h.st === r.st && Math.abs((((h.due || h.start || 0) % DAY) + DAY) % DAY - r.at) < 90)) out.push({ id: me.c.id, name: whoIs(me.c), now: `from ${townName(leg.town || me.place.slice(4))}, gets off at ${r.st.name}` });
     }
     return out;
   }

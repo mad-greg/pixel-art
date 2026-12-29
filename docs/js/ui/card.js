@@ -2,8 +2,8 @@
  * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a bus with its passengers, a
  * thing or an animal, or the whole town at this moment. The residents are invented: houses tell nothing, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
  */
-import { drawPerson } from '../living/people.js?v=23.9';
-import { PARTS, clockOf } from '../town/story.js?v=23.9';
+import { drawPerson } from '../living/people.js?v=24.0';
+import { PARTS, clockOf } from '../town/story.js?v=24.0';
 
 const COLOURS = { off: '#3987e5', busy: '#c98500', out: '#199e70', home: '#3a475e' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -22,13 +22,13 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
   const $ = (s) => el.querySelector(s), title = $('#insp-title'), sub = $('#insp-sub'), main = $('.lc-main'), foot = $('.lc-foot'), face = $('.lc-face'), body = $('.lc-body'), back = $('.lc-back');
   let view = null, past = [], shown = '', probe = null, timer = 0, faced = null;
 
-  const person = (p, text, extra = '') => `<button class="lc-row" type="button" data-who="${esc(p.id)}"><span class="lc-row-a">${esc(p.name)}${p.age !== undefined ? ` <i>${p.age}</i>` : ''}${extra}</span><span class="lc-row-b">${esc(text)}</span></button>`;
+  const person = (p, text) => `<button class="lc-row" type="button" data-who="${esc(p.id)}"><span class="lc-row-a">${esc(p.name)}</span><span class="lc-row-b">${esc(text)}</span></button>`;
   const facts = (list) => (list && list.length ? `<dl class="lc-facts">${list.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : '');
   const nowLine = (t, state) => (t ? `<p class="lc-now"><span class="lc-dot ${state === 'away' ? 'is-away' : ''}" aria-hidden="true"></span>${esc(t)}</p>` : '');
 
   function personHtml(d) {
     const rows = d.plan.map((r) => `<li class="is-${r.state}${r.skipped ? ' is-open' : ''}"><time>${esc(r.at)}</time><div><b>${esc(r.what)}</b>${r.where ? ` <span>${esc(r.where)}</span>` : ''}<small>${esc([r.until ? `until ${r.until}` : '', r.how, r.company, r.skipped].filter(Boolean).join(' · '))}</small></div></li>`).join('');
-    return `${nowLine(d.now, d.state)}<h3>Today</h3>${rows ? `<ol class="lc-plan">${rows}</ol>` : `<p class="lc-none">${d.note === 'ill' ? 'Ill today, and staying in bed.' : d.note === 'on holiday' ? 'Away on holiday all day.' : 'No plans. A day at home.'}</p>`}${d.family.length ? `<h3>${d.family.some((f) => f.rel === 'flatmate') ? 'Flatmates' : 'Family'}</h3>${d.family.map((f) => person(f, f.now, `<em>${esc(f.rel)}</em>`)).join('')}` : ''}<h3>About ${esc(d.first === 'Visitor' ? 'the visitor' : d.first)}</h3>${facts(d.facts)}${d.invented ? `<p class="lc-none">${esc(d.first)} is invented, like everybody in this Kilchberg.</p>` : ''}`;
+    return `${nowLine(d.now, d.state)}<h3>Today</h3>${rows ? `<ol class="lc-plan">${rows}</ol>` : `<p class="lc-none">${d.note === 'ill' ? 'Ill today, and staying in bed.' : d.note === 'on holiday' ? 'Away on holiday all day.' : 'No plans. A day at home.'}</p>`}<p class="lc-none">Everybody in this Kilchberg is invented.</p>`;
   }
 
   // ---- the course of the day as a picture ------------------------------------------------------------------------------------------------------------------

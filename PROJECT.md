@@ -108,6 +108,8 @@ look as if one knew who lives in it, so these rules hold, and `T1.V15.03` and `T
 - `kilchberg_citizens.json` names only the part of Kilchberg a household belongs to, one of nine with at least 40 households each.
 - Residents appear and disappear on the public way, never at a front door, and every day at another place of their part (`homeOf()` in `residents.js`,
   `homes` in `kilchberg_town.json`). Cars spend every night in another driveway or garage. Offices are only `~Horn/7`: somewhere in Horn.
+- Nobody has a name, an age, a job or a family on the page: a card says "Kilchberg citizen", "Worker from Horgen" or "Visitor from Zug" (`whoIs()` in
+  `residents.js`), where they are and what their day is like. The names in the file only tell people apart in the tests.
 - Houses have no card. Only what moves, and the scenes of the diorama, can be tapped.
 - Whoever is at home is not shown on the map. A parked car says nothing about its owner. There is no search for people.
 
