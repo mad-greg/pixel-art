@@ -23,10 +23,10 @@
  *        steam wisp, and walks back inside (ground_y, depthMasked: true).
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=27.1';
-import { drawFowl } from '../../render/animals.js?v=27.1';
-import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=27.1';
-import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=27.1';
+import { shadeHex } from '../../render/vehicles.js?v=27.2';
+import { drawFowl } from '../../render/animals.js?v=27.2';
+import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=27.2';
+import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=27.2';
 
 // ── Time Windows (seconds of Europe/Zurich day) ────────────────────────────────
 const SEEBAD_START_SEC = 13 * 3600;                  // 13:00 (46800)

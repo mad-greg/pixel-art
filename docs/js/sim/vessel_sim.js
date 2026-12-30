@@ -19,10 +19,10 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { HARBOUR_BOATS } from './harbour_boats.js?v=27.1';
-import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=27.1';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=27.1';
-import { lane, planOf } from './ship_timetable.js?v=27.1';
+import { HARBOUR_BOATS } from './harbour_boats.js?v=27.2';
+import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=27.2';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=27.2';
+import { berthed, lane, planOf } from './ship_timetable.js?v=27.2';
 
 const PERIOD_SEC = 1800.0;
 const DAY_SEC = 86400.0;
@@ -468,7 +468,7 @@ export function createVesselSim(animData, specs = null) {
         maxSpeedMps,
         closed: sp.closed != null ? !!sp.closed : !!(animShip && animShip.closed),
         schedule: sp.schedule || { mode: 'loop', phase: basePhase },
-        calls: sp.calls || null, stops: !!sp.stops, liveOnly: !!sp.liveOnly, lanes, painted: animShip, call: null, to: null,
+        calls: sp.calls || null, stops: !!sp.stops, liveOnly: !!sp.liveOnly, lanes, painted: sp.stops && animShip ? berthed(animShip, stopFrac) : animShip, call: null, to: null,
         stopFrac,
         dwellSec,
         pierId: stopInfo ? stopInfo.pierId : (kind === 'zsg_steamer' ? 'bendlikon' : null),

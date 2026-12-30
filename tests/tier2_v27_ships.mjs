@@ -1,5 +1,5 @@
 /**
- * The ships of the ZSG without a browser: every call of the timetable is kept to the second, the ship lies at the pier before it leaves, the ships keep clear of
+ * The ships of the ZSG without a browser: every call of the timetable is kept to the second, the ship lies at the pier before it leaves, the ships keep clear of the stage, of
  * one another and stay on the lake, and the paddle steamers go by without stopping. The times are those of the published timetable.
  */
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,6 +37,26 @@ for (const [name, ...day] of [['weekday in July', 2027, 7, 14, 3, 'summer'], ['S
   const p = T.shipsOn(day[0], day[1], day[2]), r = run(...day), kept = ['south', 'north'].every((k) => r.left[k].length === p[k].length && r.left[k].every((t, i) => Math.abs(t - p[k][i]) <= 1));
   check(`${name}: every ship leaves on time`, kept, `${r.left.south.length} to Thalwil, ${r.left.north.length} to Zurich`); check('at the landing stage', r.near < 12, r.near.toFixed(1)); check('two ships never come close', r.apart > 60, `${r.apart.toFixed(0)} m`);
   check('other boats give way', r.sails > 4, `${r.sails.toFixed(1)} m`); check('nobody sails beyond the edge of the model', r.air === 0, r.air); check('smoothly', r.leap < 9 && r.turned < 0.09, `${r.leap.toFixed(1)} m and ${r.turned.toFixed(3)} rad in a second`); check('the long cruise and the paddle steamers do not stop', r.stops === 0);
+}
+
+console.log('beside the pier');
+{
+  // the outline of the hull as painted, 35 x 6.8 m, turned to the nearest painted heading, against the row of posts of the landing stage
+  const [a, b] = T.POSTS, l = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / l, dy = (b[1] - a[1]) / l, turn = Math.PI / 128;
+  const gap = (v) => { let g = 1e9; const at = Math.atan2(v.dirY, v.dirX); for (const e of [-turn, 0, turn]) { const c = Math.cos(at + e), s = Math.sin(at + e); for (let h = -17.5; h <= 17.5; h += 1.25) for (const w of [-1, 1]) {
+    const half = 3.4 * w * Math.min(1, ((17.5 - h) / 10.5) ** 0.62), x = v.xM + c * h - s * half - a[0], y = v.yM + s * h + c * half - a[1], along = x * dx + y * dy; if (along > -4 && along < 28) g = Math.min(g, x * dy - y * dx - 0.26);
+  } } return g; };
+  const clear = { north: 1e9, south: 1e9 }, lies = {}, none = { g: 1e9 };
+  for (const [to, h, m] of [['south', 14, 57], ['north', 15, 2]]) for (let t = h * 3600 + m * 60 - 150; t < h * 3600 + m * 60 + 60; t += 0.25) {
+    sim.updateToTime(t, 'day', null, { clockMode: 'live', year: 2027, month: 7, dayOfMonth: 12, dayOfWeek: 1, zurichSecOfDay: t, hours: t / 3600, speedMultiplier: 1, season: 'summer' }, reg, { season: 'summer', condition: 'sunny', temperatureC: 24 });
+    for (const v of sim.getVessels()) if (v.kind === 'zsg_steamer' && v.visible && v.to === to && v.stops) { clear[to] = Math.min(clear[to], gap(v)); if (v.isDocked) lies[to] = gap(v); }
+  }
+  for (let t = 0; t < 1200; t += 0.5) { sim.updateToTime(t, 'day', null, { clockMode: 'deterministic' }, reg, { season: 'summer', condition: 'sunny', temperatureC: 24 }); for (const v of sim.getVessels()) if (v.kind === 'zsg_steamer' && v.visible) none.g = Math.min(none.g, gap(v)); }
+  for (const to of ['south', 'north']) check(`the hull never touches the stage, coming and leaving ${to}`, clear[to] > 0 && clear[to] < 5, `${clear[to].toFixed(2)} m`);
+  const { HARBOUR_BOATS } = await load('sim/harbour_boats.js'), { uvToMeters } = await load('sim/spatial.js'), ship = JSON.parse(fs.readFileSync(path.join(DOCS, 'data/kilchberg_animations.json'))).ships[0], moored = HARBOUR_BOATS.map((h) => uvToMeters(h[0], h[1])); let room = 1e9;
+  for (const l of [T.lane(ship, 0.5327, 0, false), T.lane(ship, 0.5327, 70, true), T.berthed(ship, 0.5327)]) for (const q of l.pts) { const p = uvToMeters(q[0], q[1]); for (const m of moored) room = Math.min(room, Math.hypot(m.xM - p.xM, m.yM - p.yM)); }
+  check('the way keeps clear of the moored boats', room > 13, room.toFixed(1));
+  check('it lies close enough to step across', Object.values(lies).length === 2 && Object.values(lies).every((g) => g < 0.9), Object.values(lies).map((g) => g.toFixed(2)).join(', ')); check('nor without a clock', none.g > 0 && none.g < 5, none.g.toFixed(2));
 }
 
 console.log('cards and album');

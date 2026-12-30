@@ -3,7 +3,7 @@
  * Places are metres east of 2684000 and north of 1241000 (LV95) and above 400 m, as in pipeline/seebad.py. The rafts are where the aerial photo of 2022 shows
  * them, the octopus where a photo of the municipality from 2021 shows it.
  */
-import { project } from '../town/net.js?v=27.1';
+import { project } from '../town/net.js?v=27.2';
 
 export const WATER = 5.95;                                               // the level of the lake
 /** A place in the picture: { u, v, d16 }. */

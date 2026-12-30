@@ -5,8 +5,8 @@
  * once per heading, light and variant at the resolution of the pictures, and kept. Wakes, smoke and flags are drawn live.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=27.1';
-import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=27.1';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=27.2';
+import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=27.2';
 
 const TEAK = [186, 146, 102];
 const WHITE = [244, 242, 236];
@@ -419,11 +419,13 @@ export function paintBoard(heading, mode, variant, fine = 1) {
 }
 
 const kept = new Map();
+/** Painted headings all round: more for the long ships, whose ends would else swing about beside the pier. */
+const turnsOf = (kind) => (kind === 'ship' || kind === 'paddle' ? 128 : 64);
 export function boat(kind, index, mode, variant = 0, tack = 0) {
   const key = `${kind}:${variant}:${tack}:${index}:${mode}`;
   let s = kept.get(key);
   if (s) return s;
-  const heading = (index / 64) * Math.PI * 2;
+  const heading = (index / turnsOf(kind)) * Math.PI * 2;
   if (kind === 'yacht') s = paintYacht(heading, mode, variant, tack);
   else if (kind === 'runabout') s = paintRunabout(heading, mode);
   else if (kind === 'skiff') s = paintSkiff(heading, mode);
@@ -601,11 +603,11 @@ export function drawBoat(g, depthMgr, cam, ship, kind, st, sIdx, worldW, worldH,
   if (!pos) return false;
   const yacht = kind === 'yacht';
   const [gx, gy] = onGround(pos.tx, pos.ty);
-  const index = indexOf(gx, gy);
+  const turns = turnsOf(kind), index = indexOf(gx, gy, turns);
   const tack = yacht ? ((gx * PREVAILING[1] - gy * PREVAILING[0]) < 0 ? 1 : -1) : 0;
   const sprite = boat(kind, index, mode, yacht ? sIdx % 3 : 0, tack);
   const small = kind === 'yacht' || kind === 'runabout';
-  const f = frameOf(cam, pos.wx, pos.wy, index, wScale, small ? growth(cam) : 1);
+  const f = frameOf(cam, pos.wx, pos.wy, index, wScale, small ? growth(cam) : 1, turns);
   const reach = sprite.canvas.width * f.k * MPP;
   if (f.ox < -reach * 3 || f.ox > cam.width + reach * 3 || f.oy < -reach * 3 || f.oy > cam.height + reach * 3) return false;
   const speed = st.isDocked ? 0 : Math.max(0, Math.min(1, st.speedRatio));
@@ -630,7 +632,7 @@ export function drawBoat(g, depthMgr, cam, ship, kind, st, sIdx, worldW, worldH,
   const span = (sprite.canvas.width * MPP) / UNIT / 2;
   const bounds = { ex: span * u, eyUp: ((sprite.cy * MPP) / UNIT) * u, eyDn: (((sprite.canvas.height - sprite.cy) * MPP) / UNIT) * u };
   const bob = Math.sin(tSec * (small ? 2.4 : 1.6) + sIdx * 1.9) * (small ? 0.07 : 0.06) * f.k;
-  depthMgr.drawDepthMasked(g, cam, pos.wx, pos.wy, bounds, pos.d16, worldW, worldH, (t) => {
+  const paint = (t) => {
     if (mode === 'night' && !small) drawLamps(t, f, sprite, mode, false, tSec);
     const near = gx > 0 ? 1 : -1;
     const foam = speed * (yacht ? 0.55 : 1);
@@ -641,7 +643,9 @@ export function drawBoat(g, depthMgr, cam, ship, kind, st, sIdx, worldW, worldH,
     if (sprite.flag) drawFlag(t, f.at(...sprite.flag), (small ? 0.7 : 1.7) * f.k, tSec, wind, mode, null);
     if (sprite.pennant) drawFlag(t, f.at(...sprite.pennant), (small ? 0.55 : 1.1) * f.k, tSec, wind, mode, yacht ? YACHTS[sIdx % 3].stripe : [34, 74, 128]);
     if (mode === 'night') drawLamps(t, f, sprite, mode, yacht, tSec);
-  }, 6.0);
+  };
+  // The ships are always nearer to the viewer than the shore and the pier; one depth for their whole length would let the posts show through at the ends.
+  if (small) depthMgr.drawDepthMasked(g, cam, pos.wx, pos.wy, bounds, pos.d16, worldW, worldH, paint, 6.0); else paint(g);
   return true;
 }
 
