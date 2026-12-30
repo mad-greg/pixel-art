@@ -5,24 +5,45 @@
  * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
  */
 
-import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=31.0';
+import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=31.1';
 
 const HEADINGS = 128;
 const DARK = [44, 47, 56];
 const TRIM = [58, 62, 72];
 const LAMP = [252, 250, 238];
 const TAIL = [196, 34, 34];
-const PANE = { day: [44, 58, 78], sunset: [84, 68, 78], night: [52, 66, 94] };
+/** Glass is either darker than the car or full of sky: [lower edge, upper edge], darker first. */
+const PANES = {
+  day: [[[30, 40, 56], [84, 112, 140]], [[104, 138, 166], [196, 220, 238]]],
+  sunset: [[[40, 32, 48], [118, 84, 92]], [[172, 122, 116], [250, 200, 160]]],
+  night: [[[4, 6, 14], [20, 28, 48]], [[72, 92, 134], [128, 152, 200]]],
+};
 const PAINT = [
   [186, 34, 32], [240, 242, 244], [38, 70, 116], [154, 160, 168], [32, 36, 42], [206, 211, 217], [70, 76, 86], [96, 120, 142],
-  [228, 226, 218], [118, 30, 38], [52, 60, 70], [122, 128, 124],
+  [228, 226, 218], [118, 30, 38], [36, 78, 72], [150, 130, 100],
 ];
 
 const night = (mode) => mode === 'night';
 
-/** Glass panel with a thin dark frame on part of a face. */
-function pane(st, q, n, u0, u1, v0, v1, own = PANE[st.mode]) {
-  st.glass(part(q, u0, u1, v0, v1), n, own);
+const mean = ([a, b]) => a.map((v, i) => (v + b[i]) / 2);
+const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+
+const PALE = { day: 120, sunset: 130, night: 175 };
+
+/** Glass for a car of this colour in this light: dark in a pale car, full of sky in a dark one, so that no car looks as if it had no windows. */
+export function glassFor(rgb, mode) {
+  return PANES[mode][rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11 > PALE[mode] ? 0 : 1];
+}
+/** How far glass and paint lie apart for every car and van there is; for the tests. */
+export function glassContrast(mode) {
+  const { amb, sun } = LIGHT[mode];
+  return [...PAINT, ...Object.values(VANS).map((v) => v.rgb)].map((rgb) => apart(mean(glassFor(rgb, mode)), rgb.map((v, i) => Math.min(255, v * (amb[i] + sun[i] * 0.6)))));
+}
+
+/** A window on part of a face, in a car of the colour `rgb`. */
+function pane(st, q, n, u0, u1, v0, v1, rgb = DARK, gleam = 0.2) {
+  const [low, high] = glassFor(rgb, st.mode);
+  st.mirror(part(q, u0, u1, v0, v1), n, low, high, gleam);
 }
 
 /** Cabin on top of a body: four sloping sides with a roof. Gives the sides back, to put windows on. */
@@ -40,46 +61,71 @@ function cabin(st, low, high, rgb, roof = rgb) {
 }
 
 const SHAPES = {
-  // length, width, height; cabin foot [rear, front], roof [rear, front]
-  hatch: { L: 4.05, W: 1.78, H: 1.50, foot: [-1.90, 0.98], roof: [-1.48, 0.08], split: 0.48 },
-  sedan: { L: 4.70, W: 1.84, H: 1.44, foot: [-1.72, 1.06], roof: [-0.98, 0.14], split: 0.50 },
-  estate: { L: 4.75, W: 1.84, H: 1.48, foot: [-2.24, 1.06], roof: [-1.92, 0.12], split: 0.42 },
-  suv: { L: 4.50, W: 1.90, H: 1.68, foot: [-2.12, 1.00], roof: [-1.86, 0.10], split: 0.45 },
+  // length, width, height; cabin foot [rear, front], roof [rear, front]; doors part at `split`
+  city: { L: 3.62, W: 1.68, H: 1.52, foot: [-1.72, 0.98], roof: [-1.42, 0.20], split: 0.40, short: true },
+  hatch: { L: 4.10, W: 1.79, H: 1.49, foot: [-1.94, 1.00], roof: [-1.46, 0.10], split: 0.47 },
+  sedan: { L: 4.72, W: 1.84, H: 1.45, foot: [-1.78, 1.08], roof: [-0.98, 0.12], split: 0.49 },
+  estate: { L: 4.76, W: 1.84, H: 1.49, foot: [-2.26, 1.08], roof: [-1.92, 0.12], split: 0.55, long: true },
+  suv: { L: 4.52, W: 1.90, H: 1.70, foot: [-2.12, 1.04], roof: [-1.82, 0.14], split: 0.47 },
+  mpv: { L: 4.62, W: 1.88, H: 1.76, foot: [-2.22, 1.42], roof: [-1.98, 0.32], split: 0.56, long: true },
 };
 
-function paintCar(st, fair, shape, rgb) {
-  const { L, W, H, foot, roof, split } = SHAPES[shape];
-  const h = L / 2; const w = W / 2; const lift = shape === 'suv' ? 0.12 : 0;
-  const top = (l) => 0.90 + lift - Math.max(0, l - foot[1]) * 0.10 - Math.max(0, foot[0] - l) * 0.05;
+const shine = (rgb, k) => rgb.map((v) => v + (255 - v) * k);
+const dim = (rgb, k) => rgb.map((v) => v * k);
+
+function paintCar(st, fair, shape, rgb, extra) {
+  const { L, W, H, foot, roof, split, long, short } = SHAPES[shape];
+  const h = L / 2; const w = W / 2; const lift = shape === 'suv' ? 0.12 : shape === 'mpv' ? 0.05 : 0;
+  const belt = 0.90 + lift;
+  const top = (l) => belt - Math.max(0, l - foot[1]) * 0.12 - Math.max(0, foot[0] - l) * 0.05;
   const rings = [
-    level(plan(-h + 0.14, h - 0.16, w - 0.12, 0.34), 0.20 + lift), level(plan(-h + 0.03, h - 0.03, w - 0.03, 0.40), 0.40 + lift),
-    level(plan(-h, h, w, 0.42), 0.58 + lift), level(plan(-h + 0.02, h - 0.05, w, 0.44), 0.73 + lift * 0.8), level(plan(-h + 0.10, h - 0.24, w - 0.07, 0.46), top),
+    level(plan(-h + 0.14, h - 0.16, w - 0.12, 0.34), 0.20 + lift), level(plan(-h + 0.02, h - 0.02, w - 0.03, 0.42), 0.38 + lift),
+    level(plan(-h, h, w, 0.44), 0.56 + lift), level(plan(-h + 0.02, h - 0.05, w, 0.46), 0.71 + lift * 0.8),
+    level(plan(-h + 0.06, h - 0.14, w - 0.02, 0.46), (l) => top(l) - 0.07), level(plan(-h + 0.14, h - 0.30, w - 0.09, 0.46), top),
   ];
-  const roofLine = level(plan(roof[0], roof[1], w - 0.26, 0.1), H);
-  st.shade([rings[3], rings[4], roofLine], rings[1], fair);
-  const paint = (i, side) => {
-    if (i === 0) return side === 'left' || side === 'right' ? rgb.map((v) => v * 0.62) : DARK;
-    if (i === 1 && side === 'front') return DARK;
+  const roofLine = level(plan(roof[0], roof[1], w - 0.24, 0.16), H);
+  st.shade([rings[3], rings[5], roofLine], rings[1], fair);
+  const sill = shape === 'suv' ? [48, 52, 60] : dim(rgb, 0.60);
+  loft(st, rings, (i, side) => {
+    if (i === 0) return side === 'left' || side === 'right' ? sill : DARK;
+    if (i === 1) return side === 'front' ? DARK : shape === 'suv' ? sill : dim(rgb, 0.90);
     if (i === 2) { if (side === 'fr' || side === 'fl') return LAMP; if (side === 'rr' || side === 'rl') return TAIL; }
-    return rgb;
-  };
-  loft(st, rings, paint, rgb);
-  st.face([[foot[1], -w + 0.12, top(foot[1]) + 0.01], [foot[1], w - 0.12, top(foot[1]) + 0.01], [h - 0.42, w - 0.30, top(h - 0.42) + 0.01], [h - 0.42, -w + 0.30, top(h - 0.42) + 0.01]], [0.16, 0, 1], rgb, 1.04);
-  st.face([[-h, -0.26, 0.62 + lift], [-h, 0.26, 0.62 + lift], [-h, 0.26, 0.72 + lift], [-h, -0.26, 0.72 + lift]], [-1, 0, 0], [240, 240, 236]);
-  for (const l of [L * 0.295, -L * 0.285]) wheels(st, l, w - 0.02, 0.33 + lift * 0.3);
-  const g = cabin(st, [foot[0], foot[1], w - 0.10, 0.88 + lift], [roof[0], roof[1], w - 0.26, H], rgb);
-  pane(st, g.front.q, g.front.n, 0.05, 0.95, 0.08, 0.93);
-  pane(st, g.rear.q, g.rear.n, 0.08, 0.92, 0.22, 0.90);
+    if (i === 3 && (side === 'rr' || side === 'rl') && (long || short)) return TAIL;
+    return i === 4 ? shine(rgb, 0.10) : rgb;
+  }, rgb);
+  const flat = (l0, l1, y0, y1, z, n, c, k) => st.face([[l0, -y0, z(l0)], [l0, y0, z(l0)], [l1, y1, z(l1)], [l1, -y1, z(l1)]], n, c, k);
+  flat(foot[1], h - 0.44, w - 0.16, w - 0.34, (l) => top(l) + 0.01, [0.16, 0, 1], rgb, 1.05);                               // bonnet
+  const upright = (l, y, z0, z1, c) => st.face([[l, -y, z0], [l, y, z0], [l, y, z1], [l, -y, z1]], [Math.sign(l), 0, 0], c);
+  upright(h + 0.005, w * 0.42, 0.58 + lift, 0.69 + lift, DARK);                                                          // grille
+  upright(h + 0.01, 0.25, 0.42 + lift, 0.51 + lift, [240, 240, 236]); upright(-h - 0.005, 0.26, 0.60 + lift, 0.70 + lift, [240, 240, 236]);   // number plates
+  for (const l of [L * 0.298, -L * 0.285]) wheels(st, l, w - 0.02, 0.34 + lift * 0.3);
+  // the cabin: slanting glass between narrow pillars under a rounded roof
+  const lid = extra === 'black' ? [36, 39, 48] : rgb;
+  const cab = [level(plan(foot[0], foot[1], w - 0.10, 0.14), belt - 0.02), level(plan(roof[0] - 0.05, roof[1] + 0.07, w - 0.22, 0.14), H - 0.09), level(plan(roof[0], roof[1], w - 0.27, 0.16), H - 0.02), level(plan(roof[0] + 0.12, roof[1] - 0.10, w - 0.36, 0.16), H + 0.02)];
+  loft(st, cab, (i) => (i ? lid : rgb), lid);
+  const [a, b] = cab;
+  const wall = { front: [a[4], a[3], b[3], b[4]], rear: [a[11], a[12], b[12], b[11]], left: [a[8], a[7], b[7], b[8]], right: [a[15], a[0], b[0], b[15]] };
+  const mid = [(foot[0] + foot[1]) / 2, 0, 1.1];
+  const n = {}; for (const k in wall) n[k] = across(wall[k], mid);
+  pane(st, wall.front, n.front, -0.06, 1.06, 0.06, 0.97, rgb);
+  pane(st, wall.rear, n.rear, -0.02, 1.02, shape === 'sedan' ? 0.08 : 0.24, 0.94, rgb);
+  const chrome = shine(rgb, 0.45);
   for (const s of ['left', 'right']) {
-    pane(st, g[s].q, g[s].n, 0.07, split - 0.02, 0.14, 0.88);
-    pane(st, g[s].q, g[s].n, split + 0.03, 0.93, 0.14, 0.88);
-    const y = s === 'left' ? -w : w;
-    const l = foot[0] + (foot[1] - foot[0]) * split;
-    if (st.near([0, y, 0]) > 0) st.line([[l, y * 1.005, 0.36 + lift], [l, y * 1.0, 0.84 + lift]], rgb.map((v) => v * 0.66), 0.035);
+    const q = wall[s]; const y = s === 'left' ? -1 : 1;
+    if (st.near([0, y, 0]) <= 0.02) continue;
+    const at = (u) => foot[0] + (foot[1] - foot[0]) * u;
+    if (long) pane(st, q, n[s], 0.02, 0.23, 0.12, 0.92, rgb, 0);
+    pane(st, q, n[s], long ? 0.26 : 0.05, split - 0.02, 0.12, 0.92, rgb, 0.14);
+    pane(st, q, n[s], split + 0.02, 0.97, 0.12, 0.92, rgb, 0.16);
+    st.line([[at(0.02), y * (w - 0.075), belt + 0.02], [at(0.98), y * (w - 0.075), belt + 0.02]], chrome, 0.035);
+    for (const u of short ? [split] : [split, long ? 0.24 : 0.12]) st.line([[at(u), y * (w + 0.004), 0.40 + lift], [at(u), y * (w - 0.01), belt - 0.06]], dim(rgb, 0.62), 0.032);     // doors
+    for (const u of short ? [split] : [split, long ? 0.24 : 0.12]) st.line([[at(u) + 0.10, y * (w + 0.01), 0.75 + lift], [at(u) + 0.30, y * (w + 0.01), 0.75 + lift]], chrome, 0.05); // handles
   }
-  if (shape === 'estate') for (const y of [-1, 1]) st.line([[roof[0] + 0.15, y * (w - 0.32), H + 0.05], [roof[1] - 0.15, y * (w - 0.32), H + 0.05]], [206, 212, 220], 0.05);
-  for (const y of [-1, 1]) st.line([[foot[1] - 0.34, y * (w - 0.04), 0.98 + lift], [foot[1] - 0.30, y * (w + 0.12), 1.02 + lift]], rgb.map((v) => v * 0.9), 0.13);
-  return { half: h, w, lamp: 0.65 + lift, stop: H - 0.08, stopAt: foot[0] };
+  if (long || shape === 'suv') for (const y of [-1, 1]) st.line([[roof[0] + 0.12, y * (w - 0.30), H + 0.04], [roof[1] - 0.12, y * (w - 0.30), H + 0.04]], [206, 212, 220], 0.045);
+  if (extra === 'sky') { const [low, high] = PANES[st.mode][0]; st.mirror([[roof[1] - 0.12, -w + 0.42, H + 0.03], [roof[1] - 0.12, w - 0.42, H + 0.03], [roof[0] + 0.34, w - 0.42, H + 0.03], [roof[0] + 0.34, -w + 0.42, H + 0.03]], [0, 0, 1], low, high, 0.12); }
+  if (extra === 'box') loft(st, [level(plan(roof[0] + 0.02, roof[1] - 0.06, 0.40, 0.16), H + 0.08), level(plan(roof[0], roof[1], 0.42, 0.2), H + 0.22), level(plan(roof[0] + 0.12, roof[1] - 0.28, 0.32, 0.18), H + 0.36)], (i) => (i ? [58, 62, 72] : [40, 43, 52]), [72, 77, 88]);
+  for (const y of [-1, 1]) st.line([[foot[1] - 0.34, y * (w - 0.02), belt + 0.09], [foot[1] - 0.31, y * (w + 0.11), belt + 0.12]], extra === 'black' ? DARK : dim(rgb, 0.92), 0.14);
+  return { half: h, w, lamp: 0.63 + lift, stop: H - 0.08, stopAt: foot[0] };
 }
 
 const VANS = {
@@ -113,13 +159,13 @@ function paintVan(st, fair, name) {
   }, lower);
   for (const l of [L * 0.31, -L * 0.28]) wheels(st, l, w - 0.02, 0.35);
   const g = cabin(st, [-h + 0.02, h - 0.80, w - 0.03, 1.06], roof, v.rgb, v.roof || v.rgb);
-  pane(st, g.front.q, g.front.n, 0.05, 0.95, 0.10, 0.94);
+  pane(st, g.front.q, g.front.n, 0.05, 0.95, 0.10, 0.94, v.rgb);
   st.line([[-h + 0.01, 0, 0.5], [-h + 0.06, 0, H - 0.1]], v.rgb.map((c) => c * 0.72), 0.04);
-  for (const u of [[0.10, 0.46], [0.54, 0.90]]) pane(st, g.rear.q, g.rear.n, u[0], u[1], 0.34, 0.86);
+  for (const u of [[0.10, 0.46], [0.54, 0.90]]) pane(st, g.rear.q, g.rear.n, u[0], u[1], 0.34, 0.86, v.rgb, 0);
   for (const s of ['left', 'right']) {
     const { q, n } = g[s];
-    pane(st, q, n, 0.80, 0.955, 0.12, 0.76);
-    if (v.windows) { pane(st, q, n, 0.10, 0.40, 0.18, 0.76); pane(st, q, n, 0.45, 0.74, 0.18, 0.76); } else if (v.band) st.face(part(q, 0.03, 0.74, 0.18, 0.42), n, v.band);
+    pane(st, q, n, 0.80, 0.955, 0.12, 0.76, v.rgb, 0);
+    if (v.windows) { pane(st, q, n, 0.10, 0.40, 0.18, 0.76, v.rgb); pane(st, q, n, 0.45, 0.74, 0.18, 0.76, v.rgb); } else if (v.band) st.face(part(q, 0.03, 0.74, 0.18, 0.42), n, v.band);
   }
   if (v.windows) block(st, -h + 0.5, h - 2.0, -w + 0.34, w - 0.34, H, H + 0.14, [214, 220, 228], [232, 236, 242]);
   if (name === 'gold') st.face([[-1.6, -0.45, H + 0.01], [0.2, -0.45, H + 0.01], [0.2, 0.45, H + 0.01], [-1.6, 0.45, H + 0.01]], [0, 0, 1], v.band);
@@ -140,8 +186,8 @@ function lorryCab(st, l0, l1, w, H, rgb, low = DARK) {
   loft(st, rings, (i, side) => (i === 0 ? DARK : (i === 1 ? (side === 'fr' || side === 'fl' ? LAMP : (side === 'front' ? DARK : low)) : (i === 3 && side === 'front' ? 'glass' : rgb))), rgb);
   const a = rings[3]; const b = rings[4];
   // side windows: between the last point of the rear corner and the first of the front corner
-  pane(st, [a[8], a[7], b[7], b[8]], [0.02, -1, 0.05], 0.34, 0.96, 0.02, 0.92);
-  pane(st, [a[15], a[0], b[0], b[15]], [0.02, 1, 0.05], 0.34, 0.96, 0.02, 0.92);
+  pane(st, [a[8], a[7], b[7], b[8]], [0.02, -1, 0.05], 0.34, 0.96, 0.02, 0.92, rgb, 0);
+  pane(st, [a[15], a[0], b[0], b[15]], [0.02, 1, 0.05], 0.34, 0.96, 0.02, 0.92, rgb, 0);
   return rings;
 }
 
@@ -210,7 +256,7 @@ function busBody(st, l0, l1, o) {
   }
   if (o.cab) {
     const f = [[l1, -w + 0.3, z1 - 0.18], [l1, w - 0.3, z1 - 0.18], [l1 - 0.03, w - 0.3, z2], [l1 - 0.03, -w + 0.3, z2]];
-    st.glass(f, [1, 0, 0.05], PANE[st.mode]);
+    st.mirror(f, [1, 0, 0.05], PANES[st.mode][0][0], PANES[st.mode][0][1], 0.16);
     if (o.sign) { const z = z2 + 0.04; st.plain([[l1, -0.86, z], [l1, 0.86, z], [l1 - 0.03, 0.86, z + 0.28], [l1 - 0.03, -0.86, z + 0.28]], [1, 0, 0], 'rgb(26,28,34)'); st.plain([[l1 + 0.01, -0.70, z + 0.06], [l1 + 0.01, 0.70, z + 0.06], [l1, 0.70, z + 0.22], [l1, -0.70, z + 0.22]], [1, 0, 0], 'rgb(255,174,44)'); }
     lamps(l1 + 0.01, night(st.mode) ? 'rgb(255,248,214)' : 'rgb(252,250,238)', 0.62, 0.16);
   }
@@ -225,7 +271,7 @@ function busBody(st, l0, l1, o) {
 const GLASSES = { day: [56, 76, 98], sunset: [150, 112, 92], night: [255, 220, 142] };
 
 const BUILD = {
-  car: (st, fair, v) => paintCar(st, fair, v[0], PAINT[v[1]]),
+  car: (st, fair, v) => paintCar(st, fair, v[0], PAINT[v[1]], v[2]),
   van: (st, fair, v) => paintVan(st, fair, v),
   lorry: (st, fair, v) => paintLorry(st, fair, v),
   bus(st, fair) {
@@ -450,7 +496,9 @@ export function carOf(colorIdx) {
   if (c % 17 === 9) return ['van', 'orange'];
   if (c % 19 === 11) return ['van', 'coop'];
   if (c % 15 === 3) return ['van', c % 2 === 0 ? 'camper' : 'camperBlue'];
-  return ['car', [c % 7 === 5 ? 'suv' : ['estate', 'hatch', 'sedan'][c % 3], c % PAINT.length]];
+  const shape = c % 7 === 5 ? 'suv' : c % 7 === 2 ? 'city' : c % 13 === 1 ? 'mpv' : ['estate', 'hatch', 'sedan'][c % 3];
+  const extra = shape === 'city' ? (c % 2 ? 'black' : '') : c % 9 === 2 && (shape === 'estate' || shape === 'suv') ? 'box' : c % 5 === 1 && shape !== 'sedan' ? 'sky' : '';
+  return ['car', [shape, c % PAINT.length, extra]];
 }
 
 /** Car or delivery van. Gives back whether this picture may be kept for a car that stands there parked. */

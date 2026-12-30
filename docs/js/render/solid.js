@@ -140,6 +140,19 @@ export function makeStage(size, heading, mode, heel = 0, fine = 1) {
       g.fillStyle = `rgb(${c0.map((v) => Math.min(255, Math.round(v * k))).join(',')})`;
       g.fill();
     },
+    /** Glass that mirrors the sky: `low` at its lower edge, `high` at the upper one, and a slanting gleam. Points: two below, two above. */
+    mirror(pts, n, low, high, gleam = 0.2) {
+      const m = turn(lean(normalize(n)));
+      if (dot(m, VIEW) <= 0.02) return;
+      const mid = (a, b) => at([0, 1, 2].map((k) => (a[k] + b[k]) / 2));
+      const a = mid(pts[0], pts[1]); const b = mid(pts[3], pts[2]);
+      const k = 0.94 + 0.14 * Math.max(0, dot(m, SUN));
+      const css = (v) => `rgb(${v.map((c) => Math.min(255, Math.round(c * k))).join(',')})`;
+      const f = g.createLinearGradient(a[0], a[1], b[0], b[1]);
+      f.addColorStop(0, css(low)); f.addColorStop(0.45, css(low.map((v, i) => v * 0.62 + high[i] * 0.38))); f.addColorStop(1, css(high));
+      path(pts); g.closePath(); g.fillStyle = f; g.fill();
+      if (gleam > 0) { const q = (u, v) => [0, 1, 2].map((i) => (pts[0][i] * (1 - u) + pts[1][i] * u) * (1 - v) + (pts[3][i] * (1 - u) + pts[2][i] * u) * v); path([q(0.50, 0), q(0.68, 0), q(0.90, 1), q(0.72, 1)]); g.closePath(); g.fillStyle = `rgba(255,255,255,${mode === 'night' ? gleam * 0.4 : gleam})`; g.fill(); }
+    },
     /** Shadow on the ground of the outlines given (points in metres), and the dark right under the thing. */
     shade(outlines, foot, fair) {
       const flat = [];

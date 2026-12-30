@@ -60,7 +60,7 @@ open doors are drawn live.
 |---|---|
 | `boats.js` | Paddle steamer, motor ship, sailing boats, the mahogany runabout, rowing boat, paddle boards |
 | `berths.js` | About 200 boats at their real berths and buoys; those that stay all year lie there in winter too |
-| `wheels.js`, `rail.js` | Cars, vans, lorries, buses, bicycles; S-Bahn double-deckers and Intercity trains |
+| `wheels.js`, `rail.js` | Cars in six shapes (`glassFor`: windows that stand out from every paint), vans, lorries, buses, bicycles; S-Bahn double-deckers and Intercity trains |
 | `animals.js`, `birds.js`, `bathers.js` | Cows, donkeys, deer, foxes, cats, hedgehogs, waterfowl and herons; birds in flight; swimmers, divers and parasols |
 | `reeds.js`, `christmas.js` | Reed stands and water lilies; the firs with lights and the Chlausmarkt in the farmyard of the Stockengut in December |
 

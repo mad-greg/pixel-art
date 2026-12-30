@@ -4,14 +4,14 @@
  * What happens when and where is worked out from the clock in sim/schwinget_day.js, the bouts in sim/schwingen.js; render/schwinget.js draws. This file puts the
  * three together: it places everything in the picture, lets the crowd look and cheer, and says what can be tapped, followed and heard.
  */
-import * as D from '../../sim/schwinget_day.js?v=31.0';
-import { bodiesAt, newState } from '../../sim/schwingen.js?v=31.0';
-import { mulberry32 } from '../../sim/rng.js?v=31.0';
-import * as R from '../../render/schwinget.js?v=31.0';
-import { LASTS, LEAD } from '../../sound/alphorn.js?v=31.0';
-import { project } from '../../town/net.js?v=31.0';
-import { townOf } from '../../town/town.js?v=31.0';
-import { drawSmokePuffs } from '../draw.js?v=31.0';
+import * as D from '../../sim/schwinget_day.js?v=31.1';
+import { bodiesAt, newState } from '../../sim/schwingen.js?v=31.1';
+import { mulberry32 } from '../../sim/rng.js?v=31.1';
+import * as R from '../../render/schwinget.js?v=31.1';
+import { LASTS, LEAD } from '../../sound/alphorn.js?v=31.1';
+import { project } from '../../town/net.js?v=31.1';
+import { townOf } from '../../town/town.js?v=31.1';
+import { drawSmokePuffs } from '../draw.js?v=31.1';
 
 const PI = Math.PI, TAU = PI * 2, { part, ease, inside } = D, P = {}, NAMES = ['Middle ring', 'Back ring, left', 'Back ring, right', 'Front ring, left', 'Front ring, right'];
 const hm = (h, n = 0) => h * 3600 + n * 60, clock = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`;
