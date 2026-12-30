@@ -1,21 +1,22 @@
-import { createAudioEngine } from './js/sound/engine.js?v=28.1';
-import { createCameraController, MAX_ZOOM } from './js/camera.js?v=28.1';
-import { fromFull } from './js/living/moon.js?v=28.1';
-import { createAlbum, stampSvg } from './js/ui/album.js?v=28.1';
-import { createTileManager } from './js/tiles.js?v=28.1';
-import { createDepthManager } from './js/render/depth.js?v=28.1';
-import { evalBellState } from './js/sim/schedule.js?v=28.1';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=28.1';
-import { createWeatherService } from './js/living/weather.js?v=28.1';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=28.1';
-import { createPace } from './js/render/pace.js?v=28.1';
-import { createGround } from './js/render/ground.js?v=28.1';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=28.1';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=28.1';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=28.1';
-import { createCard } from './js/ui/card.js?v=28.1';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=28.1';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.1';
+import { createAudioEngine } from './js/sound/engine.js?v=28.2';
+import { createCameraController, MAX_ZOOM } from './js/camera.js?v=28.2';
+import { fromFull } from './js/living/moon.js?v=28.2';
+import { createAlbum, stampSvg } from './js/ui/album.js?v=28.2';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=28.2';
+import { createTileManager } from './js/tiles.js?v=28.2';
+import { createDepthManager } from './js/render/depth.js?v=28.2';
+import { evalBellState } from './js/sim/schedule.js?v=28.2';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=28.2';
+import { createWeatherService } from './js/living/weather.js?v=28.2';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=28.2';
+import { createPace } from './js/render/pace.js?v=28.2';
+import { createGround } from './js/render/ground.js?v=28.2';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=28.2';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=28.2';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=28.2';
+import { createCard } from './js/ui/card.js?v=28.2';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=28.2';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.2';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -168,7 +169,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.1';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '28.1';
+  const ASSET_VER = '28.2';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -364,6 +365,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.1';
   const tileMgr = createTileManager({
     assetVer: ASSET_VER,
     maxInflight: 8,
+    unhurried: () => snowGlobe.running(),
     maxCached: MAX_CACHED_TILES,
     crossfadeMs: 120,
     composer: seasonComposer,
@@ -444,9 +446,26 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.1';
     return p;
   }
 
+  // The snow globe (js/ui/snow_globe.js): shaking the phone, or the map with the finger or the mouse, makes it snow
+  const snowGlobe = createSnowGlobe({ calm: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) });
+  let globeMs = 0, globeStyle = '';
+  const shaken = createShake((strength) => {
+    if (fixedAnimTime !== null || document.hidden || !livingInitialized || timelapseCtrl.isRunning()) return;
+    snowGlobe.shake(strength, { w: canvas.width / dpr, h: canvas.height / dpr }); globeMs = 0;
+    try { if (navigator.vibrate) navigator.vibrate(30); } catch { /* not allowed here */ }
+    album.found('snow_globe', dayText()); scheduleDraw();
+  });
+  if (fixedAnimTime === null) window.addEventListener('devicemotion', (e) => { const a = e.acceleration, b = e.accelerationIncludingGravity; if (a && a.x !== null) shaken.motion(a.x, a.y, a.z, performance.now()); else if (b && b.x !== null) shaken.motion(b.x, b.y, b.z, performance.now(), true); }, { passive: true });
+  function drawSnowGlobe(nowMs, worldW, worldH) {
+    if (!snowGlobe.running()) { if (globeStyle) canvas.style.transform = globeStyle = ''; return; }
+    const cam = getCamState(), k = cam.scale / dpr, ox = cam.offsetX / dpr, oy = cam.offsetY / dpr, dt = globeMs ? Math.min(0.05, Math.max(0, (nowMs - globeMs) / 1000)) : 0.016; globeMs = nowMs;
+    snowGlobe.step(dt, { ox, oy, k, w: canvas.width / dpr, h: canvas.height / dpr }, (x, y) => { const c = depthMgr.surfaceAt((x - ox) / k / worldW, (y - oy) / k / worldH); return c === 9 || c === 14 || c === 12; });
+    snowGlobe.draw(ctx, dpr, currentMode); const next = snowGlobe.wobble(); if (next !== globeStyle) canvas.style.transform = globeStyle = next;
+  }
+
   /** Follows the calendar and the weather: day of the year, snow on the ground, wet streets. */
   function syncLook(weatherSnap, clockSnap) {
-    const next = resolveLook(resolveSeasonKey(weatherSnap, clockSnap), weatherSnap ? weatherSnap.snowCover : 0);
+    const next = resolveLook(resolveSeasonKey(weatherSnap, clockSnap), Math.max(weatherSnap ? weatherSnap.snowCover || 0 : 0, snowGlobe.cover()));
     if (next.id === look.id) return;
     look = next;
     tileMgr.setLook(look);
@@ -965,6 +984,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.1';
     }
 
     const segT4 = performance.now();
+    drawSnowGlobe(nowMs, width, height);
     drawSelectionMarker(width, height);
 
     // Smooth 220 ms preset crossfade overlay (bypassed when fixedAnimTime !== null)
@@ -1524,7 +1544,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.1';
       isSingleDragging = true;
       isPinching = false;
       camCtrl.beginDrag(e.clientX * dpr, e.clientY * dpr, nowMs);
+      shaken.press(e.clientX);
     } else if (activePointers.size === 2) {
+      shaken.release();
       isSingleDragging = false;
       isPinching = true;
       const pts = Array.from(activePointers.values());
@@ -1560,6 +1582,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.1';
       }
       if (isSingleDragging) {
         camCtrl.moveDrag(e.clientX * dpr, e.clientY * dpr, performance.now());
+        shaken.drag(e.clientX, performance.now());
         scheduleDraw();
       } else {
         panBy(dx * dpr, dy * dpr);

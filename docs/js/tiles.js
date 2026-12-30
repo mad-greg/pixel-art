@@ -14,7 +14,7 @@ const LEAF_LOOK = { id: 'leaf', sets: [''], plain: '' };
 const CLOSE = 1.25;                                                    // closer than this the picture is enlarged smoothly: its single points and the traces of the compression are not shown
 
 export function createTileManager(opts = {}) {
-  const assetVer = opts.assetVer || '28.1';
+  const assetVer = opts.assetVer || '28.2';
   const MAX_INFLIGHT = opts.maxInflight || 8;
   const MAX_CACHED_TILES = opts.maxCached || 128;
   const MAX_BLOB_BYTES = opts.maxBlobBytes || 56e6;
@@ -200,8 +200,9 @@ export function createTileManager(opts = {}) {
 
     for (let i = 0; i < candidates.length && inflight.size < MAX_INFLIGHT; i++) {
       const req = candidates[i];
-      queue.delete(req.key);
       const have = cache.get(req.key);
+      if (have && inflight.size >= 1 && opts.unhurried && opts.unhurried()) continue;      // there is a picture already: the new look may come bit by bit
+      queue.delete(req.key);
       if ((have && have.look === look.id) || inflight.has(req.key) || failed(req.key)) continue;
 
       const controller = new AbortController();

@@ -4,13 +4,13 @@
  * sim/dorffest.js says what is where and when, render/dorffest.js draws. This file puts both together and lets the festival live from the town: as many guests are
  * drawn as residents and visitors have gone there according to town/days.js. Guests are painted in groups, and a group is painted anew only when somebody in it moves.
  */
-import * as F from '../../sim/dorffest.js?v=28.1';
-import * as R from '../../render/dorffest.js?v=28.1';
-import * as S from '../../render/schwinget.js?v=28.1';
-import { BAR, WALTZ, tuneAt } from '../../sound/fest.js?v=28.1';
-import { project } from '../../town/net.js?v=28.1';
-import { townOf } from '../../town/town.js?v=28.1';
-import { drawSmokePuffs } from '../draw.js?v=28.1';
+import * as F from '../../sim/dorffest.js?v=28.2';
+import * as R from '../../render/dorffest.js?v=28.2';
+import * as S from '../../render/schwinget.js?v=28.2';
+import { BAR, WALTZ, tuneAt } from '../../sound/fest.js?v=28.2';
+import { project } from '../../town/net.js?v=28.2';
+import { townOf } from '../../town/town.js?v=28.2';
+import { drawSmokePuffs } from '../draw.js?v=28.2';
 
 const POOLS = ['255,196,110', '255,140,190', '130,180,255', '255,170,220'], { part, clamp01, ease } = F, BPS = 2;
 const fixed = (p, q, z = F.groundAt(p, q)) => { const [x, y] = F.toTown(p, q), o = {}; project(x, y, z, o); return { p, q, x, y, z, u: o.u, v: o.v, d16: o.d16 }; };
