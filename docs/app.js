@@ -1,22 +1,24 @@
-import { createAudioEngine } from './js/sound/engine.js?v=28.3';
-import { createCameraController, MAX_ZOOM } from './js/camera.js?v=28.3';
-import { fromFull } from './js/living/moon.js?v=28.3';
-import { createAlbum, stampSvg } from './js/ui/album.js?v=28.3';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=28.3';
-import { createTileManager } from './js/tiles.js?v=28.3';
-import { createDepthManager } from './js/render/depth.js?v=28.3';
-import { evalBellState } from './js/sim/schedule.js?v=28.3';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=28.3';
-import { createWeatherService } from './js/living/weather.js?v=28.3';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=28.3';
-import { createPace } from './js/render/pace.js?v=28.3';
-import { createGround } from './js/render/ground.js?v=28.3';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=28.3';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=28.3';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=28.3';
-import { createCard } from './js/ui/card.js?v=28.3';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=28.3';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
+import { createAudioEngine } from './js/sound/engine.js?v=29.0';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=29.0';
+import { fromFull } from './js/living/moon.js?v=29.0';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=29.0';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=29.0';
+import { createLens } from './js/render/lens.js?v=29.0';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=29.0';
+import { createTileManager } from './js/tiles.js?v=29.0';
+import { createDepthManager } from './js/render/depth.js?v=29.0';
+import { evalBellState } from './js/sim/schedule.js?v=29.0';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=29.0';
+import { createWeatherService } from './js/living/weather.js?v=29.0';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=29.0';
+import { createPace } from './js/render/pace.js?v=29.0';
+import { createGround } from './js/render/ground.js?v=29.0';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=29.0';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=29.0';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=29.0';
+import { createCard } from './js/ui/card.js?v=29.0';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=29.0';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.0';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -169,7 +171,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '28.3';
+  const ASSET_VER = '29.0';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -830,7 +832,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
       lastDrawnScale = scale;
     }
     const zooming = nowMs - lastZoom.ms < 110;                        // fingers pause between two moves: still the same zoom
-    wholePixels = keepGround && !zooming && !followTarget;            // following something slow by whole pixels would make it tremble
+    wholePixels = keepGround && !zooming && !followTarget && !filming;            // following something slow by whole pixels would make it tremble
     if (ov !== groundOv) {
       groundOv = ov;
       groundOvNo++;
@@ -985,6 +987,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
 
     const segT4 = performance.now();
     drawSnowGlobe(nowMs, width, height);
+    drawLens();
     drawSelectionMarker(width, height);
 
     // Smooth 220 ms preset crossfade overlay (bypassed when fixedAnimTime !== null)
@@ -1377,7 +1380,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
   function dayText() { const q = livingRuntime.getClockSnapshot(getAnimTimeSec()); return `${q.dayOfMonth} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][q.month - 1]}, ${String(q.hours).padStart(2, '0')}:${String(q.minutes).padStart(2, '0')}`; }
   /** Once a second: what cannot be tapped counts when one is there while it happens. */
   if (fixedAnimTime === null) setInterval(() => {
-    if (document.hidden || !livingInitialized || timelapseCtrl.isRunning()) return;
+    if (document.hidden || !livingInitialized || timelapseCtrl.isRunning() || film) return;      // what the cinema mode shows is not found
     const t = livingEngine._ctx.shared.easterEggsTelemetry;
     album.look({ eggs: (t && t.activeEggs && t.activeEggs.activeList) || [], close: cssScale() >= 0.35 }, performance.now() / 1000, dayText());
   }, 1000);
@@ -1532,6 +1535,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
       downAt = { x: e.clientX, y: e.clientY };
       tapSlop = e.pointerType === 'touch' ? 12 : 5;
     }
+    holdFilm();
     if (followTarget) setFollowMode(null);
     e.preventDefault();
     viewport.focus({ preventScroll: true });
@@ -1722,6 +1726,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
   // Wheel / Trackpad: log-space smooth pinch-zoom, smooth scroll-zoom, or two-finger pan
   viewport.addEventListener('wheel', (e) => {
     e.preventDefault();
+    holdFilm();
     const rect = getViewportRect();
     const cx = (e.clientX - rect.left) * dpr;
     const cy = (e.clientY - rect.top) * dpr;
@@ -1829,7 +1834,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
       e.preventDefault();
       if (followTarget) setFollowMode(null);
       camCtrl.setHeldKey('Shift', !!e.shiftKey);
-      camCtrl.setHeldKey(e.code || e.key, true);
+      holdFilm(); camCtrl.setHeldKey(e.code || e.key, true);
       scheduleDraw();
       return;
     }
@@ -1841,6 +1846,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
     else if (e.key === '3') { const b = document.getElementById('btn-mode-night'); if (b) b.click(); }
     else if (e.key === 'f' || e.key === 'F') { const b = document.getElementById('btn-follow'); if (b) b.click(); }
     else if (e.key === 'h' || e.key === 'H') { setCinemaMode(!cinemaMode); }
+    else if ((e.key === 'n' || e.key === 'N') && filming) film.skip();
     else if (e.key === 'm' || e.key === 'M') { const b = document.getElementById('btn-toggle-sound'); if (b) b.click(); }
     else if (e.key === ' ') { e.preventDefault(); }
     else if (e.key === 'i' || e.key === 'I') { e.preventDefault(); setSidebarCollapsed(!sidebarCollapsed); }
@@ -2745,7 +2751,83 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
     document.body.classList.toggle('cinema-mode', cinemaMode);
     const btn = document.getElementById('btn-cinema');
     if (btn) btn.classList.toggle('active', cinemaMode);
+    if (cinemaMode) startFilm(); else stopFilm();
     setTimeout(() => { resizeViewport(); scheduleDraw(); }, 30);
+  }
+
+  // The cinema mode films by itself (js/ui/cinema.js decides and moves the camera, js/render/lens.js paints what lies between two shots)
+  const lens = createLens();
+  const paths = {};
+  let film = null, filming = false, filmPose = null, filmHeld = 0, awake = null, wasBetween = null, filmPace = 0.016, sharpFilm = false;
+  const plugin = (id) => livingEngine._pluginMap.get(id);
+  const told = (id) => { const p = plugin(id); if (!p || !p.getAudioSignals) return []; try { return p.getAudioSignals(livingEngine._ctx) || []; } catch { return []; } };
+  const filmWorld = {
+    dims: () => { const { width, height } = getWorldSize(); return [width, height]; },
+    size: () => [canvas.width / dpr, canvas.height / dpr],
+    inside: (u, v) => isInsideKilchberg(u, v),
+    trains: () => plugin('trains').getAudioSignals(livingEngine._ctx),
+    boats: () => plugin('vessels').getAudioSignals(livingEngine._ctx).map((b) => ({ ...b, speed: b.docked ? 0 : b.ratio, big: b.kind === 'zsg_steamer' || /^zsg_/.test(b.id) })),
+    cars: () => { const T = theTown(); return T ? T.trafficSim.getActiveVehiclePositions().filter((c) => isInsideKilchberg(c.u, c.v)).map((c) => ({ ...c, speed: c.speedMps })) : []; },
+    people: () => { const T = theTown(); return T ? T.pedSim.getActivePedestrianPositions().filter((p) => p.state === 'walking') : []; },
+    animals: () => { const p = plugin('nature'); return p && p.getAnimals ? p.getAnimals().filter((a) => isInsideKilchberg(a.u, a.v)) : []; },
+    scenes: () => { const c = livingEngine._ctx, w = c.weather; return scenesNow(FINDS, c.clock, (w && w.snowCover) || 0, told); },
+    behind: (p) => { const { width, height } = getWorldSize(), d = livingEngine._ctx.depthMgr; return !!(d && d.isOccludedAt && Number.isFinite(p.d16) && d.isOccludedAt(p.u * width, p.v * height, p.d16, width, height)); },
+    near() {
+      const { width, height } = getWorldSize(), s = camState.scale, r = 0.32 * canvas.width / s, q = 0.32 * canvas.height / s, x = (canvas.width / 2 - camState.offsetX) / s, y = (canvas.height / 2 - camState.offsetY) / s;
+      const here = (e) => Math.abs(e.u * width - x) < r && Math.abs(e.v * height - y) < q;
+      return [...filmWorld.animals().filter((a) => here(a) && (a.air ? a.speed > 2 && !a.swarm : a.large && a.speed > 0.1) && !filmWorld.behind(a)).map((a) => ({ sort: 'animal', id: a.id })), ...filmWorld.people().filter((p) => here(p) && !filmWorld.behind(p)).map((p) => ({ sort: 'walk', id: p.id }))];
+    },
+    where({ sort, id }) {
+      const { width, height } = getWorldSize();
+      if (sort === 'train') return filmWorld.trains().find((t) => t.id === id) || null;
+      if (sort === 'boat') return plugin('vessels').getAudioSignals(livingEngine._ctx).find((b) => b.id === id) || null;
+      if (sort === 'animal') return plugin('nature').getAnimals(id)[0] || null;
+      if (sort === 'scene') { const e = filmWorld.scenes().find((q) => q.id === id); return e ? { u: e.at[0], v: e.at[1] } : null; }
+      const T = theTown(); if (sort === 'walk') return T && T.pedSim.placeOf(id);
+      const p = T && T.trafficSim.getFollowTarget(`ent:${id}`, width, height); return p ? { u: p.wx / width, v: p.wy / height } : null;
+    },
+    path(name) {
+      if (name in paths) return paths[name];
+      const list = name === 'shore' ? [[0.875, 0.345], [0.8, 0.4], [0.735, 0.452], [0.668, 0.505], [0.6, 0.572], [0.55, 0.618], [0.49, 0.665], [0.43, 0.715], [0.375, 0.765], [0.325, 0.808]]
+        : (name === 'rail' ? animData.trains[0] : animData.roads[{ lakeroad: 0, motorway: 4, oldroad: 6 }[name]] || { pts: [] }).pts.filter((_, i) => i % 12 === 0).map((p) => [p[0], p[1]]);
+      return (paths[name] = list.filter((p) => [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.05], [0, -0.05]].every(([a, b]) => isInsideKilchberg(p[0] + a, p[1] + b))));
+    },
+    ready: () => lastTileStats.loaded >= lastTileStats.visible && tileMgr.getStats().stale === 0 && (!theTown() || !!overviewImages[currentMode]),
+    ahead(poses) {
+      const { width, height } = getWorldSize(), ov = overviewImages[currentMode], raw = ov ? ov.naturalWidth || ov.width : 0;
+      for (const p of poses) { const scale = p.z * dpr; tileMgr.ahead({ width: canvas.width, height: canvas.height, scale, offsetX: canvas.width / 2 - p.x * scale, offsetY: canvas.height / 2 - p.y * scale, worldW: width, worldH: height, overview: ov, ovThreshold: raw ? Math.max(raw * 1.2, 6400) : 0 }, currentMode); }
+    },
+  };
+  const filmMap = () => { const { width, height } = getWorldSize(), ov = overviewImages[currentMode]; return { ov: ov ? getOverviewMip(currentMode, ov) : null, W: width, H: height, backdrop: MODE_BACKDROPS[currentMode] || '#141c2b' }; };
+  function stayAwake() { if (film && navigator.wakeLock && !document.hidden && !awake) navigator.wakeLock.request('screen').then((l) => { awake = l; l.addEventListener('release', () => { awake = null; }); if (!film) l.release(); }).catch(() => {}); }
+  function startFilm() {
+    if (fixedAnimTime !== null || film) return;
+    if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+    if (followTarget) setFollowMode(null);
+    lifeCard.close(); selectedEntity = null; camCtrl.cancelMotion(); if (!showAnimations) setAnimations(true);
+    film = createCinema({ world: filmWorld, seed: Math.floor(Date.now() / 1000) | 0, calm: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), tempo: Number(urlParams.get('tempo')) || 1 });
+    filmHeld = 0; wasBetween = null; filming = true; filmPace = 0.016; document.body.classList.add('cinema-playing'); stayAwake();
+  }
+  function stopFilm() {
+    if (!film) return; film = null; filming = false; filmPose = null; lens.forget(); document.body.classList.remove('cinema-playing'); if (awake) awake.release().catch(() => {}); clampOffsets(); updateZoomReadout();
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+  }
+  /** Somebody moves the map: the film waits, and goes on from there eight seconds after the last touch (later when they follow somebody). */
+  function holdFilm() { if (!film) return; filming = false; filmPose = null; wasBetween = null; filmHeld = performance.now(); }
+  function stepFilm(dt) {
+    if (!livingInitialized || !theTown() || !plugin('trains')) return;                    // it begins when the village is there
+    if (!filming) { if (activePointers.size || camCtrl.isMoving()) filmHeld = performance.now(); if (performance.now() - filmHeld < (followTarget ? 25000 : 8000)) return; filming = true; if (followTarget) setFollowMode(null); lifeCard.close(); selectedEntity = null; lens.keep(canvas, filmMap(), dpr); const s = camState.scale; film.resume({ x: (canvas.width / 2 - camState.offsetX) / s, y: (canvas.height / 2 - camState.offsetY) / s, z: s / dpr }); wasBetween = film.between(); }
+    if (dt > 1) dt = 0.016;
+    if (!film.between() && dt < 0.2) { filmPace += (dt - filmPace) * 0.01; if (filmPace > 0.025) sharpFilm = true; }      // too slow for the soft edges: without them from here on
+    filmPose = film.step(Math.min(0.1, dt)); if (!filmPose) return;
+    const c = film.between(); if (c && c !== wasBetween) lens.keep(canvas, filmMap(), dpr); wasBetween = c;                                     // the canvas still shows the last picture of the old shot
+    camState.scale = camState.targetScale = clampScale(filmPose.z * dpr); camState.offsetX = canvas.width / 2 - filmPose.x * camState.scale; camState.offsetY = canvas.height / 2 - filmPose.y * camState.scale; camState.vx = camState.vy = 0; clampOffsets();
+  }
+  function drawLens() {
+    if (!filming || !filmPose) return; const c = film.between(), z = camState.scale / dpr, now = { x: (canvas.width / 2 - camState.offsetX) / camState.scale, y: (canvas.height / 2 - camState.offsetY) / camState.scale, z };
+    if (!c) lens.rush(ctx, canvas, dpr, filmPose.rush);
+    if (c && c.phase !== 'in') lens.between(ctx, canvas, dpr, c, now, filmMap());
+    else { if (!sharpFilm) lens.miniature(ctx, canvas, dpr, Math.min(1, Math.max(0, (z - 0.3) / 0.4)) * 0.9); if (c) lens.between(ctx, canvas, dpr, c, now, filmMap()); }
   }
 
   function updateFollowCamera(tSec, snap, dt = 0.016, stepSimIfNeeded = false) {
@@ -2884,6 +2966,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
       if (followTarget && !timelapseCtrl.isRunning()) {
         updateFollowCamera(animSec, false, dt, false);
       }
+      if (film) stepFilm(wallDt);
     }
 
     lastSimMs = performance.now() - tickT0;
@@ -2920,7 +3003,11 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
 
   const btnCinema = document.getElementById('btn-cinema');
   if (btnCinema) {
-    btnCinema.addEventListener('click', () => setCinemaMode(!cinemaMode));
+    btnCinema.addEventListener('click', () => {
+      setCinemaMode(!cinemaMode);
+      if (film && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    });
+    document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && film) setCinemaMode(false); });
   }
   const btnExitCinema = document.getElementById('btn-exit-cinema');
   if (btnExitCinema) {
@@ -2942,6 +3029,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
 
   document.addEventListener('visibilitychange', () => {
     audioEngine.handleVisibilityChange(document.hidden);
+    stayAwake();
     if (document.hidden) {
       camCtrl.clearHeldKeys();
       stopAnimLoop();
@@ -3546,6 +3634,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
         surroundings: surroundingsRenderer.getDebugState(),
         ground: ground.getStats(),
         pace: pace.getState(),
+        cinema: film ? { ...film.state(), filming } : null,
         timelapse: {
           ...timelapseCtrl.getState(),
           start(opts) {

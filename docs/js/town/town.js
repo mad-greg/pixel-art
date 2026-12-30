@@ -2,14 +2,14 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { whoIs } from './residents.js?v=28.3';
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=28.3';
-import { createRoads, SIZES } from './roads.js?v=28.3';
-import { createWalkers } from './walkers.js?v=28.3';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=28.3';
-import { createStory } from './story.js?v=28.3';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=28.3';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=28.3';
+import { whoIs } from './residents.js?v=29.0';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=29.0';
+import { createRoads, SIZES } from './roads.js?v=29.0';
+import { createWalkers } from './walkers.js?v=29.0';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=29.0';
+import { createStory } from './story.js?v=29.0';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=29.0';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=29.0';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -404,7 +404,7 @@ item.info = () => busInfo(v);
     setWeatherCondition() {}, setExternalVehicles() {}, setExternalPedestrians() {}, setExternalPedestrianStats() {}, setCrosswalkOverrideMode() {}, syncCitizenVehicles() {}, getSpatialGrid: () => null,
   };
   const pedSim = {
-    getActivePedestrianPositions: () => positions(null), getStats: peopleStats, getOccupiedCrosswalks: () => null, updateToTime() {},
+    getActivePedestrianPositions: () => positions(null), placeOf(id) { const p = walkers.all.find((q) => q.id === id); if (!p || p.hidden) return null; project(p.x, p.y, p.z, Q); return { u: Q.u, v: Q.v, d16: Q.d16 }; }, getStats: peopleStats, getOccupiedCrosswalks: () => null, updateToTime() {},
     getDrawablePedestrians: (W, h, wScale, cam, depthMgr) => drawablePeople(W, h, wScale, cam, depthMgr, false),
     setWeatherSnapshot(s) { weather = s; }, setClockSnapshot(c) { clock = c; }, setRailPlatformStates(r) { rails = r; }, setInhabitantSpecs() {}, setExtraPedestrianPositions() {}, setSpatialGrid() {}, setBusRouteSpecs() {},
   };

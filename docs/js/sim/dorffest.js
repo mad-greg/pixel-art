@@ -7,9 +7,9 @@
  *
  * Places are metres from the middle of the grounds: p to the right in the picture, q towards the viewer.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=28.3';
-import { dayNumber } from '../town/buses.js?v=28.3';
-import { weekStart } from '../town/calendar.js?v=28.3';
+import { hashCoords, mulberry32 } from './rng.js?v=29.0';
+import { dayNumber } from '../town/buses.js?v=29.0';
+import { weekStart } from '../town/calendar.js?v=29.0';
 
 export const TAU = 6.283185307, PI = Math.PI, HOUR = 3600, DAY = 86400;
 export const part = (a, b, c = 0) => hashCoords(a, b, c) / 4294967296;      // 0..1, always the same for the same numbers

@@ -223,6 +223,19 @@ outline that is worked out once (`drawCovered` in `render/depth.js`), without co
 People of such scenes are told to the town with `town.setExtras(list)`: vehicles stop for them like for anybody else. The roadster and the cyclist start
 at a place on the map; no address belongs to them. All of this is checked by `tests/tier2_v22_occasions.mjs` and the `tests/tier2_v23_*.mjs`.
 
+## Cinema mode
+
+Button Cinema, key H, or `?cinema=1` for a screen in the background. The map films itself for as long as nobody stops it (H, Esc, Exit Cinema or leaving full screen).
+
+- `docs/js/ui/cinema.js` decides and moves the camera. `createDirector` picks the next shot: something that moves (train, ship, boat, bus, car, person, bird, animal), a scene
+  that goes on now (`scenesNow`: football, bathing, rowers, and the special things of the day), a flight along a road or the shore, a place, or the whole village. It remembers the last 80 shots.
+- It shows the present and nothing else: it never changes the time or the weather. What goes on at that moment is shown, but nothing gets a stamp while it runs.
+- A scene is found by its sound signals (`getAudioSignals`), which tell where it is even when nobody looks. Animals come from `getAnimals()` of the plugin `nature`.
+- `docs/js/render/lens.js` paints what lies between two shots (a whip, or a flight up over the village and down again) from the overview picture, plus the soft upper and lower edges.
+  The soft edges are left out when the pictures come too slowly.
+- Dragging, zooming or tapping takes over. It goes on after 8 seconds without a touch, or 25 when somebody is followed. N shows the next shot. With reduced motion there are only fades. With `?t=` the camera stays still.
+- Test: `tests/tier2_v29_cinema.mjs`.
+
 ## Tapping, following, the album
 
 - `hitTest()` in `living/engine.js` finds what was tapped. A thing with `moves: true`, or of a kind in `MOVES` (`app.js`), is followed at once; the

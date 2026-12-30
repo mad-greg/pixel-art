@@ -14,7 +14,7 @@ const LEAF_LOOK = { id: 'leaf', sets: [''], plain: '' };
 const CLOSE = 1.25;                                                    // closer than this the picture is enlarged smoothly: its single points and the traces of the compression are not shown
 
 export function createTileManager(opts = {}) {
-  const assetVer = opts.assetVer || '28.3';
+  const assetVer = opts.assetVer || '29.0';
   const MAX_INFLIGHT = opts.maxInflight || 8;
   const MAX_CACHED_TILES = opts.maxCached || 128;
   const MAX_BLOB_BYTES = opts.maxBlobBytes || 56e6;
@@ -759,6 +759,14 @@ export function createTileManager(opts = {}) {
     return result;
   }
 
+  /** Loads what this view will need, for a camera that is about to go there. */
+  function ahead(view, mode = activeMode) {
+    const mf = manifests[mode]; if (!usable(mf)) return; const { need, z1, useZ1 } = lodOf(mf, view, view.scale); if (!need) return;
+    const name = useZ1 ? 'z1' : 'l2', rg = rangeOf(useZ1 ? z1 : mf, view); let n = 0;
+    for (let r = rg.r0; r <= rg.r1; r++) for (let c = rg.c0; c <= rg.c1; c++) { const key = keyOf(mode, name, c, r), have = cache.get(key); if ((have && have.look === look.id) || inflight.has(key) || queue.has(key) || failed(key) || n++ > 40) continue; queue.set(key, { key, mode, level: name, c, r, priority: 1500 + n }); }
+    drainQueue();
+  }
+
   function getStats() {
     let stale = 0;
     for (const key of visibleKeys) {
@@ -769,6 +777,6 @@ export function createTileManager(opts = {}) {
   }
 
   return {
-    setMode, setLook, setManifest, drawTiles, warmIdleTiles, prewarmTiles, isViewportCovered, isWorldCovered, levelAt, underPart, paintPart, changedParts, getTileImage, getStats, clearAll,
+    setMode, setLook, setManifest, drawTiles, warmIdleTiles, prewarmTiles, isViewportCovered, isWorldCovered, levelAt, underPart, paintPart, changedParts, getTileImage, getStats, clearAll, ahead,
   };
 }
