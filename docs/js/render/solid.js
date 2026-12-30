@@ -37,10 +37,16 @@ function hull(pts) {
 }
 
 let spare = Infinity;
+let bar = false;
+
+/** While the loading bar is up nobody needs a smooth picture: long preparations take `BEHIND_BAR` milliseconds of each instead of a few. */
+export const BEHIND_BAR = 160;
+export function setLoading(on) { bar = !!on; }
+export const patience = (ms) => (bar ? BEHIND_BAR : ms);
 
 /** At the start of each picture: how many milliseconds may go into shapes that are needed for the first time. */
 export function newPicture(ms) {
-  spare = ms;
+  spare = patience(ms);
 }
 
 /** Paints a shape if this picture still has time for it, or if it must; otherwise null, and the next picture asks again. */

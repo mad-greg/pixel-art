@@ -2,14 +2,15 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { whoIs } from './residents.js?v=32.0';
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=32.0';
-import { createRoads, SIZES } from './roads.js?v=32.0';
-import { createWalkers } from './walkers.js?v=32.0';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=32.0';
-import { createStory } from './story.js?v=32.0';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=32.0';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=32.0';
+import { patience } from '../render/solid.js?v=32.1';
+import { whoIs } from './residents.js?v=32.1';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=32.1';
+import { createRoads, SIZES } from './roads.js?v=32.1';
+import { createWalkers } from './walkers.js?v=32.1';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=32.1';
+import { createStory } from './story.js?v=32.1';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=32.1';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=32.1';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -119,7 +120,7 @@ export function createTown(raw) {
       job = prepare(`${clock.dayOfYear || 0}:${Math.floor(clockSec / 60)}`, clockSec - WARM);      // every day has its own traffic
     }
     if (job) {                                                         // a few milliseconds per picture until the town is there
-      const most = info.patient ? 1e15 : 9;
+      const most = info.patient ? 1e15 : patience(9);
       let q;
       do q = job.next(); while (!q.done && performance.now() - wall < most);
       if (q.done) { job = null; born = tSec; }

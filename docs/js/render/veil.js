@@ -7,6 +7,8 @@
  * at a time, all the time; between two rounds the mist hardly changes, so nothing jumps. Its shadow is the same sheet, small.
  */
 
+import { patience } from './solid.js?v=32.1';
+
 const TEXEL = 16;                               // world pixels for one point of the sheet
 const W = 2048;
 const H = 896;                                  // so the sheet repeats after 32768 × 14336 world pixels
@@ -49,16 +51,17 @@ function lattice(nx, ny, seed) {
 }
 
 /** Goes on with a long work for a few milliseconds of this picture; gives back how far it got. */
-function bit(from, to, step, whole) {
+function bit(from, to, step, whole, ms = 2.5) {
   const t = performance.now(); let i = from;
-  while (i < to && (whole || performance.now() - t < 2.5)) step(i++);
+  while (i < to && (whole || performance.now() - t < patience(ms))) step(i++);
   return i;
 }
 
 /** The two fields everything is made of: large soft banks, and fine curled threads. Worked out coarsely, then filled in between. */
-const field = { row: 0, bank: null, fine: null, make: null };
+const field = { row: 0, bank: null, fine: null, make: null, done: false };
 function fields(whole) {
-  if (field.make && field.row >= field.rows) return true;
+  if (field.done) return true;
+  if (!whole && helper && performance.now() - helper.since < 12000) return false;      // it is being worked out in the background
   if (!field.make) {
     field.bank = new Float32Array(W * H); field.fine = new Float32Array(W * H);
     const waves = (list, seed) => list.map(([n, k], i) => [lattice(n, (n * 7) / 8, seed + i), W / n, H / ((n * 7) / 8), k]);
@@ -84,7 +87,24 @@ function fields(whole) {
     };
   }
   field.row = bit(field.row, field.rows, field.make, whole);
-  return field.row >= field.rows;
+  field.done = field.row >= field.rows;
+  return field.done;
+}
+
+/** The fields are worked out in the background from the moment the page opens; this same file runs there. Without that they are made between the pictures. */
+let helper = null;
+const inBackground = typeof WorkerGlobalScope !== 'undefined' && globalThis instanceof WorkerGlobalScope;
+if (inBackground) {
+  fields(true);
+  globalThis.postMessage({ bank: field.bank, fine: field.fine }, [field.bank.buffer, field.fine.buffer]);
+  globalThis.close();
+} else if (typeof document !== 'undefined' && typeof Worker !== 'undefined') {
+  try {
+    const w = new Worker(import.meta.url, { type: 'module' });
+    helper = { since: performance.now() };
+    w.onmessage = (e) => { if (!field.done) Object.assign(field, { bank: e.data.bank, fine: e.data.fine, done: true }); helper = null; };
+    w.onerror = () => { helper = null; };
+  } catch { helper = null; }
 }
 
 /** Rows y0 to y1 of the mist at the time `t` into `px`. `open`: how much of the sky stays free (about -0.2 closed, 1.1 clear). */
@@ -158,8 +178,8 @@ export function createVeil() {
     if (now.tone !== tone && now.ready && (!next || next.tone !== tone)) { next = start(tone); next.open = open; }
     const s = next && !next.ready ? next : !now.ready ? now : null;
     if (s) {                                                         // a new sheet: as fast as the pictures allow
-      s.row = bit(s.row, H / 8, (k) => strip(s, k * 8, k * 8 + 8, t));
-      if (s.row >= H / 8) { shadow(s); s.ready = true; s.row = 0; s.at = t; if (s === next) blend = 0; }
+      s.row = bit(s.row, H / 8, (k) => strip(s, k * 8, k * 8 + 8, t), false, s === now ? 7 : 2.5);
+      if (s.row >= H / 8) { shadow(s); s.ready = true; s.row = 0; s.at = t; if (s === next) blend = 0; else if (patience(0)) blend = 1; }
     } else {
       const m = next || now; const due = Math.floor((t - m.at) * (H / 8) / ROUND);
       if (due < 0 || due > H / 2) { m.at = t; m.row = 0; } else if (due > m.row) {
@@ -194,7 +214,7 @@ export function createVeil() {
     draw(g, view, t, windKmh, mist, dark, afresh) {
       if (!now || !now.ready || (mist < 0.004 && dark < 0.004)) return;
       const gone = Math.max(0, Math.min(0.25, t - last)); last = t;       // a new sheet comes in within two seconds
-      if (blend < 1) { blend = Math.min(1, blend + gone / 2); if (blend >= 1 && next) { now = next; next = null; } }
+      if (blend < 1) { blend = Math.min(1, blend + gone / (next ? 2 : 0.8)); if (blend >= 1 && next) { now = next; next = null; } }
       const block = view.dpr >= 2 ? 2 : 1; const look = `${view.width}|${view.height}|${mist.toFixed(2)}|${dark.toFixed(2)}`;
       let z = view.scale / kept.scale; let x = view.ox - kept.ox * z; let y = view.oy - kept.oy * z;
       if (afresh || kept.look !== look || t < kept.t || t - kept.t > 0.12 || x > 0 || y > 0

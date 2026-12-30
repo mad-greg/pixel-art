@@ -1,24 +1,25 @@
-import { createAudioEngine } from './js/sound/engine.js?v=32.0';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=32.0';
-import { fromFull } from './js/living/moon.js?v=32.0';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=32.0';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=32.0';
-import { createLens } from './js/render/lens.js?v=32.0';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=32.0';
-import { createTileManager } from './js/tiles.js?v=32.0';
-import { createDepthManager } from './js/render/depth.js?v=32.0';
-import { evalBellState } from './js/sim/schedule.js?v=32.0';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=32.0';
-import { createWeatherService } from './js/living/weather.js?v=32.0';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=32.0';
-import { createPace } from './js/render/pace.js?v=32.0';
-import { createGround } from './js/render/ground.js?v=32.0';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=32.0';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=32.0';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=32.0';
-import { createCard } from './js/ui/card.js?v=32.0';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=32.0';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
+import { createAudioEngine } from './js/sound/engine.js?v=32.1';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=32.1';
+import { fromFull } from './js/living/moon.js?v=32.1';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=32.1';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=32.1';
+import { setLoading } from './js/render/solid.js?v=32.1';
+import { createLens } from './js/render/lens.js?v=32.1';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=32.1';
+import { createTileManager } from './js/tiles.js?v=32.1';
+import { createDepthManager } from './js/render/depth.js?v=32.1';
+import { evalBellState } from './js/sim/schedule.js?v=32.1';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=32.1';
+import { createWeatherService } from './js/living/weather.js?v=32.1';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=32.1';
+import { createPace } from './js/render/pace.js?v=32.1';
+import { createGround } from './js/render/ground.js?v=32.1';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=32.1';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=32.1';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=32.1';
+import { createCard } from './js/ui/card.js?v=32.1';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=32.1';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.1';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -39,7 +40,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
   setDeterministicPersonSnap(fixedAnimTime !== null);
   setDeterministicVehicleSnap(fixedAnimTime !== null);
 
-  // Initial World Loading Progress Bar (#boot-loader) — 6 real weighted boot milestones
+  // Initial World Loading Progress Bar (#boot-loader) — 8 real weighted boot milestones
   const bootLoader = (() => {
     const startMs = performance.now();
     const overlayEl = document.getElementById('boot-loader');
@@ -47,8 +48,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
     const fillEl = document.getElementById('boot-progress-fill');
     const pctEl = document.getElementById('boot-progress-pct');
     const labelEl = document.getElementById('boot-progress-label');
-    const WEIGHTS = { core: 10, overview: 25, depth: 20, masks: 15, living: 15, tiles: 15 };
-    const milestones = { core: false, overview: false, depth: false, masks: false, living: false, tiles: false };
+    const WEIGHTS = { core: 10, overview: 20, depth: 15, masks: 15, living: 15, tiles: 10, people: 8, clouds: 7 };
+    const milestones = { core: false, overview: false, depth: false, masks: false, living: false, tiles: false, people: false, clouds: false };
     let percent = 0;
     let stage = 'core';
     let label = 'Loading the map…';
@@ -65,7 +66,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
         core: milestones.core,
         overview: milestones.overview,
         depth: milestones.depth,
-        living: milestones.masks && milestones.living,
+        living: milestones.masks && milestones.living && milestones.people && milestones.clouds,
         tiles: milestones.tiles,
       };
       for (const [k, isOn] of Object.entries(ledMap)) {
@@ -80,6 +81,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
       if (dismissScheduled) return;
       dismissScheduled = true;
       doneAtMs = performance.now();
+      setLoading(false);
       done = true;
       stage = 'ready';
       percent = 100;
@@ -107,6 +109,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
         overlayEl.setAttribute('aria-hidden', 'true');
       }
     } else {
+      setLoading(true);
       syncDom();
       // 12s overall fail-safe ceiling so slow/offline fetches can never trap the user
       setTimeout(() => {
@@ -137,7 +140,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
         stage = key;
         if (nextLabel) label = nextLabel;
         syncDom();
-        // Lighten the backdrop once only tile streaming is left: the scene is already drawn.
+        // Lighten the backdrop once only the finishing touches are left: the scene is already drawn.
         if (overlayEl && percent >= 85) overlayEl.classList.add('is-late');
         if (percent >= 100) {
           dismiss();
@@ -171,7 +174,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '32.0';
+  const ASSET_VER = '32.1';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -2920,6 +2923,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
     lastRafTs = 0;
   }
 
+  let sceneReady = fixedAnimTime !== null;
+  let lastBehindBar = -1e9;
+  let behindBarSince = 0;
   function frameTick(nowMs) {
     const tickT0 = performance.now();
     rafId = 0;
@@ -2996,7 +3002,18 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
     }
 
     lastSimMs = performance.now() - tickT0;
-    const activeFades = draw(nowMs, animSec, frameClockSnap, frameWeatherSnap);
+    // Behind the loading bar the picture is drawn once a second only; the time goes into the town and the clouds instead.
+    const behindBar = !sceneReady && livingInitialized && !bootLoader.getState().done && nowMs - lastBehindBar < 1000;
+    if (!behindBar) lastBehindBar = nowMs;
+    const activeFades = behindBar ? livingEngine.prepare() : draw(nowMs, animSec, frameClockSnap, frameWeatherSnap);
+    if (!sceneReady && livingInitialized && livingEngine._ctx) {        // the bar goes once the town and the clouds are there
+      const sh = livingEngine._ctx.shared || {};
+      behindBarSince = behindBarSince || nowMs;
+      const people = !sh.town || sh.town.ready || nowMs - behindBarSince > 5000;       // on a very slow phone they come in a little later
+      if (people) bootLoader.completeMilestone('people', 'Getting the clouds…');
+      if (sh.cloudsReady) bootLoader.completeMilestone('clouds');
+      if (people && sh.cloudsReady) sceneReady = true;
+    }
     lastWorkMs = performance.now() - tickT0;
     if (window.__panProbe) {
       window.__panProbe.push([lastWorkMs, lastTileStats.visible, lastTileStats.loaded, lastTileStats.deferred, camCtrl.isMoving() ? 1 : 0, lastSimMs, ...lastSeg]);
@@ -3397,7 +3414,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
       }, 600);
     });
   } else {
-    // Wire 6 real weighted boot milestones to the actual boot promises
+    // Wire 8 real weighted boot milestones to the actual boot promises
     Promise.all([stage1ManifestP, stage1MetaP]).finally(() => {
       bootLoader.completeMilestone('core', 'Loading Kilchberg…');
     });
@@ -3472,7 +3489,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=32.0';
         livingInitialized = true;
         livingEngine.update(0, 0.016, currentMode, bootClockSnap, bootWeatherSnap);
       }
-      bootLoader.completeMilestone('living', 'Loading the details…');
+      bootLoader.completeMilestone('living', 'Getting people and clouds…');
+      if (!showAnimations || !animData || document.hidden) { bootLoader.completeMilestone('people'); bootLoader.completeMilestone('clouds'); }       // nothing moves, so nothing to wait for
       const qFollow = (urlParams.get('follow') || '').toLowerCase();
       if (qFollow === 'train' || qFollow === 'boat' || qFollow === 'bus' || qFollow.startsWith('citizen:')) {
         setFollowMode(qFollow);

@@ -172,7 +172,9 @@ without seams. The live site uses the real date and the measured snow depth (Ope
 fixed slant and ends there. Panning and zooming move the weather together with the houses, and nothing sways. Fog lies
 on the lake and in the low ground. Clouds are a thin see-through veil (`docs/js/render/veil.js`): one sheet of mist that repeats
 without a seam, made of three fields sliding over each other, denser with more cloud cover and changing over the minutes; it is
-painted eight rows at a time and casts its own soft shadow. From close by only the shadow is seen. Test: `tests/tier2_v32_veil.mjs`.
+painted eight rows at a time and casts its own soft shadow. From close by only the shadow is seen. The
+loading bar waits for the clouds, and up to five seconds for the people: behind it the picture is drawn once a second only and
+the time goes into these preparations (`setLoading` in `docs/js/render/solid.js`). Test: `tests/tier2_v32_veil.mjs`.
 
 ## Sound
 

@@ -13,8 +13,8 @@
  * Layers: 'water_fx' lake glints; 'overlay' shadow of the veil, haze, precipitation, the veil seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=32.0';
-import { createVeil, openSky } from '../../render/veil.js?v=32.0';
+import { stepsInTime } from '../../render/solid.js?v=32.1';
+import { createVeil, openSky } from '../../render/veil.js?v=32.1';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 
@@ -483,6 +483,9 @@ export function createWeatherPlugin() {
       counts = { weatherParticles: 0, weatherRipples: 0 };
     },
 
+    /** The clouds are painted in the course of `getDrawables`. */
+    prepare(ctx) { if (ctx.cam) this.getDrawables(ctx.cam, ctx); },
+
     getDrawables(cam, ctx) {
       counts = { weatherParticles: 0, weatherRipples: 0 };
       const weather = ctx && ctx.weather;
@@ -490,7 +493,7 @@ export function createWeatherPlugin() {
       const condition = weather.condition;
       const wetness = Number.isFinite(weather.wetness) ? weather.wetness : 0;
       // The plain summer day of a fixed time (?t=) stays exactly as painted
-      if (condition === 'sunny' && weather.source === 'deterministic' && (weather.season || 'summer') === 'summer' && wetness <= 0.05) return [];
+      if (condition === 'sunny' && weather.source === 'deterministic' && (weather.season || 'summer') === 'summer' && wetness <= 0.05) { if (ctx.shared) ctx.shared.cloudsReady = true; return []; }
 
       const rawMode = (ctx.time && ctx.time.mode) || ctx.mode;
       const mode = rawMode === 'night' || rawMode === 'sunset' ? rawMode : 'day';
@@ -539,6 +542,7 @@ export function createWeatherPlugin() {
       const near = smooth(0.13, 0.36, view.cssZoom);                    // from close by one is below the clouds: only their shadow is left
       const grey = condition === 'rain' || (condition === 'cloudy' && cover > 0.9);
       const ripe = veiled && veil.paint(tSec, grey ? `${mode}Grey` : mode, openSky(cover), afresh);
+      if (ctx.shared) ctx.shared.cloudsReady = ripe || !veiled;         // the loading bar waits for them
       drawables.push({
         layer: 'overlay',
         sortY: 100,

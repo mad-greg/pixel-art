@@ -8,9 +8,9 @@
  * and NEVER feeds into simulation state or PRNG seeds.
  */
 
-import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=32.0';
-import { newPicture } from '../render/solid.js?v=32.0';
-import { newStamps } from '../render/stamps.js?v=32.0';
+import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=32.1';
+import { newPicture } from '../render/solid.js?v=32.1';
+import { newStamps } from '../render/stamps.js?v=32.1';
 
 export const LAYER_ORDER = Object.freeze([
   'water_fx',
@@ -239,6 +239,13 @@ export class LivingEngine {
       }
     }
     this._countsDirty = false;
+  }
+
+  /** Goes on with long preparations without drawing (behind the loading bar). Something is still to be done, so: true. */
+  prepare() {
+    const p = this._pluginMap.get('weather_fx');
+    if (p && p.prepare && this._ctx) p.prepare(this._ctx);
+    return true;
   }
 
   draw(ctx, cam, worldW, worldH, tSec, mode, fixedAnimTime = null, clockSnapshot = undefined, weatherSnapshot = undefined) {
