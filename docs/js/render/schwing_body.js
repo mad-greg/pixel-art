@@ -2,7 +2,7 @@
  * People of the Schwinget, drawn from the joints of js/sim/schwingen.js: rounded limbs with a lit side, seen by the camera of the pictures. Used live for the
  * wrestlers and once per posture for the crowd on the benches (schwinget.js).
  */
-import { RISE } from './solid.js?v=27.2';
+import { RISE } from './solid.js?v=28.0';
 
 const TINT = { day: [1, 1, 1, 0], sunset: [1.05, 0.88, 0.74, 4], night: [0.42, 0.47, 0.64, 6], lamp: [0.86, 0.74, 0.58, 6] };      // lamp: at night under the lamps of a festival
 const mem = new Map();
@@ -20,7 +20,7 @@ export function tone(rgb, mode, f = 1) {
 export function dress(look, mode) {
   const all = look.paint || (look.paint = {}); if (all[mode]) return all[mode];
   const two = (c) => [tone(c, mode, 0.78), tone(c, mode, 1.02)], skin = look.skin || [236, 194, 156];
-  return (all[mode] = { shirt: two(look.shirt), sleeve: two(look.sleeve || look.shirt), fore: two(look.bare === false ? look.sleeve || look.shirt : skin), legs: two(look.trousers), shoe: tone(look.shoe || [58, 46, 40], mode, 0.9), skin: two(skin), hair: two(look.hair || [74, 54, 38]), jute: look.jute ? two(look.jute) : null, belt: tone([112, 78, 46], mode, 0.85), hat: look.hat ? two(look.hat) : null, hood: look.hood ? two(look.hood) : null, apron: look.apron ? two(look.apron) : null });
+  return (all[mode] = { shirt: two(look.shirt), sleeve: two(look.sleeve || look.shirt), fore: two(look.bare === false ? look.sleeve || look.shirt : skin), legs: two(look.trousers), shoe: tone(look.shoe || [58, 46, 40], mode, 0.9), skin: two(skin), hair: two(look.hair || [74, 54, 38]), jute: look.jute ? two(look.jute) : null, belt: tone(look.belt || [112, 78, 46], mode, 0.85), hat: look.hat ? two(look.hat) : null, hood: look.hood ? two(look.hood) : null, apron: look.apron ? two(look.apron) : null });
 }
 
 const order = [0, 1, 2, 3, 4, 5], near = new Float32Array(6);

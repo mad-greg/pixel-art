@@ -3,13 +3,13 @@
  * bungee trampoline, goal wall, diving tank, fire engine, stands, chains of lights. Built in metres (p to the right, q towards the viewer, z up) with the pencil
  * of render/schwinget.js; whatever keeps its shape is painted once per size and light and then only placed.
  */
-import { TC, TILT, TS } from '../sim/dorffest.js?v=27.2';
-import { blitGlow } from '../living/draw.js?v=27.2';
-import { joints, newBody } from '../sim/schwingen.js?v=27.2';
-import { mulberry32 } from '../sim/rng.js?v=27.2';
-import { paintBody, tone } from './schwing_body.js?v=27.2';
-import { RISE } from './solid.js?v=27.2';
-import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=27.2';
+import { TC, TILT, TS } from '../sim/dorffest.js?v=28.0';
+import { blitGlow } from '../living/draw.js?v=28.0';
+import { joints, newBody } from '../sim/schwingen.js?v=28.0';
+import { mulberry32 } from '../sim/rng.js?v=28.0';
+import { paintBody, tone } from './schwing_body.js?v=28.0';
+import { RISE } from './solid.js?v=28.0';
+import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=28.0';
 
 const TAU = 6.2832, PI = Math.PI, body = newBody();
 const WHITE = [246, 243, 234], RED = [202, 58, 50], ORANGE = [240, 146, 38], YELLOW = [246, 202, 74], BLUE = [54, 112, 184], GREEN = [78, 148, 92], PINK = [232, 128, 164], TEAL = [58, 158, 160], STEEL = [150, 156, 166], DARK = [46, 48, 58], WOOD = [190, 150, 102];
@@ -350,17 +350,18 @@ export function drawEngine(g, x, y, k, mode, T, on) {
 }
 
 // ---- stands ------------------------------------------------------------------------------------------------------------------------------------------------
-const GOODS = { grill: [RED, WHITE], beer: [BLUE, WHITE], crepes: [ORANGE, WHITE], candy: [PINK, WHITE], ice: [TEAL, WHITE], crafts: [GREEN, [244, 230, 190]], bar: [[214, 178, 110], [196, 158, 92]] };
-export function drawStall(g, x, y, k, mode, kind, on, T) {
+const GOODS = { grill: [RED, WHITE], beer: [BLUE, WHITE], crepes: [ORANGE, WHITE], candy: [PINK, WHITE], ice: [TEAL, WHITE], crafts: [GREEN, [244, 230, 190]], cake: [BLUE, WHITE], snakes: [YELLOW, WHITE], bar: [[214, 178, 110], [196, 158, 92]] };
+/** `a`: turned like this; `kind` cake and snakes are sold at the race on the running track. */
+export function drawStall(g, x, y, k, mode, kind, on, T, a = TILT) {
   const f0 = on ? 1 : 0;
-  lay(g, picture(`df-stall${kind}${f0}`, k, mode, wider([2.6, 5, 3.6, 2]), (q, cx, cy, kk) => {
-    const s = turned(q, cx, cy, kk, mode), f = on ? night(mode, 2.1) : 1, [c1, c2] = GOODS[kind], L = 1.7, W = 1.15, E = 2.35, r = mulberry32(kind.length * 77 + kind.charCodeAt(0)); s.shade(rect(0, 0, L, W), 2.3);
+  lay(g, picture(`df-stall${kind}${f0}${a === TILT ? '' : a.toFixed(2)}`, k, mode, a === TILT ? wider([2.6, 5, 3.6, 2]) : [3.4, 5.6, 4.6, 3], (q, cx, cy, kk) => {
+    const s = Object.assign(pen(q, cx, cy, kk, mode, a), { turn: a }), f = on ? night(mode, 2.1) : 1, [c1, c2] = GOODS[kind], L = 1.7, W = 1.15, E = 2.35, r = mulberry32(kind.length * 77 + kind.charCodeAt(0)); s.shade(rect(0, 0, L, W), 2.3);
     s.face([[-L, -W, 0], [L, -W, 0], [L, -W, E], [-L, -W, E]], [0, 1, 0], [198, 176, 140], 0.7 * f); s.face([[-L, -W, 0.02], [L, -W, 0.02], [L, W, 0.02], [-L, W, 0.02]], [0, 0, 1], [140, 118, 88], 0.8 * f);
     for (let i = 0; i < 6; i++) s.box(-1.4 + i * 0.5, -1.1 + i * 0.5, -1.05, -0.85, 1.3, 1.5 + r() * 0.2, [[RED, YELLOW, GREEN, BLUE, PINK, ORANGE][Math.floor(r() * 6)]][0]);
     if (on) for (const [l, i] of kind === 'candy' || kind === 'crafts' ? [[0.2, 0]] : [[-0.7, 0], [0.7, 1]]) figure(s, P0(STAND, [0, 0.08, 0.2, 0], [0.34, 0.16, 1.04], [0.3, -0.14, 1.02], ...FEET), l, -0.25, 0, PI / 2, { ...LOOKS[(kind.charCodeAt(1) * 3 + i * 5) % DRY], hat: null, apron: kind === 'crafts' ? undefined : [240, 238, 230] });
     for (const e of [-1, 1]) s.cloth([[L * e, W, 0], [L * e, -W, 0], [L * e, -W, E], [L * e, W * 0.2, E], [L * e, W, 1]], [e, 0, 0], c2, 0.86 * f);
     s.box(-L, L, W - 0.5, W, 0, 1, kind === 'bar' ? WOOD : c1, [214, 178, 124]); if (kind !== 'bar') for (let i = 0; i < 3; i++) s.line([[-L + 0.1, W + 0.01, 0.22 + i * 0.28], [L - 0.1, W + 0.01, 0.22 + i * 0.28]], c2, 0.06, f);
-    if (kind === 'grill') { s.box(-1.2, 0.5, W - 0.44, W - 0.08, 1, 1.1, [58, 60, 68], [200, 92, 46]); for (let i = 0; i < 9; i++) s.line([[-1.1 + i * 0.18, W - 0.38, 1.16], [-1.06 + i * 0.18, W - 0.14, 1.16]], i % 3 ? [168, 92, 48] : [222, 180, 134], 0.08, f); } else if (kind === 'beer' || kind === 'bar') { for (let i = 0; i < 8; i++) if (kind === 'beer') mug(s, -1.4 + i * 0.36, W - 0.25, 1); else { const l = -1.3 + i * 0.36, c = [ORANGE, PINK, YELLOW, TEAL][i % 4]; s.box(l - 0.05, l + 0.05, W - 0.3, W - 0.2, 1, 1.18, c); s.line([[l, W - 0.25, 1.18], [l + 0.06, W - 0.25, 1.32]], WHITE, 0.025, f); } } else if (kind === 'candy') for (let i = 0; i < 5; i++) { const l = -1.3 + i * 0.62; s.line([[l, W - 0.2, 1], [l, W - 0.2, 1.4]], WOOD, 0.03, f); s.dot(l, W - 0.2, 1.52, 0.21, i % 2 ? [250, 196, 216] : [196, 222, 250], f, 0.94); } else if (kind === 'ice') for (let i = 0; i < 6; i++) s.dot(-1.25 + i * 0.5, W - 0.25, 1.05, 0.17, [[250, 236, 200], [240, 150, 160], [130, 84, 60], [180, 220, 160], [250, 210, 110], [224, 200, 236]][i], f, 0.6); else if (kind === 'crepes') { for (const l of [-1, 0]) s.dot(l, W - 0.25, 1.06, 0.3, [60, 60, 66], f, 0.5); s.dot(-1, W - 0.25, 1.09, 0.26, [240, 204, 130], f, 0.5); s.dot(1, W - 0.25, 1.06, 0.3, [214, 92, 52], f, 0.5); s.dot(1, W - 0.25, 1.08, 0.22, [246, 214, 120], f, 0.5); } else for (let i = 0; i < 7; i++) { const l = -1.4 + i * 0.45; s.tub(l, W - 0.25, 1, 1.18 + r() * 0.16, 0.1, 0.07, [RED, BLUE, YELLOW, GREEN, WHITE][Math.floor(r() * 5)]); }
+    if (kind === 'grill') { s.box(-1.2, 0.5, W - 0.44, W - 0.08, 1, 1.1, [58, 60, 68], [200, 92, 46]); for (let i = 0; i < 9; i++) s.line([[-1.1 + i * 0.18, W - 0.38, 1.16], [-1.06 + i * 0.18, W - 0.14, 1.16]], i % 3 ? [168, 92, 48] : [222, 180, 134], 0.08, f); } else if (kind === 'beer' || kind === 'bar') { for (let i = 0; i < 8; i++) if (kind === 'beer') mug(s, -1.4 + i * 0.36, W - 0.25, 1); else { const l = -1.3 + i * 0.36, c = [ORANGE, PINK, YELLOW, TEAL][i % 4]; s.box(l - 0.05, l + 0.05, W - 0.3, W - 0.2, 1, 1.18, c); s.line([[l, W - 0.25, 1.18], [l + 0.06, W - 0.25, 1.32]], WHITE, 0.025, f); } } else if (kind === 'candy') for (let i = 0; i < 5; i++) { const l = -1.3 + i * 0.62; s.line([[l, W - 0.2, 1], [l, W - 0.2, 1.4]], WOOD, 0.03, f); s.dot(l, W - 0.2, 1.52, 0.21, i % 2 ? [250, 196, 216] : [196, 222, 250], f, 0.94); } else if (kind === 'cake') for (let i = 0; i < 5; i++) { const l = -1.3 + i * 0.62; s.tub(l, W - 0.25, 1, 1.12, 0.22, 0.22, [[126, 78, 50], [240, 214, 160], [214, 96, 90], [246, 236, 214], [150, 96, 60]][i], [[92, 56, 38], [250, 232, 186], [232, 130, 120], [255, 250, 238], [120, 72, 44]][i]); } else if (kind === 'snakes') for (let i = 0; i < 6; i++) { const l = -1.3 + i * 0.5, c = [RED, GREEN, ORANGE, YELLOW, PINK, TEAL][i]; s.box(l - 0.16, l + 0.16, W - 0.42, W - 0.08, 1, 1.2, [232, 238, 240], c); s.line([[l - 0.1, W - 0.1, 1.22], [l, W - 0.02, 1.02], [l + 0.08, W + 0.02, 0.86]], c, 0.05, f); } else if (kind === 'ice') for (let i = 0; i < 6; i++) s.dot(-1.25 + i * 0.5, W - 0.25, 1.05, 0.17, [[250, 236, 200], [240, 150, 160], [130, 84, 60], [180, 220, 160], [250, 210, 110], [224, 200, 236]][i], f, 0.6); else if (kind === 'crepes') { for (const l of [-1, 0]) s.dot(l, W - 0.25, 1.06, 0.3, [60, 60, 66], f, 0.5); s.dot(-1, W - 0.25, 1.09, 0.26, [240, 204, 130], f, 0.5); s.dot(1, W - 0.25, 1.06, 0.3, [214, 92, 52], f, 0.5); s.dot(1, W - 0.25, 1.08, 0.22, [246, 214, 120], f, 0.5); } else for (let i = 0; i < 7; i++) { const l = -1.4 + i * 0.45; s.tub(l, W - 0.25, 1, 1.18 + r() * 0.16, 0.1, 0.07, [RED, BLUE, YELLOW, GREEN, WHITE][Math.floor(r() * 5)]); }
     for (const l of [-L, L]) s.line([[l, W, 1], [l, W, E]], WHITE, 0.07, f);
     if (kind === 'bar') { for (let j = 0; j < 4; j++) { const z = 3.5 - j * 0.32, o = 0.5 + j * 0.62, p = []; for (let i = 0; i <= 24; i++) { const t = (i / 24) * TAU; p.push([Math.cos(t) * o * 1.18, Math.sin(t) * o * 0.8, z - 0.34 - (i % 2) * 0.1]); } for (let i = 0; i < 24; i++) { const m = ((i + 0.5) / 24) * TAU; s.face([[0, 0, z], p[i], p[i + 1]], [Math.cos(m) * 0.5, Math.sin(m) * 0.5, 1], i % 2 ? c1 : c2, f * (1.04 - 0.05 * j), false); } } } else {
       const N = 8; for (const e of [-1, 1]) for (let i = 0; i < N; i++) { const a = -L - 0.15 + ((2 * L + 0.3) * i) / N, b = a + (2 * L + 0.3) / N, c = i % 2 ? c2 : c1, w0 = (W + 0.3) * e; s.face([[a, w0, E], [b, w0, E], [b, 0, E + 0.8], [a, 0, E + 0.8]], [0, 0.8 * e, W], c, f); const p = [[a, w0, E], [b, w0, E]]; for (let j = 6; j >= 0; j--) p.push([a + (b - a) * (j / 6), w0, E - 0.14 - 0.14 * Math.sin((j / 6) * PI)]); s.face(p, [0, e, 0], c, f); }

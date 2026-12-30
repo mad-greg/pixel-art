@@ -6,10 +6,10 @@
  * Each place has up to twelve mortars. What a mortar shows is worked out from the running time alone, so the show can be wound back and forth. The first
  * mortar keeps the same time and fires the same shell at all three places: the volleys answer each other across the village.
  */
-import { hashCoords } from '../sim/rng.js?v=27.2';
-import { project } from '../town/net.js?v=27.2';
-import { RISE } from '../render/solid.js?v=27.2';
-import { blitGlow } from './draw.js?v=27.2';
+import { hashCoords } from '../sim/rng.js?v=28.0';
+import { project } from '../town/net.js?v=28.0';
+import { RISE } from '../render/solid.js?v=28.0';
+import { blitGlow } from './draw.js?v=28.0';
 
 const LAKE = 5.95, CLIMB = 1.7, LANES = 12;                               // metres above 400 m; seconds from the ground to the top
 export const LAUNCH_SITES = Object.freeze([

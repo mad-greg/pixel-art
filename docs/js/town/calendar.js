@@ -1,5 +1,5 @@
 /** What kind of day it is in Kilchberg: weekday, public holiday, lessons or school holidays, season, daylight. Days are counted since 1970. */
-import { dayNumber, easter, isHoliday, weekdayOf } from './buses.js?v=27.2';
+import { dayNumber, easter, isHoliday, weekdayOf } from './buses.js?v=28.0';
 
 const dateOf = (n) => { const d = new Date(n * 864e5); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()]; };
 const monday = (n) => n - ((weekdayOf(n) + 6) % 7);
@@ -40,6 +40,7 @@ export function dayInfo(n) {
     n, y, m, d, dow, holiday, off: dow === 7 || !!holiday, weekend: dow >= 6 || !!holiday, schoolHoliday: free, lessons: dow < 6 && !holiday && !free && !freeDay(n),
     season: m === 12 || m <= 2 ? 'winter' : m <= 5 ? 'spring' : m <= 8 ? 'summer' : 'autumn', dawn: Math.round(noon - half), dusk: Math.round(noon + half), week: Math.floor((monday(n) - 4) / 7),
     fest: m === 8 ? n - weekStart(y, 33) - 3 : -1,      // Thursday, Friday, Saturday of the Dorffest: 0, 1, 2
+    race: m === 6 && dow === 5 && d <= 7,      // the Schnällschte Chilchberger
     label: holiday || (free ? { sports: 'Sports holidays', spring: 'Spring holidays', summer: 'Summer holidays', autumn: 'Autumn holidays', christmas: 'Christmas holidays' }[free.name] : dow === 7 ? 'Sunday' : dow === 6 ? 'Saturday' : 'Working day'),
   };
   if (cache.size > 60) cache.clear();

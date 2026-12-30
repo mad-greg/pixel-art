@@ -6,9 +6,10 @@
  *
  * The result is a list of ways per person: { t, to, act, by, ... } in seconds of the day; life.js lets them walk, ride and drive.
  */
-import { dayInfo } from './calendar.js?v=27.2';
-import { DOORS as FEST } from '../sim/dorffest.js?v=27.2';
-import { hash, homeOf, isHere } from './residents.js?v=27.2';
+import { dayInfo } from './calendar.js?v=28.0';
+import { DOORS as FEST } from '../sim/dorffest.js?v=28.0';
+import { DOORS as RACE } from '../sim/sprint_day.js?v=28.0';
+import { hash, homeOf, isHere } from './residents.js?v=28.0';
 
 // minutes from door to door: public transport, car, bicycle; and by which end of the town one leaves
 const TOWNS = {
@@ -329,6 +330,13 @@ export function createDays(pop, where, corners) {
         }
       }
 
+      // the Schnällschte Chilchberger: children who race, with parents, brothers and sisters; from half past four, most until the medals
+      if (D.race && !gone) {
+        const kids = here.filter((p) => p.c.age >= 5 && p.c.age < 16); let went = false;
+        if (kids.length && unit(h.id, D.n + 41) < 0.2) { const who = [...here.filter((p) => p.c.age > 1 && p.c.age < 16), ...couple], begins = 991 + Math.round(r() * 45), door = r() < 0.6 ? RACE[1] : RACE[0]; for (const [list, len] of [[who, 190], [who, 140], [[...kids, ...couple.slice(0, 1)], 170], [kids.filter((p) => p.c.age > 7), 170]]) if (list.length && stay(list, door, 'race', 990, 1228, len - Math.round(r() * 30), { wish: begins })) { went = true; break; } }
+        if (!went) for (const p of here) if (r() < (p.c.age > 60 ? 0.035 : p.c.age > 8 && p.c.age < 16 ? 0.12 : 0.012)) stay([p], RACE[0], 'race', 1010, 1215, 60 + Math.round(r() * 50), { wish: 1030 + r() * 60 });
+      }
+
       // the Dorffest: families in the afternoon, the young late, couples in the evening
       if (D.fest >= 0 && D.fest < 3 && !gone) {
         const go = [0.09, 0.14, 0.27][D.fest], door = [...FEST].sort((a, b) => metres(HOME, a) - metres(HOME, b))[0], begins = [1080, 1020, 780][D.fest], last = 1412;
@@ -646,6 +654,7 @@ export function createDays(pop, where, corners) {
     if (D.dow < 6 && !D.holiday) for (let k = 0; k < 24; k++) { const s = 490 + Math.round(r() * 500); party(1, one(NEXT), way(0.25, 0.3, 0.45), 'appointment', [{ s, e: s + 45, at: offices.length ? one(offices) : 'poi_gemeindehaus' }]); }
     for (let k = 0; k < (D.weekend ? 16 : 7); k++) { const s = 800 + Math.round(r() * 190); party(r() < 0.6 ? 1 : 2, one(NEXT), way(0.2, 0.45, 0.35), 'visit', [{ s, e: s + 70, at: r() < 0.7 ? 'poi_sanatorium' : '@Stockenstrasse 124' }]); }
     if (warm) for (let k = 0; k < (D.weekend ? 26 : 9); k++) { const s = 690 + Math.round(r() * 260); party(1 + Math.floor(r() * 3), one(NEXT), r() < 0.45 ? 'bike' : way(0.35, 0.5, 0.15), 'bathing', [{ s, e: s + 150, at: bathingPlace(D, `guests${k}`), open: true, warm: true }]); }
+    if (D.race) for (let k = 0; k < 9; k++) { const s = 995 + Math.round(r() * 60); party(2 + Math.floor(r() * 3), one(NEXT), way(0.35, 0.4, 0.25), 'race', [{ s, e: s + 110 + Math.round(r() * 60), at: one(RACE) }]); }
     if (D.fest >= 0 && D.fest < 3) for (let k = 0; k < [12, 26, 48][D.fest]; k++) { const from = [1090, 1035, 795][D.fest], s = from + Math.round((D.fest === 2 && r() < 0.5 ? 0.4 : 1) * r() * (1290 - from)); party(size(), one(NEXT), way(0.35, 0.4, 0.25), 'festival', [{ s, e: Math.min(1405, s + 90 + Math.round(r() * 120)), at: one(FEST) }]); }
     if (D.weekend) for (let k = 0; k < 14; k++) { const s = 620 + Math.round(r() * Math.max(60, Math.min(420, D.dusk - 700))); const m = r() < 0.3 ? 1 : 2, a = one(rests), z = one(corners).place, k1 = s + 8 + Math.round(r() * 30), k2 = k1 + metres(a, z) / 72; party(m, one(NEXT), r() < 0.4 ? 'walk' : way(0.5, 0.4, 0.1), 'promenade_walk', a === z ? [{ s, e: k1, at: a, open: true }] : [{ s, e: k1, at: a, open: true }, { s: k2, e: k2 + 3 + Math.round(r() * 12), at: z, by: 'walk', open: true }]); }
     return out;
