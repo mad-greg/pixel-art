@@ -4,9 +4,9 @@
  * driveway or the garage and look for a place to park. Parents and children go together, the smallest in a pram. When something comes in between - a full
  * street, a missed bus, bad weather - they carry on with their day from where they are.
  */
-import { createDays, townOfName } from './days.js?v=29.2';
-import { hash, homeOf, openResidents, whoIs } from './residents.js?v=29.2';
-import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=29.2';
+import { createDays, townOfName } from './days.js?v=30.0';
+import { hash, homeOf, openResidents, whoIs } from './residents.js?v=30.0';
+import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=30.0';
 
 const DAY = 86400;
 const part = (h) => (h % 100003) / 100003;

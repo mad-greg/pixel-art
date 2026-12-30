@@ -11,7 +11,7 @@ const SMALL = 6, SOFT = 5, clamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x), smoot
 const sheet = (alpha) => { const c = document.createElement('canvas'); return { c, g: c.getContext('2d', { alpha }) }; };
 
 export function createLens() {
-  let a = null, b = null, old = null, live = null, soft = null, soft2 = null, mask = null, before = null;
+  let a = null, b = null, old = null, live = null, soft = null, soft2 = null, mask = null, before = null, mix = null, puffs = null;
   const size = (s, w, h) => { if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; } };
 
   /** Keeps the last picture of the old shot. `map`: { ov, W, H, backdrop } the overview it belonged to. */
@@ -56,7 +56,7 @@ export function createLens() {
       if (cut.phase !== 'in') cut.mark = far;
       const gone = cut.run - (cut.lastRun ?? cut.run), was = cut.rate || 0, rate = gone > 1e-5 ? was + ((q - cut.last) / gone - was) * 0.5 : was; cut.rate = rate; cut.last = q; cut.lastRun = cut.run;
       const before1 = at(Math.max(0, q - Math.max(1e-5, rate * 0.02))), p = at(q);      // as if the shutter were open for a fiftieth of a second, however fast the pictures come
-      passing = coming = p; turn = q > 0.5 ? 1 : 0;
+      passing = coming = p; if (!cut.low || cut.phase !== 'in') cut.low = at(0.5)[2]; turn = q > 0.5 ? 1 : 0;
       sx = ((p[0] - before1[0]) * p[2]) / W; sy = ((p[1] - before1[1]) * p[2]) / W; grow = Math.log(p[2] / before1[2]); speed = Math.max(Math.hypot(sx, sy), Math.abs(grow) * 0.5) * 1.4; grow *= 2.2; sx *= 1.6; sy *= 1.6;
     } else {
       // how far away: from the old picture ever faster, towards the new one ever slower, a touch too far and back
@@ -69,11 +69,37 @@ export function createLens() {
     // sharp, as long as it is slow enough to be seen
     const blurred = smooth(0.012, 0.07, speed), pic = fresh && cut.phase === 'in' ? live.c : null;
     if (blurred < 1) { if (turn < 1) scene(g, canvas.width, canvas.height, dpr, before, ...passing, old.c, from, dpr); else scene(g, canvas.width, canvas.height, dpr, map, ...coming, pic, now, dpr); g.globalAlpha = 1; }
-    if (blurred <= 0) return;
+    const sky = () => { if (zoom && map.sky) clouds(g, canvas, dpr, map.sky, [(from.x + now.x) / 2, (from.y + now.y) / 2], passing, Math.max(cut.low || 0, 0.02), smooth(1.7, 2.6, Math.min(from.z, now.z) / Math.max(cut.low || 0, 0.02)) * (cut.phase === 'out' ? smooth(0.05, 0.5, cut.at / cut.OUT) : cut.phase === 'in' ? 1 - smooth(0.35, 0.85, cut.at / cut.IN) : 1)); };
+    if (blurred <= 0) { sky(); return; }
     if (turn < 1) scene(a.g, w, h, per, before, ...passing, old.c, from, dpr); else scene(a.g, w, h, per, map, ...coming, pic, now, dpr);
     if (turn > 0 && turn < 1) { scene(b.g, w, h, per, map, ...coming, null, now, dpr); a.g.globalAlpha = turn; a.g.drawImage(b.c, 0, 0); a.g.globalAlpha = 1; }
     let p = a, q = b; const wide = w / rim; if (Math.hypot(sx, sy) > 0.004) { p = smear(a, b, w, h, -sx * wide, -sy * wide); q = p === a ? b : a; } if (Math.abs(grow) > 0.004) p = smear(p, q, w, h, 0, 0, grow);
-    lay(g, canvas, p, blurred, rim);
+    lay(g, canvas, p, blurred, rim); sky();
+  }
+
+  /** Clouds that lie between the camera and the ground while it is high up: small below it, then they rush past. They are painted once and only laid down. */
+  const SKY = { day: ['#ffffff', '#dfe8f2', 0.92], sunset: ['#ffe3cf', '#d9a9a6', 0.85], night: ['#8d9dc4', '#54638d', 0.6] };
+  function paint(sky, tone = SKY[sky] || SKY.day) {
+    if (!puffs || puffs.sky !== sky) {
+      puffs = { sky, list: [0, 1, 2].map((n) => {
+        const s = sheet(true); size(s, 512, 300); const at = (i, m) => { const q = Math.sin(i * 12.9898 + n * 78.233 + m * 37.719) * 43758.5453; return q - Math.floor(q); };
+        const heaps = [0, 1, 2, 3, 4].map((i) => [120 + i * 68 + at(i, 9) * 26, 172 - at(i, 8) * 26, 62 + Math.sin(((i + 0.7) / 5.4) * Math.PI) * 44]);                 // a few heaps, each made of many soft wisps
+        for (const [k, c, more] of [[20, tone[1], 1.08], [-6, tone[0], 0.9]]) for (let i = 0; i < 130; i++) {
+          const [hx, hy, hr] = heaps[i % 5], a = at(i, 1) * 6.283, d = Math.sqrt(at(i, 2)) * hr * 0.86, r = (0.22 + at(i, 3) * 0.34) * hr * more, px = hx + Math.cos(a) * d, py = hy + Math.sin(a) * d * 0.52 + k, l = s.g.createRadialGradient(px, py, 0, px, py, r);
+          l.addColorStop(0, `${c}5c`); l.addColorStop(0.5, `${c}30`); l.addColorStop(1, `${c}00`); s.g.fillStyle = l; s.g.fillRect(px - r, py - r, r * 2, r * 2);
+        }
+        return s;
+      }) };
+    }
+  }
+  function clouds(g, canvas, dpr, sky, mid, [x, y, z], deep, much) {
+    const tone = SKY[sky] || SKY.day; paint(sky, tone);
+    const W = canvas.width / dpr, H = canvas.height / dpr, high = deep * 2.1, near = z / high, grow = near ** 1.7, seen = smooth(0.2, 0.5, near) * (1 - smooth(2.2, 5.5, near)) * much; if (seen < 0.02) return; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low';
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.399 + 0.6, r = (0.3 + 0.15 * i) * Math.max(W, H), cx = W / 2 + (Math.cos(a) * r + (mid[0] - x) * high) * grow, cy = H / 2 + (Math.sin(a) * r * 0.8 + (mid[1] - y) * high) * grow, cw = (0.52 + 0.13 * (i % 4)) * Math.max(W, H) * grow, ch = cw * 0.586;
+      if (cx + cw / 2 < 0 || cx - cw / 2 > W || cy + ch / 2 < 0 || cy - ch / 2 > H) continue; g.globalAlpha = tone[2] * seen; g.drawImage(puffs.list[i % 3].c, (cx - cw / 2) * dpr, (cy - ch / 2) * dpr, cw * dpr, ch * dpr);
+    }
+    g.globalAlpha = 1;
   }
 
   /** A fast zoom within a shot: blur outwards from the middle. `rush`: growth per second (logarithm). */
@@ -84,15 +110,20 @@ export function createLens() {
 
   function masks(w, h) {
     const bands = sheet(true), ring = sheet(true); size(bands, w, h); size(ring, w, h); const l = bands.g.createLinearGradient(0, 0, 0, h); for (const [at, v] of [[0, 1], [0.1, 0.9], [0.32, 0], [0.7, 0], [0.92, 0.9], [1, 1]]) l.addColorStop(at, `rgba(0,0,0,${v})`); bands.g.fillStyle = l; bands.g.fillRect(0, 0, w, h);
-    ring.g.scale(w / 2, h / 2); const r = ring.g.createRadialGradient(1, 1, 0.12, 1, 1, 1.1); r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,1)'); ring.g.fillStyle = r; ring.g.fillRect(0, 0, 2, 2); mask = { w, h, bands, ring };
+    ring.g.scale(w / 2, h / 2); const r = ring.g.createRadialGradient(1, 1, 0.12, 1, 1, 1.1); r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,1)'); ring.g.fillStyle = r; ring.g.fillRect(0, 0, 2, 2); 
+    const spot = sheet(true); size(spot, w, h); spot.g.scale(w / 2, h / 2); const q = spot.g.createRadialGradient(1, 1, 0.3, 1, 1, 0.95); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(0.5, 'rgba(0,0,0,0.55)'); q.addColorStop(1, 'rgba(0,0,0,0.95)'); spot.g.fillStyle = q; spot.g.fillRect(0, 0, 2, 2); mask = { w, h, bands, ring, spot };
   }
   function soften(p, m, w, h) { if (!soft) soft = sheet(true); size(soft, w, h); const g = soft.g; g.globalCompositeOperation = 'copy'; g.drawImage(p.c, 0, 0, w, h); g.globalCompositeOperation = 'destination-in'; g.drawImage(m.c, 0, 0, w, h); g.globalCompositeOperation = 'source-over'; }
 
   /** Soft above and below, as if one looked at a small model from close by. `much` 0..1. */
-  function miniature(g, canvas, dpr, much) {
+  function miniature(g, canvas, dpr, much, eye = null) {
     if (much < 0.03) return; const [w, h] = small(canvas, dpr), x = 1.5 * (SOFT / SMALL) * 4; a.g.globalAlpha = 1; a.g.imageSmoothingEnabled = true; a.g.drawImage(canvas, 0, 0, w, h);
      let p = a, q = b; for (const [dx, dy] of [[x / 4, 0], [0, x / 4], [-x / 2, 0], [0, -x / 2]]) { q.g.globalAlpha = 1; q.g.drawImage(p.c, 0, 0); q.g.globalAlpha = 0.5; q.g.drawImage(p.c, dx / 2, dy / 2); q.g.globalAlpha = 1; const s = p; p = q; q = s; }
-    if (!mask || mask.w !== w || mask.h !== h) masks(w, h); soften(p, mask.bands, w, h); lay(g, canvas, soft, much);
+    if (!mask || mask.w !== w || mask.h !== h) masks(w, h);
+    let m = mask.bands; if (eye && eye.much > 0.02) {                                         // sharp around the one it follows, soft elsewhere
+      if (!mix) mix = sheet(true); size(mix, w, h); const k = 1.7, x0 = eye.x * w - (w * k) / 2, y0 = eye.y * h - (h * k) / 2; mix.g.globalCompositeOperation = 'copy'; mix.g.globalAlpha = 1 - eye.much; mix.g.drawImage(m.c, 0, 0); mix.g.globalCompositeOperation = 'lighter'; mix.g.globalAlpha = eye.much; mix.g.drawImage(mask.spot.c, x0, y0, w * k, h * k); mix.g.globalAlpha = 1; m = mix;
+    }
+    soften(p, m, w, h); lay(g, canvas, soft, much);
   }
-  return { keep, between, rush, miniature, forget() { old = live = before = null; } };
+  return { paint, keep, between, rush, miniature, forget() { old = live = before = puffs = null; } };
 }

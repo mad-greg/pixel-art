@@ -235,6 +235,10 @@ Button Cinema, key H, or `?cinema=1` for a screen in the background. The map fil
   The soft edges are left out when the pictures come too slowly.
 - Smoothness: a shot that follows nobody moves in a straight line by whole pixels of the screen with every sixtieth of a second (`line`), and its zoom moves quickly and then rests (`zoomAt`).
   Do not let the zoom creep during a pan: the ground would be painted anew all the time and lose and regain its sharpness.
+- Long takes: `director.go` hands the camera on to something else that moves in the picture (`world.near()`), up to four times without a cut. `soon` knows what is about to happen
+  (a train comes in, a ship comes alongside, the hour strikes) and the camera leaves the present shot for it. Birds and animals are followed only where something goes on around them (`lively`).
+- The whole picture is tilted back and leans into turns with a CSS transform on the canvas (`leanFilm`), enlarged by just so much that no corner is empty. It goes back to flat as soon as somebody touches the map.
+- While something is followed, the surroundings are soft and it stays sharp. High flights go through clouds, which are painted once (`paint` in `lens.js`).
 - The view never leaves the map (`hold`). Flights between shots use `filmMap()` in `app.js`: the overview with the towns around it painted in, because the overview alone is empty there.
 - Dragging, zooming or tapping takes over. It goes on after 8 seconds without a touch, or 25 when somebody is followed. N shows the next shot. With reduced motion there are only fades. With `?t=` the camera stays still.
 - Test: `tests/tier2_v29_cinema.mjs`.

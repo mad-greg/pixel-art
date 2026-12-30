@@ -616,8 +616,10 @@ body.cinema-playing .viewport::after {
   animation: cinema-bar 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 body.cinema-playing .viewport::before { top: 0; transform-origin: top; }
-body.cinema-playing .viewport::after { top: auto; bottom: 0; transform-origin: bottom; box-shadow: none; }
+body.cinema-playing .viewport::after { top: auto; bottom: 0; transform-origin: bottom; box-shadow: 0 0 60px 26px rgba(5, 7, 12, 0.34); }
 @keyframes cinema-bar { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+body.cinema-playing #diorama-canvas { image-rendering: auto; will-change: transform; }
+body.cinema-playing .viewport::before { box-shadow: 0 0 60px 26px rgba(5, 7, 12, 0.34); }
 body.cinema-playing.chrome-idle .viewport { cursor: none; }
 body.cinema-playing .exit-cinema-btn { top: calc(5.5vh + 12px); }
 body.cinema-mode .exit-cinema-btn {
