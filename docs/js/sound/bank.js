@@ -1,5 +1,5 @@
 /** The store of sounds: small files that are fetched when something near the view needs them, and forgotten when nobody has for a while. */
-import { build, canMake, render } from './make.js?v=30.0';
+import { build, canMake, render } from './make.js?v=31.0';
 
 const RATE = 32000;                                                    // none of the recordings holds more; decoded at this rate they take less memory
 
@@ -15,7 +15,7 @@ export function createBank(ctx, { base = 'assets/sound/', ver = '', room = 48e6 
   const made = (name, r) => { const it = items.get(name); if (it) Object.assign(it, build(ctx, r), { state: 'here', made: true }); };
   function compute(name) {
     if (maker === null) {
-      try { maker = new Worker(new URL('./maker.js?v=30.0', import.meta.url), { type: 'module' }); maker.onmessage = ({ data }) => made(data.name, data); maker.onerror = () => { maker = false; for (const i of items.values()) if (i.state === 'asked' && canMake(i.name)) made(i.name, render(i.name)); }; } catch { maker = false; }
+      try { maker = new Worker(new URL('./maker.js?v=31.0', import.meta.url), { type: 'module' }); maker.onmessage = ({ data }) => made(data.name, data); maker.onerror = () => { maker = false; for (const i of items.values()) if (i.state === 'asked' && canMake(i.name)) made(i.name, render(i.name)); }; } catch { maker = false; }
     }
     if (maker) maker.postMessage(name); else made(name, render(name));
   }

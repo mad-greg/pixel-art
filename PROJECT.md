@@ -152,7 +152,7 @@ Everything is painted at twice the final resolution and averaged down.
 
 Each set has `{column}_{row}.webp` (28 × 13 tiles of 1024 px), the half-size level `z1/` and, for pictures, `manifest.json`.
 Next to them: `diorama_{set}.webp` (overviews), `kilchberg_depth.png` and `kilchberg_depth_bare.png` (occlusion for moving
-things), `kilchberg_ground.png` (height of the bare ground), `kilchberg_surface.png` (surface codes at 0.88 m), `docs/data/kilchberg_lights.json` (lamps and lit windows).
+things), `kilchberg_ground.png` (height of the bare ground), `kilchberg_surface.png` (surface codes at 0.88 m), `docs/data/kilchberg_lights.json` (lamps and all windows, lit or dark in the picture; `plugins/night_lights.js` switches them on and off).
 
 Surface codes: 0 outside, 1 lawn, 3 forest floor, 4 vines, 5 road and parking, 6 pavement, walls, steps, 7 path, 8 rail,
 9 lake, 10 turf, 11 hard court, 12 pool, 13 harbour, 14 brook, 19 trunk, 20–27 leafy crown by species, 30–37 bare branches,

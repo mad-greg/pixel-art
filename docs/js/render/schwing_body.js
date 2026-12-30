@@ -2,7 +2,7 @@
  * People of the Schwinget, drawn from the joints of js/sim/schwingen.js: rounded limbs with a lit side, seen by the camera of the pictures. Used live for the
  * wrestlers and once per posture for the crowd on the benches (schwinget.js).
  */
-import { RISE } from './solid.js?v=30.0';
+import { RISE } from './solid.js?v=31.0';
 
 const TINT = { day: [1, 1, 1, 0], sunset: [1.05, 0.88, 0.74, 4], night: [0.42, 0.47, 0.64, 6], lamp: [0.86, 0.74, 0.58, 6] };      // lamp: at night under the lamps of a festival
 const mem = new Map();

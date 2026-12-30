@@ -3,11 +3,11 @@
  *
  * Browsers allow sound only after a click, a touch or a key. Until then nothing is fetched and nothing computed.
  */
-import { createBank } from './bank.js?v=30.0';
-import { earOf } from './ear.js?v=30.0';
-import { GROUPS } from './kinds.js?v=30.0';
-import { createMixer } from './mixer.js?v=30.0';
-import { createWorld } from './world.js?v=30.0';
+import { createBank } from './bank.js?v=31.0';
+import { earOf } from './ear.js?v=31.0';
+import { GROUPS } from './kinds.js?v=31.0';
+import { createMixer } from './mixer.js?v=31.0';
+import { createWorld } from './world.js?v=31.0';
 
 const BEAT = 90, LOUD = 2;
 

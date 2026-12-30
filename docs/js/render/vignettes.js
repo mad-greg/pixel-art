@@ -1,20 +1,20 @@
 /**
  * Kilchberg living-world vignettes, sports fields, Lake Zurich micro-life,
- * wind-coherent village atmosphere, dusk/night residential living windows,
+ * wind-coherent village atmosphere,
  * and canonically synced church bell acoustic ripples.
  *
  * Deterministic (zero Math.random()), waterMask-safe, and depth-masked.
  */
 
-import { hashCoords } from '../sim/rng.js?v=30.0';
+import { hashCoords } from '../sim/rng.js?v=31.0';
 import {
   evalBellState,
   evalTrainState,
   evalWithStationStop,
   getWindVector,
   samplePathAt,
-} from '../sim/schedule.js?v=30.0';
-import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=30.0';
+} from '../sim/schedule.js?v=31.0';
+import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=31.0';
 
 // Deterministic pseudo-random helper for sparkling lake glints & fireflies
 function hash01(n) {
@@ -93,44 +93,6 @@ function fieldAxesUV(field) {
 let cachedShoreStations = null;
 let cachedLampRoadsSrc = null;
 let cachedLampRoads = null;
-let cachedWindowSrc = null;
-let cachedLivingWindows = null;
-
-function getLivingWindows(interactiveData) {
-  if (!interactiveData || !Array.isArray(interactiveData.buildings)) return [];
-  if (cachedWindowSrc === interactiveData && cachedLivingWindows) return cachedLivingWindows;
-
-  const palette = ['#ffd88a', '#ffca72', '#ffe6b3', '#ffd27d', '#ffde99', '#c8dcf8'];
-  const list = [];
-  for (let i = 0; i < interactiveData.buildings.length; i++) {
-    const b = interactiveData.buildings[i];
-    if (!b || b.type !== 'Gebaeude Einzelhaus' || (b.h || 0) < 5.0) continue;
-    const h0 = hashCoords(b.id || i, 17, 0x51a7);
-    if ((h0 % 8) !== 0) continue;
-
-    const nWins = ((h0 >>> 3) % 3 === 0) ? 2 : 1;
-    for (let w = 0; w < nWins; w++) {
-      const hw = hashCoords(b.id || i, 41 + w * 13, 0x9e37);
-      const uNorm = (hw & 0xff) / 255;
-      const vNorm = ((hw >>> 8) & 0xff) / 255;
-      const pNorm = ((hw >>> 16) & 0xff) / 255;
-      const cIdx = ((hw >>> 24) & 0xff) % palette.length;
-      const du = (uNorm - 0.5) * 0.00066 + (w === 1 ? 0.00020 : -0.00008);
-      const dv = 0.00016 + vNorm * 0.00038;
-      list.push({
-        u: b.u + du,
-        v: b.v + dv,
-        col: palette[cIdx],
-        period: 48.0 + pNorm * 64.0,
-        phase: (uNorm * 6.28318) + w * 1.9,
-        sunsetBias: vNorm,
-      });
-    }
-  }
-  cachedWindowSrc = interactiveData;
-  cachedLivingWindows = list;
-  return list;
-}
 
 /**
  * Crisp 90s pixel-grid miniature villager/visitor/commuter sprite (accepts targetCtx for depth masking).
@@ -2731,37 +2693,6 @@ export function drawAtmosphereAndLife(
       ctx.fillRect(Math.round(-0.8 * p), Math.round(-span - 0.4 * p), Math.max(1.2, Math.round(1.6 * p)), Math.max(1.2, Math.round(1.6 * p)));
       ctx.fillRect(Math.round(-0.8 * p), Math.round(span - 1.2 * p), Math.max(1.2, Math.round(1.6 * p)), Math.max(1.2, Math.round(1.6 * p)));
       ctx.restore();
-    }
-  }
-
-  // E3. Subtle Dusk & Night Residential Living Windows (deterministic, viewport-culled)
-  if ((isSunset || isNight) && s >= 0.24 && interactiveData) {
-    const wins = getLivingWindows(interactiveData);
-    const wPx = Math.max(1.5, Math.round(1.8 * s));
-    const hPx = Math.max(1.2, Math.round(1.4 * s));
-    const thresh = isNight ? -0.35 : 0.22;
-    for (let i = 0; i < wins.length; i++) {
-      const wn = wins[i];
-      if (isSunset && wn.sunsetBias > 0.52) continue;
-      const sx = wn.u * worldW * scale + offsetX;
-      const sy = wn.v * worldH * scale + offsetY;
-      if (sx < -16 || sx > canvasW + 16 || sy < -16 || sy > canvasH + 16) continue;
-      const wave = Math.sin((tSec / wn.period) * Math.PI * 2 + wn.phase);
-      if (wave < thresh) continue;
-      const tNorm = Math.min(1, (wave - thresh) / 0.28);
-      const smooth = tNorm * tNorm * (3 - 2 * tNorm);
-      const baseAlpha = isNight ? 0.72 : 0.44;
-      const alpha = baseAlpha * smooth;
-      if (isNight && s >= 1.0) {
-        ctx.globalAlpha = alpha * 0.24;
-        ctx.fillStyle = wn.col;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 3.2 * s, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = wn.col;
-      ctx.fillRect(Math.round(sx - wPx * 0.5), Math.round(sy - hPx * 0.5), wPx, hPx);
     }
   }
 

@@ -6,10 +6,10 @@
  *
  * The result is a list of ways per person: { t, to, act, by, ... } in seconds of the day; life.js lets them walk, ride and drive.
  */
-import { dayInfo } from './calendar.js?v=30.0';
-import { DOORS as FEST } from '../sim/dorffest.js?v=30.0';
-import { DOORS as RACE } from '../sim/sprint_day.js?v=30.0';
-import { hash, homeOf, isHere } from './residents.js?v=30.0';
+import { dayInfo } from './calendar.js?v=31.0';
+import { DOORS as FEST } from '../sim/dorffest.js?v=31.0';
+import { DOORS as RACE } from '../sim/sprint_day.js?v=31.0';
+import { hash, homeOf, isHere } from './residents.js?v=31.0';
 
 // minutes from door to door: public transport, car, bicycle; and by which end of the town one leaves
 const TOWNS = {

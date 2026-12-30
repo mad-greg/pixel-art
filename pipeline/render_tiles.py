@@ -130,39 +130,55 @@ def claim(name: str) -> bool:
         return False
 
 
-def lit_windows(mat: np.ndarray, obj: np.ndarray, out: Path) -> None:
-    """Boxes of the lit panes of a night tile (x, y, width, height in tile pixels, house), for the lights that go on and off."""
-    lab, _ = ndi.label(ndi.binary_closing(mat == 10, iterations=1) & (obj > 0) & (obj < 100000))
+def find_windows(mat: np.ndarray, obj: np.ndarray) -> np.ndarray:
+    """Panes of the houses of a night tile, for the lights that go on and off, one row each in tile pixels:
+    x, y of the upper left corner, width, height, house, how much lower the right side lies, lit (1) or dark (0)."""
+    from . import pixel_shader as ps
+
+    house = (obj > 0) & (obj < 100000)
     rows = []
-    for i, (sy, sx) in enumerate(ndi.find_objects(lab), 1):
-        q = lab[sy, sx] == i
-        h, w = q.shape
-        if w < 3 * SS or h < 3 * SS or w > 28 * SS or h > 28 * SS or q.mean() < 0.55:
-            continue
-        rows.append((sx.start / SS, sy.start / SS, w / SS, h / SS, np.bincount(obj[sy, sx][q]).argmax() - 1))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    np.save(out, np.array(rows, np.float32).reshape(-1, 5))
+    for lit, code in ((1, ps.M_WINDOW_LIT), (0, ps.M_WINDOW_DAY)):
+        lab, _ = ndi.label(house & (mat == code))
+        for i, (sy, sx) in enumerate(ndi.find_objects(lab), 1):
+            q = lab[sy, sx] == i
+            h, w = q.shape
+            if w < 3 or h < 5 or w > 30 * SS or h > 45 * SS or q.sum() < 20:
+                continue
+            top, bottom, x = q.argmax(0).astype(float), h - q[::-1].argmax(0).astype(float), np.arange(w) + 0.5
+            ends = range(max(1, w // 3))
+            a, b = (float(np.median([(e[-1 - k] - e[k]) / (w - 1 - 2 * k) for k in ends])) if w > 3 else 0.0 for e in (top, bottom))
+            slope = b if abs(a) < 0.02 else a if abs(b) < 0.02 or abs(a - b) < 0.15 else (a + b) / 2      # one edge can lie behind a tree or a sill
+            t0, b0 = np.median(top - slope * x), np.median(bottom - slope * x)
+            yy = np.arange(h)[:, None] + 0.5
+            p = (yy >= t0 + slope * x) & (yy < b0 + slope * x)
+            if (p & q).sum() < 0.75 * max(1, (p | q).sum()):                                            # not the shape of a pane
+                continue
+            rows.append((sx.start / SS, (sy.start + t0) / SS, w / SS, (b0 - t0) / SS, np.bincount(obj[sy, sx][q]).argmax() - 1, slope * w / SS, lit))
+    return np.array(rows, np.float32).reshape(-1, 7)
 
 
-def ground_heights(scene, geo, W: int, H: int, step: int = 32) -> None:
-    """Height of the ground one sees at every point of the picture, in steps of 0.1 m above 400 m (red: high byte, green: low byte)."""
-    r, c = np.nonzero(scene.diorama_mask)
-    z = scene.dem[r, c].astype(np.float32)
-    x, y, depth = geo[0].project(E_MIN + (c + 0.5) * 0.5, N_MAX - (r + 0.5) * 0.5, z)[:3]
-    gw, gh = math.ceil(W / step), math.ceil(H / step)
-    cell = np.clip((y + geo[6]) // step, 0, gh - 1).astype(np.int64) * gw + np.clip((x + geo[5]) // step, 0, gw - 1).astype(np.int64)
-    front = np.full(gw * gh, np.inf)
-    np.minimum.at(front, cell, depth)
-    seen = depth < front[cell] + 3.0 * step * MPP                     # not what lies behind a ridge
-    n = np.bincount(cell[seen], minlength=gw * gh)
-    mean = np.bincount(cell[seen], z[seen], minlength=gw * gh) / np.maximum(n, 1)
-    near = ndi.distance_transform_edt((n == 0).reshape(gh, gw), return_distances=False, return_indices=True)
-    v = np.clip(np.round((mean.reshape(gh, gw)[tuple(near)] - 400.0) * 10.0), 0, 65535).astype(np.uint16)
-    Image.fromarray(np.dstack([v >> 8, v & 255, np.zeros_like(v)]).astype(np.uint8)).save(ASSETS / "kilchberg_ground.png", optimize=True)
+CHURCHES = ((8179, 3897), (11370, 4200))                             # clock faces and stained glass are not somebody's room
+
+
+def window_list() -> list[list[float]]:
+    """All panes of the town in pixels of the picture; the last number: 0 dark, 1 lit at night, 2 lit in the evening picture as well."""
+    wins = []
+    for f in sorted((WORK / "windows").glob("*.npy")):
+        c, r = map(int, f.stem.split("_"))
+        evening = np.asarray(Image.open(TILES / "sunset" / f"{c}_{r}.webp").convert("RGB")).astype(int)
+        for x, y, w, h, b, skew, lit in np.load(f):
+            if any(abs(x + c * TILE - cx) < 330 and -420 < y + r * TILE - cy < 330 for cx, cy in CHURCHES):
+                continue
+            if lit:
+                q = evening[int(max(0, y + skew / 2 + h * 0.25)) : int(y + skew / 2 + h * 0.75) + 1, int(x + w * 0.25) : int(x + w * 0.75) + 1].reshape(-1, 3)
+                if len(q) and np.median(q[:, 0] - q[:, 2]) > 60:
+                    lit = 2
+            wins.append([int(v) if v == int(v) else v for v in (round(float(x + c * TILE), 1), round(float(y + r * TILE), 1), round(float(w), 1), round(float(h), 1), int(b), round(float(skew), 1), int(lit))])
+    return wins
 
 
 def town_lights(scene, cam, W: int, H: int) -> None:
-    """docs/data/kilchberg_lights.json: lamp heads and lit windows as they stand in the night picture."""
+    """docs/data/kilchberg_lights.json: lamp heads and windows as they stand in the night picture."""
     kind = np.asarray(scene.lamp_kind)
     pole = np.where(kind <= 1, 4.8, np.where(kind == 2, 4.2, 3.6))
     e, n, z = (np.asarray(a, np.float64) for a in (scene.lamp_e, scene.lamp_n, scene.lamp_z))
@@ -173,14 +189,10 @@ def town_lights(scene, cam, W: int, H: int) -> None:
     _, fy, fd = cam.project(e, n, z)                                 # head: x, y, depth; kind; foot: y, depth
     lamps = [[round(float(a + sx), 1), round(float(b + sy), 1), round(float(c), 1), int(k), round(float(f + sy), 1), round(float(g), 1)]
              for a, b, c, k, f, g in zip(x, y, d, kind, fy, fd)]
-    wins = []
-    for f in sorted((WORK / "windows").glob("*.npy")):
-        c, r = map(int, f.stem.split("_"))
-        for wx, wy, w, h, b in np.load(f):
-            wins.append([round(float(wx + c * TILE), 1), round(float(wy + r * TILE), 1), round(float(w), 1), round(float(h), 1), int(b)])
+    wins = window_list()
     out = Path(os.environ.get("KILCHBERG_DATA_DIR", DOCS_DIR / "data")) / "kilchberg_lights.json"
     out.write_text(json.dumps({"width": W, "height": H, "lamps": lamps, "windows": wins}, separators=(",", ":")))
-    print(f"[tiles] {len(lamps)} lamps, {len(wins)} lit windows")
+    print(f"[tiles] {len(lamps)} lamps, {len(wins)} windows")
 
 
 def paint(presets: list[str], seasons: list[str], only: list[str] | None) -> None:
@@ -233,7 +245,8 @@ def paint(presets: list[str], seasons: list[str], only: list[str] | None) -> Non
                         piece.parent.mkdir(parents=True, exist_ok=True)
                         np.save(piece, arr)
                 if preset == "night" and leaf:
-                    lit_windows(buf["mat_buf"][cut], buf["obj_buf"][cut], WORK / "windows" / f"{c}_{r}.npy")
+                    (WORK / "windows").mkdir(parents=True, exist_ok=True)
+                    np.save(WORK / "windows" / f"{c}_{r}.npy", find_windows(buf["mat_buf"][cut], buf["obj_buf"][cut]))
                 del buf
                 scene.evict_mmaps()
                 print(f"{preset} {season} {c}_{r} {time.time() - t0:.1f}s", flush=True)
