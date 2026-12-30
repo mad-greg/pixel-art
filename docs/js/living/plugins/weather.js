@@ -1,5 +1,5 @@
 /**
- * Weather over the model: rain, snow, fog, clouds with their shadows, drifting petals and leaves.
+ * Weather over the model: rain, snow, fog, a thin veil of clouds with its shadow (render/veil.js), drifting petals and leaves.
  *
  * Everything here lives in the model, not on the screen. Each raindrop and snowflake has its own spot on the ground,
  * comes down to it along one fixed slant and ends there: with a ring on the lake, a splash on a street, a patch of
@@ -10,10 +10,11 @@
  * neighbouring sizes are drawn with weights that change smoothly with the zoom, so density on screen stays the same
  * at every zoom and no drop ever pops in or out while zooming.
  *
- * Layers: 'water_fx' lake glints; 'overlay' cloud shadows, haze, precipitation, clouds seen from above (wide views).
+ * Layers: 'water_fx' lake glints; 'overlay' shadow of the veil, haze, precipitation, the veil seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=31.1';
+import { stepsInTime } from '../../render/solid.js?v=32.0';
+import { createVeil, openSky } from '../../render/veil.js?v=32.0';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 
@@ -102,12 +103,9 @@ function viewOf(cam, ctx) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Painted once: clouds, their shadows, fog
+// Painted once: fog
 // ---------------------------------------------------------------------------------------------------------------------
 
-const CLOUD_W = 288;
-const CLOUD_H = 136;
-const CLOUD_KINDS = 5;
 const painted = new Map();
 const begun = new Map();
 
@@ -131,87 +129,6 @@ function once(key, w, h, paintRow) {
   begun.delete(key);
   painted.set(key, work.c);
   return work.c;
-}
-
-/** Puffs of a cloud: a flat base with rounded heaps on it. */
-const heaps = [];
-function puffsOf(kind) {
-  if (heaps[kind]) return heaps[kind];
-  const list = [];
-  const n = 9 + kind * 2;
-  for (let i = 0; i < n; i++) {
-    const f = (i + 0.5) / n;
-    const mid = 1 - Math.abs(f - 0.5) * 2;
-    const r = 15 + 25 * Math.sqrt(mid) * (0.72 + 0.5 * rnd(kind, i, 11));
-    list.push([26 + f * (CLOUD_W - 52), CLOUD_H - 22 - r * (0.62 + 0.5 * rnd(kind, i, 12) * mid), r]);
-  }
-  for (let i = 0; i < 5; i++) {
-    const f = 0.28 + 0.46 * rnd(kind, i, 13);
-    const r = 17 + 17 * rnd(kind, i, 14);
-    list.push([f * CLOUD_W, 26 + r * 0.6 + 26 * rnd(kind, i, 15), r]);
-  }
-  heaps[kind] = list;
-  return list;
-}
-
-const CLOUD_TONES = {
-  day: [[255, 255, 255], [240, 246, 252], [214, 226, 240], [184, 200, 220]],
-  sunset: [[255, 236, 214], [250, 206, 188], [214, 162, 172], [158, 126, 158]],
-  night: [[132, 152, 192], [96, 116, 158], [66, 84, 124], [46, 60, 96]],
-  dayGrey: [[222, 229, 237], [196, 206, 218], [166, 178, 194], [138, 151, 169]],
-  sunsetGrey: [[222, 192, 190], [188, 158, 168], [148, 124, 146], [112, 96, 126]],
-  nightGrey: [[84, 98, 128], [64, 78, 108], [48, 60, 88], [36, 46, 72]],
-};
-
-function cloudSprite(kind, tone) {
-  const puffs = puffsOf(kind);
-  const own = once(`cloud${kind}${tone}`, CLOUD_W, CLOUD_H, (px, w, h, y) => {
-    const tones = CLOUD_TONES[tone];
-    for (let x = 0; x < w; x++) {
-      let inside = 0;
-      let lit = -9;
-      for (const [cx, cy, r] of puffs) {
-        const dx = x - cx;
-        const dy = y - cy;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        const cover = clamp01((r - d) / 1.6);
-        if (cover <= 0) continue;
-        const q = -(dx * 0.42 + dy * 0.9) / r + (h * 0.62 - y) / h;
-        if (q > lit) lit = q;
-        if (cover > inside) inside = cover;
-      }
-      const base = clamp01((h - 16 - y) / 7);
-      const a = inside * base;
-      if (a <= 0) continue;
-      const f = clamp01(0.62 - lit * 0.62) * 3;
-      const i0 = Math.min(2, Math.floor(f));
-      // four painted tones with narrow soft steps between them
-      const m = smooth(0.38, 0.62, f - i0);
-      const o = (y * w + x) * 4;
-      for (let k = 0; k < 3; k++) px[o + k] = tones[i0][k] + (tones[i0 + 1][k] - tones[i0][k]) * m;
-      px[o + 3] = 255 * a;
-    }
-  });
-  if (own) return own;
-  for (const other in CLOUD_TONES) if (painted.has(`cloud${kind}${other}`)) return painted.get(`cloud${kind}${other}`); // until it is ready
-  return null;
-}
-
-function cloudShadow(kind) {
-  const puffs = puffsOf(kind);
-  return once(`shadow${kind}`, 144, 68, (px, w, h, y) => {
-    for (let x = 0; x < w; x++) {
-      let a = 0;
-      for (const [cx, , r] of puffs) {
-        const dx = (x * 2 - cx) / (r * 1.5);
-        const dy = (y - h / 2 - (r % 7) + 3) / (r * 0.62);
-        a = Math.max(a, 1 - Math.sqrt(dx * dx + dy * dy));
-      }
-      const o = (y * w + x) * 4;
-      px[o] = 16; px[o + 1] = 26; px[o + 2] = 52;
-      px[o + 3] = 255 * smooth(0, 0.42, a);
-    }
-  });
 }
 
 /** Repeating soft fog, white with varying opacity. */
@@ -348,30 +265,6 @@ function paintHaze(view, block, tex, ground, tSec, windKmh, strength, rgb, tints
   l.imageSmoothingEnabled = true;
   l.imageSmoothingQuality = 'low';
   l.drawImage(veilCanvas, 0, 0, w / k / block, h / k / block);
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Clouds above the model
-// ---------------------------------------------------------------------------------------------------------------------
-
-const CLOUD_COLS = 7;
-const CLOUD_ROWS = 4;
-const CLOUD_LIFT = 1500;      // world pixels between a cloud and its shadow
-
-function eachCloud(view, tSec, windKmh, amount, fn) {
-  const spanX = view.worldW * 1.3;
-  const drift = tSec * (26 + windKmh * 1.7);
-  let i = 0;
-  for (let r = 0; r < CLOUD_ROWS; r++) {
-    for (let c = 0; c < CLOUD_COLS; c++, i++) {
-      if (rnd(i, 5, 21) > amount) continue;
-      const x = wrap((c + 0.2 + 0.6 * rnd(i, 1, 22) + (r & 1) * 0.5) / CLOUD_COLS * spanX + drift, spanX);
-      const y = view.worldH * (0.02 + (r + 0.15 + 0.7 * rnd(i, 2, 23)) / CLOUD_ROWS) - (x / spanX - 0.5) * view.worldH * 0.24;
-      const edge = smooth(0, 0.07, x / spanX) * (1 - smooth(0.93, 1, x / spanX));
-      const w = 1700 + 1500 * rnd(i, 3, 24);
-      fn(x - view.worldW * 0.15, y, w, w * (CLOUD_H / CLOUD_W), edge, i % CLOUD_KINDS, i);
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -576,6 +469,8 @@ export function createWeatherPlugin() {
     counts.weatherParticles += n;
   }
 
+  const veil = createVeil();
+
   return {
     id: 'weather_fx',
     name: 'Live Kilchberg Weather Effects (Fog, Snow, Rain, Clouds & Sun)',
@@ -640,9 +535,10 @@ export function createWeatherPlugin() {
       }
 
       // --- everything above the ground -----------------------------------------------------------------------------
-      const cloudAmount = condition === 'sunny' ? 0.10 + 0.28 * cover : (condition === 'cloudy' ? 0.45 + 0.3 * cover : (wetSky ? 0.72 : 0));
-      const cloudAlpha = cloudAmount > 0 ? 1 - smooth(0.085, 0.24, view.cssZoom) : 0;
-      const tone = condition === 'sunny' || condition === 'snow' ? mode : `${mode}Grey`;
+      const veiled = condition !== 'fog';                               // fog has its own banks
+      const near = smooth(0.13, 0.36, view.cssZoom);                    // from close by one is below the clouds: only their shadow is left
+      const grey = condition === 'rain' || (condition === 'cloudy' && cover > 0.9);
+      const ripe = veiled && veil.paint(tSec, grey ? `${mode}Grey` : mode, openSky(cover), afresh);
       drawables.push({
         layer: 'overlay',
         sortY: 100,
@@ -650,22 +546,6 @@ export function createWeatherPlugin() {
           g.save();
           g.imageSmoothingEnabled = true;
           g.imageSmoothingQuality = 'medium';
-
-          if (mode !== 'night' && !wetSky && cloudAmount > 0) {
-            const a = (condition === 'cloudy' ? 0.17 : 0.24) * (mode === 'sunset' ? 0.7 : 1);
-            eachCloud(view, tSec, windKmh, cloudAmount, (x, y, w, h, edge, kind) => {
-              const sx = view.ox + (x - w * 0.62) * view.scale;
-              const sy = view.oy + (y - h * 0.5) * view.scale;
-              const sw = w * 1.24 * view.scale;
-              const sh = h * 1.15 * view.scale;
-              if (sx > view.width || sy > view.height || sx + sw < 0 || sy + sh < 0) return;
-              const shadow = cloudShadow(kind);
-              if (!shadow) return;
-              g.globalAlpha = a * edge;
-              g.drawImage(shadow, sx, sy, sw, sh);
-            });
-            g.globalAlpha = 1;
-          }
 
           const gloom = condition === 'rain' ? 0.20 + 0.08 * intensity : (condition === 'cloudy' ? 0.13 : (condition === 'snow' ? 0.07 : (condition === 'fog' ? 0.10 : 0)));
           const tints = gloom > 0 ? [[...GLOOM[mode], gloom]] : [];
@@ -688,18 +568,9 @@ export function createWeatherPlugin() {
             drawFalling(g, view, tSec, mode, windKmh, false, 0.12 + 0.5 * smooth(280, 306, doy) * (1 - smooth(322, 336, doy)), surfaceAt);
           }
 
-          if (cloudAlpha > 0.01) {
-            eachCloud(view, tSec, windKmh, cloudAmount, (x, y, w, h, edge, kind) => {
-              const sx = view.ox + (x - w * 0.5) * view.scale;
-              const sy = view.oy + (y - CLOUD_LIFT - h) * view.scale;
-              const sw = w * view.scale;
-              const sh = h * view.scale;
-              if (sx > view.width || sy > view.height || sx + sw < 0 || sy + sh < 0) return;
-              const cloud = cloudSprite(kind, tone);
-              if (!cloud) return;
-              g.globalAlpha = 0.9 * cloudAlpha * edge;
-              g.drawImage(cloud, sx, sy, sw, sh);
-            });
+          if (ripe) {
+            const shade = mode === 'night' || wetSky ? 0 : (condition === 'cloudy' ? 0.17 : 0.22) * (mode === 'sunset' ? 0.75 : 1);
+            veil.draw(g, view, tSec, windKmh, (mode === 'night' ? 0.55 : 0.74) * (1 - near), shade, afresh);
           }
           g.restore();
         },

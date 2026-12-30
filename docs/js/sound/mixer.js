@@ -8,9 +8,9 @@
  * Crowds (CROWDS in kinds.js) are two recordings at once, each from another place in it and a little faster or slower, louder and softer by turns; every
  * ten seconds or so one of them is replaced by a third. So nobody hears the same voices come round again.
  */
-import { earOf, hear, placeOf } from './ear.js?v=31.1';
-import { CROWDS, KINDS, strength } from './kinds.js?v=31.1';
-import { echo } from './make.js?v=31.1';
+import { earOf, hear, placeOf } from './ear.js?v=32.0';
+import { CROWDS, KINDS, strength } from './kinds.js?v=32.0';
+import { echo } from './make.js?v=32.0';
 
 const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
 const LAYER = 0.71;                                                    // two that play at once are as loud as one

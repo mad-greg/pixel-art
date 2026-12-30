@@ -6,15 +6,15 @@
  * Deterministic (zero Math.random()), waterMask-safe, and depth-masked.
  */
 
-import { hashCoords } from '../sim/rng.js?v=31.1';
+import { hashCoords } from '../sim/rng.js?v=32.0';
 import {
   evalBellState,
   evalTrainState,
   evalWithStationStop,
   getWindVector,
   samplePathAt,
-} from '../sim/schedule.js?v=31.1';
-import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=31.1';
+} from '../sim/schedule.js?v=32.0';
+import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=32.0';
 
 // Deterministic pseudo-random helper for sparkling lake glints & fireflies
 function hash01(n) {
@@ -2419,7 +2419,7 @@ export function drawKilchbergDetails(
 /**
  * Open-lake glints, moonlit shimmer, harbor beacons, dual-track SBB signals,
  * canonically synced church bell acoustic ripples, fireflies, soaring Red Kites,
- * dusk/night residential living windows, and SW->NE drifting cloud shadows.
+ * dusk/night residential living windows.
  */
 export function drawAtmosphereAndLife(
   ctx,
@@ -2693,26 +2693,6 @@ export function drawAtmosphereAndLife(
       ctx.fillRect(Math.round(-0.8 * p), Math.round(-span - 0.4 * p), Math.max(1.2, Math.round(1.6 * p)), Math.max(1.2, Math.round(1.6 * p)));
       ctx.fillRect(Math.round(-0.8 * p), Math.round(span - 1.2 * p), Math.max(1.2, Math.round(1.6 * p)), Math.max(1.2, Math.round(1.6 * p)));
       ctx.restore();
-    }
-  }
-
-  // F. Soft Drifting Swiss Cloud Shadows (aligned with unified SW->NE wind vector)
-  ctx.globalAlpha = 1.0;
-  if (!isNight) {
-    const cloudCol = isSunset ? 'rgba(34, 24, 52, 0.062)' : 'rgba(22, 38, 66, 0.052)';
-    ctx.fillStyle = cloudCol;
-    const windSpeedMul = 0.85 + 0.15 * wind.strength;
-    for (let c = 0; c < 6; c++) {
-      const cu = (((tSec * 0.0042 * windSpeedMul + c * 0.19 + hash01(c * 11.3) * 0.08) % 1.35) + 1.35) % 1.35 - 0.18;
-      const cv = 0.16 + (c % 3) * 0.24 + Math.sin(tSec * 0.05 + c) * 0.03 - cu * 0.24;
-      const sx = cu * worldW * scale + offsetX;
-      const sy = cv * worldH * scale + offsetY;
-      const rx = (340 + (c % 3) * 140) * scale * wScale;
-      const ry = rx * 0.42;
-      if (sx + rx < 0 || sx - rx > canvasW || sy + ry < 0 || sy - ry > canvasH) continue;
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, rx, ry, -0.28, 0, Math.PI * 2);
-      ctx.fill();
     }
   }
 

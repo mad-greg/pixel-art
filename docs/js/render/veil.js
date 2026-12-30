@@ -1,0 +1,225 @@
+/**
+ * The clouds above the model: a thin veil of mist, through which the houses still show.
+ *
+ * One large sheet of mist lies over the whole country around the model and repeats without a seam. It drifts with the wind.
+ * The mist itself is the sum of three slow fields that slide over each other, so patches form, change their shape and
+ * dissolve. How dense it is follows the weather and besides goes up and down over the minutes. The sheet is painted a few rows
+ * at a time, all the time; between two rounds the mist hardly changes, so nothing jumps. Its shadow is the same sheet, small.
+ */
+
+const TEXEL = 16;                               // world pixels for one point of the sheet
+const W = 2048;
+const H = 896;                                  // so the sheet repeats after 32768 × 14336 world pixels
+const SHADE = 4;                                // the shadow is so many times smaller
+const LIFT = [700, 350];                        // from the mist to its shadow, world pixels
+const RIM = 96;                                 // the picture laid down is so many pixels larger on every side
+const ROUND = 5;                                // seconds for painting the whole sheet once
+const TONES = {
+  day: [[146, 168, 204], [214, 227, 243], [255, 255, 252]],
+  sunset: [[128, 106, 156], [232, 168, 158], [255, 226, 190]],
+  night: [[34, 46, 80], [74, 92, 136], [128, 148, 194]],
+  dayGrey: [[122, 138, 160], [176, 188, 204], [220, 226, 234]],
+  sunsetGrey: [[108, 94, 126], [178, 146, 158], [222, 192, 186]],
+  nightGrey: [[28, 36, 60], [54, 66, 98], [88, 102, 136]],
+};
+const SHADOW = 'rgb(18, 26, 52)';
+
+const clamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x);
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const wrap = (x, n) => { const r = x % n; return r < 0 ? r + n : r; };
+
+/** Even soft noise that repeats after `nx` × `ny` cells, about -0.7..0.7. */
+function lattice(nx, ny, seed) {
+  const dir = new Float32Array(nx * ny * 2);
+  for (let i = 0; i < nx * ny; i++) {
+    let h = Math.imul(i + 1, 374761393) ^ Math.imul(seed, 668265263);
+    h = Math.imul(h ^ (h >>> 13), 1274126177); h = Math.imul(h ^ (h >>> 16), 2246822519);
+    const a = (((h ^ (h >>> 14)) >>> 0) / 4294967296) * Math.PI * 2;
+    dir[i * 2] = Math.cos(a); dir[i * 2 + 1] = Math.sin(a);
+  }
+  return (x, y) => {
+    const fx = Math.floor(x); const fy = Math.floor(y); const u = x - fx; const v = y - fy;
+    const i = ((fx % nx) + nx) % nx; const j = ((fy % ny) + ny) % ny; const i1 = i + 1 === nx ? 0 : i + 1; const j1 = j + 1 === ny ? 0 : j + 1;
+    const a = (j * nx + i) * 2; const b = (j * nx + i1) * 2; const c = (j1 * nx + i) * 2; const d = (j1 * nx + i1) * 2;
+    const s = u * u * u * (u * (u * 6 - 15) + 10); const t = v * v * v * (v * (v * 6 - 15) + 10);
+    const p = dir[a] * u + dir[a + 1] * v; const q = dir[b] * (u - 1) + dir[b + 1] * v;
+    const r = dir[c] * u + dir[c + 1] * (v - 1); const w = dir[d] * (u - 1) + dir[d + 1] * (v - 1);
+    return p + (q - p) * s + (r + (w - r) * s - p - (q - p) * s) * t;
+  };
+}
+
+/** Goes on with a long work for a few milliseconds of this picture; gives back how far it got. */
+function bit(from, to, step, whole) {
+  const t = performance.now(); let i = from;
+  while (i < to && (whole || performance.now() - t < 2.5)) step(i++);
+  return i;
+}
+
+/** The two fields everything is made of: large soft banks, and fine curled threads. Worked out coarsely, then filled in between. */
+const field = { row: 0, bank: null, fine: null, make: null };
+function fields(whole) {
+  if (field.make && field.row >= field.rows) return true;
+  if (!field.make) {
+    field.bank = new Float32Array(W * H); field.fine = new Float32Array(W * H);
+    const waves = (list, seed) => list.map(([n, k], i) => [lattice(n, (n * 7) / 8, seed + i), W / n, H / ((n * 7) / 8), k]);
+    const big = waves([[8, 1], [16, 0.56], [32, 0.30]], 11); const small = waves([[32, 0.30], [64, 0.22], [128, 0.13], [256, 0.08]], 31);
+    const curl = [lattice(16, 14, 51), lattice(16, 14, 52)];
+    const sum = (list, x, y) => { let s = 0; for (const [f, cw, ch, k] of list) s += f(x / cw, y / ch) * k; return s * 3.6; };
+    const parts = [
+      { step: 8, to: field.bank, at: (x, y) => sum(big, x, y) },
+      { step: 2, to: field.fine, at: (x, y) => sum(small, x + curl[0](x / 128, y / 64) * 52, y + curl[1](x / 128, y / 64) * 26) },
+    ];
+    for (const p of parts) { p.w = W / p.step; p.h = H / p.step; p.raw = new Float32Array(p.w * p.h); }
+    // first the coarse values, row by row, then the rows of the sheet between them
+    const jobs = []; for (const p of parts) { for (let y = 0; y < p.h; y++) jobs.push([p, y, true]); for (let y = 0; y < H; y++) jobs.push([p, y, false]); }
+    field.rows = jobs.length;
+    const turn = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));     // a smooth curve through four values
+    const line = new Float32Array(W);
+    field.make = (n) => {
+      const [p, y, coarse] = jobs[n]; const { w, h, step, raw, to } = p;
+      if (coarse) { for (let x = 0; x < w; x++) raw[y * w + x] = p.at(x * step, y * step); return; }
+      const j = Math.floor(y / step); const t = y / step - j; const at = [-1, 0, 1, 2].map((d) => (((j + d) + h) % h) * w);
+      for (let x = 0; x < w; x++) line[x] = turn(raw[at[0] + x], raw[at[1] + x], raw[at[2] + x], raw[at[3] + x], t);
+      for (let x = 0; x < W; x++) { const i = (x / step) | 0; const u = x / step - i; to[y * W + x] = turn(line[(i - 1 + w) % w], line[i], line[(i + 1) % w], line[(i + 2) % w], u); }
+    };
+  }
+  field.row = bit(field.row, field.rows, field.make, whole);
+  return field.row >= field.rows;
+}
+
+/** Rows y0 to y1 of the mist at the time `t` into `px`. `open`: how much of the sky stays free (about -0.2 closed, 1.1 clear). */
+function rows(px, y0, y1, t, open, tone) {
+  const { bank, fine } = field; const [low, mid, lit] = TONES[tone];
+  const n = W + 2; const a = new Float32Array(n); const b = new Float32Array(n); const c = new Float32Array(n);
+  const one = [wrap(t * 0.16, W), wrap(W * 0.47 - t * 0.11, W), wrap(-t * 0.17, W)];       // how far the fields have slid, in points
+  const whole = one.map(Math.floor); const part = one.map((v, i) => v - whole[i]);
+  const tide = Math.sin(t / 173) * 0.18 + Math.sin(t / 71 + 2) * 0.09;                     // denser and thinner over the minutes
+  const height = (out, y) => {
+    const r0 = wrap(y, H) * W; const r1 = wrap(y + H / 2, H) * W;
+    for (let i = 0; i < n; i++) {
+      const x = i - 1 + W; const p = (x + whole[0]) & (W - 1); const q = (x + whole[1]) & (W - 1); const s = (x + whole[2]) & (W - 1);
+      const u = bank[r0 + p] * (1 - part[0]) + bank[r0 + ((p + 1) & (W - 1))] * part[0];
+      const v = bank[r1 + q] * (1 - part[1]) + bank[r1 + ((q + 1) & (W - 1))] * part[1];
+      const w = fine[r0 + s] * (1 - part[2]) + fine[r0 + ((s + 1) & (W - 1))] * part[2];
+      out[i] = 0.78 * u + 0.62 * v + w - open - tide;
+    }
+  };
+  const body = (h) => (h <= 0 ? 0 : 15 * Math.sqrt(h) * Math.sqrt(Math.sqrt(h)));
+  let above = a; let here = b; let below = c;
+  height(above, y0 - 1); height(here, y0);
+  let o = 0;
+  for (let y = y0; y < y1; y++) {
+    height(below, y + 1);
+    for (let x = 1; x <= W; x++, o += 4) {
+      const h = here[x];
+      if (h <= 0.02) { px[o + 3] = 0; continue; }
+      const gx = (body(here[x + 1]) - body(here[x - 1])) * 0.42; const gy = (body(below[x]) - body(above[x])) * 0.42;
+      const l = clamp01(0.70 + 0.30 * gx + 0.38 * gy - 0.10 * smooth(0.6, 2.2, h));
+      const f = l < 0.5 ? l * 2 : l * 2 - 1; const from = l < 0.5 ? low : mid; const to = l < 0.5 ? mid : lit;
+      px[o] = from[0] + (to[0] - from[0]) * f; px[o + 1] = from[1] + (to[1] - from[1]) * f; px[o + 2] = from[2] + (to[2] - from[2]) * f;
+      const e = h >= 1.5 ? 1 : (h / 1.5) * (h / 1.5) * (3 - (2 * h) / 1.5);
+      px[o + 3] = 255 * e * (0.80 + 0.20 * Math.min(1, h / 1.8));
+    }
+    const spare = above; above = here; here = below; below = spare;
+  }
+}
+
+const sheet = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, g: c.getContext('2d') }; };
+
+/** How much sky stays free for this cloud cover (0..1). */
+export const openSky = (cover) => 1.12 - 1.35 * clamp01(cover);
+
+export function createVeil() {
+  let now = null; let next = null; let blend = 1; let last = 0;      // the sheet shown, the one for a new light or weather, and how far it has come in
+  const kept = { c: null, g: null, scale: 1, ox: 0, oy: 0, t: -1e9, look: '' };
+  const start = (tone) => { const s = sheet(W, H); return { ...s, tone, open: null, row: 0, ready: false, at: 0, shade: sheet(W / SHADE, H / SHADE), img: null }; };
+
+  function strip(s, y0, y1, t) {
+    const n = y1 - y0;
+    if (!s.img || s.img.height !== n) s.img = s.g.createImageData(W, n);
+    rows(s.img.data, y0, y1, t, s.open, s.tone);
+    s.g.putImageData(s.img, 0, y0);
+  }
+  function shadow(s) {
+    const { g, c } = s.shade;
+    g.globalCompositeOperation = 'copy'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'medium';
+    g.drawImage(s.c, 0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = SHADOW; g.fillRect(0, 0, c.width, c.height);
+  }
+  /** Paints what is due. `whole`: a frozen picture, everything at once. */
+  function paint(t, tone, open, whole) {
+    if (typeof document === 'undefined' || !fields(whole)) return false;
+    if (whole) {
+      const key = `${t}|${tone}|${open}`;
+      if (!now || now.key !== key) { now = start(tone); now.key = key; now.open = open; strip(now, 0, H, t); shadow(now); now.ready = true; next = null; blend = 1; }
+      return true;
+    }
+    if (!now) { now = start(tone); now.open = open; blend = 0; }
+    if (now.tone !== tone && now.ready && (!next || next.tone !== tone)) { next = start(tone); next.open = open; }
+    const s = next && !next.ready ? next : !now.ready ? now : null;
+    if (s) {                                                         // a new sheet: as fast as the pictures allow
+      s.row = bit(s.row, H / 8, (k) => strip(s, k * 8, k * 8 + 8, t));
+      if (s.row >= H / 8) { shadow(s); s.ready = true; s.row = 0; s.at = t; if (s === next) blend = 0; }
+    } else {
+      const m = next || now; const due = Math.floor((t - m.at) * (H / 8) / ROUND);
+      if (due < 0 || due > H / 2) { m.at = t; m.row = 0; } else if (due > m.row) {
+        if (m.row === 0) m.open += Math.max(-0.05, Math.min(0.05, open - m.open));         // the weather changes slowly
+        strip(m, m.row * 8, m.row * 8 + 8, t); m.row++;
+        if (m.row >= H / 8) { shadow(m); m.row = 0; m.at = t; }
+      }
+    }
+    return now.ready;
+  }
+
+  /** Lays a sheet over the view; it repeats, and its copies meet on whole pixels. */
+  function lay(g, view, pic, x, y, alpha) {
+    if (alpha < 0.004) return;
+    const w = W * TEXEL; const h = H * TEXEL; const sc = view.scale;
+    g.globalAlpha = alpha;
+    for (let j = Math.floor((view.y0 - y) / h); y + j * h < view.y1; j++) {
+      for (let i = Math.floor((view.x0 - x) / w); x + i * w < view.x1; i++) {
+        const l = Math.round(view.ox + (x + i * w) * sc); const r = Math.round(view.ox + (x + (i + 1) * w) * sc);
+        const t = Math.round(view.oy + (y + j * h) * sc); const b = Math.round(view.oy + (y + (j + 1) * h) * sc);
+        g.drawImage(pic, l, t, r - l, b - t);
+      }
+    }
+  }
+
+  return {
+    paint,
+    /**
+     * Mist and shadow in one picture. It is put together a few times a second, somewhat larger than the view, and goes along
+     * with the ground in between: a drifting veil moves less than a point in that time. `afresh`: a frozen picture.
+     */
+    draw(g, view, t, windKmh, mist, dark, afresh) {
+      if (!now || !now.ready || (mist < 0.004 && dark < 0.004)) return;
+      const gone = Math.max(0, Math.min(0.25, t - last)); last = t;       // a new sheet comes in within two seconds
+      if (blend < 1) { blend = Math.min(1, blend + gone / 2); if (blend >= 1 && next) { now = next; next = null; } }
+      const block = view.dpr >= 2 ? 2 : 1; const look = `${view.width}|${view.height}|${mist.toFixed(2)}|${dark.toFixed(2)}`;
+      let z = view.scale / kept.scale; let x = view.ox - kept.ox * z; let y = view.oy - kept.oy * z;
+      if (afresh || kept.look !== look || t < kept.t || t - kept.t > 0.12 || x > 0 || y > 0
+        || x + kept.c.width * block * z < view.width || y + kept.c.height * block * z < view.height) {
+        const w = Math.ceil((view.width + 2 * RIM) / block); const h = Math.ceil((view.height + 2 * RIM) / block);
+        if (!kept.c) Object.assign(kept, sheet(w, h));
+        if (kept.c.width !== w || kept.c.height !== h) { kept.c.width = w; kept.c.height = h; }
+        const ox = Math.round(view.ox) + RIM; const oy = Math.round(view.oy) + RIM; const sc = view.scale / block;
+        const v = { scale: sc, ox: ox / block, oy: oy / block, x0: -ox / view.scale, y0: -oy / view.scale, x1: (w * block - ox) / view.scale, y1: (h * block - oy) / view.scale };
+        const q = kept.g; q.globalAlpha = 1; q.clearRect(0, 0, w, h); q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'low';
+        const far = t * (18 + windKmh * 1.2); const up = -far * 0.16; const m = next && next.ready ? blend : 0; const first = next ? 1 - m : blend;
+        for (const [pic, alpha, dx, dy] of [[(a) => a.shade.c, dark, LIFT[0], LIFT[1]], [(a) => a.c, mist, 0, 0]]) {
+          lay(q, v, pic(now), far + dx, up + dy, alpha * first);
+          if (m > 0) lay(q, v, pic(next), far + dx, up + dy, alpha * m);
+        }
+        Object.assign(kept, { scale: view.scale, ox, oy, t, look });
+        z = 1; x = view.ox - ox; y = view.oy - oy;
+      }
+      g.globalAlpha = 1; g.imageSmoothingEnabled = false;
+      g.drawImage(kept.c, Math.round(x), Math.round(y), Math.ceil(kept.c.width * block * z), Math.ceil(kept.c.height * block * z));
+      g.imageSmoothingEnabled = true;
+    },
+  };
+}
+
+/** For the tests: rows of the sheet without a picture. */
+export const VEIL = { W, H };
+export function veilRows(px, y0, y1, t, open, tone) { fields(true); rows(px, y0, y1, t, open, tone); }

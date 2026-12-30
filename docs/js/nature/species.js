@@ -4,7 +4,7 @@
  * `n`: how many by season [spring, summer, autumn, winter]. `song`: how readily they sing by season (0..1), `call` likewise.
  * `shy`: metres at which a person, a dog or a cat makes them leave. Speeds in metres per second.
  */
-import { KIND } from './land.js?v=31.1';
+import { KIND } from './land.js?v=32.0';
 
 const { SHORE, BAY, LAKE, LAWN, MEADOW, WOOD } = KIND;
 

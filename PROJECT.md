@@ -169,8 +169,10 @@ without seams. The live site uses the real date and the measured snow depth (Ope
 ## Weather belongs to the model
 
 `docs/js/living/plugins/weather.js`: every raindrop and snowflake has its own spot on the ground, comes down to it along one
-fixed slant and ends there. Panning and zooming move the weather together with the houses, and nothing sways. Clouds cast
-their shadows on the ground they are over; fog lies on the lake and in the low ground.
+fixed slant and ends there. Panning and zooming move the weather together with the houses, and nothing sways. Fog lies
+on the lake and in the low ground. Clouds are a thin see-through veil (`docs/js/render/veil.js`): one sheet of mist that repeats
+without a seam, made of three fields sliding over each other, denser with more cloud cover and changing over the minutes; it is
+painted eight rows at a time and casts its own soft shadow. From close by only the shadow is seen. Test: `tests/tier2_v32_veil.mjs`.
 
 ## Sound
 

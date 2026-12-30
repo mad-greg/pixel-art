@@ -14,7 +14,7 @@ const LEAF_LOOK = { id: 'leaf', sets: [''], plain: '' };
 const CLOSE = 1.25;                                                    // closer than this the picture is enlarged smoothly: its single points and the traces of the compression are not shown
 
 export function createTileManager(opts = {}) {
-  const assetVer = opts.assetVer || '31.1';
+  const assetVer = opts.assetVer || '32.0';
   const MAX_INFLIGHT = opts.maxInflight || 8;
   const MAX_CACHED_TILES = opts.maxCached || 128;
   const MAX_BLOB_BYTES = opts.maxBlobBytes || 56e6;
