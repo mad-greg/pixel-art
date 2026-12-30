@@ -7,7 +7,7 @@
  * at a time, all the time; between two rounds the mist hardly changes, so nothing jumps. Its shadow is the same sheet, small.
  */
 
-import { patience } from './solid.js?v=32.1';
+import { patience } from './solid.js?v=32.2';
 
 const TEXEL = 16;                               // world pixels for one point of the sheet
 const W = 2048;
@@ -15,6 +15,8 @@ const H = 896;                                  // so the sheet repeats after 32
 const SHADE = 4;                                // the shadow is so many times smaller
 const LIFT = [700, 350];                        // from the mist to its shadow, world pixels
 const RIM = 96;                                 // the picture laid down is so many pixels larger on every side
+const CELL = 32;                                // the sheet notes in cells of so many by eight points where there is mist at all
+const PIECE = 48;                               // and only pieces of the picture with something in them are copied
 const ROUND = 5;                                // seconds for painting the whole sheet once
 const TONES = {
   day: [[146, 168, 204], [214, 227, 243], [255, 255, 252]],
@@ -108,7 +110,7 @@ if (inBackground) {
 }
 
 /** Rows y0 to y1 of the mist at the time `t` into `px`. `open`: how much of the sky stays free (about -0.2 closed, 1.1 clear). */
-function rows(px, y0, y1, t, open, tone) {
+function rows(px, y0, y1, t, open, tone, full = null) {
   const { bank, fine } = field; const [low, mid, lit] = TONES[tone];
   const n = W + 2; const a = new Float32Array(n); const b = new Float32Array(n); const c = new Float32Array(n);
   const one = [wrap(t * 0.16, W), wrap(W * 0.47 - t * 0.11, W), wrap(-t * 0.17, W)];       // how far the fields have slid, in points
@@ -139,6 +141,7 @@ function rows(px, y0, y1, t, open, tone) {
       px[o] = from[0] + (to[0] - from[0]) * f; px[o + 1] = from[1] + (to[1] - from[1]) * f; px[o + 2] = from[2] + (to[2] - from[2]) * f;
       const e = h >= 1.5 ? 1 : (h / 1.5) * (h / 1.5) * (3 - (2 * h) / 1.5);
       px[o + 3] = 255 * e * (0.80 + 0.20 * Math.min(1, h / 1.8));
+      if (full && px[o + 3] >= 4) { const k = (y >> 3) * (W / CELL) + ((x - 1) / CELL | 0); if (px[o + 3] > full[k]) full[k] = px[o + 3]; }       // less than that nobody sees
     }
     const spare = above; above = here; here = below; below = spare;
   }
@@ -152,15 +155,17 @@ export const openSky = (cover) => 1.12 - 1.35 * clamp01(cover);
 export function createVeil() {
   let now = null; let next = null; let blend = 1; let last = 0;      // the sheet shown, the one for a new light or weather, and how far it has come in
   const kept = { c: null, g: null, scale: 1, ox: 0, oy: 0, t: -1e9, look: '' };
-  const start = (tone) => { const s = sheet(W, H); return { ...s, tone, open: null, row: 0, ready: false, at: 0, shade: sheet(W / SHADE, H / SHADE), img: null }; };
+  const start = (tone) => { const s = sheet(W, H); return { ...s, tone, open: null, row: 0, ready: false, at: 0, shade: sheet(W / SHADE, H / SHADE), img: null, full: new Uint8Array(W / CELL * H / 8), dark: null }; };
 
   function strip(s, y0, y1, t) {
     const n = y1 - y0;
     if (!s.img || s.img.height !== n) s.img = s.g.createImageData(W, n);
-    rows(s.img.data, y0, y1, t, s.open, s.tone);
+    s.full.fill(0, (y0 >> 3) * (W / CELL), (y1 >> 3) * (W / CELL));
+    rows(s.img.data, y0, y1, t, s.open, s.tone, s.full);
     s.g.putImageData(s.img, 0, y0);
   }
   function shadow(s) {
+    s.dark = s.full.map((a) => (a >= 20 ? a : 0));                    // the shadow is faint: it needs more mist to be seen
     const { g, c } = s.shade;
     g.globalCompositeOperation = 'copy'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'medium';
     g.drawImage(s.c, 0, 0, c.width, c.height);
@@ -189,6 +194,35 @@ export function createVeil() {
       }
     }
     return now.ready;
+  }
+
+  /** Notes which pieces of the picture this sheet reaches, with a few points to spare on every side. */
+  function mark(used, cols, lines, view, full, x, y) {
+    const sc = view.scale * TEXEL / PIECE; const n = W / CELL; const M = 3;
+    const x0 = (view.ox + x * view.scale) / PIECE; const y0 = (view.oy + y * view.scale) / PIECE;
+    for (let j = Math.floor(-y0 / (H * sc)) - 1; y0 + j * H * sc < lines; j++) {
+      for (let i = Math.floor(-x0 / (W * sc)) - 1; x0 + i * W * sc < cols; i++) {
+        for (let r = 0, k = 0; r < H / 8; r++) {
+          const t = Math.max(0, Math.floor(y0 + (j * H + r * 8 - M) * sc)); const b = Math.min(lines - 1, Math.floor(y0 + (j * H + r * 8 + 8 + M) * sc));
+          if (b < 0 || t >= lines) { k += n; continue; }
+          for (let q = 0; q < n; q++, k++) {
+            if (!full[k]) continue;
+            const l = Math.max(0, Math.floor(x0 + (i * W + q * CELL - M) * sc)); const e = Math.min(cols - 1, Math.floor(x0 + (i * W + q * CELL + CELL + M) * sc));
+            for (let v = t; v <= b; v++) for (let u = l; u <= e; u++) used[v * cols + u] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  /** Every run of used pieces in a line, as (column, line, how many). */
+  function runs(each) {
+    const { used, cols, lines } = kept;
+    for (let v = 0; v < lines; v++) for (let u = 0; u < cols; u++) {
+      if (!used[v * cols + u]) continue;
+      let n = 1; while (u + n < cols && used[v * cols + u + n]) n++;
+      each(u, v, n); u += n;
+    }
   }
 
   /** Lays a sheet over the view; it repeats, and its copies meet on whole pixels. */
@@ -226,15 +260,27 @@ export function createVeil() {
         const v = { scale: sc, ox: ox / block, oy: oy / block, x0: -ox / view.scale, y0: -oy / view.scale, x1: (w * block - ox) / view.scale, y1: (h * block - oy) / view.scale };
         const q = kept.g; q.globalAlpha = 1; q.clearRect(0, 0, w, h); q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'low';
         const far = t * (18 + windKmh * 1.2); const up = -far * 0.16; const m = next && next.ready ? blend : 0; const first = next ? 1 - m : blend;
+        kept.cols = Math.ceil(w / PIECE); kept.lines = Math.ceil(h / PIECE); kept.used = new Uint8Array(kept.cols * kept.lines);
+        for (const s of m > 0 ? [now, next] : [now]) {
+          if (dark >= 0.004) mark(kept.used, kept.cols, kept.lines, v, s.dark, far + LIFT[0], up + LIFT[1]);
+          if (mist >= 0.004) mark(kept.used, kept.cols, kept.lines, v, s.full, far, up);
+        }
+        q.save(); q.beginPath(); runs((u, l, n) => q.rect(u * PIECE, l * PIECE, n * PIECE, PIECE)); q.clip();
         for (const [pic, alpha, dx, dy] of [[(a) => a.shade.c, dark, LIFT[0], LIFT[1]], [(a) => a.c, mist, 0, 0]]) {
           lay(q, v, pic(now), far + dx, up + dy, alpha * first);
           if (m > 0) lay(q, v, pic(next), far + dx, up + dy, alpha * m);
         }
+        q.restore();
         Object.assign(kept, { scale: view.scale, ox, oy, t, look });
         z = 1; x = view.ox - ox; y = view.oy - oy;
       }
       g.globalAlpha = 1; g.imageSmoothingEnabled = false;
-      g.drawImage(kept.c, Math.round(x), Math.round(y), Math.ceil(kept.c.width * block * z), Math.ceil(kept.c.height * block * z));
+      const f = block * z;
+      runs((u, v, n) => {
+        const x0 = u * PIECE; const y0 = v * PIECE; const x1 = Math.min(kept.c.width, x0 + n * PIECE); const y1 = Math.min(kept.c.height, y0 + PIECE);
+        const l = Math.round(x + x0 * f); const t0 = Math.round(y + y0 * f); const r = Math.round(x + x1 * f); const b = Math.round(y + y1 * f);
+        if (r > 0 && b > 0 && l < view.width && t0 < view.height) g.drawImage(kept.c, x0, y0, x1 - x0, y1 - y0, l, t0, r - l, b - t0);
+      });
       g.imageSmoothingEnabled = true;
     },
   };

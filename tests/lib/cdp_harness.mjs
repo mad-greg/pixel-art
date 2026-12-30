@@ -412,6 +412,7 @@ export class CDPTab {
       `(() => {
         const dbg = window.__dioramaDebug;                               // map, depth and living town loaded
         if (!dbg || !dbg.waterMaskReady || !dbg.simStats || !dbg.scale || !dbg.livingInitialized) return false;
+        if (dbg.loading && !dbg.loading.done) return false;              // the loading bar is gone: what a visitor sees
         const c = document.getElementById('diorama-canvas');
         if (!c || c.width < 10 || c.height < 10) return false;
         try {
