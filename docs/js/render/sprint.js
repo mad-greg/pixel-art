@@ -2,10 +2,10 @@
  * What belongs to the Schnällschte Chilchberger: children who sprint, the finish with its clock, the podium, the desk with the numbers, the tent on the school yard.
  * Built in metres with the pencil of render/schwinget.js, which is turned here so that its w runs across the track towards the football field.
  */
-import { LANES, TILT, inPicture, laneW } from '../sim/sprint_day.js?v=28.2';
-import { joints, newBody } from '../sim/schwingen.js?v=28.2';
-import { tone } from './schwing_body.js?v=28.2';
-import { paintBody, paintShade, walker, RISE, lay, pen, picture, rect, P0, SIT, LOOKS } from './schwinget.js?v=28.2';
+import { LANES, TILT, inPicture, laneW } from '../sim/sprint_day.js?v=28.3';
+import { joints, newBody } from '../sim/schwingen.js?v=28.3';
+import { tone } from './schwing_body.js?v=28.3';
+import { paintBody, paintShade, walker, RISE, lay, pen, picture, rect, P0, SIT, LOOKS } from './schwinget.js?v=28.3';
 
 const PI = Math.PI, body = newBody(), P = P0([0, 0, 0.7], [0, 0, 0, 0], [0, 0.2, 1], [0, -0.2, 1]), solo = [{ o: body, x: 0, y: 0 }];
 const WHITE = [246, 243, 234], RED = [202, 58, 50], BLUE = [54, 112, 184], STEEL = [170, 176, 186], DARK = [44, 48, 58], WOOD = [196, 156, 106], GOLD = [246, 200, 70], SILVER = [214, 218, 226], BRONZE = [206, 134, 78];

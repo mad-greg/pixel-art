@@ -1,22 +1,22 @@
-import { createAudioEngine } from './js/sound/engine.js?v=28.2';
-import { createCameraController, MAX_ZOOM } from './js/camera.js?v=28.2';
-import { fromFull } from './js/living/moon.js?v=28.2';
-import { createAlbum, stampSvg } from './js/ui/album.js?v=28.2';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=28.2';
-import { createTileManager } from './js/tiles.js?v=28.2';
-import { createDepthManager } from './js/render/depth.js?v=28.2';
-import { evalBellState } from './js/sim/schedule.js?v=28.2';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=28.2';
-import { createWeatherService } from './js/living/weather.js?v=28.2';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=28.2';
-import { createPace } from './js/render/pace.js?v=28.2';
-import { createGround } from './js/render/ground.js?v=28.2';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=28.2';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=28.2';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=28.2';
-import { createCard } from './js/ui/card.js?v=28.2';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=28.2';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.2';
+import { createAudioEngine } from './js/sound/engine.js?v=28.3';
+import { createCameraController, MAX_ZOOM } from './js/camera.js?v=28.3';
+import { fromFull } from './js/living/moon.js?v=28.3';
+import { createAlbum, stampSvg } from './js/ui/album.js?v=28.3';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=28.3';
+import { createTileManager } from './js/tiles.js?v=28.3';
+import { createDepthManager } from './js/render/depth.js?v=28.3';
+import { evalBellState } from './js/sim/schedule.js?v=28.3';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=28.3';
+import { createWeatherService } from './js/living/weather.js?v=28.3';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=28.3';
+import { createPace } from './js/render/pace.js?v=28.3';
+import { createGround } from './js/render/ground.js?v=28.3';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=28.3';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=28.3';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=28.3';
+import { createCard } from './js/ui/card.js?v=28.3';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=28.3';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.3';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -169,7 +169,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.2';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '28.2';
+  const ASSET_VER = '28.3';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -453,7 +453,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=28.2';
     if (fixedAnimTime !== null || document.hidden || !livingInitialized || timelapseCtrl.isRunning()) return;
     snowGlobe.shake(strength, { w: canvas.width / dpr, h: canvas.height / dpr }); globeMs = 0;
     try { if (navigator.vibrate) navigator.vibrate(30); } catch { /* not allowed here */ }
-    album.found('snow_globe', dayText()); scheduleDraw();
+    scheduleDraw();
   });
   if (fixedAnimTime === null) window.addEventListener('devicemotion', (e) => { const a = e.acceleration, b = e.accelerationIncludingGravity; if (a && a.x !== null) shaken.motion(a.x, a.y, a.z, performance.now()); else if (b && b.x !== null) shaken.motion(b.x, b.y, b.z, performance.now(), true); }, { passive: true });
   function drawSnowGlobe(nowMs, worldW, worldH) {

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const DOCS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const VER = /\?v=([\d.]+)/.exec(fs.readFileSync(path.join(DOCS, 'js/town/town.js'), 'utf8'))[0], load = (f) => import(path.join(DOCS, 'js', f + VER));
-const { createShake, createSnowGlobe } = await load('ui/snow_globe.js'), { FINDS, stampSvg } = await load('ui/album.js');
+const { createShake, createSnowGlobe } = await load('ui/snow_globe.js'), { FINDS } = await load('ui/album.js');
 let failed = 0; const check = (name, ok, more = '') => { console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${name}${more !== '' ? `  (${more})` : ''}`); if (!ok) failed++; };
 
 /** Moves the phone: `f(seconds)` gives m/s²; returns how often it counted as shaking. */
@@ -39,5 +39,5 @@ globe.shake(1, view); run(1); check('one can shake again before it is over', glo
 Object.assign(view, { ox: -300, oy: 90, k: 1.6 }); run(1); run(75); check('in the end nothing is left', !globe.running() && globe.cover() === 0 && globe.stats().flying === 0 && globe.stats().lying === 0); check('every flake can be painted', pen.bad === 0 && pen.n > 10000);
 { const t0 = performance.now(); globe.shake(1, { ...view, w: 2560, h: 1440 }); for (let i = 0; i < 300; i++) { globe.step(1 / 60, { ...view, w: 2560, h: 1440 }); globe.draw(pen, 1, 'day'); } const ms = (performance.now() - t0) / 300; check('it costs little', ms < 4 && globe.stats().count <= 3200, `${ms.toFixed(2)} ms a picture`); }
 check('no whirl of the picture for people who want calm', (() => { const c = createSnowGlobe({ calm: true }); c.shake(1, view); c.step(0.1, view); return c.running() && c.wobble() === ''; })());
-{ const f = FINDS.find((q) => q.id === 'snow_globe'); check('it is in the album, with a riddle and a picture', !!f && f.hint.length === 2 && !/shake|snow/i.test(f.riddle) && stampSvg('snow_globe').length > 400 && new Set(FINDS.map((q) => q.id)).size === FINDS.length); }
+check('it is a surprise: the album does not list it', !FINDS.some((q) => /snow.?globe/i.test(JSON.stringify(q))));
 console.log(failed ? `${failed} FAILED` : 'ALL PASSED'); process.exit(failed ? 1 : 0);

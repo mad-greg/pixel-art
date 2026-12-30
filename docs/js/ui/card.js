@@ -2,8 +2,8 @@
  * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a bus with its passengers, a
  * thing or an animal, or the whole town at this moment. The residents are invented: houses tell nothing, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
  */
-import { drawPerson } from '../living/people.js?v=28.2';
-import { PARTS, clockOf } from '../town/story.js?v=28.2';
+import { drawPerson } from '../living/people.js?v=28.3';
+import { PARTS, clockOf } from '../town/story.js?v=28.3';
 
 const COLOURS = { off: '#3987e5', busy: '#c98500', out: '#199e70', home: '#3a475e' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -121,8 +121,7 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
   el.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || !view) return;
-    if (b.dataset.hint) { if (b.dataset.hint === 'snow_globe' && typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) DeviceMotionEvent.requestPermission().catch(() => {});      // an iPhone has to be asked, after a tap
-      album.hint(b.dataset.hint); refresh(); return; }
+    if (b.dataset.hint) { album.hint(b.dataset.hint); refresh(); return; }
     if (b.dataset.stamp) { show({ kind: 'stamp', id: b.dataset.stamp }, { keep: true }); return; }
     if (b.dataset.who) { const id = b.dataset.who; show({ kind: 'person', id }, { keep: true }); onGoTo('person', id); } else if (b.dataset.act === 'follow') { { const who = view.follow || view.id; onFollow(view.kind, who, !isFollowing(view.kind, who)); } refresh(); } else if (b.dataset.act === 'goto') onGoTo(view.kind, view.follow || view.id);
   });
