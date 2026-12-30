@@ -71,7 +71,7 @@ export function createDirector({ seed = 1 } = {}) {
   /** Something that goes on: right up to it, and along with it if it wanders. */
   function scene(W, l, sort) {
     if (!l.length) return null; const e = pick(l), id = `event:${e.id}`, [w, h] = W.size(); if (e.moves) return follow(W, sort, id, { sort: 'scene', id: e.id }, e.z * 1.15, 15000);
-    const z = fit(W, e.z * span(0.95, 1.3)); return { sort, id, place: { at: e.at }, drift: [(rnd() < 0.5 ? -1 : 1) * w * 0.1, h * span(-0.06, 0.06)], z: e.z < 0.3 ? [z * 0.9, z * 1.3] : [z * 0.32, z], punch: e.z >= 0.3, ms: e.special ? 14000 : 11500 };
+    const z = fit(W, e.z * span(0.95, 1.3)); return { sort, id, place: { at: e.at }, drift: [(rnd() < 0.5 ? -1 : 1) * w * 0.17, h * span(-0.1, 0.1)], z: e.z < 0.3 ? [z * 0.9, z * 1.3] : [z * 0.32, z], punch: e.z >= 0.3, ms: e.special ? 14000 : 11500 };
   }
 
   const SHOTS = {
@@ -86,7 +86,7 @@ export function createDirector({ seed = 1 } = {}) {
       return best && follow(W, 'walk', `walk:${best.id}`, { sort: 'walk', id: best.id }, 1.8, 15000);
     }],
     bird: [3, (W) => {                                                  // up with a kite, a gull, the swifts
-      const l = W.animals().filter((a) => a.air && a.speed > 2 && !a.swarm && (a.soars || !(W.behind && W.behind(a)))); if (!l.length) return null; const far = l.filter((a) => a.soars), a = pick(freshest(far.length && rnd() < 0.55 ? far : l, 60, 'animal:')); return follow(W, 'bird', `animal:${a.id}`, { sort: 'animal', id: a.id }, a.soars ? 1.15 : 1.6, a.soars ? 18000 : 13000);
+      const l = W.animals().filter((a) => a.air && a.speed > 2 && !a.swarm && !a.tiny && (a.soars || !(W.behind && W.behind(a)))); if (!l.length) return null; const far = l.filter((a) => a.soars), a = pick(freshest(far.length && rnd() < 0.55 ? far : l, 60, 'animal:')); return follow(W, 'bird', `animal:${a.id}`, { sort: 'animal', id: a.id }, a.soars ? 1.15 : 1.6, a.soars ? 18000 : 13000);
     }],
     animal: [1.7, (W) => { const l = W.animals().filter((a) => !a.air && a.large && !(W.behind && W.behind(a))); if (!l.length) return null; const m = l.filter((a) => a.speed > 0.1), a = pick(freshest(m.length ? m : l, 60, 'animal:')); return follow(W, 'animal', `animal:${a.id}`, { sort: 'animal', id: a.id }, 1.85, 11000); }],
     event: [5, (W) => scene(W, W.scenes().filter((e) => e.special && !seen(`event:${e.id}`, 7)), 'event')],
@@ -97,7 +97,7 @@ export function createDirector({ seed = 1 } = {}) {
       return { sort: 'glide', id: `glide:${id}`, path: { points: path, from: rnd(), way: rnd() < 0.5 ? -1 : 1, speed: (0.2 * Math.max(w, h * 0.8)) / z, sec: ms / 1000 }, z: [z * 0.86, z * 1.12], ms };
     }],
     place: [4, (W) => {
-      const p = pick(freshest(PLACES, 30)), [w, h] = W.size(), way = span(0, 6.28), far = 0.12 * Math.min(w, h), z = fit(W, p.z * span(0.9, 1.35)), how = rnd();
+      const p = pick(freshest(PLACES, 30)), [w, h] = W.size(), way = span(0, 6.28), far = 0.24 * Math.min(w, h), z = fit(W, p.z * span(0.9, 1.35)), how = rnd();
       const base = { sort: 'place', id: p.id, place: p, drift: [Math.cos(way) * far, Math.sin(way) * far * 0.7] };
       if (how < 0.5) return { ...base, z: [z * 0.3, z], punch: true, ms: 9500 };                                   // from far away right up to it
       if (how < 0.78) return { ...base, z: [z * 1.25, z * 0.42], out: true, ms: 10500 };                             // from close by back until the quarter lies there
@@ -153,7 +153,7 @@ export function createCinema({ world, seed = 1, calm = false, tempo = 1 }) {
     const f = (d - p.at[a]) / (p.at[b] - p.at[a] || 1); return [(p.points[a][0] + (p.points[b][0] - p.points[a][0]) * f) * W, (p.points[a][1] + (p.points[b][1] - p.points[a][1]) * f) * H];
   }
   function zoomAt(s, sec) {
-    const q = clamp(sec / s.sec, 0, 1), e = s.punch ? 0.87 * ease((sec - 0.45) / 1.9) + 0.13 * q : s.out ? ease(q * 1.12 - 0.06) : q;
+    const q = clamp(sec / s.sec, 0, 1), e = s.punch ? (s.then ? 0.87 : 0.74) * ease((sec - 0.45) / 1.9) + (s.then ? 0.13 : 0.26) * q : s.out ? ease(q * 1.12 - 0.06) : q;
     const l = Math.log(s.z[0]) + (Math.log(s.z[1]) - Math.log(s.z[0])) * e; return Math.exp(s.then ? l + (Math.log(s.then) - Math.log(s.z[1])) * ease((sec / s.sec - 0.5) / 0.26) : l);
   }
 

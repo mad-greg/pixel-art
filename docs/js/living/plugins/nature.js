@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=29.0';
-import { createWild } from '../../nature/wild.js?v=29.0';
-import { heading, project, unproject } from '../../town/net.js?v=29.0';
-import { stepTown, townOf } from '../../town/town.js?v=29.0';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=29.0';
-import { drawSplash } from '../../render/bathers.js?v=29.0';
-import { drawBird } from '../../render/birds.js?v=29.0';
-import { drawWaterRipples } from '../draw.js?v=29.0';
-import { facing } from '../../render/stamps.js?v=29.0';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=29.1';
+import { createWild } from '../../nature/wild.js?v=29.1';
+import { heading, project, unproject } from '../../town/net.js?v=29.1';
+import { stepTown, townOf } from '../../town/town.js?v=29.1';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=29.1';
+import { drawSplash } from '../../render/bathers.js?v=29.1';
+import { drawBird } from '../../render/birds.js?v=29.1';
+import { drawWaterRipples } from '../draw.js?v=29.1';
+import { facing } from '../../render/stamps.js?v=29.1';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
@@ -300,7 +300,7 @@ export function createNaturePlugin() {
     id: 'nature', name: 'Animals of Kilchberg', category: 'nature', layers: ['water', 'ground_y', 'air'], priority: 32, enabledByDefault: true,
     init() { ready = false; raw = null; lastT = null; cards = []; counts = {}; },
     /** Every animal that can be seen just now, wherever it is: for the camera of the cinema mode. */
-    getAnimals: (id = null) => { const out = []; if (!ready || !wild) return out; for (const b of wild.all) { if ((id && b.id !== id) || b.st === 'roost' || b.under > 0) continue; const p = wild.pose(b, P); if (p.alpha < 0.6) continue; project(p.x, p.y, p.z, Q); out.push({ id: b.id, key: b.key, u: Q.u, v: Q.v, d16: Q.d16, speed: b.v || 0, air: b.st === 'fly' || (b.kind === 'sky' && b.st !== 'sit'), soars: !!b.sp.soar, swarm: !!b.sp.swarm, large: b.kind === 'feet' || b.key === 'swan' || !!b.sp.soar }); } return out; },
+    getAnimals: (id = null) => { const out = []; if (!ready || !wild) return out; for (const b of wild.all) { if ((id && b.id !== id) || b.st === 'roost' || b.under > 0) continue; const p = wild.pose(b, P); if (p.alpha < 0.6) continue; project(p.x, p.y, p.z, Q); out.push({ id: b.id, key: b.key, u: Q.u, v: Q.v, d16: Q.d16, speed: b.v || 0, air: b.st === 'fly' || (b.kind === 'sky' && b.st !== 'sit'), soars: !!b.sp.soar, swarm: !!b.sp.swarm, tiny: b.kind === 'bird' && !(b.sp.size > 1.3), large: b.kind === 'feet' || b.key === 'swan' || !!b.sp.soar }); } return out; },
     update, getDrawables, getInspectables: () => cards, getLivingCounts: () => ({ ...counts }), getAudioSignals,
   };
 }
