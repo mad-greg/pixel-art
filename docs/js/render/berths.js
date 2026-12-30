@@ -4,9 +4,9 @@
  * sails stowed, an open motorboat. Painted once per kind, colour, heading and light.
  */
 
-import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=28.0';
-import { place } from './stamps.js?v=28.0';
-import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=28.0';
+import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=28.1';
+import { place } from './stamps.js?v=28.1';
+import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=28.1';
 
 /** Below so many canvas pixels to the metre a boat is a hull and its cover. */
 export const TINY = 1.3;

@@ -10,9 +10,11 @@
  *   - 'landmark': Dual-track SBB Typ L/N railway signals reacting to train proximity
  */
 
-import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=28.0';
-import { drawCarriage } from '../../render/rail.js?v=28.0';
-import { blitGlow, drawSwissClockDial } from '../draw.js?v=28.0';
+import { evalTrainState, samplePathAt } from '../../sim/schedule.js?v=28.1';
+import { drawCarriage } from '../../render/rail.js?v=28.1';
+import { drawArrow } from '../../render/red_arrow.js?v=28.1';
+import { ARROWS, isArrowDay } from '../../sim/red_arrow.js?v=28.1';
+import { blitGlow, drawSwissClockDial } from '../draw.js?v=28.1';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
@@ -22,6 +24,7 @@ function mapRollingStock(rollingStock, fallbackKind) {
   if (rollingStock === 'dpz') return 'sbb_dpz';
   if (rollingStock === 'kiss') return 'sbb_kiss';
   if (rollingStock === 'ic') return 'sbb_ic';
+  if (rollingStock === 'red_arrow') return 'red_arrow';
   if (typeof rollingStock === 'string' && rollingStock.startsWith('sbb_')) return rollingStock;
   return fallbackKind || 'sbb_dpz';
 }
@@ -51,7 +54,7 @@ function evalClockMinutesTrainState(spec, track, clockSnap) {
   const mins = Array.isArray(tt.minutesPastHour) ? tt.minutesPastHour : [];
   const lengthM = track.length_m || 2400;
   const carriages = spec.carriages || track.carriages || 4;
-  const trainLenFrac = (carriages * 19.5) / lengthM;
+  const trainLenFrac = (carriages * (spec.pitchM || 19.5)) / lengthM;
   const speedMps = (spec.periodicFallback && spec.periodicFallback.speedMps) || track.speed_mps || 19.0;
 
   const stop0 = Array.isArray(spec.stops) && spec.stops.length > 0 ? spec.stops[0] : null;
@@ -73,9 +76,9 @@ function evalClockMinutesTrainState(spec, track, clockSnap) {
   for (let dh = -1; dh <= 1; dh++) {
     const candH = curHour + dh;
     const effHour = ((candH % 24) + 24) % 24;
-    const inOperatingWindow = lastHour <= 24
+    const inOperatingWindow = Array.isArray(tt.hours) ? tt.hours.includes(effHour) : (lastHour <= 24
       ? (effHour >= firstHour && effHour < lastHour)
-      : (effHour >= firstHour || effHour < (lastHour - 24));
+      : (effHour >= firstHour || effHour < (lastHour - 24)));
     if (!inOperatingWindow) continue;
 
     for (let i = 0; i < mins.length; i++) {
@@ -307,6 +310,7 @@ export function createTrainsPlugin() {
         const pb = b.id === 'sbb_s8_south' ? 0 : (b.id === 'sbb_ic_north' ? 1 : 2);
         return pa - pb;
       });
+      if (ctx.clock && ctx.clock.clockMode !== 'deterministic' && isArrowDay(ctx.clock)) ordered.push(...ARROWS);   // a guest on one day a year
       return ordered.map((spec) => {
         const track = resolveTrackForSpec(spec);
         return { spec, track, trackRank: resolveTrackRank(spec, track) };
@@ -441,8 +445,8 @@ export function createTrainsPlugin() {
         if (headFrac < 0 || headFrac > 1.12) continue;
 
         const nCars = (spec && spec.carriages) || tr.carriages || 4;
-        const coachPitchFrac = 19.5 / tr.length_m;
-        const bodyLenFrac = 18.1 / tr.length_m;
+        const coachPitchFrac = ((spec && spec.pitchM) || 19.5) / tr.length_m;
+        const bodyLenFrac = ((spec && spec.bodyM) || 18.1) / tr.length_m;
         const tailFrac = headFrac - (nCars - 1) * coachPitchFrac - bodyLenFrac;
 
         // Prevent two services sharing the exact same physical track from overlapping each other
@@ -546,6 +550,7 @@ export function createTrainsPlugin() {
               ['Speed', `${Math.round(speedMps * trSt.speedRatio * 3.6)} km/h`],
               ['Track', isTrack0 ? '2' : '1'],
             ],
+            ...(spec && spec.egg ? { egg: spec.egg, story: spec.story, moves: true } : {}),
           } : null;
           if (trainMeta && trSt.midFrac >= 0 && trSt.midFrac <= 1) {
             const midPos = samplePathAt(tr.pts, trSt.midFrac, worldW, worldH, 2);
@@ -600,7 +605,8 @@ export function createTrainsPlugin() {
               extraVertPx: 7.5,
               body: hasDepth ? depthMgr.bodyBetween(u.pRear, u.pFront, 2.9, 4.2, worldW, 1.14) : null,
               draw(targetCtx, drawCam) {
-                drawCarriage(
+                if (trKind === 'red_arrow') drawArrow(targetCtx, drawCam, u.pRear, u.pFront, u.variant === 2, wScale, mode, u.nextRear, u.nextFront);
+                else drawCarriage(
                   targetCtx,
                   drawCam,
                   u.pRear,

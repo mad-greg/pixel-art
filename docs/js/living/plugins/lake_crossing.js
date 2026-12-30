@@ -2,12 +2,12 @@
  * The Seeüberquerung on the second Sunday of August: people gather at the Seebad, boats take them across the lake, and from about nine o'clock they come back
  * swimming, watched over by three boats and expected at the steps. Where everybody is follows from the time alone (../../sim/lake_crossing.js).
  */
-import { BACK_AT, COUNT, GATE, OPEN, SEATS, SHUT, START, SWIMMERS, WATCHERS, boatAt, guestsAt, isCrossingDay, landAt, sinceFinish, swimmerAt, watcherAt } from '../../sim/lake_crossing.js?v=28.0';
-import { isStorm, smooth, uOf, vOf } from '../../sim/lake_events.js?v=28.0';
-import { drawBuoy, drawCrossingBoat, drawFar, drawWading } from '../../render/lake_crossing.js?v=28.0';
-import { drawSwimmer } from '../../render/bathers.js?v=28.0';
-import { CLUB, RESCUERS, bather, drawFigure, onlooker, swimColours } from '../../render/lake_figures.js?v=28.0';
-import { RISE, frameOf, indexOf } from '../../render/solid.js?v=28.0';
+import { BACK_AT, COUNT, GATE, OPEN, SEATS, SHUT, START, SWIMMERS, WATCHERS, boatAt, guestsAt, isCrossingDay, landAt, sinceFinish, swimmerAt, watcherAt } from '../../sim/lake_crossing.js?v=28.1';
+import { isStorm, smooth, uOf, vOf } from '../../sim/lake_events.js?v=28.1';
+import { drawBuoy, drawCrossingBoat, drawFar, drawWading } from '../../render/lake_crossing.js?v=28.1';
+import { drawSwimmer } from '../../render/bathers.js?v=28.1';
+import { CLUB, RESCUERS, bather, drawFigure, onlooker, swimColours } from '../../render/lake_figures.js?v=28.1';
+import { RISE, frameOf, indexOf } from '../../render/solid.js?v=28.1';
 
 const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), clockName = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
 const DRY = SWIMMERS.map((p) => bather(p.i, 'robe')), WET = SWIMMERS.map((p) => bather(p.i, 'suit')), COLOUR = SWIMMERS.map((p) => swimColours(p.i)), CAP = COLOUR.map((c) => rgbOf(c.cap));
