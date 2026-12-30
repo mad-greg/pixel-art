@@ -236,7 +236,9 @@ Button Cinema, key H, or `?cinema=1` for a screen in the background. The map fil
 - It shows the present and nothing else: it never changes the time or the weather. What goes on at that moment is shown, but nothing gets a stamp while it runs.
 - A scene is found by its sound signals (`getAudioSignals`), which tell where it is even when nobody looks. Animals come from `getAnimals()` of the plugin `nature`.
 - `docs/js/render/lens.js` paints what lies between two shots (a whip, or a flight up over the village and down again) from the overview picture, plus the soft upper and lower edges.
-  The soft edges are left out when the pictures come too slowly.
+  What is soft within a shot lies on a small canvas of its own over the picture (`layer`), so the picture is only read, never painted over. The soft edges are left out when the pictures come too slowly.
+- To the rest of the app a film counts as a moving view (`moving` in `getCamState`): nothing is prepared for tapping, finished pictures of standing things are used again while zooming, and `pace.js` may paint less finely,
+  which it changes only while the old picture flies away. In that moment the scene below is not drawn at all (`filmCovers`).
 - Smoothness: a shot that follows nobody moves in a straight line by whole pixels of the screen with every sixtieth of a second (`line`), and its zoom moves quickly and then rests (`zoomAt`).
   Do not let the zoom creep during a pan: the ground would be painted anew all the time and lose and regain its sharpness.
 - Long takes: `director.go` hands the camera on to something else that moves in the picture (`world.near()`), up to four times without a cut. `soon` knows what is about to happen

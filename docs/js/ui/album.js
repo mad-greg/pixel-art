@@ -2,7 +2,7 @@
  * The Kilchberg album: a stamp for everything hidden in the diorama. Something is found by tapping it; what cannot be tapped (fireworks,
  * shooting stars) by being there while it happens. The album stays in this browser and is sent nowhere.
  */
-import { weekStart } from '../town/calendar.js?v=32.2';
+import { weekStart } from '../town/calendar.js?v=32.3';
 
 const KEY = 'kilchberg.album';
 

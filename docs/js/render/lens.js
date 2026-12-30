@@ -11,7 +11,8 @@ const SMALL = 6, SOFT = 5, clamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x), smoot
 const sheet = (alpha) => { const c = document.createElement('canvas'); return { c, g: c.getContext('2d', { alpha }) }; };
 
 export function createLens() {
-  let a = null, b = null, old = null, live = null, soft = null, soft2 = null, mask = null, before = null, mix = null, puffs = null;
+  let a = null, b = null, old = null, live = null, soft = null, mask = null, shown = false, before = null, mix = null, puffs = null;
+  const top = sheet(true), small1 = sheet(false); top.c.className = 'lens-layer'; top.c.style.display = 'none'; top.c.setAttribute('aria-hidden', 'true');
   const size = (s, w, h) => { if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; } };
 
   /** Keeps the last picture of the old shot. `map`: { ov, W, H, backdrop } the overview it belonged to. */
@@ -21,12 +22,19 @@ export function createLens() {
 
   /** Paints the map as seen by the camera at (x, y) with zoom z, and over it a finished picture that was taken at `at`. */
   function scene(g, w, h, per, map, x, y, z, pic, at, dpr) {
-    const s = z * per; g.globalAlpha = 1; g.fillStyle = map.backdrop; g.fillRect(0, 0, w, h); g.imageSmoothingEnabled = true;
-    if (map.ov) {
-      const l = w / 2 - x * s, t = h / 2 - y * s, mw = map.W * s, mh = map.H * s; if (l > 0 || t > 0 || l + mw < w || t + mh < h) g.drawImage(map.ov, l - mw * 0.35, t - mh * 0.35, mw * 1.7, mh * 1.7);      // the blur reaches out over the edge: more of the same there, nothing dark
-      g.drawImage(map.ov, l, t, mw, mh);
+    const s = z * per, f = pic ? z / at.z : 1, pw = pic ? (pic.width / dpr) * per * f : 0, ph = pic ? (pic.height / dpr) * per * f : 0, dx = pic ? w / 2 + (at.x - x) * s - pw / 2 : 0, dy = pic ? h / 2 + (at.y - y) * s - ph / 2 : 0;
+    const l0 = Math.max(0, Math.ceil(dx) + 2), t0 = Math.max(0, Math.ceil(dy) + 2), r0 = Math.min(w, Math.floor(dx + pw) - 2), b0 = Math.min(h, Math.floor(dy + ph) - 2), lies = r0 > l0 && b0 > t0;      // what the finished picture covers: no map is needed there
+    g.globalAlpha = 1; g.imageSmoothingEnabled = true;
+    if (!lies || l0 > 0 || t0 > 0 || r0 < w || b0 < h) {
+      g.save(); if (lies) { g.beginPath(); g.rect(0, 0, w, t0); g.rect(0, b0, w, h - b0); g.rect(0, t0, l0, b0 - t0); g.rect(r0, t0, w - r0, b0 - t0); g.clip(); }
+      g.fillStyle = map.backdrop; g.fillRect(0, 0, w, h);
+      if (map.ov) {
+        const l = w / 2 - x * s, t = h / 2 - y * s, mw = map.W * s, mh = map.H * s; if (l > 0 || t > 0 || l + mw < w || t + mh < h) g.drawImage(map.ov, l - mw * 0.35, t - mh * 0.35, mw * 1.7, mh * 1.7);      // the blur reaches out over the edge: more of the same there, nothing dark
+        g.drawImage(map.ov, l, t, mw, mh);
+      }
+      g.restore();
     }
-    if (pic) { const f = z / at.z, pw = (pic.width / dpr) * per * f, ph = (pic.height / dpr) * per * f, dx = w / 2 + (at.x - x) * s - pw / 2, dy = h / 2 + (at.y - y) * s - ph / 2; if (dx < w && dy < h && dx + pw > 0 && dy + ph > 0) g.drawImage(pic, dx, dy, pw, ph); }
+    if (lies) g.drawImage(pic, dx, dy, pw, ph);
   }
 
   /** Blurs `a` along (dx, dy), or outwards from the middle when `grow` is given; the result is in the returned sheet. */
@@ -65,13 +73,14 @@ export function createLens() {
       speed = cut.phase === 'out' ? out * out * 0.5 : cut.phase === 'on' ? 0.5 : rest ** 2.4 * 0.5; turn = cut.phase === 'out' ? 0 : cut.phase === 'on' ? smooth(0, 0.14, cut.at) : 1; sx = cut.dir[0] * speed; sy = cut.dir[1] * speed;
       passing = [back(from.x + (cut.dir[0] * gone * span) / from.z, from.x, before.W, W / 2 / from.z), back(from.y + (cut.dir[1] * gone * span) / from.z, from.y, before.H, H / 2 / from.z), from.z]; coming = [back(now.x - (cut.dir[0] * left * span) / now.z, now.x, map.W, W / 2 / now.z), back(now.y - (cut.dir[1] * left * span) / now.z, now.y, map.H, H / 2 / now.z), now.z];
     }
-    const fresh = cut.phase === 'in' || (zoom && turn >= 1); if (fresh) { if (!live) live = sheet(false); size(live, canvas.width, canvas.height); live.g.globalCompositeOperation = 'copy'; live.g.drawImage(canvas, 0, 0); }
+    const blurred = smooth(0.012, 0.07, speed), fresh = cut.phase === 'in'; if (fresh && blurred < 1) {       // while it is all blur the canvas itself serves
+      if (!live) live = sheet(false); size(live, canvas.width, canvas.height); live.g.globalCompositeOperation = 'copy'; live.g.drawImage(canvas, 0, 0); }
     // sharp, as long as it is slow enough to be seen
-    const blurred = smooth(0.012, 0.07, speed), pic = fresh && cut.phase === 'in' ? live.c : null;
-    if (blurred < 1) { if (turn < 1) scene(g, canvas.width, canvas.height, dpr, before, ...passing, old.c, from, dpr); else scene(g, canvas.width, canvas.height, dpr, map, ...coming, pic, now, dpr); g.globalAlpha = 1; }
+    const pic = fresh ? (blurred < 1 ? live.c : canvas) : null;
+    if (blurred < 1) { if (turn < 1) scene(g, canvas.width, canvas.height, dpr, before, ...passing, old.c, from, before.dpr); else scene(g, canvas.width, canvas.height, dpr, map, ...coming, pic, now, dpr); g.globalAlpha = 1; }
     const sky = () => { if (zoom && map.sky) clouds(g, canvas, dpr, map.sky, [(from.x + now.x) / 2, (from.y + now.y) / 2], passing, Math.max(cut.low || 0, 0.02), smooth(1.7, 2.6, Math.min(from.z, now.z) / Math.max(cut.low || 0, 0.02)) * (cut.phase === 'out' ? smooth(0.05, 0.5, cut.at / cut.OUT) : cut.phase === 'in' ? 1 - smooth(0.35, 0.85, cut.at / cut.IN) : 1)); };
     if (blurred <= 0) { sky(); return; }
-    if (turn < 1) scene(a.g, w, h, per, before, ...passing, old.c, from, dpr); else scene(a.g, w, h, per, map, ...coming, pic, now, dpr);
+    if (turn < 1) scene(a.g, w, h, per, before, ...passing, old.c, from, before.dpr); else scene(a.g, w, h, per, map, ...coming, pic, now, dpr);
     if (turn > 0 && turn < 1) { scene(b.g, w, h, per, map, ...coming, null, now, dpr); a.g.globalAlpha = turn; a.g.drawImage(b.c, 0, 0); a.g.globalAlpha = 1; }
     let p = a, q = b; const wide = w / rim; if (Math.hypot(sx, sy) > 0.004) { p = smear(a, b, w, h, -sx * wide, -sy * wide); q = p === a ? b : a; } if (Math.abs(grow) > 0.004) p = smear(p, q, w, h, 0, 0, grow);
     lay(g, canvas, p, blurred, rim); sky();
@@ -102,28 +111,31 @@ export function createLens() {
     g.globalAlpha = 1;
   }
 
-  /** A fast zoom within a shot: blur outwards from the middle. `rush`: growth per second (logarithm). */
-  function rush(g, canvas, dpr, much) {
-    const k = smooth(0.35, 1.5, Math.abs(much)) * 0.8; if (k < 0.02) return; const [w, h] = small(canvas, dpr); a.g.globalAlpha = 1; a.g.drawImage(canvas, 0, 0, w, h); const p = smear(a, b, w, h, 0, 0, Math.min(0.3, Math.abs(much) * 0.13));
-    if (!mask || mask.w !== w || mask.h !== h) masks(w, h); soften(p, mask.ring, w, h); lay(g, canvas, soft, k);
-  }
-
   function masks(w, h) {
     const bands = sheet(true), ring = sheet(true); size(bands, w, h); size(ring, w, h); const l = bands.g.createLinearGradient(0, 0, 0, h); for (const [at, v] of [[0, 1], [0.1, 0.9], [0.32, 0], [0.7, 0], [0.92, 0.9], [1, 1]]) l.addColorStop(at, `rgba(0,0,0,${v})`); bands.g.fillStyle = l; bands.g.fillRect(0, 0, w, h);
     ring.g.scale(w / 2, h / 2); const r = ring.g.createRadialGradient(1, 1, 0.12, 1, 1, 1.1); r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,1)'); ring.g.fillStyle = r; ring.g.fillRect(0, 0, 2, 2); 
     const spot = sheet(true); size(spot, w, h); spot.g.scale(w / 2, h / 2); const q = spot.g.createRadialGradient(1, 1, 0.3, 1, 1, 0.95); q.addColorStop(0, 'rgba(0,0,0,0)'); q.addColorStop(0.5, 'rgba(0,0,0,0.55)'); q.addColorStop(1, 'rgba(0,0,0,0.95)'); spot.g.fillStyle = q; spot.g.fillRect(0, 0, 2, 2); mask = { w, h, bands, ring, spot };
   }
-  function soften(p, m, w, h) { if (!soft) soft = sheet(true); size(soft, w, h); const g = soft.g; g.globalCompositeOperation = 'copy'; g.drawImage(p.c, 0, 0, w, h); g.globalCompositeOperation = 'destination-in'; g.drawImage(m.c, 0, 0, w, h); g.globalCompositeOperation = 'source-over'; }
 
-  /** Soft above and below, as if one looked at a small model from close by. `much` 0..1. */
-  function miniature(g, canvas, dpr, much, eye = null) {
-    if (much < 0.03) return; const [w, h] = small(canvas, dpr), x = 1.5 * (SOFT / SMALL) * 4; a.g.globalAlpha = 1; a.g.imageSmoothingEnabled = true; a.g.drawImage(canvas, 0, 0, w, h);
-     let p = a, q = b; for (const [dx, dy] of [[x / 4, 0], [0, x / 4], [-x / 2, 0], [0, -x / 2]]) { q.g.globalAlpha = 1; q.g.drawImage(p.c, 0, 0); q.g.globalAlpha = 0.5; q.g.drawImage(p.c, dx / 2, dy / 2); q.g.globalAlpha = 1; const s = p; p = q; q = s; }
-    if (!mask || mask.w !== w || mask.h !== h) masks(w, h);
-    let m = mask.bands; if (eye && eye.much > 0.02) {                                         // sharp around the one it follows, soft elsewhere
-      if (!mix) mix = sheet(true); size(mix, w, h); const k = 1.7, x0 = eye.x * w - (w * k) / 2, y0 = eye.y * h - (h * k) / 2; mix.g.globalCompositeOperation = 'copy'; mix.g.globalAlpha = 1 - eye.much; mix.g.drawImage(m.c, 0, 0); mix.g.globalCompositeOperation = 'lighter'; mix.g.globalAlpha = eye.much; mix.g.drawImage(mask.spot.c, x0, y0, w * k, h * k); mix.g.globalAlpha = 1; m = mix;
+  /**
+   * What is soft within a shot, on a small canvas of its own that lies over the picture (`layer`) and is enlarged by the page: the picture itself is only read, once.
+   * `rush`: growth per second (logarithm), a fast zoom is blurred outwards from the middle. `much` 0..1: soft above and below, as if one looked at a small model from
+   * close by; with `eye` ({ x, y, much }) sharp around that point and soft elsewhere.
+   */
+  function soften(canvas, dpr, rush, much, eye = null) {
+    const k = smooth(0.35, 1.5, Math.abs(rush)) * 0.8, zooms = k >= 0.02, edges = much >= 0.03; if (!zooms && !edges) { clear(); return; }
+    const [w, h] = small(canvas, dpr), t = top.g; if (!mask || mask.w !== w || mask.h !== h) masks(w, h); size(top, w, h); size(small1, w, h); small1.g.globalCompositeOperation = 'copy'; small1.g.imageSmoothingEnabled = true; small1.g.drawImage(canvas, 0, 0, w, h);
+    t.globalAlpha = 1; t.globalCompositeOperation = 'copy'; shown = true; top.c.style.display = '';
+    const over = (p, m, alpha) => { if (!soft) soft = sheet(true); size(soft, w, h); const g = soft.g; g.globalCompositeOperation = 'copy'; g.drawImage(p.c, 0, 0); g.globalCompositeOperation = 'destination-in'; g.drawImage(m.c, 0, 0); t.globalAlpha = alpha; t.drawImage(soft.c, 0, 0); t.globalAlpha = 1; t.globalCompositeOperation = 'source-over'; };
+    if (zooms) { a.g.globalAlpha = 1; a.g.drawImage(small1.c, 0, 0); over(smear(a, b, w, h, 0, 0, Math.min(0.3, Math.abs(rush) * 0.13)), mask.ring, k); }
+    if (!edges) return;
+    const x = 1.5 * (SOFT / SMALL) * 4; let p = a, q = b; a.g.globalAlpha = 1; a.g.drawImage(small1.c, 0, 0);
+    for (const [dx, dy] of [[x / 4, 0], [0, x / 4], [-x / 2, 0], [0, -x / 2]]) { q.g.globalAlpha = 1; q.g.drawImage(p.c, 0, 0); q.g.globalAlpha = 0.5; q.g.drawImage(p.c, dx / 2, dy / 2); q.g.globalAlpha = 1; const s = p; p = q; q = s; }
+    let m = mask.bands; if (eye && eye.much > 0.02) {
+      if (!mix) mix = sheet(true); size(mix, w, h); const f = 1.7, x0 = eye.x * w - (w * f) / 2, y0 = eye.y * h - (h * f) / 2; mix.g.globalCompositeOperation = 'copy'; mix.g.globalAlpha = 1 - eye.much; mix.g.drawImage(m.c, 0, 0); mix.g.globalCompositeOperation = 'lighter'; mix.g.globalAlpha = eye.much; mix.g.drawImage(mask.spot.c, x0, y0, w * f, h * f); mix.g.globalAlpha = 1; m = mix;
     }
-    soften(p, m, w, h); lay(g, canvas, soft, much);
+    over(p, m, much);
   }
-  return { paint, keep, between, rush, miniature, forget() { old = live = before = puffs = null; } };
+  function clear() { if (shown) { shown = false; top.c.style.display = 'none'; } }
+  return { paint, keep, between, soften, clear, layer: top.c, forget() { clear(); old = live = before = puffs = null; } };
 }

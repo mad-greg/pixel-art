@@ -145,7 +145,7 @@ export function createDepthManager() {
       };
       timerId = setTimeout(() => finish(null), 15000);
       try {
-        worker = new Worker(new URL('./depth_worker.js?v=32.2', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./depth_worker.js?v=32.3', import.meta.url), { type: 'module' });
         worker.onmessage = (ev) => finish(ev.data && ev.data.ok ? ev.data.result : null);
         worker.onerror = () => finish(null);
         worker.postMessage({ url: new URL(relUrl, document.baseURI).href, kind });
@@ -156,7 +156,7 @@ export function createDepthManager() {
   }
 
   /** Depth of everything that can hide a vehicle or a person: with trees in leaf, or (bare) seen through the branches. */
-  function loadDepthMap(assetVer = '32.2', bare = false) {
+  function loadDepthMap(assetVer = '32.3', bare = false) {
     if (depthBare === bare) return Promise.resolve();
     depthBare = bare;
     return readPicture(`assets/kilchberg_depth${bare ? '_bare' : ''}.png?v=${assetVer}`, 'depth').then((d) => {
@@ -169,7 +169,7 @@ export function createDepthManager() {
   }
 
   /** What the picture shows at every point (surface codes of the renderer: 0 outside, 5 street, 9 lake, ...). */
-  function loadSurface(assetVer = '32.2') {
+  function loadSurface(assetVer = '32.3') {
     return readPicture(`assets/kilchberg_surface.png?v=${assetVer}`, 'surface').then((s) => {
       if (!s) return;
       surface = s.codes;
@@ -187,7 +187,7 @@ export function createDepthManager() {
   }
 
   /** Height of the ground at every point of the picture, one value for 32 x 32 of its pixels. */
-  function loadGround(assetVer = '32.2') {
+  function loadGround(assetVer = '32.3') {
     return readPicture(`assets/kilchberg_ground.png?v=${assetVer}`, 'ground').then((g) => { if (g) ground = g; });
   }
 
@@ -411,12 +411,13 @@ export function createDepthManager() {
     if (old && old.wx === wx && old.wy === wy && old.d16 === vehD16 && old.worldW === worldW) {
       const same = old.scale === scale && old.offsetX === offsetX && old.offsetY === offsetY;
       const by = scale / old.scale;                                     // while the view moves a picture of another size will do
-      if (same || (cam.moving && !old.cut && (made < 3 ? by > 0.72 && by < 1.4 : by > 0.4 && by < 2.6) && cx - padX - 1 > 0 && cy - padUp - 1 > 0 && cx + padX + 1 < canvasW && cy + padDn + 1 < canvasH)) {
+      if (same || (cam.moving && !old.cut && (made < 3 ? by > 0.72 && by < 1.4 && (by === 1 || steadyFor < 9) : by > 0.4 && by < 2.6) && cx - padX - 1 > 0 && cy - padUp - 1 > 0 && cx + padX + 1 < canvasW && cy + padDn + 1 < canvasH)) {
         old.used = picture;
         depthFrameStats.kept++;
         if (old.canvas) {
           const was = ctx.imageSmoothingEnabled;
-          if (old.grow !== 1 && by === 1) ctx.imageSmoothingEnabled = false;
+          const off = cx - old.cx;                                      // moved by whole pixels: copied sharply; by fractions: blended, like the ground
+          if (old.grow !== 1 && by === 1 && Math.abs(off - Math.round(off)) < 0.01) ctx.imageSmoothingEnabled = false;
           ctx.drawImage(old.canvas, cx + (old.x - old.cx) * by, cy + (old.y - old.cy) * by, old.canvas.width * old.grow * by, old.canvas.height * old.grow * by);
           ctx.imageSmoothingEnabled = was;
         }
