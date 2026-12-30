@@ -3,7 +3,7 @@
  * on the lawns there. Part of them get up now and then, walk to the water, swim a round and come back.
  * Places are metres as in seebad_day.js, read from the picture and its depth. How many come follows from how full the Seebad is, nothing else.
  */
-import { WATER, angle, at } from './seebad_day.js?v=29.1';
+import { WATER, angle, at } from './seebad_day.js?v=29.2';
 
 /** The first ones come when the Seebad is this full, everybody is there at the second value. */
 export const FROM = 0.42, ALL = 0.88;

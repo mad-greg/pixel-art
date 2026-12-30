@@ -7,7 +7,7 @@
  * cut out of every piece. Here the finished pieces are kept and laid over the picture; moving the view only moves pieces.
  */
 
-import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=29.1';
+import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=29.2';
 
 // Kilchberg in normalized picture coordinates (clockwise, +u right, +v down); the camera stays inside it.
 export const KILCHBERG_BOUNDS_POLY = [
@@ -360,6 +360,12 @@ export function createSurroundingsRenderer() {
     });
   }
 
+  /** All the towns around, coarsely, over a small picture of the whole map; `scale`: its pixels per pixel of the map. */
+  function paintAll(g, scale) {
+    const far = shown && coarse.get(shown.name), s = (PIECE << TOP) * scale, e = ((PIECE + 1) << TOP) * scale; if (!far) return false;
+    for (const [k, c] of far) if (c) { const [, cx, cy] = k.split(':'); g.drawImage(c, cx * s, cy * s, e, e); } return true;
+  }
+
   let seenParts = new Map();       // piece -> picture, as found by the last changedParts
 
   /** Rectangles of the pieces inside `rect` that look different from the last call. */
@@ -498,6 +504,7 @@ export function createSurroundingsRenderer() {
     paintPart,
     changedParts,
     paintNames,
+    paintAll,
     getShown: () => (shown ? `${shown.name}|${shown.level}` : ''),
     idleBuild,
     isMaskReady: () => !!info,

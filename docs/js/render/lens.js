@@ -22,7 +22,10 @@ export function createLens() {
   /** Paints the map as seen by the camera at (x, y) with zoom z, and over it a finished picture that was taken at `at`. */
   function scene(g, w, h, per, map, x, y, z, pic, at, dpr) {
     const s = z * per; g.globalAlpha = 1; g.fillStyle = map.backdrop; g.fillRect(0, 0, w, h); g.imageSmoothingEnabled = true;
-    if (map.ov) g.drawImage(map.ov, w / 2 - x * s, h / 2 - y * s, map.W * s, map.H * s);
+    if (map.ov) {
+      const l = w / 2 - x * s, t = h / 2 - y * s, mw = map.W * s, mh = map.H * s; if (l > 0 || t > 0 || l + mw < w || t + mh < h) g.drawImage(map.ov, l - mw * 0.35, t - mh * 0.35, mw * 1.7, mh * 1.7);      // the blur reaches out over the edge: more of the same there, nothing dark
+      g.drawImage(map.ov, l, t, mw, mh);
+    }
     if (pic) { const f = z / at.z, pw = (pic.width / dpr) * per * f, ph = (pic.height / dpr) * per * f, dx = w / 2 + (at.x - x) * s - pw / 2, dy = h / 2 + (at.y - y) * s - ph / 2; if (dx < w && dy < h && dx + pw > 0 && dy + ph > 0) g.drawImage(pic, dx, dy, pw, ph); }
   }
 
@@ -47,19 +50,20 @@ export function createLens() {
     const zoom = cut.kind === 'zoom', into = cut.phase === 'in' ? clamp01(cut.at / cut.IN) : 0, rest = 1 - into;
     let passing, coming, turn, sx = 0, sy = 0, grow = 0, speed;      // where the map is seen from, before and after the turn from the old shot to the new; how far and which way it is blurred
     if (zoom) {                                                     // up over the village, across, and down again: one flight over the map
-      const at = (q) => { const e = smooth(0, 1, q), low = Math.min(from.z, now.z, (0.55 * W) / Math.max(1, Math.hypot(now.x - from.x, now.y - from.y))), lz = Math.log(from.z) + (Math.log(now.z) - Math.log(from.z)) * e, dip = Math.max(0, (Math.log(from.z) + Math.log(now.z)) / 2 - Math.log(low)); return [from.x + (now.x - from.x) * e, from.y + (now.y - from.y) * e, Math.exp(lz - dip * Math.sin(Math.PI * q) ** 2)]; };
+      const whole = Math.max(W / map.W, H / map.H) * 1.05, inside = (c, half, all) => (2 * half >= all ? all / 2 : Math.min(all - half, Math.max(half, c)));
+      const at = (q) => { const e = smooth(0, 1, q), low = Math.min(from.z, now.z, Math.max(whole * 1.5, (0.9 * W) / Math.max(1, Math.hypot(now.x - from.x, now.y - from.y)))), lz = Math.log(from.z) + (Math.log(now.z) - Math.log(from.z)) * e, dip = Math.max(0, (Math.log(from.z) + Math.log(now.z)) / 2 - Math.log(low)); const z = Math.max(whole, Math.exp(lz - dip * Math.sin(Math.PI * q) ** 2)); return [inside(from.x + (now.x - from.x) * e, W / 2 / z, map.W), inside(from.y + (now.y - from.y) * e, H / 2 / z, map.H), z]; };
       const far = cut.phase === 'out' ? 0.46 * clamp01(cut.at / cut.OUT) ** 2.3 : 0.46 + 0.07 * (1 - Math.exp(-(cut.run - cut.OUT) * 1.4)), start = cut.phase === 'in' ? (cut.mark = cut.mark || far) : far, q = cut.phase === 'in' ? 1 - (1 - start) * rest ** 3 : far;
       if (cut.phase !== 'in') cut.mark = far;
-      const gone = cut.run - (cut.lastRun ?? cut.run), rate = gone > 1e-5 ? (q - cut.last) / gone : cut.rate || 0; cut.rate = rate; cut.last = q; cut.lastRun = cut.run;
+      const gone = cut.run - (cut.lastRun ?? cut.run), was = cut.rate || 0, rate = gone > 1e-5 ? was + ((q - cut.last) / gone - was) * 0.5 : was; cut.rate = rate; cut.last = q; cut.lastRun = cut.run;
       const before1 = at(Math.max(0, q - Math.max(1e-5, rate * 0.02))), p = at(q);      // as if the shutter were open for a fiftieth of a second, however fast the pictures come
       passing = coming = p; turn = q > 0.5 ? 1 : 0;
       sx = ((p[0] - before1[0]) * p[2]) / W; sy = ((p[1] - before1[1]) * p[2]) / W; grow = Math.log(p[2] / before1[2]); speed = Math.max(Math.hypot(sx, sy), Math.abs(grow) * 0.5) * 1.4; grow *= 2.2; sx *= 1.6; sy *= 1.6;
     } else {
       // how far away: from the old picture ever faster, towards the new one ever slower, a touch too far and back
       const out = cut.phase === 'out' ? cut.at / cut.OUT : 1, over = into > 0.62 ? Math.sin((into - 0.62) / 0.38 * Math.PI) * 0.012 : 0, gone = out ** 3 * 1.7 + (cut.run > cut.OUT ? (cut.run - cut.OUT) * 9 : 0), left = cut.phase === 'in' ? rest ** 3.4 * 2 - over : 2 + (0.3 - Math.min(0.3, cut.at)) * 9;
-      const back = (x, home, far) => { const lo = Math.min(home, far * 0.16), hi = Math.max(home, far * 0.84), l = hi - lo || 1, q = (((x - lo) % (2 * l)) + 2 * l) % (2 * l); return lo + (q > l ? 2 * l - q : q); };      // never out over the edge of the map
+      const back = (x, home, far, half) => { const lo = Math.min(home, half), hi = Math.max(home, far - half), l = hi - lo || 1, q = (((x - lo) % (2 * l)) + 2 * l) % (2 * l); return lo + (q > l ? 2 * l - q : q); };      // never out over the edge of the map
       speed = cut.phase === 'out' ? out * out * 0.5 : cut.phase === 'on' ? 0.5 : rest ** 2.4 * 0.5; turn = cut.phase === 'out' ? 0 : cut.phase === 'on' ? smooth(0, 0.14, cut.at) : 1; sx = cut.dir[0] * speed; sy = cut.dir[1] * speed;
-      passing = [back(from.x + (cut.dir[0] * gone * span) / from.z, from.x, before.W), back(from.y + (cut.dir[1] * gone * span) / from.z, from.y, before.H), from.z]; coming = [back(now.x - (cut.dir[0] * left * span) / now.z, now.x, map.W), back(now.y - (cut.dir[1] * left * span) / now.z, now.y, map.H), now.z];
+      passing = [back(from.x + (cut.dir[0] * gone * span) / from.z, from.x, before.W, W / 2 / from.z), back(from.y + (cut.dir[1] * gone * span) / from.z, from.y, before.H, H / 2 / from.z), from.z]; coming = [back(now.x - (cut.dir[0] * left * span) / now.z, now.x, map.W, W / 2 / now.z), back(now.y - (cut.dir[1] * left * span) / now.z, now.y, map.H, H / 2 / now.z), now.z];
     }
     const fresh = cut.phase === 'in' || (zoom && turn >= 1); if (fresh) { if (!live) live = sheet(false); size(live, canvas.width, canvas.height); live.g.globalCompositeOperation = 'copy'; live.g.drawImage(canvas, 0, 0); }
     // sharp, as long as it is slow enough to be seen

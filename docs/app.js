@@ -1,24 +1,24 @@
-import { createAudioEngine } from './js/sound/engine.js?v=29.1';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=29.1';
-import { fromFull } from './js/living/moon.js?v=29.1';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=29.1';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=29.1';
-import { createLens } from './js/render/lens.js?v=29.1';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=29.1';
-import { createTileManager } from './js/tiles.js?v=29.1';
-import { createDepthManager } from './js/render/depth.js?v=29.1';
-import { evalBellState } from './js/sim/schedule.js?v=29.1';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=29.1';
-import { createWeatherService } from './js/living/weather.js?v=29.1';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=29.1';
-import { createPace } from './js/render/pace.js?v=29.1';
-import { createGround } from './js/render/ground.js?v=29.1';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=29.1';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=29.1';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=29.1';
-import { createCard } from './js/ui/card.js?v=29.1';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=29.1';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.1';
+import { createAudioEngine } from './js/sound/engine.js?v=29.2';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=29.2';
+import { fromFull } from './js/living/moon.js?v=29.2';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=29.2';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=29.2';
+import { createLens } from './js/render/lens.js?v=29.2';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=29.2';
+import { createTileManager } from './js/tiles.js?v=29.2';
+import { createDepthManager } from './js/render/depth.js?v=29.2';
+import { evalBellState } from './js/sim/schedule.js?v=29.2';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=29.2';
+import { createWeatherService } from './js/living/weather.js?v=29.2';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=29.2';
+import { createPace } from './js/render/pace.js?v=29.2';
+import { createGround } from './js/render/ground.js?v=29.2';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=29.2';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=29.2';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=29.2';
+import { createCard } from './js/ui/card.js?v=29.2';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=29.2';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.2';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -171,7 +171,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.1';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '29.1';
+  const ASSET_VER = '29.2';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -1838,9 +1838,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.1';
       scheduleDraw();
       return;
     }
-    if (e.key === '=' || e.key === '+') { e.preventDefault(); zoomStep(1.35); }
-    else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomStep(1 / 1.35); }
-    else if (e.key === '0') { e.preventDefault(); if (followTarget) setFollowMode(null); fitToScreen(); }
+    if (e.key === '=' || e.key === '+') { e.preventDefault(); holdFilm(); zoomStep(1.35); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); holdFilm(); zoomStep(1 / 1.35); }
+    else if (e.key === '0') { e.preventDefault(); holdFilm(); if (followTarget) setFollowMode(null); fitToScreen(); }
     else if (e.key === '1') { const b = document.getElementById('btn-mode-day'); if (b) b.click(); }
     else if (e.key === '2') { const b = document.getElementById('btn-mode-sunset'); if (b) b.click(); }
     else if (e.key === '3') { const b = document.getElementById('btn-mode-night'); if (b) b.click(); }
@@ -2765,6 +2765,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.1';
     dims: () => { const { width, height } = getWorldSize(); return [width, height]; },
     size: () => [canvas.width / dpr, canvas.height / dpr],
     inside: (u, v) => isInsideKilchberg(u, v),
+    grain: () => dpr,
     trains: () => plugin('trains').getAudioSignals(livingEngine._ctx),
     boats: () => plugin('vessels').getAudioSignals(livingEngine._ctx).map((b) => ({ ...b, speed: b.docked ? 0 : b.ratio, big: b.kind === 'zsg_steamer' || /^zsg_/.test(b.id) })),
     cars: () => { const T = theTown(); return T ? T.trafficSim.getActiveVehiclePositions().filter((c) => isInsideKilchberg(c.u, c.v)).map((c) => ({ ...c, speed: c.speedMps })) : []; },
@@ -2798,7 +2799,16 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.1';
       for (const p of poses) { const scale = p.z * dpr; tileMgr.ahead({ width: canvas.width, height: canvas.height, scale, offsetX: canvas.width / 2 - p.x * scale, offsetY: canvas.height / 2 - p.y * scale, worldW: width, worldH: height, overview: ov, ovThreshold: raw ? Math.max(raw * 1.2, 6400) : 0 }, currentMode); }
     },
   };
-  const filmMap = () => { const { width, height } = getWorldSize(), ov = overviewImages[currentMode]; return { ov: ov ? getOverviewMip(currentMode, ov) : null, W: width, H: height, backdrop: MODE_BACKDROPS[currentMode] || '#141c2b' }; };
+  /** The whole map with the towns around it, as a small picture for the changes of shots. It is made anew when the light, the season or the towns have changed. */
+  let wholeMap = null;
+  function filmMap() {
+    const { width, height } = getWorldSize(), ov = overviewImages[currentMode], name = surroundingsRenderer.getShown().split('|').slice(0, -1).join('|');
+    if (ov && (!wholeMap || wholeMap.of !== ov || wholeMap.name !== name)) {
+      const c = document.createElement('canvas'); c.width = Math.min(3500, getOverviewMip(currentMode, ov).width || 3500); c.height = Math.round((c.width * height) / width); const g = c.getContext('2d', { alpha: false });
+      g.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(getOverviewMip(currentMode, ov), 0, 0, c.width, c.height); surroundingsRenderer.paintAll(g, c.width / width); wholeMap = { c, of: ov, name };
+    }
+    return { ov: wholeMap && wholeMap.c, W: width, H: height, backdrop: MODE_BACKDROPS[currentMode] || '#141c2b' };
+  }
   function stayAwake() { if (film && navigator.wakeLock && !document.hidden && !awake) navigator.wakeLock.request('screen').then((l) => { awake = l; l.addEventListener('release', () => { awake = null; }); if (!film) l.release(); }).catch(() => {}); }
   function startFilm() {
     if (fixedAnimTime !== null || film) return;
@@ -2809,7 +2819,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.1';
     filmHeld = 0; wasBetween = null; filming = true; filmPace = 0.016; document.body.classList.add('cinema-playing'); stayAwake();
   }
   function stopFilm() {
-    if (!film) return; film = null; filming = false; filmPose = null; lens.forget(); document.body.classList.remove('cinema-playing'); if (awake) awake.release().catch(() => {}); clampOffsets(); updateZoomReadout();
+    if (!film) return; film = null; filming = false; filmPose = null; lens.forget(); wholeMap = null; document.body.classList.remove('cinema-playing'); if (awake) awake.release().catch(() => {}); clampOffsets(); updateZoomReadout();
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
   }
   /** Somebody moves the map: the film waits, and goes on from there eight seconds after the last touch (later when they follow somebody). */
@@ -2822,6 +2832,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=29.1';
     filmPose = film.step(Math.min(0.1, dt)); if (!filmPose) return;
     const c = film.between(); if (c && c !== wasBetween) lens.keep(canvas, filmMap(), dpr); wasBetween = c;                                     // the canvas still shows the last picture of the old shot
     camState.scale = camState.targetScale = clampScale(filmPose.z * dpr); camState.offsetX = canvas.width / 2 - filmPose.x * camState.scale; camState.offsetY = canvas.height / 2 - filmPose.y * camState.scale; camState.vx = camState.vy = 0; clampOffsets();
+    if (filmPose.even && filmPace > 0.0145) { camState.offsetX = Math.round(camState.offsetX); camState.offsetY = Math.round(camState.offsetY); }      // it moves by whole pixels anyway: keep it exactly on them (not on screens with more than 60 pictures a second)
   }
   function drawLens() {
     if (!filming || !filmPose) return; const c = film.between(), z = camState.scale / dpr, now = { x: (canvas.width / 2 - camState.offsetX) / camState.scale, y: (canvas.height / 2 - camState.offsetY) / camState.scale, z };

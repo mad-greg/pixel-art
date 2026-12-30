@@ -233,6 +233,9 @@ Button Cinema, key H, or `?cinema=1` for a screen in the background. The map fil
 - A scene is found by its sound signals (`getAudioSignals`), which tell where it is even when nobody looks. Animals come from `getAnimals()` of the plugin `nature`.
 - `docs/js/render/lens.js` paints what lies between two shots (a whip, or a flight up over the village and down again) from the overview picture, plus the soft upper and lower edges.
   The soft edges are left out when the pictures come too slowly.
+- Smoothness: a shot that follows nobody moves in a straight line by whole pixels of the screen with every sixtieth of a second (`line`), and its zoom moves quickly and then rests (`zoomAt`).
+  Do not let the zoom creep during a pan: the ground would be painted anew all the time and lose and regain its sharpness.
+- The view never leaves the map (`hold`). Flights between shots use `filmMap()` in `app.js`: the overview with the towns around it painted in, because the overview alone is empty there.
 - Dragging, zooming or tapping takes over. It goes on after 8 seconds without a touch, or 25 when somebody is followed. N shows the next shot. With reduced motion there are only fades. With `?t=` the camera stays still.
 - Test: `tests/tier2_v29_cinema.mjs`.
 
