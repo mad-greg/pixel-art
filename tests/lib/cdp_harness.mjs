@@ -407,6 +407,22 @@ export class CDPTab {
     return null;
   }
 
+  /**
+   * How long figures and weather take, for so many pictures, shortest first. The browser paints whenever it likes: without waiting
+   * before and after, the ground may be counted here too, or part of the figures not at all. So this is the whole work, and only it.
+   */
+  async paintTimes(pictures = 9) {
+    return this.evaluate(`(async () => {
+      const engine = window.__dioramaDebug.probe().engine; const times = []; const own = Object.hasOwn(engine, 'draw'); const draw = engine.draw;
+      const settle = (g) => g.getImageData(0, 0, 1, 1);                    // waits until everything asked for so far is painted
+      engine.draw = function (g, ...rest) { settle(g); const t = performance.now(); const r = draw.call(this, g, ...rest); settle(g); times.push(performance.now() - t); return r; };
+      const until = performance.now() + 10000;
+      while (times.length < ${pictures} && performance.now() < until) await new Promise((r) => setTimeout(r, 50));
+      if (own) engine.draw = draw; else delete engine.draw;
+      return times.sort((a, b) => a - b);
+    })()`);
+  }
+
   async waitForDioramaReady(timeoutMs = 15000) {
     const ready = await this.waitFor(
       `(() => {

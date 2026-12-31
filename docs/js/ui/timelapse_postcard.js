@@ -15,7 +15,7 @@ import {
   DEFAULT_TIMELAPSE_DURATION_SEC,
   buildDirectedStoryboard,
   sampleStoryboard,
-} from './timelapse_director.js?v=32.5';
+} from './timelapse_director.js?v=32.6';
 
 const MINUTES_PER_DAY = 1440;
 const MAX_DT_SEC = 0.25;

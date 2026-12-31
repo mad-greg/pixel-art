@@ -942,18 +942,14 @@ async function runTests(harness, test) {
         `livingRegistry.drawMs is no time: ${lr.drawMs}`,
       );
       // The middle of several pictures: a single one may be the one in which many shapes appear for the first time
-      const times = [];
-      for (let i = 0; i < 9; i++) {
-        await sleep(150);
-        times.push((await tab.getDebug()).livingRegistry.drawMs);
-      }
-      times.sort((a, b) => a - b);
+      const times = await tab.paintTimes(9);
       assert(
-        times[4] < 50,
-        `livingRegistry.drawMs out of 60fps budget [0, 50): ${times.map((t) => t.toFixed(0)).join(' ')}`,
+        times.length >= 9 && times[4] < 50,
+        `figures and weather out of 60fps budget [0, 50): ${times.map((t) => t.toFixed(0)).join(' ')}`,
       );
 
       assertCleanTab(tab, 'T2.V15.14');
+      return `figures and weather: ${times.map((t) => t.toFixed(0)).join(' ')} ms`;
     } finally {
       await harness.closeTab(tab);
     }

@@ -837,9 +837,10 @@ async function runTests(harness, test) {
         typeof lr.updateMs === 'number' && Number.isFinite(lr.updateMs) && lr.updateMs >= 0 && lr.updateMs < 50,
         `livingRegistry.updateMs out of 60fps budget [0, 50): ${lr.updateMs}`,
       );
+      const near = await tab.paintTimes(9);
       assert(
-        typeof lr.drawMs === 'number' && Number.isFinite(lr.drawMs) && lr.drawMs >= 0 && lr.drawMs < 50,
-        `livingRegistry.drawMs out of 60fps budget [0, 50): ${lr.drawMs}`,
+        near.length >= 9 && near[4] < 50,
+        `figures and weather out of 60fps budget [0, 50): ${near.map((t) => t.toFixed(0)).join(' ')}`,
       );
 
       // Also verify 60fps budget at default Fit zoom (/?mode=day) where all ~90 vehicles are in viewport
@@ -852,9 +853,10 @@ async function runTests(harness, test) {
         typeof lrFit.updateMs === 'number' && Number.isFinite(lrFit.updateMs) && lrFit.updateMs >= 0 && lrFit.updateMs < 50,
         `Fit-zoom livingRegistry.updateMs out of 60fps budget [0, 50): ${lrFit.updateMs}`,
       );
+      const wide = await tab.paintTimes(9);
       assert(
-        typeof lrFit.drawMs === 'number' && Number.isFinite(lrFit.drawMs) && lrFit.drawMs >= 0 && lrFit.drawMs < 50,
-        `Fit-zoom livingRegistry.drawMs out of 60fps budget [0, 50): ${lrFit.drawMs}`,
+        wide.length >= 9 && wide[4] < 50,
+        `Fit-zoom figures and weather out of 60fps budget [0, 50): ${wide.map((t) => t.toFixed(0)).join(' ')}`,
       );
 
       // Return to Bendlikon Pier for guardrail checks

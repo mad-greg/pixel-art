@@ -7,7 +7,7 @@
  * at a time, all the time; between two rounds the mist hardly changes, so nothing jumps. Its shadow is the same sheet, small.
  */
 
-import { patience } from './solid.js?v=32.5';
+import { patience } from './solid.js?v=32.6';
 
 const TEXEL = 16;                               // world pixels for one point of the sheet
 const W = 2048;
@@ -253,7 +253,7 @@ export function createVeil() {
       const block = view.dpr >= 2 ? 2 : 1; const look = `${view.width}|${view.height}|${mist.toFixed(2)}|${dark.toFixed(2)}|${under ? under.key : ''}`;
       let z = view.scale / kept.scale; const far = t * (18 + windKmh * 1.2); const up = -far * 0.16;
       let x = view.ox - kept.ox * z + (far - kept.far) * view.scale; let y = view.oy - kept.oy * z + (up - kept.up) * view.scale;
-      if (afresh || kept.look !== look || t < kept.t || t - kept.t > (blend < 1 ? 0.12 : 0.5) || z > 1.25 || z < 0.8 || x > 0 || y > 0
+      if (afresh || kept.look !== look || t < kept.t || t - kept.t > (blend < 1 ? 0.25 : 0.5) || z > 1.25 || z < 0.8 || x > 0 || y > 0
         || x + kept.c.width * block * z < view.width || y + kept.c.height * block * z < view.height) {
         const w = Math.ceil((view.width + 2 * RIM) / block); const h = Math.ceil((view.height + 2 * RIM) / block);
         if (!kept.c) Object.assign(kept, sheet(w, h));
