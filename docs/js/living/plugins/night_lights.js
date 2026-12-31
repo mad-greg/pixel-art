@@ -12,8 +12,8 @@
  * towns around have (js/render/towns.js); it goes as one comes closer.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=32.6';
-import { eachWindow, townLights } from '../town_lights.js?v=32.6';
+import { hashCoords } from '../../sim/rng.js?v=32.7';
+import { eachWindow, townLights } from '../town_lights.js?v=32.7';
 
 const LATEST = { winter: 16.6, spring: 19.2, summer: 20.8, autumn: 18.2 }; // about when the first lights come on
 const PRESET_HOUR = { night: 21.25, sunset: 19.6 };
@@ -89,7 +89,6 @@ export function createNightLightsPlugin() {
   // colours of the panes as the pictures have them
   const DARK = { night: '#16203c', sunset: '#3b4257' };
   const LAMP = ['#ffd592', '#ffc97c', '#ffe0a8'];
-  const TV = '#8fb8f0';
   const paintedLit = (w, sunset) => (sunset ? w[6] === 2 : w[6] > 0);
 
   /** A pane is a parallelogram: its sides stand upright, its upper and lower edge follow the wall. `out` makes it larger on every side. */
@@ -112,7 +111,6 @@ export function createNightLightsPlugin() {
       const oy = ctx.toY(0);
       const pad = 20;
       const hidden = (ctx.shared && ctx.shared.coveredWindows) || []; // roofs of a festival that stand in front of a house: [u0, v0, u1, v1]
-      const t = ctx.tSec || 0;
       const steady = new Map(); // colour -> panes that are fully dark or fully lit: painted together
       const put = (colour, q) => { const l = steady.get(colour); if (l) l.push(q); else steady.set(colour, [q]); };
       const halo = Math.max(1, 3.2 * kx);
@@ -141,12 +139,6 @@ export function createNightLightsPlugin() {
         if (on > 0.5) lit++; else out++;
         const was = paintedLit(w, sunset);
         const q = [x, y, ww, hh, w[5] * ky];
-        if (on > 0 && (h >>> 16) % 23 === 0 ) { // television: a restless blue light in a dark room
-          const f = 0.5 + 0.28 * Math.sin(t * 5.3 + r) + 0.22 * Math.sin(t * 13.1 + r * 2.7);
-          paint(DARK[sunset ? 'sunset' : 'night'], [q], fade);
-          paint(TV, [q], (0.4 + 0.4 * f) * on * fade);
-          return;
-        }
         if (was ? on >= 1 : on <= 0) return; // as the picture has it
         const colour = was ? DARK[sunset ? 'sunset' : 'night'] : LAMP[(h >>> 18) % 3];
         const much = was ? 1 - on : on;

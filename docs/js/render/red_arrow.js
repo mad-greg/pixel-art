@@ -4,7 +4,7 @@
  * Each car is a solid model in metres (solid.js), painted once per heading and light and kept. All lengths here run towards the nose, for the rear car they are
  * turned round. Lamps, beams and the joint between the cars are drawn live.
  */
-import { beam, blit, block, frameOf, indexOf, loft, makeStage, onGround, plan } from './solid.js?v=32.6';
+import { beam, blit, block, frameOf, indexOf, loft, makeStage, onGround, plan } from './solid.js?v=32.7';
 
 const HEADINGS = 256, HALF = 11.5, W = 1.45, N = 5, DESK = 8.9;          // DESK: where the nose ends and the cab begins
 const RED = [232, 40, 28], SILVER = [190, 196, 203], STRIPE = [206, 210, 216], DARK = [44, 46, 54], PLOUGH = [226, 228, 230];
