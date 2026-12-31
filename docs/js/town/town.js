@@ -2,15 +2,15 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { patience } from '../render/solid.js?v=32.3';
-import { whoIs } from './residents.js?v=32.3';
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=32.3';
-import { createRoads, SIZES } from './roads.js?v=32.3';
-import { createWalkers } from './walkers.js?v=32.3';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=32.3';
-import { createStory } from './story.js?v=32.3';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=32.3';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=32.3';
+import { patience } from '../render/solid.js?v=32.4';
+import { whoIs } from './residents.js?v=32.4';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=32.4';
+import { createRoads, SIZES } from './roads.js?v=32.4';
+import { createWalkers } from './walkers.js?v=32.4';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=32.4';
+import { createStory } from './story.js?v=32.4';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=32.4';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=32.4';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together

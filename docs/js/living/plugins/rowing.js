@@ -2,10 +2,10 @@
  * On the lake: rowing crews that train early in the morning, an eight with its trainer in a motorboat, and people on paddle boards on warm days.
  * Where everybody is follows from the time alone (../../sim/rowing.js); the pictures are in ../../render/rowing.js.
  */
-import { HULLS, OPEN, SHUT, boardAt, coachAt, crewAt, crewsOf, guestsAt, isRough, paddlersAt, wish } from '../../sim/rowing.js?v=32.3';
-import { atEdge, uOf, vOf } from '../../sim/lake_events.js?v=32.3';
-import { boarder, drawBoarder, drawCoach, drawCrew } from '../../render/rowing.js?v=32.3';
-import { frameOf, indexOf } from '../../render/solid.js?v=32.3';
+import { HULLS, OPEN, SHUT, boardAt, coachAt, crewAt, crewsOf, guestsAt, isRough, paddlersAt, wish } from '../../sim/rowing.js?v=32.4';
+import { atEdge, uOf, vOf } from '../../sim/lake_events.js?v=32.4';
+import { boarder, drawBoarder, drawCoach, drawCrew } from '../../render/rowing.js?v=32.4';
+import { frameOf, indexOf } from '../../render/solid.js?v=32.4';
 
 const STORY = 'The rowing clubs of Zurich are at the Mythenquai, right beside Wollishofen. The oldest of them, the Seeclub, was founded in 1863.', ENGINE = { u: 0, v: 0 };
 const WHAT = { up: 'Training, on the way to Thalwil', down: 'On the way back to Zurich', rests: 'Listening to the trainer', glides: 'Nobody rows, the boat glides' };

@@ -4,8 +4,8 @@
  * Where they go and how they get there is decided in docs/js/town/; this plugin draws them and tells about them.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=32.3';
-import { drawPerson } from '../people.js?v=32.3';
+import { townOf, stepTown } from '../../town/town.js?v=32.4';
+import { drawPerson } from '../people.js?v=32.4';
 
 export function createPedestriansPlugin() {
   let town = null;

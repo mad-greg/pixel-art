@@ -7,7 +7,7 @@
  * at a time, all the time; between two rounds the mist hardly changes, so nothing jumps. Its shadow is the same sheet, small.
  */
 
-import { patience } from './solid.js?v=32.3';
+import { patience } from './solid.js?v=32.4';
 
 const TEXEL = 16;                               // world pixels for one point of the sheet
 const W = 2048;
@@ -15,8 +15,8 @@ const H = 896;                                  // so the sheet repeats after 32
 const SHADE = 4;                                // the shadow is so many times smaller
 const LIFT = [700, 350];                        // from the mist to its shadow, world pixels
 const RIM = 96;                                 // the picture laid down is so many pixels larger on every side
-const CELL = 32;                                // the sheet notes in cells of so many by eight points where there is mist at all
-const PIECE = 48;                               // and only pieces of the picture with something in them are copied
+const CELL = 16;                                // the sheet notes in cells of so many by eight points where there is mist at all
+const PIECE = 32;                               // and only pieces of the picture with something in them are copied
 const ROUND = 5;                                // seconds for painting the whole sheet once
 const TONES = {
   day: [[146, 168, 204], [214, 227, 243], [255, 255, 252]],
@@ -154,7 +154,7 @@ export const openSky = (cover) => 1.12 - 1.35 * clamp01(cover);
 
 export function createVeil() {
   let now = null; let next = null; let blend = 1; let last = 0;      // the sheet shown, the one for a new light or weather, and how far it has come in
-  const kept = { c: null, g: null, scale: 1, ox: 0, oy: 0, t: -1e9, look: '' };
+  const kept = { c: null, g: null, scale: 1, ox: 0, oy: 0, t: -1e9, look: '', far: 0, up: 0 };
   const start = (tone) => { const s = sheet(W, H); return { ...s, tone, open: null, row: 0, ready: false, at: 0, shade: sheet(W / SHADE, H / SHADE), img: null, full: new Uint8Array(W / CELL * H / 8), dark: null }; };
 
   function strip(s, y0, y1, t) {
@@ -242,16 +242,17 @@ export function createVeil() {
   return {
     paint,
     /**
-     * Mist and shadow in one picture. It is put together a few times a second, somewhat larger than the view, and goes along
-     * with the ground in between: a drifting veil moves less than a point in that time. `afresh`: a frozen picture.
+     * Mist and shadow in one picture. It is put together twice a second, somewhat larger than the view, and in between drifts on
+     * by whole pixels: that is a plain copy, while putting it together is dear on large screens. `afresh`: a frozen picture.
      */
     draw(g, view, t, windKmh, mist, dark, afresh) {
       if (!now || !now.ready || (mist < 0.004 && dark < 0.004)) return;
       const gone = Math.max(0, Math.min(0.25, t - last)); last = t;       // a new sheet comes in within two seconds
       if (blend < 1) { blend = Math.min(1, blend + gone / (next ? 2 : 0.8)); if (blend >= 1 && next) { now = next; next = null; } }
       const block = view.dpr >= 2 ? 2 : 1; const look = `${view.width}|${view.height}|${mist.toFixed(2)}|${dark.toFixed(2)}`;
-      let z = view.scale / kept.scale; let x = view.ox - kept.ox * z; let y = view.oy - kept.oy * z;
-      if (afresh || kept.look !== look || t < kept.t || t - kept.t > 0.12 || x > 0 || y > 0
+      let z = view.scale / kept.scale; const far = t * (18 + windKmh * 1.2); const up = -far * 0.16;
+      let x = view.ox - kept.ox * z + (far - kept.far) * view.scale; let y = view.oy - kept.oy * z + (up - kept.up) * view.scale;
+      if (afresh || kept.look !== look || t < kept.t || t - kept.t > (blend < 1 ? 0.12 : 0.5) || z > 1.25 || z < 0.8 || x > 0 || y > 0
         || x + kept.c.width * block * z < view.width || y + kept.c.height * block * z < view.height) {
         const w = Math.ceil((view.width + 2 * RIM) / block); const h = Math.ceil((view.height + 2 * RIM) / block);
         if (!kept.c) Object.assign(kept, sheet(w, h));
@@ -259,7 +260,7 @@ export function createVeil() {
         const ox = Math.round(view.ox) + RIM; const oy = Math.round(view.oy) + RIM; const sc = view.scale / block;
         const v = { scale: sc, ox: ox / block, oy: oy / block, x0: -ox / view.scale, y0: -oy / view.scale, x1: (w * block - ox) / view.scale, y1: (h * block - oy) / view.scale };
         const q = kept.g; q.globalAlpha = 1; q.clearRect(0, 0, w, h); q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'low';
-        const far = t * (18 + windKmh * 1.2); const up = -far * 0.16; const m = next && next.ready ? blend : 0; const first = next ? 1 - m : blend;
+        const m = next && next.ready ? blend : 0; const first = next ? 1 - m : blend;
         kept.cols = Math.ceil(w / PIECE); kept.lines = Math.ceil(h / PIECE); kept.used = new Uint8Array(kept.cols * kept.lines);
         for (const s of m > 0 ? [now, next] : [now]) {
           if (dark >= 0.004) mark(kept.used, kept.cols, kept.lines, v, s.dark, far + LIFT[0], up + LIFT[1]);
@@ -271,7 +272,7 @@ export function createVeil() {
           if (m > 0) lay(q, v, pic(next), far + dx, up + dy, alpha * m);
         }
         q.restore();
-        Object.assign(kept, { scale: view.scale, ox, oy, t, look });
+        Object.assign(kept, { scale: view.scale, ox, oy, t, look, far, up });
         z = 1; x = view.ox - ox; y = view.oy - oy;
       }
       g.globalAlpha = 1; g.imageSmoothingEnabled = false;

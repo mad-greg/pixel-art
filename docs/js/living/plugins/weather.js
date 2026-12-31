@@ -13,8 +13,8 @@
  * Layers: 'water_fx' lake glints; 'overlay' shadow of the veil, haze, precipitation, the veil seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=32.3';
-import { createVeil, openSky } from '../../render/veil.js?v=32.3';
+import { stepsInTime } from '../../render/solid.js?v=32.4';
+import { createVeil, openSky } from '../../render/veil.js?v=32.4';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 
@@ -573,7 +573,7 @@ export function createWeatherPlugin() {
           }
 
           if (ripe) {
-            const shade = mode === 'night' || wetSky ? 0 : (condition === 'cloudy' ? 0.17 : 0.22) * (mode === 'sunset' ? 0.75 : 1);
+            const shade = mode === 'night' || wetSky ? 0 : (condition === 'cloudy' ? 0.17 : 0.22) * (mode === 'sunset' ? 0.75 : 1) * Math.max(near, smooth(0.2, 0.4, cover));      // a few thin wisps cast none that shows from far up
             veil.draw(g, view, tSec, windKmh, (mode === 'night' ? 0.55 : 0.74) * (1 - near), shade, afresh);
           }
           g.restore();
