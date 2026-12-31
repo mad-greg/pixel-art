@@ -176,6 +176,10 @@ painted eight rows at a time and casts its own soft shadow. From close by only t
 loading bar waits for the clouds, and up to five seconds for the people: behind it the picture is drawn once a second only and
 the time goes into these preparations (`setLoading` in `docs/js/render/solid.js`). Test: `tests/tier2_v32_veil.mjs`.
 
+Small boats (`docs/js/sim/vessel_sim.js`): how far beside its way a boat passes moored boats follows from its place on the way alone (`aroundStill`), so it
+goes round them in one bow; at the end of its way it slows down and turns within a few seconds (`bowX`, `bowY`: where the bow points). The two paddle boarders of
+this file are only there with `?t=`; in the real time of the day those of `rowing.js` go out, on warm dry days. Test: `tests/tier2_v33_boats.mjs`.
+
 ## Sound
 
 `docs/js/sound/`: `engine.js` (on and off, ten beats a second), `world.js` (what can be heard now: trains, vehicles, boats, bells,

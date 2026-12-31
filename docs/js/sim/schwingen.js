@@ -5,7 +5,7 @@
  * Metres: p to the right in the picture, q towards the viewer, z up. A posture is a row of numbers in the wrestler's own frame: f towards the opponent
  * from the middle between the two, s to his right, z up. `joints` makes a body of it, with bent knees and elbows.
  */
-import { mulberry32 } from './rng.js?v=32.7';
+import { mulberry32 } from './rng.js?v=32.8';
 
 const TAU = 6.283185307;
 export const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);

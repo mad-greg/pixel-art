@@ -7,7 +7,7 @@
  * at a time, all the time; between two rounds the mist hardly changes, so nothing jumps. Its shadow is the same sheet, small.
  */
 
-import { patience } from './solid.js?v=32.7';
+import { patience } from './solid.js?v=32.8';
 
 const TEXEL = 16;                               // world pixels for one point of the sheet
 const W = 2048;

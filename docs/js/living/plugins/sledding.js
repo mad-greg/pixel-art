@@ -2,11 +2,11 @@
  * Sledding on the meadow beside the Tannenweg: 82 m long, 17 m down. Fifteen children with wooden sledges ride down, wait a moment at the bottom and
  * pull the sledge up again along the side, on days with snow from 9 to 17 o'clock. Everybody's place is worked out from the time alone.
  */
-import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=32.7';
-import { shadeHex } from '../../render/vehicles.js?v=32.7';
-import { mulberry32 } from '../../sim/rng.js?v=32.7';
-import { project } from '../../town/net.js?v=32.7';
-import { drawMiniPersonV2, drawSpot } from '../draw.js?v=32.7';
+import { drawParts, rgbOf, sledge } from '../../render/animals.js?v=32.8';
+import { shadeHex } from '../../render/vehicles.js?v=32.8';
+import { mulberry32 } from '../../sim/rng.js?v=32.8';
+import { project } from '../../town/net.js?v=32.8';
+import { drawMiniPersonV2, drawSpot } from '../draw.js?v=32.8';
 
 export const OPEN = 9 * 3600, CLOSE = 17 * 3600;
 // the two edges of the hill from the top to the bottom, in metres east, north and above 400 m: beside the street, where they walk up, and the far one

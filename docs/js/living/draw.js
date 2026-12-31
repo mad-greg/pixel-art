@@ -7,7 +7,7 @@
  *   - Pure vector/pixel geometry (all building signage is baked via pipeline/signage.py)
  */
 
-import { facing, place } from '../render/stamps.js?v=32.7';
+import { facing, place } from '../render/stamps.js?v=32.8';
 
 const GLOW_SPRITE_SIZE = 64;
 const GLOW_CACHE_MAX = 32;

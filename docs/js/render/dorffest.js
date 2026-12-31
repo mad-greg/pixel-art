@@ -3,13 +3,13 @@
  * bungee trampoline, goal wall, diving tank, fire engine, stands, chains of lights. Built in metres (p to the right, q towards the viewer, z up) with the pencil
  * of render/schwinget.js; whatever keeps its shape is painted once per size and light and then only placed.
  */
-import { TC, TILT, TS } from '../sim/dorffest.js?v=32.7';
-import { blitGlow } from '../living/draw.js?v=32.7';
-import { joints, newBody } from '../sim/schwingen.js?v=32.7';
-import { mulberry32 } from '../sim/rng.js?v=32.7';
-import { paintBody, tone } from './schwing_body.js?v=32.7';
-import { RISE } from './solid.js?v=32.7';
-import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=32.7';
+import { TC, TILT, TS } from '../sim/dorffest.js?v=32.8';
+import { blitGlow } from '../living/draw.js?v=32.8';
+import { joints, newBody } from '../sim/schwingen.js?v=32.8';
+import { mulberry32 } from '../sim/rng.js?v=32.8';
+import { paintBody, tone } from './schwing_body.js?v=32.8';
+import { RISE } from './solid.js?v=32.8';
+import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=32.8';
 
 const TAU = 6.2832, PI = Math.PI, body = newBody();
 const WHITE = [246, 243, 234], RED = [202, 58, 50], ORANGE = [240, 146, 38], YELLOW = [246, 202, 74], BLUE = [54, 112, 184], GREEN = [78, 148, 92], PINK = [232, 128, 164], TEAL = [58, 158, 160], STEEL = [150, 156, 166], DARK = [46, 48, 58], WOOD = [190, 150, 102];

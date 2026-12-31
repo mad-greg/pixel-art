@@ -19,10 +19,10 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { HARBOUR_BOATS } from './harbour_boats.js?v=32.7';
-import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=32.7';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=32.7';
-import { berthed, lane, planOf } from './ship_timetable.js?v=32.7';
+import { HARBOUR_BOATS } from './harbour_boats.js?v=32.8';
+import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=32.8';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=32.8';
+import { berthed, lane, planOf } from './ship_timetable.js?v=32.8';
 
 const PERIOD_SEC = 1800.0;
 const DAY_SEC = 86400.0;
@@ -539,7 +539,7 @@ export function createVesselSim(animData, specs = null) {
       return v.leisureTier <= profile.sailboats;
     }
     if (v.kind === 'sup') {
-      return v.leisureTier <= profile.sups;
+      return !isLiveMode && v.leisureTier <= profile.sups;              // in the real time of the day those of rowing.js are out, on warm days
     }
     if (v.kind === 'skiff') {
       return !!profile.skiff;
@@ -560,7 +560,7 @@ export function createVesselSim(animData, specs = null) {
     for (let i = 0; i < vessels.length; i++) {
       const v = vessels[i];
       v.speedFactor = 1.0;
-      v.latOffsetM = 0;
+      v.latOffsetM = 0; v.latV = 0; v.latHurry = 0;
       v.targetLatOffsetM = 0;
       v.latOffsetU = 0;
       v.latOffsetV = 0;
@@ -580,7 +580,7 @@ export function createVesselSim(animData, specs = null) {
       v.visible = isVesselAllowed(v, mode, profile, isLiveMode);
       v.speedMps = v.visible ? v.maxSpeedMps : 0;
       v.speedRatio = v.visible ? 1.0 : 0;
-      syncVesselGeometry(v, 0, isLiveMode, zurichSec);
+      syncVesselGeometry(v, 0, isLiveMode, zurichSec); v.bowX = v.dirX; v.bowY = v.dirY;
       if (resetTelemetry && v.visible && v.kind === 'sup' && v.speedMps > maxSupSpeedMps) {
         maxSupSpeedMps = v.speedMps;
       }
@@ -717,6 +717,28 @@ export function createVesselSim(animData, specs = null) {
   /** Boats of other scenes, to which all but the ships of the timetable give way: a function of the second of the day. */
   function setGuests(at, scene = 'events') { if (at) guests.set(scene, at); else guests.delete(scene); }
   const allGuests = (sec) => { const list = []; for (const at of guests.values()) list.push(...at(sec)); return list; };
+
+  /** The smallest way to the side with which a boat passes everything that lies still near it; null: `want` is free. */
+  const still = [];
+  function aroundStill(a, want, depthMgr) {
+    const starX = a.dirY, starY = -a.dirX, baseX = a.xM - starX * a.latOffsetM, baseY = a.yM - starY * a.latOffsetM; still.length = 0;
+    for (const z of EXCLUSION_ZONES) {
+      if (z.exemptKinds.includes(a.kind)) continue;
+      const clear = z.radiusM + a.hullRadiusM + 4, dx = z.xM - baseX, dy = z.yM - baseY, ahead = dx * a.dirX + dy * a.dirY, across = dx * starX + dy * starY;
+      if (ahead > clear + 22 || ahead < -clear || Math.abs(across) > clear + 48) continue;
+      still.push(across, clear);
+    }
+    const free = (l) => { for (let i = 0; i < still.length; i += 2) if (Math.abs(l - still[i]) < still[i + 1] - 0.01) return false; return true; };
+    if (free(want)) return null;
+    let best = null, least = Infinity;
+    for (let i = 0; i < still.length; i += 2) for (const side of [-1, 1]) {
+      const l = still[i] + side * still[i + 1], cost = Math.abs(l - want) + 0.6 * Math.abs(l - a.latOffsetM);
+      if (cost >= least || Math.abs(l) > 40 || !free(l)) continue;
+      if (!isHullInWater(baseX + starX * l, baseY + starY * l, a.dirX, a.dirY, a.hullLengthM, a.hullBeamM, depthMgr)) continue;
+      best = l; least = cost;
+    }
+    return best;
+  }
 
   function stepSim(dt, tCur, mode, depthMgr, profile, isLiveMode, zurichSec, recordTelemetry = true) {
     const visitors = guests.size && zurichSec !== null ? allGuests(zurichSec) : null;
@@ -881,28 +903,10 @@ export function createVesselSim(animData, specs = null) {
         desiredLatM = a.latOffsetM;
       }
 
-      // Static & swimmer exclusion zone avoidance
-      for (let zi = 0; zi < EXCLUSION_ZONES.length; zi++) {
-        const z = EXCLUSION_ZONES[zi];
-        if (z.exemptKinds.includes(a.kind)) continue;
-        const dx = a.xM - z.xM;
-        const dy = a.yM - z.yM;
-        const dist = Math.hypot(dx, dy);
-        const minClear = z.radiusM + a.hullRadiusM + 4.0;
-        if (dist < minClear) {
-          const starX = a.dirY;
-          const starY = -a.dirX;
-          const pushSign = (dx * starX + dy * starY) >= 0 ? 1 : -1;
-          const pushMag = (minClear - dist) + 4.0;
-          const candOff = clamp(a.latOffsetM + pushSign * pushMag, -26.0, 26.0);
-          const dOff = candOff - a.latOffsetM;
-          const candX = a.xM + starX * dOff;
-          const candY = a.yM + starY * dOff;
-          if (isHullInWater(candX, candY, a.dirX, a.dirY, a.hullLengthM, a.hullBeamM, depthMgr)) {
-            desiredLatM = candOff;
-          }
-        }
-      }
+      // Moored boats, the pier and the swimmers' water lie still: how far beside its way a boat passes them follows from its place on the way alone,
+      // so it goes round them in one bow and is not pushed to and fro at their edge
+      const beside = aroundStill(a, desiredLatM, depthMgr);
+      if (beside !== null) desiredLatM = beside;
 
       // Smoothly slew speedFactor and latOffsetM
       const speedSlew = desiredSpeedFactor < a.speedFactor ? 1.8 : 0.9;
@@ -916,18 +920,23 @@ export function createVesselSim(animData, specs = null) {
         : (urgentThreat ? 2.8 : 1.5);
       const latDelta = desiredLatM - a.latOffsetM;
       const prevLat = a.latOffsetM;
-      const nextLat = a.latOffsetM + clamp(latDelta, -maxLatRate * dt, maxLatRate * dt);
+      // it swings out and back softly, and in calm water no faster than a boat that steers a little to the side
+      const calm = !(urgentThreat || a.latHurry > 0); a.latHurry = urgentThreat ? 2 : Math.max(0, (a.latHurry || 0) - dt);
+      const most = calm ? Math.min(maxLatRate, 0.45 * a.maxSpeedMps) : maxLatRate, wantV = clamp(latDelta * 0.7, -most, most), gain = (calm ? 0.5 : 4) * dt;
+      a.latV = (a.latV || 0) + clamp(wantV - (a.latV || 0), -gain, gain);
+      const nextLat = a.latOffsetM + a.latV * dt;
       const starX = a.dirY;
       const starY = -a.dirX;
       const testX = a.xM + starX * (nextLat - a.latOffsetM);
       const testY = a.yM + starY * (nextLat - a.latOffsetM);
       if (isHullInWater(testX, testY, a.dirX, a.dirY, a.hullLengthM, a.hullBeamM, depthMgr)) {
         a.latOffsetM = nextLat;
-      }
+      } else a.latV = 0;
 
       // Compute longitudinal speed (keeping SUP total ground speed <= 1.75 m/s)
       const latSpeedUsed = Math.abs(a.latOffsetM - prevLat) / Math.max(1e-4, dt);
       let lonSpeed = a.maxSpeedMps * a.speedFactor;
+      if (a.schedule && a.schedule.mode === 'patrol') lonSpeed *= clamp((Math.min(a.frac - 0.02, 0.98 - a.frac) * a.routeLenM) / 7, 0.12, 1);      // it comes to rest, turns and sets off again
       if (a.kind === 'sup') {
         const maxLon = Math.sqrt(Math.max(0, 1.75 * 1.75 - latSpeedUsed * latSpeedUsed));
         lonSpeed = Math.min(lonSpeed, maxLon);
@@ -943,11 +952,11 @@ export function createVesselSim(animData, specs = null) {
           a.frac = 0.98;
           a.patrolDir = -1;
           // Preserve world-space lateral position when starboard flips sign
-          a.latOffsetM = -a.latOffsetM;
+          a.latOffsetM = -a.latOffsetM; a.latV = -a.latV;
         } else if (a.frac <= 0.02) {
           a.frac = 0.02;
           a.patrolDir = 1;
-          a.latOffsetM = -a.latOffsetM;
+          a.latOffsetM = -a.latOffsetM; a.latV = -a.latV;
         }
       } else if (a.closed) {
         a.frac = (((a.frac + dFrac) % 1) + 1) % 1;
@@ -956,6 +965,9 @@ export function createVesselSim(animData, specs = null) {
       }
 
       syncVesselGeometry(a, tCur, isLiveMode, zurichSec);
+      // where the bow points: the way it really goes, and it needs a few seconds to turn round
+      const goX = a.dirX * a.speedMps + a.dirY * a.latV, goY = a.dirY * a.speedMps - a.dirX * a.latV, d = Math.atan2(a.bowX * goY - a.bowY * goX, a.bowX * goX + a.bowY * goY), r = clamp(d, -0.7 * dt, 0.7 * dt), c = Math.cos(r), n = Math.sin(r), bx = a.bowX;
+      a.bowX = bx * c - a.bowY * n; a.bowY = bx * n + a.bowY * c;
     }
 
     // 3. Speed-capped post-step separation guard + pairwise clearance telemetry
@@ -1101,7 +1113,7 @@ export function createVesselSim(animData, specs = null) {
       } else {
         v.frac = (((v.frac + dFrac) % 1) + 1) % 1;
       }
-      syncVesselGeometry(v, tOffset, isLiveMode, zurichSec);
+      syncVesselGeometry(v, tOffset, isLiveMode, zurichSec); v.bowX = v.dirX; v.bowY = v.dirY;
     }
   }
 

@@ -13,13 +13,13 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=32.7';
-import { boarder, drawBoarder } from '../../render/rowing.js?v=32.7';
-import { UNIT, frameOf, indexOf } from '../../render/solid.js?v=32.7';
-import { drawBoat, drawSkiff } from '../../render/boats.js?v=32.7';
-import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=32.7';
-import { atEdge, xOf, yOf } from '../../sim/lake_events.js?v=32.7';
-import { createVesselSim } from '../../sim/vessel_sim.js?v=32.7';
+import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=32.8';
+import { boarder, drawBoarder } from '../../render/rowing.js?v=32.8';
+import { UNIT, frameOf, indexOf } from '../../render/solid.js?v=32.8';
+import { drawBoat, drawSkiff } from '../../render/boats.js?v=32.8';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=32.8';
+import { atEdge, xOf, yOf } from '../../sim/lake_events.js?v=32.8';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=32.8';
 
 const clockName = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
 const SUP_LOOKS = [{ ...boarder(21), board: 0 }, { ...boarder(34), board: 1 }];
@@ -194,8 +194,8 @@ export function createVesselsPlugin() {
           const sv = v.v;
           const wx = su * worldW;
           const wy = sv * worldH;
-          const dirX = v.dirX;
-          const dirY = v.dirY;
+          const dirX = v.bowX;
+          const dirY = v.bowY;
 
           inspectables.push({
             kind: 'boat',
@@ -240,8 +240,8 @@ export function createVesselsPlugin() {
           const wx = ru * worldW;
           const wy = rv * worldH;
           const rSpeed = Math.min(1, v.speedRatio);
-          const dirX = v.dirX;
-          const dirY = v.dirY;
+          const dirX = v.bowX;
+          const dirY = v.bowY;
 
           inspectables.push({
             kind: 'boat',
