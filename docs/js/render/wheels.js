@@ -5,7 +5,7 @@
  * indicators, beacons, open doors and spray are drawn live, bicycles as a whole.
  */
 
-import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=32.9';
+import { LIGHT, RISE, across, beam, block, blit, frameOf, inTime, indexOf, level, loft, makeStage, onGround, part, plan, wheels } from './solid.js?v=33.0';
 
 const HEADINGS = 128;
 const DARK = [44, 47, 56];
@@ -623,56 +623,274 @@ export function drawRoadster(g, cam, pos, wScale, mode, opts = {}) {
 
 const JERSEYS = [[217, 56, 46], [38, 98, 214], [234, 179, 8], [16, 148, 136], [234, 88, 12], [30, 160, 82]];
 const HELMETS = [[244, 247, 250], [238, 68, 68], [250, 204, 24], [60, 184, 240], [244, 247, 250], [250, 146, 60]];
+const TOWN_FRAMES = [[38, 82, 68], [40, 56, 86], [70, 74, 84], [116, 38, 46], [108, 132, 152], [218, 214, 200]];
+const SPORT_FRAMES = [[44, 48, 56], [204, 38, 38], [238, 242, 246], [34, 92, 198]];
+const TOWN_COATS = [[64, 94, 118], [138, 92, 58], [76, 108, 84], [164, 70, 62], [86, 88, 102], [194, 156, 78]];
+const TOWN_PANTS = [[40, 48, 62], [58, 64, 72], [72, 66, 54], [48, 58, 76], [42, 42, 48], [62, 72, 62]];
+const TOWN_HAIR = [[58, 44, 34], [122, 84, 48], [38, 36, 38], [168, 138, 92], [82, 52, 36], [112, 110, 108]];
+const TOWN_HELMETS = [[54, 62, 76], [218, 222, 226], [68, 88, 78], [182, 68, 54]];
+const PANNIERS = [[74, 78, 86], [124, 78, 44], [48, 62, 78]];
 
-/** Bicycle with its rider; the legs turn with the pedals. opts: { jersey, helmet, band, lit }. */
+/**
+ * Bicycle with its rider; the legs turn with the pedals.
+ * Dual style:
+ *   - 'town' (default for commuters/citizens): upright Swiss city/trekking bike, fenders, rack, optional pannier,
+ *     full-length trousers + jacket + natural hair/cap or matte urban helmet.
+ *   - 'sport' (explicit opts.style === 'sport' or opts.jersey): aero road bike, drop bars, jersey + bib shorts + road helmet.
+ * opts: { style, jersey, helmet, band, lit, overcast }.
+ */
 export function drawBicycle(g, cam, pos, colorIdx, wScale, mode, tSec, opts = {}) {
   const [gx, gy] = onGround(pos.tx, pos.ty);
   const f = frameOf(cam, pos.wx, pos.wy, 0, wScale);
   if (!seen(f, cam, 4 * f.k + 20)) return;
   const k = f.k;
   const at = (l, w, z) => [f.ox + (gx * l - gy * w) * k, f.oy + ((gy * l + gx * w) * 0.5 - z * RISE) * k];
-  const jersey = opts.jersey || JERSEYS[colorIdx % JERSEYS.length]; const helmet = opts.helmet || HELMETS[(colorIdx * 3 + 1) % HELMETS.length];
-  const line = (pts, rgb, w, d = 0.7) => { g.strokeStyle = colour(rgb, mode, d); g.lineWidth = Math.max(0.7, w * k); g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...at(...p)) : g.moveTo(...at(...p)))); g.stroke(); };
+  const isSport = opts.style === 'sport' || (opts.style !== 'town' && !!opts.jersey);
+  const ci = Math.abs(colorIdx | 0);
+  const frameCol = isSport ? SPORT_FRAMES[ci % SPORT_FRAMES.length] : TOWN_FRAMES[ci % TOWN_FRAMES.length];
+  const rimCol = isSport ? [62, 66, 74] : [182, 190, 202];
+  const jersey = opts.jersey || (isSport ? JERSEYS[ci % JERSEYS.length] : TOWN_COATS[ci % TOWN_COATS.length]);
+  const pantsCol = isSport ? [36, 40, 50] : TOWN_PANTS[ci % TOWN_PANTS.length];
+  const helmet = opts.helmet || (isSport ? HELMETS[(ci * 3 + 1) % HELMETS.length] : TOWN_HELMETS[ci % TOWN_HELMETS.length]);
+  const wearHelmet = isSport || (ci % 2 === 1);
+  const line = (pts, rgb, w, d = 0.72) => { g.strokeStyle = colour(rgb, mode, d); g.lineWidth = Math.max(0.65, w * k); g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...at(...p)) : g.moveTo(...at(...p)))); g.stroke(); };
+  const fillPoly = (pts, rgb, d = 0.78) => { g.fillStyle = colour(rgb, mode, d); g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...at(...p)) : g.moveTo(...at(...p)))); g.closePath(); g.fill(); };
   const lit = opts.lit != null ? opts.lit : mode !== 'day';
   const cap = g.lineCap; const join = g.lineJoin;
   g.lineCap = 'round'; g.lineJoin = 'round';
 
-  if (lit) for (const e of [1, 0.6]) { g.fillStyle = `rgba(255,248,210,${night(mode) ? 0.15 : 0.08})`; g.beginPath(); g.moveTo(...at(0.7, 0, 0.6)); g.lineTo(...at(0.7 + 2.8 * e, 0.7 * e, 0)); g.lineTo(...at(0.7 + 2.8 * e, -0.7 * e, 0)); g.fill(); }
+  // Headlight beam
+  if (lit) for (const e of [1, 0.6]) { g.fillStyle = `rgba(255,248,210,${night(mode) ? 0.16 : 0.08})`; g.beginPath(); g.moveTo(...at(0.7, 0, 0.62)); g.lineTo(...at(0.7 + 2.8 * e, 0.68 * e, 0)); g.lineTo(...at(0.7 + 2.8 * e, -0.68 * e, 0)); g.fill(); }
+
+  // Ground shadow
   if (!opts.overcast && !night(mode)) {
     const gnd = (l, z) => { const p = at(l, 0, 0); return [p[0] + z * 0.40 * k, p[1] - z * 0.497 * k]; };
-    g.strokeStyle = mode === 'sunset' ? 'rgba(26,18,46,0.26)' : 'rgba(16,22,46,0.30)';
-    g.lineWidth = 0.36 * k;
-    g.beginPath(); g.moveTo(...gnd(-0.2, 0.9)); g.lineTo(...gnd(0.35, 1.6)); g.stroke();
-    g.lineWidth = 0.12 * k;
-    g.beginPath(); g.moveTo(...gnd(-0.5, 0.1)); g.lineTo(...gnd(0.5, 0.1)); g.lineTo(...gnd(0, 0.9)); g.stroke();
+    g.strokeStyle = mode === 'sunset' ? 'rgba(26,18,46,0.24)' : 'rgba(16,22,46,0.28)';
+    g.lineWidth = Math.max(1.0, 0.34 * k);
+    g.beginPath(); g.moveTo(...gnd(-0.22, 0.90)); g.lineTo(...gnd(isSport ? 0.34 : 0.10, isSport ? 1.50 : 1.62)); g.stroke();
+    g.lineWidth = Math.max(0.7, 0.13 * k);
+    g.beginPath(); g.moveTo(...gnd(-0.54, 0.08)); g.lineTo(...gnd(0.54, 0.08)); g.lineTo(...gnd(0, 0.88)); g.stroke();
   }
-  const a = tSec * 8.6 + colorIdx * 1.7;
-  const leg = (s) => {
-    const foot = [0.03 + Math.cos(a + (s > 0 ? 0 : Math.PI)) * 0.17, s * 0.1, 0.30 + Math.sin(a + (s > 0 ? 0 : Math.PI)) * 0.17];
-    const hip = [-0.16, s * 0.08, 0.98]; const knee = [(foot[0] + hip[0]) / 2 + 0.24, s * 0.1, (foot[2] + hip[2]) / 2 + 0.06];
-    line([hip, knee], [44, 50, 64], 0.17); line([knee, foot], [228, 182, 148], 0.11); line([foot, [foot[0] + 0.14, foot[1], foot[2]]], [240, 240, 240], 0.09);
-  };
+  // Subtle contact AO under tyres
+  g.fillStyle = night(mode) ? 'rgba(6,10,20,0.38)' : 'rgba(14,18,30,0.26)';
+  for (const wl of [-0.53, 0.53]) {
+    const cp = at(wl, 0, 0);
+    g.beginPath(); g.ellipse(cp[0], cp[1], 0.36 * k, 0.12 * k, 0, 0, 6.2832); g.fill();
+  }
+
+  const a = tSec * (isSport ? 9.6 : 7.4) + ci * 1.7;
   const near = gx >= 0 ? 1 : -1;
-  leg(-near);
-  for (const l of [-0.52, 0.52]) {
-    const wheel = Array.from({ length: 17 }, (_, i) => { const b = (i / 16) * Math.PI * 2; return [l + Math.cos(b) * 0.33, 0, 0.34 + Math.sin(b) * 0.33]; });
-    line(wheel, [38, 42, 52], 0.06);
-    if (k > 5) line([[l + Math.cos(-a) * 0.3, 0, 0.34 + Math.sin(-a) * 0.3], [l - Math.cos(-a) * 0.3, 0, 0.34 - Math.sin(-a) * 0.3]], [170, 178, 190], 0.025);
+  const shoeCol = isSport ? [242, 244, 248] : [34, 32, 36];
+
+  // Rider posture anchors
+  const hipPt = isSport ? [-0.18, 0, 0.98] : [-0.20, 0, 0.96];
+  const shPt = isSport ? [0.22, 0, 1.35] : [0.02, 0, 1.44];
+  const headPt = isSport ? [0.35, 0, 1.52] : [0.09, 0, 1.64];
+  const gripL = (s) => (isSport ? [0.49, s * 0.19, 0.96] : [0.34, s * 0.21, 1.07]);
+
+  const drawRiderLeg = (s) => {
+    const ph = a + (s > 0 ? 0 : Math.PI);
+    const foot = [0.02 + Math.cos(ph) * 0.17, s * 0.11, 0.30 + Math.sin(ph) * 0.17];
+    const hip = [hipPt[0], s * 0.085, hipPt[2]];
+    const knee = [(foot[0] + hip[0]) * 0.5 + (isSport ? 0.22 : 0.20), s * 0.105, (foot[2] + hip[2]) * 0.5 + 0.08];
+    const shade = s === near ? 0.85 : 0.58;
+    if (isSport) {
+      line([hip, knee], pantsCol, 0.165, shade);
+      line([knee, foot], [228, 182, 148], 0.11, shade);
+    } else {
+      // Full-length everyday trousers
+      line([hip, knee], pantsCol, 0.165, shade);
+      line([knee, foot], pantsCol, 0.13, shade * 0.95);
+    }
+    line([[foot[0] - 0.04, foot[1], foot[2]], [foot[0] + 0.15, foot[1], foot[2] - 0.02]], shoeCol, 0.095, s === near ? 0.9 : 0.65);
+  };
+
+  const drawRiderArm = (s) => {
+    const grip = gripL(s);
+    const sh = [shPt[0], s * 0.15, shPt[2] - 0.04];
+    const elb = isSport
+      ? [0.34, s * 0.20, 1.14]
+      : [0.16, s * 0.22, 1.18];
+    const d = s === near ? 0.92 : 0.62;
+    line([sh, elb, grip], jersey, 0.115, d);
+    const hp = at(...grip);
+    g.fillStyle = colour([232, 188, 152], mode, d);
+    g.beginPath(); g.arc(hp[0], hp[1], Math.max(0.6, 0.055 * k), 0, 6.2832); g.fill();
+  };
+
+  // Far-side leg & far-side arm (behind frame/torso)
+  drawRiderLeg(-near);
+  drawRiderArm(-near);
+
+  // Far-side pannier bag on town bikes
+  if (!isSport && ci % 2 === 0 && near < 0) {
+    fillPoly([[-0.66, 0.15, 0.72], [-0.30, 0.15, 0.72], [-0.30, 0.15, 0.42], [-0.66, 0.15, 0.42]], PANNIERS[ci % PANNIERS.length], 0.65);
   }
-  line([[-0.52, 0, 0.34], [-0.14, 0, 0.84], [0.40, 0, 0.86], [0.03, 0, 0.30], [-0.14, 0, 0.84]], [222, 228, 236], 0.05);
-  line([[-0.52, 0, 0.34], [0.03, 0, 0.30]], [222, 228, 236], 0.05);
-  line([[0.52, 0, 0.34], [0.40, 0, 0.94], [0.52, near * 0.18, 0.98]], [222, 228, 236], 0.05);
-  leg(near);
-  line([[-0.14, 0, 1.02], [0.20, 0, 1.40]], jersey.map((v) => v * 0.8), 0.34, 0.5);
-  line([[-0.14, 0, 1.05], [0.18, 0, 1.42]], jersey, 0.24, 1);
-  if (opts.band) line([[0.0, 0, 1.18], [0.06, 0, 1.25]], opts.band, 0.28, 1);
-  line([[0.20, near * 0.12, 1.36], [0.34, near * 0.18, 1.14], [0.52, near * 0.18, 1.0]], jersey, 0.11, 0.8);
-  const h = at(0.36, 0, 1.60);
-  g.fillStyle = colour([232, 188, 152], mode, 0.8); g.beginPath(); g.arc(h[0], h[1], 0.13 * k, 0, 7); g.fill();
-  g.fillStyle = colour(helmet, mode, 1); g.beginPath(); g.ellipse(h[0], h[1] - 0.05 * k, 0.17 * k, 0.13 * k, 0, Math.PI, 0); g.fill();
+
+  // Wheels: dark tyres, alloy rims, rotating spokes, hubs
+  for (const l of [-0.53, 0.53]) {
+    const wheel = Array.from({ length: 17 }, (_, i) => { const b = (i / 16) * Math.PI * 2; return [l + Math.cos(b) * 0.33, 0, 0.34 + Math.sin(b) * 0.33]; });
+    const rim = Array.from({ length: 17 }, (_, i) => { const b = (i / 16) * Math.PI * 2; return [l + Math.cos(b) * 0.285, 0, 0.34 + Math.sin(b) * 0.285]; });
+    line(wheel, [32, 36, 44], 0.068, 0.8);
+    line(rim, rimCol, 0.028, 0.9);
+    if (k > 4.5) {
+      for (let sp = 0; sp < 3; sp++) {
+        const ang = -a + sp * (Math.PI / 3);
+        line([[l + Math.cos(ang) * 0.27, 0, 0.34 + Math.sin(ang) * 0.27], [l - Math.cos(ang) * 0.27, 0, 0.34 - Math.sin(ang) * 0.27]], [168, 176, 188], 0.018, 0.8);
+      }
+    }
+    const hub = at(l, 0, 0.34);
+    g.fillStyle = colour([196, 202, 210], mode, 0.9);
+    g.beginPath(); g.arc(hub[0], hub[1], Math.max(0.55, 0.042 * k), 0, 6.2832); g.fill();
+
+    // City mudguards / fenders hugging upper half of tyres
+    if (!isSport) {
+      const a0 = l < 0 ? 0.15 : 0.45;
+      const a1 = l < 0 ? 2.75 : 2.35;
+      const fender = Array.from({ length: 10 }, (_, i) => {
+        const b = a0 + (i / 9) * (a1 - a0);
+        return [l + Math.cos(b) * 0.365, 0, 0.34 + Math.sin(b) * 0.365];
+      });
+      line(fender, [48, 52, 60], 0.045, 0.78);
+    }
+  }
+
+  // Rear rack on town bikes
+  if (!isSport) {
+    line([[-0.70, 0, 0.74], [-0.22, 0, 0.74]], [64, 68, 76], 0.042, 0.8);
+    line([[-0.53, 0, 0.34], [-0.66, 0, 0.74]], [64, 68, 76], 0.032, 0.75);
+  }
+
+  // Bicycle frame (diamond road / step-through or classic city trekking)
+  const stepThrough = !isSport && ci % 3 === 1;
+  line([[-0.53, 0, 0.34], [-0.16, 0, 0.84]], frameCol, 0.052, 0.88);
+  line([[-0.53, 0, 0.34], [0.02, 0, 0.30]], frameCol, 0.046, 0.82);
+  line([[0.02, 0, 0.30], [-0.16, 0, 0.86]], frameCol, 0.056, 0.88);
+  line([[0.02, 0, 0.30], [0.40, 0, 0.80]], frameCol, 0.056, 0.90);
+  if (stepThrough) {
+    line([[-0.10, 0, 0.62], [0.40, 0, 0.78]], frameCol, 0.048, 0.90);
+  } else {
+    line([[-0.16, 0, 0.84], [0.40, 0, 0.86]], frameCol, 0.050, 0.92);
+  }
+  // Fork & head tube
+  line([[0.53, 0, 0.34], [0.39, 0, 0.94]], frameCol, 0.050, 0.90);
+  // Chainring & crank
+  const cr = at(0.02, near * 0.05, 0.30);
+  g.fillStyle = colour([124, 130, 140], mode, 0.85);
+  g.beginPath(); g.arc(cr[0], cr[1], Math.max(0.6, 0.085 * k), 0, 6.2832); g.fill();
+  // Saddle
+  line([[-0.28, 0, 0.92], [-0.08, 0, 0.92]], [36, 36, 42], 0.075, 0.78);
+  line([[-0.16, 0, 0.84], [-0.18, 0, 0.92]], [164, 170, 180], 0.042, 0.85);
+
+  // Handlebars (dropped aero vs swept-back upright city bars)
+  if (isSport) {
+    line([[0.39, 0, 0.94], [0.48, 0, 0.98]], [56, 60, 68], 0.044, 0.88);
+    line([[0.48, -0.19, 0.96], [0.48, 0.19, 0.96]], [46, 50, 58], 0.042, 0.88);
+    line([[0.48, near * 0.19, 0.96], [0.54, near * 0.19, 0.86], [0.44, near * 0.19, 0.80]], [40, 44, 52], 0.040, 0.85);
+  } else {
+    line([[0.39, 0, 0.94], [0.39, 0, 1.10]], [164, 170, 180], 0.044, 0.88);
+    line([[0.34, -0.21, 1.07], [0.42, -0.06, 1.10], [0.42, 0.06, 1.10], [0.34, 0.21, 1.07]], [52, 56, 64], 0.046, 0.86);
+  }
+
+  // Near-side pannier on town bikes
+  if (!isSport && ci % 2 === 0 && near > 0) {
+    fillPoly([[-0.66, near * 0.14, 0.72], [-0.30, near * 0.14, 0.72], [-0.30, near * 0.14, 0.42], [-0.66, near * 0.14, 0.42]], PANNIERS[ci % PANNIERS.length], 0.88);
+    line([[-0.66, near * 0.14, 0.65], [-0.30, near * 0.14, 0.65]], [210, 214, 220], 0.025, 0.95);
+  }
+
+  // Near-side leg
+  drawRiderLeg(near);
+
+  // Shaded 3D sculpted torso (wider shoulders, slim waist/hips, clipped stripe — no pill capsule!)
+  const torsoPts = (hipOff, shOff, zH, zS) => [
+    [hipPt[0] - hipOff, -near * 0.02, zH],
+    [hipPt[0] + hipOff, near * 0.03, zH],
+    [shPt[0] + shOff, near * 0.05, zS],
+    [shPt[0] - shOff, -near * 0.04, zS],
+  ];
+  const hRad = isSport ? 0.13 : 0.155;
+  const sRad = isSport ? 0.155 : 0.185;
+  // Back/shaded silhouette
+  fillPoly(torsoPts(hRad, sRad, hipPt[2] - 0.02, shPt[2] + 0.05), jersey.map((v) => v * 0.78), 0.74);
+  // Lit front/upper panel for crisp cel-shaded depth
+  fillPoly([
+    [hipPt[0] - hRad * 0.15, near * 0.03, hipPt[2] - 0.01],
+    [hipPt[0] + hRad, near * 0.04, hipPt[2] - 0.01],
+    [shPt[0] + sRad, near * 0.06, shPt[2] + 0.04],
+    [shPt[0] - sRad * 0.22, near * 0.05, shPt[2] + 0.04],
+  ], jersey, 1.0);
+  // Crisp horizontal chest stripe wrapped cleanly across torso on sport jerseys
+  if (opts.band) {
+    const lerpz = (t) => [
+      hipPt[0] + (shPt[0] - hipPt[0]) * t,
+      hipPt[2] + (shPt[2] - hipPt[2]) * t,
+    ];
+    const [b0l, b0z] = lerpz(0.42);
+    const [b1l, b1z] = lerpz(0.62);
+    const w0 = hRad + (sRad - hRad) * 0.42;
+    const w1 = hRad + (sRad - hRad) * 0.62;
+    fillPoly([
+      [b0l - w0, -near * 0.02, b0z],
+      [b0l + w0, near * 0.04, b0z],
+      [b1l + w1, near * 0.05, b1z],
+      [b1l - w1, -near * 0.02, b1z],
+    ], opts.band, 0.98);
+  }
+  // Subtle rounded collar / scarf accent on upright town rider & jacket hem
+  if (!isSport) {
+    const sc = ci % 3 === 2 ? [196, 62, 54] : [224, 220, 212];
+    line([[shPt[0] - 0.07, -0.04, shPt[2] + 0.07], [shPt[0] + 0.07, 0.06, shPt[2] + 0.07]], sc, 0.11, 0.96);
+    line([[hipPt[0] - hRad * 0.9, near * 0.03, hipPt[2] - 0.02], [hipPt[0] + hRad * 0.9, near * 0.03, hipPt[2] - 0.02]], jersey.map((v) => v * 0.62), 0.06, 0.80);
+  }
+
+  // Near-side arm gripping handlebar
+  drawRiderArm(near);
+
+  // Head + clean helmet OR natural hair (NO vertical stripe across face!)
+  const h = at(...headPt);
+  g.fillStyle = colour([232, 188, 152], mode, 0.9);
+  g.beginPath(); g.arc(h[0], h[1], 0.128 * k, 0, 6.2832); g.fill();
+  if (wearHelmet) {
+    g.fillStyle = colour(helmet, mode, 1.0);
+    g.beginPath();
+    g.ellipse(h[0], h[1] - 0.048 * k, (isSport ? 0.168 : 0.158) * k, 0.122 * k, 0, Math.PI, 6.2832);
+    g.fill();
+    // Subtle dark shell rim/visor pointing forward
+    g.strokeStyle = colour(helmet.map((v) => v * 0.66), mode, 0.92);
+    g.lineWidth = Math.max(0.5, 0.032 * k);
+    g.beginPath();
+    g.moveTo(h[0] - gx * 0.14 * k, h[1] - 0.048 * k);
+    g.lineTo(h[0] + gx * (isSport ? 0.19 : 0.18) * k, h[1] - 0.042 * k);
+    g.stroke();
+    // Side ear/jaw chin strap offset BACK away from nose/face!
+    if (Math.abs(gx) > 0.35) {
+      g.strokeStyle = colour([42, 46, 54], mode, 0.78);
+      g.lineWidth = Math.max(0.45, 0.018 * k);
+      g.beginPath();
+      g.moveTo(h[0] - gx * 0.08 * k, h[1] - 0.03 * k);
+      g.lineTo(h[0] - gx * 0.03 * k, h[1] + 0.095 * k);
+      g.stroke();
+    }
+    // Aero vent slash highlight on sport helmets
+    if (isSport && k > 8) {
+      g.strokeStyle = colour(helmet.map((v) => v * 0.62), mode, 0.85);
+      g.lineWidth = Math.max(0.5, 0.022 * k);
+      g.beginPath();
+      g.moveTo(h[0] - gx * 0.06 * k, h[1] - 0.115 * k);
+      g.lineTo(h[0] + gx * 0.05 * k, h[1] - 0.125 * k);
+      g.stroke();
+    }
+  } else {
+    g.fillStyle = colour(TOWN_HAIR[ci % TOWN_HAIR.length], mode, 0.95);
+    g.beginPath();
+    g.arc(h[0] - gx * 0.03 * k, h[1] - 0.038 * k, 0.138 * k, Math.PI * 0.86, Math.PI * 2.14);
+    g.fill();
+  }
+
+  // Front & rear bicycle lights
   if (lit) {
-    if (gy > -0.2) { const p = at(0.56, 0, 0.92); spot(g, p, 0.22 * k, '255,250,220', 0.35); spot(g, p, 0.07 * k, '255,254,240'); }
-    if (gy < 0.2 && Math.floor(tSec * 4 + colorIdx * 1.3) % 2 === 0) { const p = at(-0.56, 0, 0.72); spot(g, p, 0.24 * k, '255,46,40', 0.35); spot(g, p, 0.08 * k, '255,70,60'); }
+    if (gy > -0.2) { const p = at(0.55, 0, 0.96); spot(g, p, 0.22 * k, '255,250,220', 0.35); spot(g, p, 0.07 * k, '255,254,240'); }
+    if (gy < 0.2 && Math.floor(tSec * 4 + ci * 1.3) % 2 === 0) { const p = at(-0.62, 0, 0.74); spot(g, p, 0.24 * k, '255,46,40', 0.35); spot(g, p, 0.08 * k, '255,70,60'); }
   }
   g.lineCap = cap; g.lineJoin = join;
 }

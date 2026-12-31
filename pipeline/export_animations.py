@@ -2186,7 +2186,8 @@ def export_animations(mpp_full: float = 0.11) -> Path:
 
     vignettes_out = {
         "reformierte_kirche": {
-            "clock": proj_uv(2683413.0, 1241288.0, 529.6),
+            "clock": proj_uv(2683416.88, 1241287.00, 531.6),
+            "clock_edge": proj_uv(2683416.21, 1241289.95, 531.6)[0],
             "belfry": proj_uv(2683413.0, 1241288.0, 537.4),
             "spire": proj_uv(2683413.0, 1241288.0, 546.2),
         },

@@ -3,9 +3,9 @@
  * "Kilchberg ZH (See)". Times are the departure at the pier. The ships of the long lake cruise and the paddle steamers do not call here; they go by further out, at a
  * time worked out from their stops before and after. Every ship goes `south` (Rüschlikon, Thalwil) or `north` (Zürich).
  */
-import { dayNumber, isHoliday, weekdayOf } from '../town/buses.js?v=32.9';
-import { toEdge, xOf, yOf } from './lake_events.js?v=32.9';
-import { metersToUv, uvToMeters } from './spatial.js?v=32.9';
+import { dayNumber, isHoliday, weekdayOf } from '../town/buses.js?v=33.0';
+import { toEdge, xOf, yOf } from './lake_events.js?v=33.0';
+import { metersToUv, uvToMeters } from './spatial.js?v=33.0';
 
 const at = (...list) => list.map((s) => { const [h, m] = s.split(':'); return h * 3600 + m * 60; });
 const hourly = (from, to, minute) => Array.from({ length: to - from + 1 }, (_, i) => (from + i) * 3600 + minute * 60);

@@ -7,7 +7,7 @@
  *   - Pure vector/pixel geometry (all building signage is baked via pipeline/signage.py)
  */
 
-import { facing, place } from '../render/stamps.js?v=32.9';
+import { facing, place } from '../render/stamps.js?v=33.0';
 
 const GLOW_SPRITE_SIZE = 64;
 const GLOW_CACHE_MAX = 32;
@@ -162,113 +162,416 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
   if (x < -pad || x > canvasW + pad || y < -pad || y > canvasH + pad) return;
   if (_snapPersonPixels) { x = Math.round(x); y = Math.round(y); }
 
-  // far away each step of each person is painted once and then only placed
+  // far away each step & heading of each person is painted once and then only placed
   if (p <= 3.2 && !opts.isWaving && !opts.isChatting) {
     const o = opts; const at = Number.isFinite(o.phase) ? o.phase : (Number.isFinite(o.stridePhase) ? o.stridePhase : 0);
-    const step = facing(at, 16); const side = o.sitting ? Math.round((Number.isFinite(o.side) ? o.side : 1) * 4) / 4 : 0;
+    const step = facing(at, 16);
+    const fbX = o.facing != null && o.facing < 0 ? -0.8944 : 0.8944;
+    const rawX = (Number.isFinite(o.dirX) && Number.isFinite(o.dirY) && Math.hypot(o.dirX, o.dirY) > 0.01)
+      ? o.dirX
+      : (o.sitting && Number.isFinite(o.side) ? o.side : fbX);
+    const rawY = (Number.isFinite(o.dirX) && Number.isFinite(o.dirY) && Math.hypot(o.dirX, o.dirY) > 0.01)
+      ? o.dirY
+      : (o.sitting ? 0.35 : 0.4472);
+    const hdg = facing(Math.atan2(rawY * 2.0, rawX), 16);
+    const hAng = (hdg / 16) * 6.283185307;
+    const gdx = Math.cos(hAng);
+    const gdy = Math.sin(hAng) * 0.5;
     const tall = !!(o.umbrellaCol || o.parasolCol);
-    const key = `person|${step}|${o.coatCol}|${o.pantsCol}|${o.hairCol}|${o.hatCol}|${o.scarfCol}|${o.sweatbandCol}|${o.bagCol || o.bag}|${o.umbrellaCol || o.parasolCol}|${o.isNight ? 1 : 0}${o.isSunset ? 1 : 0}${o.overcast ? 1 : 0}${o.isJogger ? 1 : 0}${o.facing < 0 ? 1 : 0}${o.sitting ? 1 : 0}|${side}`;
-    if (place(ctx, key, x, y, p, (k) => [(tall ? 3.3 : 2.2) * k, (tall ? 10 : 7.4) * k, 3.7 * k, 1 * k], (g, k) => paintPerson(g, 0, 0, k, { ...o, phase: (step / 16) * 6.283185307, side: o.sitting ? side : o.side }))) return;
+    const key = `person3|${hdg}|${step}|${o.coatCol}|${o.pantsCol}|${o.hairCol}|${o.hatCol}|${o.scarfCol}|${o.sweatbandCol}|${o.bagCol || o.bag}|${o.umbrellaCol || o.parasolCol}|${o.isNight ? 1 : 0}${o.isSunset ? 1 : 0}${o.overcast ? 1 : 0}${o.isJogger ? 1 : 0}${o.sitting ? 1 : 0}|${o.seed ? (o.seed & 3) : 0}`;
+    if (place(ctx, key, x, y, p, (k) => [(tall ? 3.8 : 2.8) * k, (tall ? 11.2 : 8.2) * k, (tall ? 4.4 : 4.1) * k, 1.8 * k], (g, k) => paintPerson(g, 0, 0, k, { ...o, phase: (step / 16) * 6.283185307, dirX: gdx, dirY: gdy }))) return;
   }
   paintPerson(ctx, x, y, p, opts);
 }
 
-/** The figure itself, painted anew; for pictures that are kept. */
+/** The figure itself: 3D heading-oriented isometric anatomy with bent knees/elbows, shoes, hair/hats, and one-handed umbrella. */
 export function paintPerson(ctx, x, y, p, opts) {
-
   const isNight = !!opts.isNight;
   const isSunset = !!opts.isSunset;
   const coat = opts.coatCol || '#2b6cb0';
   const pants = opts.pantsCol || '#243040';
+  const hair = opts.hairCol || '#3a3430';
   const phase = Number.isFinite(opts.phase) ? opts.phase : (Number.isFinite(opts.stridePhase) ? opts.stridePhase : 0);
   const bag = opts.bagCol || opts.bag || null;
   const umbrella = opts.umbrellaCol || opts.parasolCol || null;
   const { hatCol, scarfCol, sweatbandCol } = opts;
   const jogging = !!opts.isJogger;
-  const facing = opts.facing != null && opts.facing < 0 ? -1 : 1;
+  const seated = !!opts.sitting;
+  const fSign = opts.facing != null && opts.facing < 0 ? -1 : 1;
   const skin = isNight ? '#a88c72' : '#ecc29c';
+  const skinShade = darker(skin, 0.84);
+  const shoeCol = isNight ? '#1a1e26' : ((opts.seed || 0) % 3 === 1 ? '#4a3525' : '#1f242e');
 
-  const swing = Math.sin(phase);
+  // Convert screen heading (dirX, dirY) to ground-plane unit vector (gx, gy), undoing 2:1 isometric foreshortening
+  let sdx = fSign * 0.8944;
+  let sdy = 0.4472;
+  if (Number.isFinite(opts.dirX) && Number.isFinite(opts.dirY) && Math.hypot(opts.dirX, opts.dirY) > 0.01) {
+    sdx = opts.dirX;
+    sdy = opts.dirY;
+  } else if (seated && Number.isFinite(opts.side)) {
+    sdx = opts.side;
+    sdy = 0.35;
+  }
+  const rawGx = sdx;
+  const rawGy = sdy * 2.0;
+  const gm = Math.hypot(rawGx, rawGy) || 1;
+  const gx = rawGx / gm;
+  const gy = rawGy / gm;
+
+  // Local 3D character frame: fwd along walk, lat perpendicular (+lat = right shoulder), z up
   const px = x; const py = y;
-  const up = Math.abs(swing) * (jogging ? 0.55 : 0.2) * p;                // the body rises between two steps
-  const reach = swing * (jogging ? 1.15 : 0.8) * p;
-  const line = (x0, y0, x1, y1, w, colour) => {
+  const pt = (fwd, lat, z) => [
+    px + (gx * fwd - gy * lat) * p,
+    py + (gy * fwd + gx * lat) * 0.5 * p - z * p,
+  ];
+  const dep = (fwd, lat) => gy * fwd + gx * lat;
+
+  // Lighting cue: diorama sun arrives from left/front-left
+  const shadeLat = (lat) => (gx * lat < 0 ? 0.90 : 1.0); // slight directional contrast
+  const seg = (a, b, w, colour) => {
     ctx.strokeStyle = colour;
-    ctx.lineWidth = w;
+    ctx.lineWidth = Math.max(0.45, w * p);
     ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1, y1);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
     ctx.stroke();
   };
-  const cap = ctx.lineCap;
-  ctx.lineCap = 'round';
+  const poly = (pts, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fill();
+  };
+  const dot = (c, r, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(c[0], c[1], Math.max(0.35, r * p), 0, 6.2832);
+    ctx.fill();
+  };
 
-  if (!isNight && !opts.overcast) line(px, py, px + 2.4 * p, py - 2.9 * p * (isSunset ? 0.75 : 1), 1.5 * p, isSunset ? 'rgba(22, 20, 36, 0.20)' : 'rgba(18, 26, 48, 0.24)');
-  ctx.fillStyle = isNight ? 'rgba(6, 10, 20, 0.40)' : 'rgba(14, 18, 30, 0.34)';
+  const cap = ctx.lineCap;
+  const join = ctx.lineJoin;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Cast shadow & ground contact AO
+  const bob = seated ? 0 : Math.abs(Math.sin(phase)) * (jogging ? 0.42 : 0.16);
+  const lean = jogging ? 0.34 : (seated ? 0.05 : 0.06);
+  if (!isNight && !opts.overcast) {
+    const sh = isSunset ? 0.78 : 1.0;
+    ctx.strokeStyle = isSunset ? 'rgba(22, 20, 36, 0.22)' : 'rgba(18, 26, 48, 0.25)';
+    ctx.lineWidth = Math.max(0.8, 1.45 * p);
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + 2.35 * p, py - 2.65 * p * sh);
+    ctx.stroke();
+  }
+  ctx.fillStyle = isNight ? 'rgba(6, 10, 20, 0.42)' : 'rgba(14, 18, 30, 0.34)';
   ctx.beginPath();
-  ctx.ellipse(px, py, 1.25 * p, 0.55 * p, 0, 0, 6.2832);
+  ctx.ellipse(px, py + 0.06 * p, 1.18 * p, 0.52 * p, 0, 0, 6.2832);
   ctx.fill();
 
-  const seated = !!opts.sitting;                                        // on a bench: hips low, thighs towards where one looks
-  const hip = py - (seated ? 1.55 : 2.5) * p - up; const neck = py - (seated ? 3.5 : 4.45) * p - up;
-  const hand = -reach * 0.75;
-  if (seated) {
-    const knee = px + (Number.isFinite(opts.side) ? opts.side : facing) * 1.25 * p;
-    for (const [d, c] of [[0.28, darker(pants)], [-0.28, pants]]) {
-      line(px + d * p, hip, knee + d * p, hip + 0.35 * p, 0.85 * p, c);
-      line(knee + d * p, hip + 0.35 * p, knee + d * p, py + 0.15 * p, 0.7 * p, c);
+  const zHip = (seated ? 1.60 : 2.55) + bob;
+  const zSh = (seated ? 3.55 : 4.38) + bob;
+  const zNeck = zSh + 0.24;
+  const zHead = zNeck + 0.72;
+  const shFwd = lean;
+  const strideAmp = jogging ? 1.05 : (Math.abs(Math.sin(phase)) + Math.abs(Math.cos(phase)) > 0.01 ? 0.68 : 0);
+  const walking = !seated && Math.abs(phase) > 0.0001;
+
+  // Draw a 2-segment leg + contrasting shoe
+  const drawLeg = (lat, ph) => {
+    const col = lat * gx > 0 ? darker(pants, 0.78) : pants;
+    const hipP = pt(0, lat, zHip);
+    if (seated) {
+      const kneeP = pt(1.18, lat * 1.04, zHip - 0.08);
+      const ankleP = pt(1.26, lat * 1.04, 0.22);
+      const toeP = pt(1.62, lat * 1.04, 0.14);
+      seg(hipP, kneeP, 0.72, col);
+      seg(kneeP, ankleP, 0.62, col);
+      seg(ankleP, toeP, 0.50, shoeCol);
+      return;
     }
-  } else {
-    line(px + 0.25 * p, hip, px - reach, py - 0.35 * p, 0.85 * p, darker(pants));
-    line(px - 0.25 * p, hip, px + reach, py - 0.35 * p, 0.85 * p, pants);
-  }
-  line(px + 0.85 * p, neck + 0.45 * p, px + 0.95 * p - hand, neck + 2.0 * p, 0.62 * p, darker(coat));
+    const sw = walking ? Math.sin(ph) : 0;
+    const lift = walking ? Math.max(0, Math.cos(ph)) : 0;
+    const footFwd = sw * strideAmp;
+    const footZ = 0.18 + lift * (jogging ? 0.68 : 0.28);
+    const kneeFwd = footFwd * 0.55 + (jogging ? 0.36 : 0.22) * (0.45 + lift * 0.8);
+    const kneeZ = (zHip + footZ) * 0.5 + 0.16 + lift * 0.14;
+    const kneeP = pt(kneeFwd, lat, kneeZ);
+    const ankleP = pt(footFwd, lat, footZ);
+    const toeP = pt(footFwd + 0.38, lat, Math.max(0.10, footZ - 0.08));
+    seg(hipP, kneeP, 0.72, col);
+    seg(kneeP, ankleP, 0.60, col);
+    seg(ankleP, toeP, 0.48, shoeCol);
+  };
 
-  if (bag) {
-    const bx = px + facing * 1.25 * p; const by = hip - 0.45 * p;
-    ctx.fillStyle = bag;
+  // Holding arm for umbrella: strictly ONE hand (right hand, lat = +0.72) holds the shaft!
+  const holdLat = 0.72;
+  const drawArm = (lat, ph, isUmbrellaArm) => {
+    const col = darker(coat, lat * gx > 0 ? 0.80 : 0.94);
+    const shP = pt(shFwd, lat, zSh - 0.16);
+    if (isUmbrellaArm) {
+      // Bent elbow out slightly, forearm raised cleanly in front of chest (or just outside shoulder when walking away) gripping the shaft
+      const elbowP = pt(shFwd + 0.20, lat * 0.98, zHip + 0.80);
+      const gripP = facingAway
+        ? pt(shFwd + 0.34, lat * 0.68, zSh - 0.32)
+        : pt(shFwd + 0.58, lat * 0.36, zSh - 0.48);
+      seg(shP, elbowP, 0.56, col);
+      seg(elbowP, gripP, 0.50, col);
+      dot(gripP, 0.26, skin);
+      return gripP;
+    }
+    if (opts.isWaving && lat > 0) {
+      const wave = Math.sin(phase * 2.4);
+      const elbowP = pt(shFwd + 0.15, lat * 1.18, zSh + 0.35);
+      const handP = pt(shFwd + 0.12, lat * 1.25 + wave * 0.30, zHead + 0.65 + wave * 0.15);
+      seg(shP, elbowP, 0.56, col);
+      seg(elbowP, handP, 0.48, col);
+      dot(handP, 0.24, skin);
+      return handP;
+    }
+    if (opts.isChatting && lat > 0) {
+      const gest = Math.sin(phase * 1.8) * 0.20;
+      const elbowP = pt(shFwd + 0.26, lat * 0.95, zSh - 0.88);
+      const handP = pt(shFwd + 0.68, lat * 0.55, zSh - 0.32 + gest);
+      seg(shP, elbowP, 0.56, col);
+      seg(elbowP, handP, 0.48, col);
+      dot(handP, 0.24, skin);
+      return handP;
+    }
+    if (seated) {
+      const elbowP = pt(shFwd + 0.12, lat * 0.98, zHip + 0.65);
+      const handP = pt(shFwd + 0.62, lat * 0.62, zHip + 0.28);
+      seg(shP, elbowP, 0.54, col);
+      seg(elbowP, handP, 0.46, col);
+      dot(handP, 0.22, skin);
+      return handP;
+    }
+    // Natural counter-phase arm swing with bent elbow
+    const armSw = walking ? -Math.sin(ph) * (jogging ? 0.85 : 0.52) : 0;
+    const elbowZ = zHip + 0.72 + (jogging ? 0.26 : 0) + Math.abs(armSw) * 0.12;
+    const handZ = jogging ? zHip + 0.85 + armSw * 0.28 : zHip + 0.08 + Math.max(0, armSw) * 0.34;
+    const elbowP = pt(shFwd + armSw * 0.48 - 0.05, lat * 1.04, elbowZ);
+    const handP = pt(shFwd + armSw * 0.96 + (jogging ? 0.42 : 0.14), lat * 1.02, handZ);
+    seg(shP, elbowP, 0.56, col);
+    seg(elbowP, handP, 0.48, col);
+    dot(handP, 0.22, skin);
+    return handP;
+  };
+
+  const drawBag = () => {
+    if (!bag) return;
+    const isPack = !!(opts.isJogger || (opts.bagCol && (opts.seed || 0) % 2 === 0 && !umbrella));
+    if (isPack) {
+      // Structured backpack resting against the back (-fwd)
+      const b0 = pt(shFwd - 0.44, -0.44, zSh - 0.28);
+      const b1 = pt(shFwd - 0.44, 0.44, zSh - 0.28);
+      const b2 = pt(shFwd - 0.52, 0.44, zHip + 0.12);
+      const b3 = pt(shFwd - 0.52, -0.44, zHip + 0.12);
+      poly([b0, b1, b2, b3], darker(bag, 0.92));
+      seg(pt(shFwd - 0.48, -0.28, zSh - 0.65), pt(shFwd - 0.48, 0.28, zSh - 0.65), 0.18, darker(bag, 0.68));
+    } else {
+      // Structured tote / shoulder bag on the free hip side (opposite umbrella if holding one!)
+      const bLat = umbrella ? -0.82 : (fSign >= 0 ? -0.78 : 0.78);
+      const shPt = pt(shFwd, bLat * 0.78, zSh - 0.12);
+      const topB = pt(0.06, bLat * 1.08, zHip + 0.10);
+      const botB = pt(0.06, bLat * 1.08, zHip - 0.95);
+      seg(shPt, topB, 0.18, darker(bag, 0.66));
+      seg(pt(-0.26, bLat * 1.08, zHip - 0.42), pt(0.38, bLat * 1.08, zHip - 0.42), 0.88, bag);
+      void botB;
+    }
+  };
+
+  // Helper to paint umbrella shaft + J-handle passing directly through `gripP`, and ribbed dome canopy
+  const drawUmbrellaAssembly = (gripP) => {
+    const tiltX = gx * 0.16;
+    const tipTop = [gripP[0] + tiltX * p, gripP[1] - 3.32 * p];
+    const stemBot = [gripP[0] - tiltX * 0.14 * p, gripP[1] + 0.56 * p];
+    const shaftCol = isNight ? '#64748b' : '#2e3440';
+    // Shaft from lower J-handle through the gripping hand up to canopy top
+    seg(stemBot, tipTop, 0.24, shaftCol);
+    // Small curved J-handle hook below the gripping hand
+    ctx.strokeStyle = isNight ? '#475569' : '#3a2a20';
+    ctx.lineWidth = Math.max(0.45, 0.25 * p);
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(bx - 0.6 * p, by, 1.2 * p, 1.5 * p, 0.3 * p); else ctx.rect(bx - 0.6 * p, by, 1.2 * p, 1.5 * p);
+    ctx.arc(stemBot[0] - 0.18 * p, stemBot[1], 0.18 * p, 0, Math.PI);
+    ctx.stroke();
+    // Re-dot fingers wrapping over the shaft so the grip looks unmistakable!
+    dot(gripP, 0.26, skin);
+    // Canopy centered slightly closer to head center when viewed from behind
+    const cx = facingAway ? gripP[0] - gx * 0.22 * p : gripP[0] + tiltX * 0.85 * p;
+    const cy = gripP[1] - (facingAway ? 2.65 : 2.38) * p;
+    seg([cx, cy - 1.50 * p], [cx, cy - 1.88 * p], 0.20, isNight ? '#94a3b8' : '#475569');
+
+    // Multi-panel ribbed dome canopy (rx=2.55, ry=1.52) with subtle scalloped rim
+    const rx = 2.55 * p;
+    const ry = 1.52 * p;
+    // Soft underside dark inside of dome visible near rim
+    ctx.fillStyle = darker(umbrella, 0.52);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 0.06 * p, rx * 0.96, ry * 0.24, 0, 0, 6.2832);
     ctx.fill();
+    // Base right/back shadow hemisphere
+    ctx.fillStyle = darker(umbrella, 0.78);
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, 6.2832);
+    ctx.quadraticCurveTo(cx + rx * 0.45, cy - ry * 0.14, cx, cy + 0.08 * p);
+    ctx.quadraticCurveTo(cx - rx * 0.45, cy - ry * 0.14, cx - rx, cy);
+    ctx.closePath();
+    ctx.fill();
+    // Mid-tone gore panels
+    ctx.fillStyle = darker(umbrella, 0.94);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - ry);
+    ctx.quadraticCurveTo(cx + rx * 0.58, cy - ry * 0.55, cx + rx * 0.36, cy + 0.05 * p);
+    ctx.lineTo(cx - rx * 0.38, cy + 0.05 * p);
+    ctx.quadraticCurveTo(cx - rx * 0.55, cy - ry * 0.55, cx, cy - ry);
+    ctx.closePath();
+    ctx.fill();
+    // Sunlit left gore panel (strictly elliptical arc matching ry, zero tall fin!)
+    ctx.fillStyle = umbrella;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - ry);
+    ctx.ellipse(cx, cy, rx, ry, 0, Math.PI * 1.48, Math.PI * 1.0, true);
+    ctx.quadraticCurveTo(cx - rx * 0.66, cy - ry * 0.14, cx - rx * 0.36, cy + 0.04 * p);
+    ctx.quadraticCurveTo(cx - rx * 0.36, cy - ry * 0.44, cx, cy - ry);
+    ctx.closePath();
+    ctx.fill();
+    // Subtle curved specular highlight streak on sunlit gore
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = Math.max(0.5, 0.18 * p);
+    ctx.beginPath();
+    ctx.moveTo(cx - rx * 0.12, cy - ry * 0.84);
+    ctx.quadraticCurveTo(cx - rx * 0.46, cy - ry * 0.56, cx - rx * 0.64, cy - ry * 0.16);
+    ctx.stroke();
+    // Subtle stitched rib seams converging to apex
+    ctx.strokeStyle = darker(umbrella, 0.62);
+    ctx.lineWidth = Math.max(0.4, 0.14 * p);
+    for (const ribX of [-0.52, 0.0, 0.52]) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - ry);
+      ctx.quadraticCurveTo(cx + ribX * rx * 0.72, cy - ry * 0.46, cx + ribX * rx, cy + 0.03 * p);
+      ctx.stroke();
+    }
+    // Small top button cap
+    dot([cx, cy - ry], 0.18, darker(umbrella, 0.58));
+  };
+
+  // Determine back-to-front depth sorting of legs, arms, bag, and torso
+  const backLegLat = dep(0, -0.34) <= dep(0, 0.34) ? -0.34 : 0.34;
+  const frontLegLat = -backLegLat;
+  const backArmLat = dep(shFwd, -0.72) <= dep(shFwd, 0.72) ? -0.72 : 0.72;
+  const frontArmLat = -backArmLat;
+  const facingAway = gy < -0.18;
+
+  // 1. Legs sorted back-to-front
+  drawLeg(backLegLat, backLegLat < 0 ? phase : phase + Math.PI);
+  drawLeg(frontLegLat, frontLegLat < 0 ? phase : phase + Math.PI);
+
+  // 2. Back arm (and umbrella arm behind torso if facing away!)
+  let umbrellaGrip = null;
+  if (backArmLat === holdLat && umbrella) {
+    umbrellaGrip = drawArm(backArmLat, backArmLat < 0 ? phase + Math.PI : phase, true);
+  } else {
+    drawArm(backArmLat, backArmLat < 0 ? phase + Math.PI : phase, false);
   }
 
-  // body: lit from the left
-  line(px + 0.12 * p, neck + 0.5 * p, px + 0.12 * p, hip - 0.25 * p, 1.95 * p, darker(coat, 0.86));
-  line(px - 0.22 * p, neck + 0.45 * p, px - 0.22 * p, hip - 0.35 * p, 1.35 * p, coat);
-  const lift = opts.isWaving ? 3.1 + 0.5 * Math.sin(phase * 2.4) : (opts.isChatting ? 0.9 : 0);
-  line(px - 0.95 * p, neck + 0.45 * p, px - 1.1 * p + hand, neck + (2.0 - lift) * p, 0.62 * p, darker(coat, 0.93));
-  if (scarfCol) line(px - 0.45 * p, neck + 0.05 * p, px + 0.45 * p, neck + 0.05 * p, 0.6 * p, scarfCol);
+  // Bag behind torso when facing toward viewer (or tote at hip)
+  if (!facingAway && bag) drawBag();
 
-  // head
-  const hx = px + (opts.isChatting ? Math.sin(phase * 1.4) * 0.3 * p : 0); const hy = neck - 0.85 * p;
+  // 3. Sculpted 3D torso / coat (shoulder width perpendicular to walk, slight waist taper)
+  const hipL = pt(-0.08, -0.50, zHip - 0.12);
+  const hipR = pt(-0.08, 0.50, zHip - 0.12);
+  const shL = pt(shFwd, -0.66, zSh);
+  const shR = pt(shFwd, 0.66, zSh);
+  const midBase = pt(shFwd * 0.5, 0, (zHip + zSh) * 0.5);
+  const torsoMain = shadeLat(0) < 1 ? darker(coat, 0.90) : coat;
+  poly([hipL, hipR, shR, shL], darker(coat, 0.80));
+  // Sunlit left-side half of coat torso for clean cel-shaded volume
+  poly([
+    pt(shFwd * 0.0 - 0.06, -0.50, zHip - 0.12),
+    pt(shFwd * 0.0 - 0.06, 0.06, zHip - 0.12),
+    pt(shFwd, 0.08, zSh + 0.04),
+    shL,
+  ], torsoMain);
+  // Crisp rounded shoulder yoke
+  seg(shL, shR, 0.62, coat);
+  // Coat hem highlight/shadow band & collar/scarf
+  seg(hipL, hipR, 0.24, darker(coat, 0.72));
+  void midBase;
+  if (scarfCol) {
+    seg(pt(shFwd + 0.08, -0.44, zNeck - 0.05), pt(shFwd + 0.08, 0.44, zNeck - 0.05), 0.54, scarfCol);
+    // Short scarf tail on front
+    if (!facingAway) seg(pt(shFwd + 0.24, 0.18, zNeck - 0.12), pt(shFwd + 0.28, 0.26, zNeck - 0.92), 0.34, darker(scarfCol, 0.92));
+  } else {
+    // Subtle collar V / shirt edge
+    seg(pt(shFwd + 0.04, -0.34, zNeck - 0.02), pt(shFwd + 0.04, 0.34, zNeck - 0.02), 0.30, darker(coat, 1.15));
+  }
+
+  // Bag on back drawn on top when facing away!
+  if (facingAway && bag) drawBag();
+
+  // 4. Head + angle-aware hair / hat / sweatband
+  const headPos = pt(shFwd + (opts.isChatting ? Math.sin(phase * 1.4) * 0.16 : 0.04), 0, zHead);
+  const hx = headPos[0]; const hy = headPos[1];
+  // Base head sphere
   ctx.fillStyle = skin;
   ctx.beginPath();
-  ctx.arc(hx, hy, 0.82 * p, 0, 6.2832);
+  ctx.arc(hx, hy, 0.76 * p, 0, 6.2832);
   ctx.fill();
-  ctx.fillStyle = hatCol || opts.hairCol || '#3a3430';
+  // Subtle chin/shadow arc
+  ctx.fillStyle = skinShade;
   ctx.beginPath();
-  ctx.arc(hx, hy - 0.12 * p, 0.9 * p, 3.0, 6.42);
-  ctx.closePath();
+  ctx.arc(hx, hy, 0.76 * p, 0.25, 1.35);
   ctx.fill();
-  if (hatCol) line(hx - 0.95 * p, hy - 0.2 * p, hx + 0.95 * p, hy - 0.2 * p, 0.42 * p, darker(hatCol));
-  else if (sweatbandCol) line(hx - 0.65 * p, hy - 0.2 * p, hx + 0.65 * p, hy - 0.2 * p, 0.34 * p, sweatbandCol);
 
-  if (umbrella) {
-    const ux = px + facing * 0.35 * p; const uy = hy - 1.15 * p;
-    line(px + facing * 0.9 * p, neck + 1.3 * p, ux, uy - 1.1 * p, 0.28 * p, isNight ? '#64748b' : '#334155');
-    ctx.fillStyle = darker(umbrella, 0.84);
+  const crownCol = hatCol || hair;
+  if (facingAway) {
+    // Walking away from viewer: full crown + back of hair/nape covering the head cleanly
+    ctx.fillStyle = crownCol;
     ctx.beginPath();
-    ctx.ellipse(ux, uy, 2.7 * p, 1.75 * p, 0, Math.PI, 6.2832);
+    ctx.arc(hx, hy - 0.04 * p, 0.80 * p, 0, 6.2832);
     ctx.fill();
-    ctx.fillStyle = umbrella;                                            // the panels towards the sun
+  } else {
+    // Walking toward or across viewer: hairline shifted toward back of head leaving face cleanly open
+    const hOffX = -gx * 0.18 * p;
+    ctx.fillStyle = crownCol;
     ctx.beginPath();
-    ctx.moveTo(ux - 2.7 * p, uy);
-    ctx.ellipse(ux, uy, 2.7 * p, 1.75 * p, 0, Math.PI, 4.7124);
-    ctx.quadraticCurveTo(ux + 0.9 * p, uy - 0.9 * p, ux + 0.7 * p, uy);
+    ctx.arc(hx + hOffX, hy - 0.14 * p, 0.80 * p, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.quadraticCurveTo(hx + hOffX + 0.65 * p, hy + 0.18 * p, hx - gx * 0.42 * p, hy + 0.22 * p);
     ctx.closePath();
     ctx.fill();
   }
+  if (hatCol) {
+    // Clean 3D brimmed hat / beanie crown band
+    const brL = pt(shFwd + 0.04 - 0.10, -0.92, zHead + 0.16);
+    const brR = pt(shFwd + 0.04 + 0.10, 0.92, zHead + 0.16);
+    seg(brL, brR, 0.36, darker(hatCol, 0.82));
+    // Crown top highlight
+    ctx.fillStyle = hatCol;
+    ctx.beginPath();
+    ctx.ellipse(hx, hy - 0.44 * p, 0.68 * p, 0.36 * p, 0, Math.PI, 6.2832);
+    ctx.fill();
+  } else if (sweatbandCol) {
+    seg([hx - 0.68 * p, hy - 0.28 * p], [hx + 0.68 * p, hy - 0.28 * p], 0.28, sweatbandCol);
+  }
+
+  // 5. Front arm (and umbrella grip in front of chest when facing toward/across!)
+  if (frontArmLat === holdLat && umbrella) {
+    umbrellaGrip = drawArm(frontArmLat, frontArmLat < 0 ? phase + Math.PI : phase, true);
+  } else {
+    drawArm(frontArmLat, frontArmLat < 0 ? phase + Math.PI : phase, false);
+  }
+
+  // 6. Umbrella shaft + J-handle + multi-panel ribbed canopy overhead (connected directly to the single holding hand!)
+  if (umbrella && umbrellaGrip) {
+    drawUmbrellaAssembly(umbrellaGrip);
+  }
   ctx.lineCap = cap;
+  ctx.lineJoin = join;
 }
 
 /**
@@ -447,6 +750,243 @@ export function drawSwissClockDial(ctx, cx, cy, r, tSec, opts = {}) {
   ctx.fillStyle = '#fff5cc';
   const hSz = Math.max(1.4, Math.round(r * 0.22));
   ctx.fillRect(Math.round(cx - hSz * 0.5), Math.round(cy - hSz * 0.5), hSz, hSz);
+  ctx.restore();
+}
+
+const RK_NUMERALS = ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+
+/** Draw a crisp radial stroke-based Roman numeral glyph centered at (0, 0), height `h`, compact enough for VIII & IIII. */
+function strokeRoman(ctx, text, h, strokeW) {
+  const gap = h * 0.17;
+  const charW = (ch) => (ch === 'I' ? h * 0.11 : h * 0.34);
+  let total = 0;
+  for (let i = 0; i < text.length; i++) total += charW(text[i]) + (i > 0 ? gap : 0);
+  // Gently narrow extra-wide numerals (VIII, IIII, VII) so neighbors and diamonds breathe evenly
+  const scaleX = total > h * 0.96 ? (h * 0.96) / total : 1.0;
+  let x = -total * 0.5;
+  ctx.save();
+  if (scaleX < 0.99) ctx.scale(scaleX, 1);
+  ctx.lineWidth = strokeW / Math.sqrt(scaleX);
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+  ctx.beginPath();
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const w = charW(ch);
+    const x0 = x;
+    const x1 = x + w;
+    const xm = x + w * 0.5;
+    const yt = -h * 0.5;
+    const yb = h * 0.5;
+    if (ch === 'I') {
+      ctx.moveTo(xm, yt); ctx.lineTo(xm, yb);
+    } else if (ch === 'V') {
+      ctx.moveTo(x0, yt); ctx.lineTo(xm, yb); ctx.lineTo(x1, yt);
+    } else if (ch === 'X') {
+      ctx.moveTo(x0, yt); ctx.lineTo(x1, yb);
+      ctx.moveTo(x1, yt); ctx.lineTo(x0, yb);
+    }
+    x += w + gap;
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Authentic Reformierte Kirche Kilchberg tower clock (open-center dark slate chapter ring revealing the
+ * Romanesque stonework & pointed-arch Schalloeffnung, watchmaker's IIII Roman numerals, 12 gilded half-hour
+ * lozenge diamonds, and ornate baroque gilded spade hands driven live by Zurich time).
+ */
+export function drawReformierteClock(ctx, cx, cy, rx, ry, tSec, opts = {}) {
+  if (rx < 2.2) return;
+  const mode = opts.mode || 'day';
+  const isNight = mode === 'night';
+  const isSunset = mode === 'sunset';
+  const { hr, min, sec } = getZurichClockTime(tSec, mode, opts.clockSnapshot || opts.clock || null);
+  const minAng = ((min + sec / 60) / 60) * Math.PI * 2 - Math.PI * 0.5;
+  const hrAng = (((hr % 12) + min / 60) / 12) * Math.PI * 2 - Math.PI * 0.5;
+
+  const rIn = 0.61;
+  const ringCol = isNight ? '#1f232c' : (isSunset ? '#2c2930' : '#31353b');
+  const ringEdgeHi = isNight ? 'rgba(92, 98, 114, 0.55)' : 'rgba(104, 106, 112, 0.65)';
+  const ringEdgeLo = isNight ? 'rgba(8, 10, 16, 0.68)' : 'rgba(20, 22, 26, 0.58)';
+  const goldCol = isNight ? '#ebd178' : (isSunset ? '#f7cf5a' : '#ecc13e');
+  const goldHi = isNight ? '#fff0a8' : '#ffe47c';
+  const goldEdge = isNight ? '#8a6c28' : '#8c6918';
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (Math.abs(rx - ry) > 0.05) ctx.scale(1, ry / rx);
+  const r = rx;
+
+  // 1. Subtle architectural drop shadow behind the wrought-iron chapter ring on the stonework
+  ctx.save();
+  ctx.fillStyle = isNight ? 'rgba(6, 8, 14, 0.42)' : 'rgba(22, 22, 26, 0.28)';
+  ctx.beginPath();
+  ctx.arc(r * 0.025, r * 0.035, r * 1.015, 0, Math.PI * 2);
+  ctx.arc(r * 0.025, r * 0.035, r * rIn, 0, Math.PI * 2, true);
+  ctx.fill('evenodd');
+  ctx.restore();
+
+  // 2. Open-center dark slate-charcoal iron chapter ring (transparent middle shows stone & belfry arch!)
+  ctx.fillStyle = ringCol;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.arc(0, 0, r * rIn, 0, Math.PI * 2, true);
+  ctx.fill('evenodd');
+
+  // Fine outer & inner wrought-iron bevel rims (NO fat outer yellow ring — matching real photo!)
+  ctx.lineWidth = Math.max(0.6, r * 0.032);
+  ctx.strokeStyle = ringEdgeLo;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = ringEdgeHi;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * rIn, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 3. Twelve gilded Roman numerals (XII, I, II, III, IIII, V..XI) & 12 half-hour diamond markers
+  if (r >= 9.5) {
+    const rNum = r * 0.805;
+    const numH = r * 0.225;
+    const numW = Math.max(0.85, r * 0.036);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.translate(0, -rNum);
+      // Slight shadow under gold leaf numerals
+      ctx.save();
+      ctx.translate(0, r * 0.015);
+      ctx.strokeStyle = goldEdge;
+      strokeRoman(ctx, RK_NUMERALS[i], numH, numW * 1.18);
+      ctx.restore();
+      ctx.strokeStyle = goldCol;
+      strokeRoman(ctx, RK_NUMERALS[i], numH, numW);
+      ctx.restore();
+
+      // Half-hour 4-point gilded diamond/star marker at (i + 0.5) * 30°
+      const ad = ((i + 0.5) / 12) * Math.PI * 2;
+      ctx.save();
+      ctx.rotate(ad);
+      ctx.translate(0, -rNum);
+      const dm = r * 0.044;
+      const ds = r * 0.018;
+      ctx.fillStyle = goldCol;
+      ctx.beginPath();
+      ctx.moveTo(0, -dm);
+      ctx.lineTo(ds, -ds);
+      ctx.lineTo(dm, 0);
+      ctx.lineTo(ds, ds);
+      ctx.lineTo(0, dm);
+      ctx.lineTo(-ds, ds);
+      ctx.lineTo(-dm, 0);
+      ctx.lineTo(-ds, -ds);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  } else {
+    // Small-zoom graceful fallback: crisp gilded radial hour batons
+    ctx.strokeStyle = goldCol;
+    ctx.lineCap = 'butt';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 - Math.PI * 0.5;
+      ctx.lineWidth = Math.max(0.75, r * (i % 3 === 0 ? 0.11 : 0.075));
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r * 0.67, Math.sin(a) * r * 0.67);
+      ctx.lineTo(Math.cos(a) * r * 0.93, Math.sin(a) * r * 0.93);
+      ctx.stroke();
+    }
+  }
+
+  // 4. Ornate gilded baroque hands (matched to Reformierte Kirche Kilchberg photos!)
+  const paintHourHand = (ang, fill, stroke, eyelet) => {
+    ctx.save();
+    ctx.rotate(ang + Math.PI * 0.5);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(0.4, r * 0.014);
+    ctx.beginPath();
+    // Counterweight tail -> hub collar -> waist -> bulbous spade/lozenge tip -> point
+    ctx.moveTo(0, r * 0.24);
+    ctx.quadraticCurveTo(r * 0.068, r * 0.22, r * 0.044, r * 0.09);
+    ctx.lineTo(r * 0.068, 0);
+    ctx.lineTo(r * 0.048, -r * 0.20);
+    ctx.quadraticCurveTo(r * 0.118, -r * 0.30, r * 0.078, -r * 0.42);
+    ctx.quadraticCurveTo(r * 0.056, -r * 0.53, 0, -r * 0.66);
+    ctx.quadraticCurveTo(-r * 0.056, -r * 0.53, -r * 0.078, -r * 0.42);
+    ctx.quadraticCurveTo(-r * 0.118, -r * 0.30, -r * 0.048, -r * 0.20);
+    ctx.lineTo(-r * 0.068, 0);
+    ctx.lineTo(-r * 0.044, r * 0.09);
+    ctx.quadraticCurveTo(-r * 0.068, r * 0.22, 0, r * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    if (r >= 10 && stroke) ctx.stroke();
+    // Distinctive small dark decorative hole inside the baroque spade swell
+    if (r >= 12 && eyelet) {
+      ctx.fillStyle = ringCol;
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.36, r * 0.022, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  const paintMinuteHand = (ang, fill, stroke, eyelet) => {
+    ctx.save();
+    ctx.rotate(ang + Math.PI * 0.5);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = Math.max(0.4, r * 0.013);
+    ctx.beginPath();
+    // Counterweight tail -> hub collar -> slim tapered shaft -> mid baroque boss -> sharp pointer reaching rim
+    ctx.moveTo(0, r * 0.23);
+    ctx.quadraticCurveTo(r * 0.056, r * 0.20, r * 0.036, r * 0.08);
+    ctx.lineTo(r * 0.058, 0);
+    ctx.lineTo(r * 0.044, -r * 0.36);
+    ctx.quadraticCurveTo(r * 0.088, -r * 0.44, r * 0.042, -r * 0.54);
+    ctx.lineTo(r * 0.028, -r * 0.78);
+    ctx.lineTo(0, -r * 0.94);
+    ctx.lineTo(-r * 0.028, -r * 0.78);
+    ctx.lineTo(-r * 0.042, -r * 0.54);
+    ctx.quadraticCurveTo(-r * 0.088, -r * 0.44, -r * 0.044, -r * 0.36);
+    ctx.lineTo(-r * 0.058, 0);
+    ctx.lineTo(-r * 0.036, r * 0.08);
+    ctx.quadraticCurveTo(-r * 0.056, r * 0.20, 0, r * 0.23);
+    ctx.closePath();
+    ctx.fill();
+    if (r >= 10 && stroke) ctx.stroke();
+    if (r >= 12 && eyelet) {
+      ctx.fillStyle = ringCol;
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.46, r * 0.017, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  // Subtle cast shadow of hands onto stone & louvers
+  ctx.save();
+  ctx.translate(Math.max(0.7, r * 0.032), Math.max(0.9, r * 0.044));
+  paintHourHand(hrAng, 'rgba(12, 14, 18, 0.42)', null, false);
+  paintMinuteHand(minAng, 'rgba(12, 14, 18, 0.42)', null, false);
+  ctx.restore();
+
+  // Golden hands + raised central hub boss
+  paintHourHand(hrAng, goldCol, goldEdge, true);
+  paintMinuteHand(minAng, goldHi, goldEdge, true);
+
+  ctx.fillStyle = goldEdge;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(1.2, r * 0.068), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = goldHi;
+  ctx.beginPath();
+  ctx.arc(-r * 0.01, -r * 0.01, Math.max(0.8, r * 0.048), 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.restore();
 }
 

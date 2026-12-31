@@ -5,9 +5,9 @@
  * Places are metres in the plane of the lake as the picture shows it, as in lake_events.js. The far shore lies outside the picture: boats and swimmers fade
  * out and in where the picture ends. Where everybody is follows from the time alone: the same second, the same picture.
  */
-import { mulberry32 } from './rng.js?v=32.9';
-import { project } from '../town/net.js?v=32.9';
-import { guestOf, layWay, pull, smooth } from './lake_events.js?v=32.9';
+import { mulberry32 } from './rng.js?v=33.0';
+import { project } from '../town/net.js?v=33.0';
+import { guestOf, layWay, pull, smooth } from './lake_events.js?v=33.0';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), at_ = (h, m, s = 0) => h * 3600 + m * 60 + s;
 /** A place at the Seebad: metres east of 2684000 and north of 1241000 (LV95), height above 400 m, as in seebad_day.js. */

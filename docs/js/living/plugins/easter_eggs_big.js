@@ -14,15 +14,15 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=32.9';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=32.9';
-import { shadeHex } from '../../render/vehicles.js?v=32.9';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=32.9';
-import { dayNumber } from '../../town/buses.js?v=32.9';
-import { dayInfo } from '../../town/calendar.js?v=32.9';
-import { townOf } from '../../town/town.js?v=32.9';
-import { createFireworks, showAt } from '../fireworks.js?v=32.9';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=32.9';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.0';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.0';
+import { shadeHex } from '../../render/vehicles.js?v=33.0';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.0';
+import { dayNumber } from '../../town/buses.js?v=33.0';
+import { dayInfo } from '../../town/calendar.js?v=33.0';
+import { townOf } from '../../town/town.js?v=33.0';
+import { createFireworks, showAt } from '../fireworks.js?v=33.0';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.0';
 
 const DAY_SEC = 86400;
 
@@ -652,6 +652,13 @@ export function createEasterEggsBigPlugin() {
                 const cy = Math.round(ctx.toY(w.v) - 7.6 * p);
                 const rx = Math.max(2.4, 2.7 * p) * effBloom;
                 const ry = Math.max(1.3, 1.45 * p) * effBloom;
+                // Thin shaft connecting dome down to hand height (no floating canopy)
+                targetCtx.strokeStyle = isNight ? '#64748b' : '#334155';
+                targetCtx.lineWidth = Math.max(0.6, 0.28 * p);
+                targetCtx.beginPath();
+                targetCtx.moveTo(cx, cy);
+                targetCtx.lineTo(cx - 0.15 * p, cy + 3.4 * p);
+                targetCtx.stroke();
                 targetCtx.fillStyle = shadeHex(col, 1.0, mode);
                 targetCtx.beginPath();
                 targetCtx.ellipse(cx, cy, rx, ry, 0, Math.PI, 0);

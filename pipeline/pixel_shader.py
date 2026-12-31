@@ -7834,8 +7834,8 @@ def render_diorama(
                         q_alt = (np.floor(z_t * 1.35).astype(np.int32) & 1) == 0
                         stone_rgb[t_quoin] = np.where(q_alt[t_quoin, None], [146.0, 142.0, 132.0], [134.0, 130.0, 122.0])
 
-                        # Two horizontal projecting stone stringcourses (Geschossgesimse) + eaves cornice
-                        string_c = (np.abs(z_t - 519.2) <= 0.18) | (np.abs(z_t - 527.6) <= 0.18) | (z_t >= 534.5)
+                        # Two horizontal projecting stone stringcourses (Geschossgesimse) + slim eaves cornice
+                        string_c = (np.abs(z_t - 519.2) <= 0.18) | (np.abs(z_t - 527.6) <= 0.18) | (z_t >= 535.85)
                         stone_rgb[string_c] = [152.0, 148.0, 138.0]
                         string_sh = ((z_t >= 518.82) & (z_t < 519.02)) | ((z_t >= 527.22) & (z_t < 527.42))
                         stone_rgb[string_sh] *= 0.72
@@ -7845,45 +7845,32 @@ def render_diorama(
                         stone_rgb[slit] = [44.0, 44.0, 48.0]
                         w_base[rt_glob] = stone_rgb
 
-                        # Authentic Kilchberg Tower Clock Ring (dark charcoal-slate, gilded Roman numerals & hands,
-                        # NO fat outer yellow halo) with integrated central arched belfry opening (Schalloeffnung) inside!
+                        # Recessed Gothic pointed-arch Schalloeffnung belfry opening + iron tie bar (NO baked hands/solid disc;
+                        # live giant open-center clock ring, Roman numerals & baroque hands are drawn in landmarks.js/draw.js)
                         dz_ck = z_t - 531.6
-                        r_ck = np.hypot(d_tc, dz_ck)
-                        on_clock = r_ck <= 1.82
-                        if on_clock.any():
-                            ck_sub = np.nonzero(on_clock)[0]
-                            ck_g = rt_glob[ck_sub]
-                            rc = r_ck[ck_sub]
-                            ux = d_tc[ck_sub]
-                            uz = dz_ck[ck_sub]
-
-                            dial_col = np.full((len(ck_sub), 3), [42.0, 46.0, 52.0], dtype=np.float32)
-                            in_belfry_rect = (np.abs(ux) <= 0.56) & (uz >= -1.05) & (uz <= 0.35)
-                            in_belfry_arch = (uz > 0.35) & (uz <= 0.92) & (((ux / 0.56) ** 2 + ((uz - 0.35) / 0.57) ** 2) <= 1.0)
-                            in_belfry = in_belfry_rect | in_belfry_arch
-                            belfry_mull = in_belfry & (np.abs(ux) <= 0.08)
-                            dial_col[in_belfry] = [28.0, 30.0, 34.0]
-                            dial_col[belfry_mull] = [118.0, 114.0, 108.0]
-
-                            thin_rim = (rc >= 1.72) & (rc <= 1.82)
-                            ang_ck = np.arctan2(uz, ux)
-                            roman_ticks = (rc >= 1.24) & (rc <= 1.66) & (np.abs(((ang_ck * 6.0 / math.pi) + 0.5) % 1.0 - 0.5) < 0.14)
-                            d_hr = np.abs(ux * 0.57 + uz * 0.82)
-                            along_hr = -ux * 0.82 + uz * 0.57
-                            hand_hr = (d_hr <= 0.16) & (along_hr >= -0.15) & (along_hr <= 1.05)
-                            d_mn = np.abs(-ux * 0.50 + uz * 0.866)
-                            along_mn = ux * 0.866 + uz * 0.50
-                            hand_mn = (d_mn <= 0.13) & (along_mn >= -0.15) & (along_mn <= 1.42)
-                            hub = rc <= 0.20
-
-                            is_gold_num = roman_ticks
-                            is_gold_hand = hand_hr | hand_mn | hub
-                            dial_col[thin_rim] = [128.0, 112.0, 68.0]
-                            dial_col[is_gold_num] = [238.0, 196.0, 68.0]
-                            dial_col[is_gold_hand] = [246.0, 206.0, 76.0]
-                            w_base[ck_g] = dial_col
-                            if preset.is_night or preset_key == "sunset":
-                                f_mat[wi[ck_g[is_gold_num | is_gold_hand]]] = M_WINDOW_LIT
+                        in_belfry_outer = (
+                            ((np.abs(d_tc) <= 0.86) & (dz_ck >= -1.82) & (dz_ck <= 0.34))
+                            | ((dz_ck > 0.34) & (dz_ck <= 1.64) & (np.abs(d_tc) <= 0.86 * (1.0 - np.clip((dz_ck - 0.34) / 1.30, 0.0, 1.0) ** 1.35)))
+                        )
+                        if in_belfry_outer.any():
+                            bf_sub = np.nonzero(in_belfry_outer)[0]
+                            bf_g = rt_glob[bf_sub]
+                            ux = d_tc[bf_sub]
+                            uz = dz_ck[bf_sub]
+                            in_inner = (
+                                ((np.abs(ux) <= 0.62) & (uz >= -1.66) & (uz <= 0.32))
+                                | ((uz > 0.32) & (uz <= 1.36) & (np.abs(ux) <= 0.62 * (1.0 - np.clip((uz - 0.32) / 1.04, 0.0, 1.0) ** 1.35)))
+                            )
+                            bf_col = np.full((len(bf_sub), 3), [158.0, 152.0, 140.0], dtype=np.float32)
+                            bf_col[in_inner] = [18.0, 20.0, 24.0]
+                            louvers = in_inner & ((np.abs((uz * 5.0) % 1.0)) < 0.34)
+                            bf_col[louvers] = [44.0, 46.0, 52.0]
+                            mullion = in_inner & (np.abs(ux) <= 0.06) & (uz <= 0.62)
+                            bf_col[mullion] = [124.0, 118.0, 108.0]
+                            w_base[bf_g] = bf_col
+                        tie_bar = (np.abs(dz_ck) <= 0.06) & (np.abs(d_tc) <= 1.76)
+                        if tie_bar.any():
+                            w_base[rt_glob[tie_bar]] = [36.0, 38.0, 42.0]
 
                     rk_nave = (s_bi == id_ref_kirche) & (~rk_tower)
                     if rk_nave.any():

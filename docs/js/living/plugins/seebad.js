@@ -5,16 +5,16 @@
  * Where everybody is follows from the time alone (../../sim/seebad_day.js), the shapes are in ../../render/seebad.js. Counts are reported under livingCounts
  * (seebadDivers, seebadSwimmers), never as pedestrians.
  */
-import * as D from '../../sim/seebad_day.js?v=32.9';
-import * as R from '../../render/seebad.js?v=32.9';
-import { startPicture } from '../../render/schwinget.js?v=32.9';
-import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=32.9';
-import { OPEN, SHUT, isCrossingDay } from '../../sim/lake_crossing.js?v=32.9';
-import { RISE } from '../../render/solid.js?v=32.9';
-import { blitGlow } from '../draw.js?v=32.9';
-import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=32.9';
-import { drawWading } from '../../render/lake_crossing.js?v=32.9';
-import { bather, drawFigure, swimColours } from '../../render/lake_figures.js?v=32.9';
+import * as D from '../../sim/seebad_day.js?v=33.0';
+import * as R from '../../render/seebad.js?v=33.0';
+import { startPicture } from '../../render/schwinget.js?v=33.0';
+import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=33.0';
+import { OPEN, SHUT, isCrossingDay } from '../../sim/lake_crossing.js?v=33.0';
+import { RISE } from '../../render/solid.js?v=33.0';
+import { blitGlow } from '../draw.js?v=33.0';
+import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=33.0';
+import { drawWading } from '../../render/lake_crossing.js?v=33.0';
+import { bather, drawFigure, swimColours } from '../../render/lake_figures.js?v=33.0';
 
 const SUITED = Array.from({ length: 40 }, (_, i) => { const b = bather(i, 'suit'); return i % 3 ? { ...b, id: `sb${i}`, hat: 'none' } : { ...b, id: `sb${i}` }; });
 const CHILDREN = SUITED.map((b, i) => ({ ...b, id: `sk${i}`, tall: 0.7 + (i % 3) * 0.05 }));

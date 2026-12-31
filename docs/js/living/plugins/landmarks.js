@@ -8,9 +8,10 @@
 
 import {
   blitGlow,
+  drawReformierteClock,
   drawSwissClockDial,
   drawSwissOrMuniFlag,
-} from '../draw.js?v=32.9';
+} from '../draw.js?v=33.0';
 
 /** The towers with bells in the picture: foot of the tower, how far it reaches to the sides, up and down in points of the picture, and where the bells hang. */
 const TOWERS = [
@@ -18,7 +19,6 @@ const TOWERS = [
   { church: 'elisabeth', name: 'Kirche St. Elisabeth', u: 0.41154, v: 0.3453, box: [40, 298, 4], bell: [0.41160, 0.3330] },
   { church: 'ghei', name: 'Bell tower in the Ghei', u: 0.17540, v: 0.5112, box: [17, 203, 4], bell: [0.17540, 0.4976] },
 ];
-const PULL_SEC = 26;                                            // so long the bells ring when somebody taps the tower
 
 export function createLandmarksPlugin() {
   let cachedInspectables = [];
@@ -47,7 +47,6 @@ export function createLandmarksPlugin() {
         s,
         detailAlpha,
         wind,
-        bell,
       } = ctx;
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       // Smooth detail ramp visible from 0.5x through 1.0x zoom (since max zoom is capped at 1.0x)
@@ -56,9 +55,10 @@ export function createLandmarksPlugin() {
       const drawables = [];
       const inspectables = [];
 
-      // ── 1. REFORMIERTE KIRCHE KILCHBERG ──
-      const rkClock = (vig.reformierte_kirche && vig.reformierte_kirche.clock) || [0.29037, 0.31779];
-      const rkSpire = (vig.reformierte_kirche && vig.reformierte_kirche.spire) || [0.29037, 0.30554];
+      // ── 1. REFORMIERTE KIRCHE KILCHBERG (giant open-center Romanesque tower clock, locked to world UV!) ──
+      const rkClock = (vig.reformierte_kirche && vig.reformierte_kirche.clock) || [0.289925, 0.316684];
+      const rkClockEdge = (vig.reformierte_kirche && vig.reformierte_kirche.clock_edge) || 0.290908;
+      const rkSpire = (vig.reformierte_kirche && vig.reformierte_kirche.spire) || [0.28999, 0.30451];
       if (ctx.boxInView(rkClock[0] - 0.010, rkSpire[1] - 0.008, rkClock[0] + 0.006, rkClock[1] + 0.020)) {
         drawables.push({
           layer: 'landmark',
@@ -66,57 +66,16 @@ export function createLandmarksPlugin() {
           draw(targetCtx) {
             const cx = ctx.toX(rkClock[0]);
             const cy = ctx.toY(rkClock[1]);
-            const rDial = 5.4 * s;
+            const rDial = Math.abs(ctx.toX(rkClockEdge) - cx);
             if (rDial >= 2.2) {
-              drawSwissClockDial(targetCtx, cx, cy, rDial, tSec, { mode, style: 'church', s, detailAlpha: fineAlpha, clock: ctx.clock });
+              drawReformierteClock(targetCtx, cx, cy, rDial, rDial, tSec, { mode, s, detailAlpha: fineAlpha, clock: ctx.clock });
             }
           },
         });
       }
 
-      // ── 1a. CHURCH TOWERS: a tap rings their bells ──
+      // ── 1a. CHURCH TOWERS: a tap rings their bells (audio only; wave rings removed in v33.0) ──
       for (const t of TOWERS) if (ctx.boxInView(t.u - 0.004, t.v - 0.03, t.u + 0.004, t.v + 0.012)) inspectables.push({ kind: 'tower', id: `tower:${t.church}`, church: t.church, egg: 'bells', wx: t.u * worldW, wy: t.v * worldH, box: t.box, title: t.name });
-      const pulls = (ctx.shared && ctx.shared.bellPulls) || null;
-      if (pulls) for (const t of TOWERS) {
-        const p = pulls[t.church], age = p ? tSec - p.at : -1;
-        if (age < 0 || age > PULL_SEC) continue;
-        drawables.push({ layer: 'air', sortY: t.v * worldH, draw(g) {
-          const x = ctx.toX(t.bell[0]), y = ctx.toY(t.bell[1]), a = Math.min(1, age / 1.5, (PULL_SEC - age) / 5), was = g.globalAlpha;
-          if (!ctx.inView(x, y, 90 * s)) return;
-          g.strokeStyle = isSunset ? '#ffd89b' : '#fff3c4'; g.lineWidth = Math.max(1, 1.3 * s);
-          for (let i = 0; i < 3; i++) { const q = (age * 0.46 + i / 3) % 1, r = (5 + q * 40) * s; g.globalAlpha = was * (1 - q) * 0.5 * a; g.beginPath(); g.ellipse(x, y, r, r * 0.62, 0, 0, 6.2832); g.stroke(); }
-          g.globalAlpha = was;
-        } });
-      }
-
-      // ── 1b. SWISS CHURCH BELL ACOUSTIC RIPPLES (Air layer, synced to ctx.bell) ──
-      if (bell && bell.ringing) {
-        const seBelfry = (vig.st_elisabeth && vig.st_elisabeth.belfry) || [0.41165, 0.32675];
-        const spires = [rkClock, seBelfry];
-        drawables.push({
-          layer: 'air',
-          sortY: 0.32 * worldH,
-          draw(targetCtx) {
-            targetCtx.save();
-            targetCtx.strokeStyle = isSunset ? '#ffd89b' : '#fff3c4';
-            targetCtx.lineWidth = Math.max(1.0, 1.2 * s);
-            for (let si = 0; si < spires.length; si++) {
-              const sx = ctx.toX(spires[si][0]);
-              const sy = ctx.toY(spires[si][1]);
-              if (!ctx.inView(sx, sy, 80)) continue;
-              for (let rIdx = 0; rIdx < 2; rIdx++) {
-                const phase = (((bell.cycle * 0.48 + rIdx * 0.5 + si * 0.25) % 1) + 1) % 1;
-                const rad = (5 + phase * 26) * s;
-                targetCtx.globalAlpha = (1 - phase) * 0.34 * bell.envelope;
-                targetCtx.beginPath();
-                targetCtx.ellipse(sx, sy, rad, rad * 0.62, 0, 0, Math.PI * 2);
-                targetCtx.stroke();
-              }
-            }
-            targetCtx.restore();
-          },
-        });
-      }
 
       // ── 2. KATHOLISCHE KIRCHE ST. ELISABETH (STRICTLY CLOCK-FREE WHITE CAMPANILE UPLIGHT) ──
       const seBelfry = (vig.st_elisabeth && vig.st_elisabeth.belfry) || [0.41165, 0.32675];

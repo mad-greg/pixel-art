@@ -2,9 +2,9 @@
  * People in the picture, drawn as shapes: alone or in twos, with umbrella, dog or pram, walking, waiting or sitting on a bench.
  */
 
-import { hashString } from '../sim/rng.js?v=32.9';
-import { shadeHex } from '../render/vehicles.js?v=32.9';
-import { drawMiniPersonV2 } from './draw.js?v=32.9';
+import { hashString } from '../sim/rng.js?v=33.0';
+import { shadeHex } from '../render/vehicles.js?v=33.0';
+import { drawMiniPersonV2 } from './draw.js?v=33.0';
 
 const HATS = ['#475569', '#78350f', '#1e293b', '#92400e'];
 const EVENING_SCARVES = ['#dc2626', '#f59e0b', '#e2e8f0', '#0284c7'];
@@ -22,8 +22,8 @@ function blob(g, x, y, rx, ry, colour, a = 0) {
 
 /** A reflective vest over the coat (children on their way to school). */
 function vest(g, x, y, p, colour, mode) {
-  line(g, x, y - 3.85 * p, x, y - 2.9 * p, 1.95 * p, shadeHex(colour, 1.05, mode));
-  line(g, x - 0.75 * p, y - 3.1 * p, x + 0.75 * p, y - 3.1 * p, 0.32 * p, '#f8fafc');
+  line(g, x, y - 4.0 * p, x, y - 2.95 * p, 1.55 * p, shadeHex(colour, 1.05, mode));
+  line(g, x - 0.65 * p, y - 3.22 * p, x + 0.65 * p, y - 3.22 * p, 0.28 * p, '#f8fafc');
 }
 
 /** A dog on the lead, trotting ahead of its owner. (ux, uy) = the way they go in the picture. */
@@ -86,7 +86,7 @@ export function drawPerson(g, cam, item, wScale, mode, tSec = 0) {
   else if (!hat && !isJogger && seed % 5 === 1 && item.role !== 'schoolkid') hat = HATS[(seed >>> 3) % 4];
   else if (!scarf && (isNight || isSunset) && seed % 4 === 2 && !isJogger) scarf = EVENING_SCARVES[(seed >>> 4) % 4];
   const base = {
-    isNight, isSunset, overcast: !!(item.overcast || item.umbrellaCol), facing: ux >= 0 ? 1 : -1, side: ux, canvasW: cam.width, canvasH: cam.height, sitting: !!item.sitting,
+    isNight, isSunset, overcast: !!(item.overcast || item.umbrellaCol), facing: ux >= 0 ? 1 : -1, side: ux, dirX: ux, dirY: uy, seed, canvasW: cam.width, canvasH: cam.height, sitting: !!item.sitting,
   };
   const calm = item.sitting || item.state === 'standing';
   const own = {
