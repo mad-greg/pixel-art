@@ -3,9 +3,9 @@
  * the work boat of the lake station with its winch. A hull is painted once for each heading, light and size, in layers, so that people stand between the two
  * bulwarks; wheels, oars, foam, smoke, lines and people are drawn live.
  */
-import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.2';
-import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=33.2';
-import { drawFigure } from './lake_figures.js?v=33.2';
+import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.3';
+import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=33.3';
+import { drawFigure } from './lake_figures.js?v=33.3';
 
 const DARK = [44, 42, 48], OCHRE = [220, 186, 112], WOOD = [166, 122, 80], DECKS = [198, 162, 116], CREAM = [238, 230, 210], GREEN = [52, 84, 72];
 const SIZES = [1, 2, 4, 6];                                              // times the resolution of the picture
@@ -56,7 +56,7 @@ function paintMinerva(layer, fine, heading, mode, near) {
   const tube = (l, z0, z1, r0, r1, rgb) => { const p = ring(l, z0, r0), q = ring(l, z1, r1); for (let i = 0; i < 14; i++) { const a = ((i + 0.5) / 14) * 6.2832; st.face([p[i], p[(i + 1) % 14], q[(i + 1) % 14], q[i]], [Math.cos(a), Math.sin(a), 0], rgb); } };
   const arc = (w, k = 1, n = 16) => Array.from({ length: n + 1 }, (_, i) => { const a = (i / n) * Math.PI; return [AXLE.l + Math.cos(a) * BOX.r * k, w, BOX.z + Math.sin(a) * BOX.r * k]; });
 
-  const outer = [[0, 0.13, [118, 50, 40]], [0.13, 0.6, DARK], [0.6, 0.665, OCHRE], [0.665, 0.93, [54, 50, 56]], [0.93, 1, [150, 106, 66]]];
+  const outer = [[0, 0.14, [136, 46, 38]], [0.14, 0.58, DARK], [0.58, 0.67, [232, 190, 96]], [0.67, 0.92, [138, 86, 46]], [0.92, 1, [182, 134, 84]]];
   if (layer === 'mirror') {                                              // everything the lake shows upside down
     sides(st, raise(WATER, 0), raise(LINE, (l) => -rail(l)), outer, null, 'outer');
     const w = near * BOX.w1; st.path(arc(w).map(([l, q, z]) => [l, q, -z])); g.closePath(); g.fillStyle = st.lit([172, 166, 150], [0, 0.6, 0.2]); g.fill();
@@ -104,7 +104,8 @@ function paintMinerva(layer, fine, heading, mode, near) {
     block(st, -2.6, 0.9, -0.95, 0.95, 1.38, 2.25, [150, 104, 64], [168, 122, 80]);
     for (let i = 0; i < 4; i++) st.glass([[-2.3 + i * 0.78, near * 0.96, 1.62], [-1.75 + i * 0.78, near * 0.96, 1.62], [-1.75 + i * 0.78, near * 0.96, 2.05], [-2.3 + i * 0.78, near * 0.96, 2.05]], [0, near, 0]);
     block(st, 1.5, 3.6, -0.85, 0.85, 1.38, 2.55, [70, 66, 70], [90, 86, 88]);
-    tube(FUNNEL.l, 2.5, 3.0, 0.56, 0.5, [92, 58, 44]); tube(FUNNEL.l, 3.0, FUNNEL.z, 0.42, FUNNEL.r, [58, 56, 62]); tube(FUNNEL.l, 6.7, 6.9, 0.44, 0.44, [150, 118, 70]); tube(FUNNEL.l, FUNNEL.z - 0.55, FUNNEL.z, FUNNEL.r, 0.56, [48, 46, 52]);
+    block(st, 0.15, 1.35, -0.56, 0.56, 2.45, 3.22, [196, 118, 56], [228, 168, 88]);
+    tube(FUNNEL.l, 2.5, 3.0, 0.56, 0.5, [92, 58, 44]); tube(FUNNEL.l, 3.0, FUNNEL.z, 0.42, FUNNEL.r, [58, 56, 62]); tube(FUNNEL.l, 6.7, 6.95, 0.44, 0.44, [232, 190, 96]); tube(FUNNEL.l, 9.2, 9.42, 0.42, 0.42, [232, 190, 96]); tube(FUNNEL.l, FUNNEL.z - 0.55, FUNNEL.z, FUNNEL.r, 0.56, [48, 46, 52]);
     st.face(ring(FUNNEL.l, FUNNEL.z, 0.56), [0, 0, 1], [20, 20, 22]);
     for (const [l, w] of [[-0.6, -2.2], [-0.6, 2.2], [6.6, -2.0], [6.6, 2.0]]) { g.globalAlpha = 0.6; st.line([[FUNNEL.l, 0, 9.2], [l, w, rail(l)]], [70, 68, 74], 0.05); g.globalAlpha = 1; }
     block(st, -0.55, 0.65, -2.5, 2.5, BRIDGE - 0.14, BRIDGE, [140, 98, 62], DECKS);
@@ -245,8 +246,8 @@ function paintWeidling(layer, fine, heading, mode, tone) {
     waterShade(st, FLAT, 0.7, mode);
     st.face(raise(FLAT.map(([l, w]) => [l * 0.86, w * 0.78]), 0.06), [0, 0, 1], [158, 118, 78]); planks(st, FLAT.map(([l, w]) => [l * 0.84, w * 0.74]), 0.07, 0.24, [96, 66, 42], 0.5);
     sides(st, raise(FLAT.map(([l, w]) => [l * 0.86, w * 0.78]), 0.06), raise(inner, brim), null, [136, 98, 62], 'inner');
-    for (const l of [-3.4, -2.2, -1.1, 0, 1.1, 2.2, 3.4]) { const w = 0.2 + 0.64 * Math.sin(Math.PI * (l / 9.2 + 0.5)) ** 0.75; st.line([[l, -w * 0.9, brim(l) - 0.02], [l * 0.97, -w * 0.74, 0.08], [l * 0.97, w * 0.74, 0.08], [l, w * 0.9, brim(l) - 0.02]], [112, 78, 48], 0.07); }
-    for (const l of [2.6, 1.55, 0.3, -0.75]) { const w = 0.62 - 0.02 * l * l; st.face([[l, -w, 0.34], [l + 0.3, -w, 0.34], [l + 0.3, w, 0.34], [l, w, 0.34]], [0, 0, 1], [204, 164, 114]); }
+    for (const l of [-3.4, -2.2, -1.1, 0, 1.1, 2.2, 3.4]) { const w = 0.2 + 0.64 * Math.sin(Math.PI * (l / 9.2 + 0.5)) ** 0.75; st.line([[l, -w * 0.9, brim(l) - 0.02], [l * 0.97, -w * 0.74, 0.08], [l * 0.97, w * 0.74, 0.08], [l, w * 0.9, brim(l) - 0.02]], [82, 54, 34], 0.085); }
+    for (const l of [2.6, 1.55, 0.3, -0.75]) { const w = 0.62 - 0.02 * l * l; st.face([[l, -w, 0.34], [l + 0.3, -w, 0.34], [l + 0.3, w, 0.34], [l, w, 0.34]], [0, 0, 1], [212, 170, 116]); }
     st.line([...high, high[0]], [206, 168, 118], 0.09);
   } else { sides(st, low, high, outer, null, 'outer'); const n = FLAT.length; for (let i = 0; i < n; i++) { const a = high[i], b = high[(i + 1) % n]; if (st.near(a) + st.near(b) > 0) st.line([a, b], [214, 178, 128], 0.1); } }
   return st.done();
@@ -286,7 +287,7 @@ export function wheelhouse(st, white, snow, mast = true) {
     if (long && nrm[0] < -0.5) { st.face([q(0.36, z0), q(0.64, z0), q(0.64, z2 - 0.12), q(0.36, z2 - 0.12)], nrm, [92, 110, 126]); st.glass([q(0.06, z1), q(0.3, z1), q(0.3, z2 - 0.16), q(0.06, z2 - 0.16)], nrm); st.glass([q(0.7, z1), q(0.94, z1), q(0.94, z2 - 0.16), q(0.7, z2 - 0.16)], nrm); } else st.glass([q(long ? a : 0, z1), q(long ? 1 - a : 1, z1), q(long ? 1 - a : 1, z2 - 0.16), q(long ? a : 0, z2 - 0.16)], nrm);
   }
   const roof = houseLine(0.1, 2.3, 0.98, 0.5, 0); st.face(raise(roof, 2.53), [0, 0, 1], snow ? [246, 249, 252] : white); st.line([...raise(roof, 2.49), raise(roof, 2.49)[0]], [170, 180, 190], 0.09); if (!mast) return;
-  st.line([[0.9, 0, 2.55], [0.9, 0, 3.5]], [220, 224, 228], 0.06); st.line([[0.9, -0.4, 3.2], [0.9, 0.4, 3.2]], [250, 250, 250], 0.14); st.line([[1.6, 0.5, 2.55], [1.45, 0.5, 4.1]], [60, 64, 70], 0.035);
+  st.line([[0.9, 0, 2.55], [0.9, 0, 3.5]], [220, 224, 228], 0.06); st.line([[0.9, -0.4, 3.2], [0.9, 0.4, 3.2]], [250, 250, 250], 0.14); block(st, 1.18, 1.44, -0.14, 0.14, 2.52, 2.76, [240, 184, 34]); st.line([[1.6, 0.5, 2.55], [1.45, 0.5, 4.1]], [60, 64, 70], 0.035);
 }
 const TUB = hullLine(7.4, 2.5, 0.3, 14), tubRim = (l) => 0.98 + 0.3 * Math.max(0, l / 3.7) ** 2, FLOOR = 0.5;
 export const FRAME = { l: -4.35, z: 3.0, foot: -3.1 }, WINCH = [-2.0, 0], CRATE = [-0.75, 0.62];      // where the line hangs, the drum, the crate with the bottles
@@ -295,7 +296,8 @@ function paintTub(layer, fine, heading, mode, snow) {
   const white = [240, 243, 245], alu = [196, 204, 212], blue = [44, 98, 150];
   const cabin = () => wheelhouse(st, white, snow);
   const frame = () => {                                                  // the A-frame over the stern, its block, the motor on its bracket
-    block(st, -4.15, -3.75, -near2 * 0.95, -near2 * 0.45, 0.45, 1.55, [52, 58, 66], [84, 92, 102]); st.line([[-3.7, -near2 * 0.7, 1.1], [-3.95, -near2 * 0.7, 0.1]], [70, 76, 84], 0.2);
+    for (const s of [-0.42, 0.42]) block(st, -4.15, -3.72, s - 0.18, s + 0.18, 0.46, 1.52, [44, 48, 56], [84, 92, 102]);
+    st.line([[-3.7, -near2 * 0.42, 1.1], [-3.95, -near2 * 0.42, 0.1]], [70, 76, 84], 0.2);
     for (const s of [-near2, near2]) st.line([[FRAME.foot, s * 0.95, tubRim(-3) - 0.1], [FRAME.l + 0.05, s * 0.42, FRAME.z]], [236, 172, 48], 0.13);
     st.line([[FRAME.l + 0.05, -0.46, FRAME.z], [FRAME.l + 0.05, 0.46, FRAME.z]], [236, 172, 48], 0.15); st.line([[-2.0, 0, FLOOR], [FRAME.l + 0.12, 0, FRAME.z - 0.05]], [150, 156, 162], 0.05); st.line([[FRAME.l, 0, FRAME.z - 0.05], [FRAME.l, 0, FRAME.z - 0.24]], [60, 64, 70], 0.18);
   };
@@ -315,7 +317,7 @@ function paintTub(layer, fine, heading, mode, snow) {
     return st.done();
   }
   if (bowNear) cabin();
-  sides(st, raise(TUB.map(([l, w]) => [l * (l > 0 ? 0.88 : 0.98), w * 0.84]), 0), raise(TUB, tubRim), [[0, 0.16, [64, 74, 88]], [0.16, 0.56, alu], [0.56, 0.74, blue], [0.74, 1, white]], null, 'outer');
+  sides(st, raise(TUB.map(([l, w]) => [l * (l > 0 ? 0.88 : 0.98), w * 0.84]), 0), raise(TUB, tubRim), [[0, 0.16, [52, 64, 80]], [0.16, 0.58, alu], [0.58, 0.74, [232, 114, 34]], [0.74, 0.88, blue], [0.88, 1, [32, 36, 42]]], null, 'outer');
   if (!bowNear) frame();
   // fenders
   for (const l of [-1.6, 0.6]) { const w = near2 * 1.24; st.line([[l, w, 0.86], [l, w, 0.42]], [250, 250, 246], 0.2); }

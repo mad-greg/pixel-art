@@ -15,7 +15,7 @@ import {
   KILCHBERG_BOUNDS_POLY,
   isInsideKilchberg,
   clampUvToKilchberg,
-} from './render/surroundings.js?v=33.2';
+} from './render/surroundings.js?v=33.3';
 
 export {
   KILCHBERG_BOUNDS_POLY,

@@ -5,8 +5,8 @@
  * once per heading, light and variant at the resolution of the pictures, and kept. Wakes, smoke and flags are drawn live.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=33.2';
-import { GLASS, LIGHT, MPP, UNIT, blit, frameOf, indexOf, makeStage, onGround } from './solid.js?v=33.2';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=33.3';
+import { GLASS, LIGHT, MPP, UNIT, blit, block, frameOf, indexOf, makeStage, onGround } from './solid.js?v=33.3';
 
 const TEAK = [186, 146, 102];
 const WHITE = [244, 242, 236];
@@ -282,12 +282,19 @@ function paintYacht(heading, mode, variant, tack) {
   const deck = (l) => 0.78 + 0.24 * Math.max(0, l / 3.9) ** 2;
   waterShade(st, line, tack ? 2.4 : 1.2, mode);
   shell(st, raise(water, 0), raise(line, deck), [[0, 0.16, [40, 46, 58]], [0.16, 0.74, look.hull], [0.74, 0.90, look.stripe], [0.90, 1, look.hull]], [228, 222, 208]);
-  // cockpit, cabin
-  st.face([[-3.1, -0.72, 0.8], [-0.7, -0.78, 0.8], [-0.7, 0.78, 0.8], [-3.1, 0.72, 0.8]], [0, 0, 1], [150, 108, 70]);
+  // laid teak side-decks, cockpit well & helm wheel, foredeck skylight hatch
+  planks(st, line.map(([l, w]) => [l * 0.94, w * 0.88]), deck, 0.26, [120, 86, 56], 0.34);
+  st.face([[-3.1, -0.72, 0.8], [-0.7, -0.78, 0.8], [-0.7, 0.78, 0.8], [-3.1, 0.72, 0.8]], [0, 0, 1], [156, 112, 72]);
   st.face([[-2.9, -0.4, 0.8], [-0.8, -0.42, 0.8], [-0.8, 0.42, 0.8], [-2.9, 0.4, 0.8]], [0, 0, 1], [112, 80, 54]);
-  const cabin = houseLine(-0.6, 1.9, 0.74, 0.9, 0);
-  shell(st, raise(cabin, 0.85), raise(cabin.map(([l, w]) => [l, w * 0.86]), 1.36), [[0, 1, look.hull === YACHTS[2].hull ? [176, 112, 66] : WHITE]], [236, 232, 222]);
-  for (const s of [-1, 1]) st.glass([[-0.3, s * 0.74, 1.0], [0.9, s * 0.72, 1.0], [0.8, s * 0.67, 1.24], [-0.3, s * 0.68, 1.24]], [0, s, 0.2]);
+  st.line([[-2.65, 0, 0.84], [-2.65, 0, 1.38]], [214, 220, 228], 0.08);
+  const cabin = houseLine(-0.6, 1.95, 0.76, 0.9, 0);
+  shell(st, raise(cabin, 0.85), raise(cabin.map(([l, w]) => [l, w * 0.84]), 1.36), [[0, 1, look.hull === YACHTS[2].hull ? [176, 112, 66] : WHITE]], [242, 238, 228]);
+  st.glass([[2.18, -0.28, 0.96], [2.72, -0.28, 1.00], [2.72, 0.28, 1.00], [2.18, 0.28, 0.96]], [0, 0, 1], GLASS[mode === 'night' ? 'day' : mode]);
+  for (const s of [-1, 1]) {
+    if (st.near([0, s, 0]) <= 0.02) continue;
+    st.glass([[-0.32, s * 0.75, 1.0], [1.12, s * 0.73, 1.0], [0.98, s * 0.67, 1.24], [-0.32, s * 0.68, 1.24]], [0, s, 0.25], GLASS[mode === 'night' ? 'day' : mode]);
+    st.line([[-0.22, s * 0.56, 1.37], [1.12, s * 0.56, 1.37]], [166, 122, 76], 0.055);
+  }
 
   const mast = 0.7; const top = 10.6;
   const wire = (a, b) => { st.g.globalAlpha = 0.55; st.line([a, b], [212, 218, 226], 0.05); st.g.globalAlpha = 1; };
@@ -314,9 +321,10 @@ function paintYacht(heading, mode, variant, tack) {
         st.cloth([p, q, grid[i + 1][j + 1], r], [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], rgb);
       }
     }
-    st.g.globalAlpha = 0.35;
-    for (const i of battens) st.line(grid[i], [150, 150, 158], 0.05);
-    st.g.globalAlpha = 1;
+    for (let i = 2; i < M; i += 2) {
+      const stripe = battens.includes(i);
+      st.line(grid[i], stripe ? look.stripe : [196, 200, 208], stripe ? 0.075 : 0.035);
+    }
   };
   const boom = tack ? 0.36 : 0;
   const end = [mast - 3.5 * Math.cos(boom), tack * 3.5 * Math.sin(boom), 1.75];
@@ -341,6 +349,7 @@ function paintYacht(heading, mode, variant, tack) {
   if (!lee) { main(); jib(); }
   crew();
   st.line([[mast, 0, 0.9], [mast, 0, top]], [214, 218, 224], 0.15);
+  for (const s of [-1, 1]) st.line([[mast, 0, 6.2], [mast - 0.1, s * 1.15, 6.2]], [214, 218, 224], 0.055);
   if (lee) { if (nose) { main(); jib(); } else { jib(); main(); } }
   for (const s of [-1, 1]) wire([mast - 0.2, s * 1.15, 0.85], [mast, 0, top - 1.4]);
   const out = st.done();
@@ -350,28 +359,31 @@ function paintYacht(heading, mode, variant, tack) {
   return out;
 }
 
-/** Varnished mahogany runabout of 6.4 m. */
+/** Varnished mahogany Boesch runabout of 6.4 m. */
 function paintRunabout(heading, mode) {
   const st = makeStage({ reach: 5.4, height: 3 }, heading, mode);
   const L = 6.4;
-  const line = hullLine(L, 2.25, 0.50, 14);
+  const line = hullLine(L, 2.25, 0.50, 16);
   const water = line.map(([l, w]) => [l * (l > 0 ? 0.88 : 0.97), w * 0.80]);
-  const deck = (l) => 0.72 + 0.26 * Math.max(0, l / 3.2) ** 1.6;
+  const deck = (l) => 0.72 + 0.28 * Math.max(0, l / 3.2) ** 1.6;
+  const chrome = [214, 220, 228], oxblood = [132, 26, 30];
   waterShade(st, line, 1.1, mode);
-  shell(st, raise(water, 0), raise(line, deck), [[0, 0.14, [226, 220, 206]], [0.14, 0.90, [138, 66, 34]], [0.90, 1, [226, 222, 214]]], [172, 92, 48]);
-  planks(st, line.map(([l, w]) => [l * 0.97, w * 0.92]), deck, 0.26, [232, 196, 146], 0.55);
-  st.face([[-2.3, -0.82, 0.76], [0.55, -0.86, 0.76], [0.55, 0.86, 0.76], [-2.3, 0.82, 0.76]], [0, 0, 1], [92, 48, 30]);
-  for (const l of [-2.0, -0.7]) {
-    st.face([[l, -0.74, 0.86], [l + 0.62, -0.74, 0.86], [l + 0.62, 0.74, 0.86], [l, 0.74, 0.86]], [0, 0, 1], [240, 232, 214]);
-    st.face([[l, -0.74, 0.86], [l, 0.74, 0.86], [l - 0.1, 0.74, 1.28], [l - 0.1, -0.74, 1.28]], [1, 0, 0.2], [230, 220, 200]);
+  shell(st, raise(water, 0), raise(line, deck), [[0, 0.16, [242, 240, 232]], [0.16, 0.88, [126, 48, 24]], [0.88, 1, chrome]], [156, 68, 34]);
+  planks(st, line.map(([l, w]) => [l * 0.97, w * 0.92]), deck, 0.22, [238, 206, 152], 0.62);
+  // Chrome bow cutwater & V8 air scoop
+  st.line([[3.24, 0, 0.2], [3.22, 0, 1.02]], chrome, 0.085);
+  block(st, 1.45, 2.25, -0.22, 0.22, 0.88, 1.02, chrome, [236, 240, 246]);
+  st.face([[-2.35, -0.82, 0.74], [0.58, -0.86, 0.74], [0.58, 0.86, 0.74], [-2.35, 0.82, 0.74]], [0, 0, 1], [72, 34, 22]);
+  for (const l of [-1.95, -0.68]) {
+    st.face([[l, -0.74, 0.86], [l + 0.60, -0.74, 0.86], [l + 0.60, 0.74, 0.86], [l, 0.74, 0.86]], [0, 0, 1], [242, 234, 214]);
+    st.face([[l, -0.74, 0.86], [l, 0.74, 0.86], [l - 0.12, 0.74, 1.30], [l - 0.12, -0.74, 1.30]], [1, 0, 0.2], oxblood);
   }
+  st.face([[-2.98, -0.70, 0.76], [-2.12, -0.74, 0.78], [-2.12, 0.74, 0.78], [-2.98, 0.70, 0.76]], [0, 0, 1], oxblood);
   person(st, -0.45, 0.36, 0.8, 4, true);
   person(st, -0.45, -0.36, 0.8, 9, true);
-  st.g.globalAlpha = 0.62;
-  st.face([[0.7, -0.9, 0.85], [0.7, 0.9, 0.85], [0.38, 0.8, 1.42], [0.38, -0.8, 1.42]], [0.9, 0, 0.45], [206, 226, 240]);
-  st.g.globalAlpha = 1;
-  st.line([[0.38, -0.8, 1.42], [0.38, 0.8, 1.42]], [240, 242, 246], 0.07);
-  st.line([[-3.0, 0, 0.8], [-3.25, 0, 1.75]], [236, 232, 222], 0.07);
+  st.glass([[0.74, -0.88, 0.84], [0.74, 0.88, 0.84], [0.38, 0.78, 1.44], [0.38, -0.78, 1.44]], [0.9, 0, 0.45], GLASS[mode === 'night' ? 'day' : mode]);
+  st.line([[0.74, -0.88, 0.84], [0.38, -0.78, 1.44], [0.38, 0.78, 1.44], [0.74, 0.88, 0.84]], chrome, 0.065);
+  st.line([[-3.0, 0, 0.8], [-3.25, 0, 1.75]], chrome, 0.065);
   const out = st.done();
   out.flag = [-3.25, 0, 1.75];
   out.half = L / 2;
@@ -382,19 +394,19 @@ function paintRunabout(heading, mode) {
 /** Clinker-built rowing boat of 5 m with somebody at the oars. */
 function paintSkiff(heading, mode) {
   const st = makeStage({ reach: 4.4, height: 2.6 }, heading, mode);
-  const line = hullLine(5.0, 1.5, 0.46, 14);
+  const line = hullLine(5.0, 1.54, 0.46, 14);
   const water = line.map(([l, w]) => [l * 0.92, w * 0.70]);
-  const rim = (l) => 0.50 + 0.20 * (l / 2.5) ** 2;
+  const rim = (l) => 0.52 + 0.20 * (l / 2.5) ** 2;
   waterShade(st, line, 0.7, mode);
   const inner = line.map(([l, w]) => [l * 0.95, w * 0.86]);
-  shell(st, raise(water, 0), raise(line, rim), [[0, 0.5, [128, 74, 40]], [0.5, 0.88, [154, 92, 50]], [0.88, 1, [222, 184, 128]]], [222, 184, 128]);
+  shell(st, raise(water, 0), raise(line, rim), [[0, 0.30, [118, 66, 34]], [0.30, 0.58, [148, 86, 46]], [0.58, 0.86, [172, 104, 56]], [0.86, 1, [226, 188, 130]]], [222, 184, 128]);
   st.path(raise(inner, rim));
   st.g.closePath();
-  st.g.fillStyle = st.lit([104, 64, 38], [0, 0, 1]);
+  st.g.fillStyle = st.lit([104, 62, 34], [0, 0, 1]);
   st.g.fill();
   for (const l of [-1.5, -0.2, 1.15]) {
-    const w = 0.66 - 0.16 * Math.abs(l) / 1.5;
-    st.face([[l, -w, 0.46], [l + 0.34, -w, 0.46], [l + 0.34, w, 0.46], [l, w, 0.46]], [0, 0, 1], [206, 164, 108]);
+    const w = 0.64 - 0.14 * Math.abs(l) / 1.5;
+    st.face([[l, -w, 0.48], [l + 0.34, -w, 0.48], [l + 0.34, w, 0.48], [l, w, 0.48]], [0, 0, 1], [204, 152, 92]);
   }
   person(st, -0.05, 0, 0.42, 6, true);
   const out = st.done();
@@ -407,12 +419,14 @@ const BOARDS = [[56, 189, 248], [251, 191, 36], [244, 114, 96], [250, 246, 236],
 /** Paddle board of 3.3 m, without the paddler. */
 export function paintBoard(heading, mode, variant, fine = 1) {
   const st = makeStage({ reach: 2.4, height: 0.6 }, heading, mode, 0, fine);
-  const line = hullLine(3.3, 0.86, 0.58, 14);
+  const line = hullLine(3.3, 0.88, 0.58, 16);
   waterShade(st, line, 0.3, mode);
   const c = BOARDS[variant % BOARDS.length];
-  shell(st, raise(line.map(([l, w]) => [l * 0.98, w * 0.94]), 0), raise(line, 0.13), [[0, 1, c.map((v) => v * 0.86)]], WHITE);
-  st.face(raise(line.map(([l, w]) => [l * 0.95 + 0.02, w * 0.80]), 0.135), [0, 0, 1], c);
-  st.face([[-1.2, -0.3, 0.14], [0.35, -0.3, 0.14], [0.35, 0.3, 0.14], [-1.2, 0.3, 0.14]], [0, 0, 1], [70, 82, 96]);
+  shell(st, raise(line.map(([l, w]) => [l * 0.98, w * 0.94]), 0), raise(line, 0.14), [[0, 1, c.map((v) => v * 0.86)]], WHITE);
+  st.face(raise(line.map(([l, w]) => [l * 0.95 + 0.02, w * 0.80]), 0.145), [0, 0, 1], c);
+  st.face([[0.55, -0.32, 0.148], [0.95, -0.26, 0.148], [0.95, 0.26, 0.148], [0.55, 0.32, 0.148]], [0, 0, 1], [248, 188, 46]);
+  st.face([[-1.2, -0.28, 0.15], [0.35, -0.28, 0.15], [0.35, 0.28, 0.15], [-1.2, 0.28, 0.15]], [0, 0, 1], [54, 62, 74]);
+  st.line([[0.72, -0.22, 0.156], [1.18, 0.0, 0.156], [0.72, 0.22, 0.156]], [36, 40, 48], 0.03);
   const out = st.done();
   out.half = 1.65; out.beam = 0.8;
   return out;

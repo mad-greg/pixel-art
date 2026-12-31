@@ -1,8 +1,8 @@
 /** The boats of the Seeüberquerung as small solids in metres, the buoys at the finish, and swimmers seen from far away or climbing out of the water. */
-import { drawBow, drawWake, hullLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.2';
-import { blit, block, makeStage } from './solid.js?v=33.2';
-import { css, model, sides, wheelhouse } from './lake_events.js?v=33.2';
-import { drawFigure } from './lake_figures.js?v=33.2';
+import { drawBow, drawWake, hullLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.3';
+import { blit, block, makeStage } from './solid.js?v=33.3';
+import { css, model, sides, wheelhouse } from './lake_events.js?v=33.3';
+import { drawFigure } from './lake_figures.js?v=33.3';
 
 const LINE = hullLine(8, 2.6, 0.34, 14), rim = (l) => 0.92 + 0.26 * Math.max(0, l / 4) ** 2, FLOOR = 0.42, WHITE = [240, 243, 245];
 const STRIPES = [[44, 98, 150], [40, 128, 112], [196, 138, 40], [206, 58, 40]];
@@ -13,9 +13,9 @@ function paintBoat(layer, fine, heading, mode, kind) {
   const bowNear = st.near([1, 0, 0]) > 0, near = st.near([0, 1, 0]) > 0 ? 1 : -1;
   const motor = () => { block(st, -4.5, -4.05, -0.22, 0.22, 0.5, 1.42, [44, 48, 56], [78, 84, 94]); st.line([[-4.25, 0, 0.8], [-4.4, 0, 0.05]], [60, 66, 74], 0.18); };
   const console_ = () => {
-    if (rescue) { wheelhouse(st, WHITE, false, false); st.line([[1.0, -0.55, 2.68], [1.0, 0.55, 2.68]], [60, 64, 70], 0.1); for (const w of [-0.4, 0.4]) st.line([[1.0, w - 0.1, 2.72], [1.0, w + 0.1, 2.72]], [58, 132, 226], 0.2); st.line([[1.5, 0.3, 2.55], [1.4, 0.3, 4.0]], [70, 74, 80], 0.035); return; }
+    if (rescue) { wheelhouse(st, WHITE, false, false); st.line([[1.0, -0.55, 2.68], [1.0, 0.55, 2.68]], [60, 64, 70], 0.1); for (const w of [-0.45, 0.45]) block(st, 0.85, 1.25, w - 0.14, w + 0.14, 2.54, 2.78, [44, 134, 244], [96, 174, 255]); st.line([[1.5, 0.3, 2.55], [1.4, 0.3, 4.0]], [70, 74, 80], 0.035); return; }
     block(st, 1.55, 2.0, -0.42, 0.42, FLOOR, 1.28, [214, 220, 226], [92, 100, 110]);
-    st.g.globalAlpha = 0.6; st.cloth([[2.0, -0.46, 1.26], [2.0, 0.46, 1.26], [1.78, 0.4, 1.74], [1.78, -0.4, 1.74]], [1, 0, 0.4], [206, 226, 240]); st.g.globalAlpha = 1; st.line([[1.78, -0.4, 1.74], [1.78, 0.4, 1.74]], [240, 242, 246], 0.05);
+    st.glass([[2.0, -0.46, 1.26], [2.0, 0.46, 1.26], [1.78, 0.4, 1.74], [1.78, -0.4, 1.74]], [1, 0, 0.4], [52, 82, 110]); st.line([[2.0, -0.46, 1.26], [1.78, -0.4, 1.74], [1.78, 0.4, 1.74], [2.0, 0.46, 1.26]], [226, 232, 238], 0.055);
   };
   if (layer === 'back') {
     waterShade(st, LINE, 1.1, mode);
@@ -30,7 +30,7 @@ function paintBoat(layer, fine, heading, mode, kind) {
     return st.done();
   }
   if (bowNear && !rescue) console_();
-  sides(st, raise(LINE.map(([l, w]) => [l * (l > 0 ? 0.88 : 0.98), w * 0.84]), 0), raise(LINE, rim), [[0, 0.16, [58, 66, 80]], [0.16, 0.62, hull], [0.62, 0.8, rescue ? WHITE : stripe], [0.8, 1, hull]], null, 'outer');
+  sides(st, raise(LINE.map(([l, w]) => [l * (l > 0 ? 0.88 : 0.98), w * 0.84]), 0), raise(LINE, rim), [[0, 0.16, [44, 52, 66]], [0.16, 0.62, hull], [0.62, 0.82, rescue ? WHITE : stripe], [0.82, 1, hull]], null, 'outer');
   if (!bowNear) motor();
   for (const l of [-2.2, 0.4]) st.line([[l, near * 1.28, 0.84], [l, near * 1.28, 0.42]], [250, 250, 246], 0.18);
   return st.done();

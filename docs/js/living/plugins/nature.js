@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=33.2';
-import { createWild } from '../../nature/wild.js?v=33.2';
-import { heading, project, unproject } from '../../town/net.js?v=33.2';
-import { stepTown, townOf } from '../../town/town.js?v=33.2';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=33.2';
-import { drawSplash } from '../../render/bathers.js?v=33.2';
-import { drawBird } from '../../render/birds.js?v=33.2';
-import { drawWaterRipples } from '../draw.js?v=33.2';
-import { facing } from '../../render/stamps.js?v=33.2';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=33.3';
+import { createWild } from '../../nature/wild.js?v=33.3';
+import { heading, project, unproject } from '../../town/net.js?v=33.3';
+import { stepTown, townOf } from '../../town/town.js?v=33.3';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=33.3';
+import { drawSplash } from '../../render/bathers.js?v=33.3';
+import { drawBird } from '../../render/birds.js?v=33.3';
+import { drawWaterRipples } from '../draw.js?v=33.3';
+import { facing } from '../../render/stamps.js?v=33.3';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once
@@ -226,7 +226,7 @@ export function createNaturePlugin() {
       const g0 = (g, make, shadow) => drawPose(g, posture, make, sx, sy, dx, dy, kk, mode, shadow);
       const draw = b.key === 'cow' ? (g) => g0(g, () => cow({ coat: COWS[b.no % COWS.length], graze, tail: flick, ring, phase, step }), [0.95, 0.75])
         : b.key === 'sheep' ? (g) => g0(g, () => sheep({ dark: b.no % 5 === 0, graze, phase, step, lamb }), [0.5, 0.5])
-          : b.key === 'deer' ? (g) => g0(g, () => deer({ winter: env.season > 1, graze: graze > 0, fawn: small < 1 && !isNight, phase, step: moving ? (b.v > 3 ? 0.34 : 0.2) : 0 }), [0.55, 0.42])
+          : b.key === 'deer' ? (g) => g0(g, () => deer({ winter: env.season > 1, graze: graze > 0, buck: b.slot === 0, fawn: small < 1 && !isNight, phase, step: moving ? (b.v > 3 ? 0.34 : 0.2) : 0 }), [0.55, 0.42])
             : b.key === 'fox' ? (g) => g0(g, () => fox({ phase, step: moving ? 0.12 : 0 }), [0.5, 0.3])
               : b.key === 'hedgehog' ? (g) => g0(g, () => hedgehog(), [0.16, 0.2])
                 : b.key === 'squirrel' ? (g) => g0(g, () => squirrel({ up: b.st === 'sit', tail: sway * 0.03 }), [0.14, 0.18])

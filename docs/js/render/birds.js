@@ -5,7 +5,7 @@
  * turning, banking and beating wings come from the geometry, not from a second drawing. Curves are laid out once.
  */
 
-import { facing, place } from './stamps.js?v=33.2';
+import { facing, place } from './stamps.js?v=33.3';
 
 const HX = 1; const HY = 0.5; const UP = 0.866;                       // a metre across, towards the viewer and upwards on the screen
 
@@ -35,7 +35,7 @@ const KINDS = {
     shape: outline(1.15, [[0.36, 0], [0.32, 0.055], [0.2, 0.09], [0.34, 0.36, 0.22, 0.56], [0.12, 0.84, -0.08, 1.0], [-0.16, 0.96], [-0.17, 0.78], [-0.1, 0.5, -0.19, 0.1], [-0.42, 0.06], [-0.84, 0.22], [-0.68, 0]]),
     beat: 0.16, rate: 0, day: ['#a04a24', '#2a211d', '#f0e2c8'], sunset: ['#b4502a', '#33231f', '#ffdcb4'],
     tips: outline(1.15, [[0.13, 0.76], [0.06, 0.9, -0.08, 1.0], [-0.16, 0.96], [-0.17, 0.78]]),
-    pale: outline(1.15, [[0.12, 0.6], [0.1, 0.74], [-0.13, 0.74], [-0.11, 0.58]]),
+    pale: outline(1.15, [[0.14, 0.56], [0.12, 0.78], [-0.15, 0.78], [-0.13, 0.54]]),
   },
   buzzard: {
     shape: outline(0.95, [[0.34, 0], [0.3, 0.08], [0.21, 0.12], [0.36, 0.36, 0.26, 0.6], [0.2, 0.92, 0.0, 1.0], [-0.2, 0.98, -0.24, 0.72], [-0.28, 0.32, -0.21, 0.13], [-0.4, 0.11], [-0.66, 0.24], [-0.74, 0.12, -0.74, 0]]),

@@ -3,11 +3,11 @@
  * people are drawn joint by joint, because at every moment of a stroke legs, back and arms stand differently.
  * `l` is metres towards the bow, `w` to the side, `z` up from the water; `f.at(l, w, z)` is the place on the canvas.
  */
-import { boat, paintBoard, drawBow, drawWake, hullLine, raise, straightTrail, water, waterShade } from './boats.js?v=33.2';
-import { blitGlow } from '../living/draw.js?v=33.2';
-import { HULLS } from '../sim/rowing.js?v=33.2';
-import { blit, block, makeStage } from './solid.js?v=33.2';
-import { css, model, sides } from './lake_events.js?v=33.2';
+import { boat, paintBoard, drawBow, drawWake, hullLine, raise, straightTrail, water, waterShade } from './boats.js?v=33.3';
+import { blitGlow } from '../living/draw.js?v=33.3';
+import { HULLS } from '../sim/rowing.js?v=33.3';
+import { blit, block, makeStage } from './solid.js?v=33.3';
+import { css, model, sides } from './lake_events.js?v=33.3';
 
 const mix = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
 const SKIN = [[236, 194, 156], [222, 172, 132], [240, 204, 172], [176, 124, 88]], HAIR = [[74, 52, 38], [44, 38, 34], [138, 98, 56], [176, 138, 80], [96, 60, 40]];
@@ -77,7 +77,13 @@ function paintHull(layer, fine, heading, mode, kind, c) {
   sides(st, raise(line.map(([l, w]) => [l * 0.985, w * 0.7]), 0), raise(line, rim), [[0, 0.62, c.hull], [0.62, 0.86, c.line], [0.86, 1, c.hull]], null, 'outer');
   st.face(raise(line, rim), [0, 0, 1], c.deck);
   if (well.length > 1) { const w0 = well[0][1], ring = [[open[1], w0 * 0.8], ...well, [open[0], well[well.length - 1][1] * 0.8]]; st.face([...ring.map(([l, w]) => [l, w, rim(l) + 0.005]), ...ring.slice().reverse().map(([l, w]) => [l, -w, rim(l) + 0.005])], [0, 0, 1], [70, 60, 54]); }
-  for (const l of H.seats) for (const s of [-0.07, 0.07]) st.line([[l - 0.05, s, 0.29], [l + 0.62, s, 0.29]], [176, 182, 188], 0.03);
+  for (let i = 0; i < H.seats.length; i++) {
+    const l = H.seats[i];
+    for (const s of [-0.07, 0.07]) st.line([[l - 0.05, s, 0.29], [l + 0.62, s, 0.29]], [176, 182, 188], 0.03);
+    for (const s of (H.oars > 1 ? [-1, 1] : [i % 2 ? 1 : -1])) {
+      st.line([[l - 0.35, s * 0.22, 0.31], [l, s * PIN[H.oars], 0.42], [l + 0.35, s * 0.22, 0.31]], [206, 212, 220], 0.042);
+    }
+  }
   st.line([[half - 0.02, 0, 0.3], [half + 0.1, 0, 0.3]], [250, 250, 248], 0.12);
   return st.done();
 }
@@ -153,9 +159,12 @@ function paintLaunch(layer, fine, heading, mode) {
     waterShade(st, LAUNCH, 0.8, mode); st.face(raise(inner, FLOOR), [0, 0, 1], [142, 148, 154]); sides(st, raise(inner, FLOOR), raise(inner, edge), null, [178, 186, 194], 'inner');
     if (bowNear) motor(); const fore = LAUNCH.filter(([l]) => l > 1.55).map(([l, w]) => [l, w * 0.93]); st.face(raise(fore, (l) => edge(l) - 0.02), [0, 0, 1], alu);
     for (const l of [-1.95, -0.35]) block(st, l - 0.16, l + 0.16, -0.72, 0.72, FLOOR, 0.5, [168, 176, 184], [196, 150, 96]);
+    block(st, -1.45, -1.05, -0.34, 0.34, FLOOR, 0.96, [238, 241, 243], [90, 98, 110]);
+    st.glass([[-1.04, -0.38, 0.94], [-1.04, 0.38, 0.94], [-1.22, 0.32, 1.36], [-1.22, -0.32, 1.36]], [0.9, 0, 0.4], [52, 82, 110]);
     st.line([...raise(LAUNCH, edge), raise(LAUNCH, edge)[0]], [236, 240, 242], 0.08); return st.done();
   }
   sides(st, raise(LAUNCH.map(([l, w]) => [l * (l > 0 ? 0.88 : 0.98), w * 0.82]), 0), raise(LAUNCH, edge), [[0, 0.2, [70, 78, 92]], [0.2, 0.7, [238, 241, 243]], [0.7, 0.88, [178, 38, 48]], [0.88, 1, [238, 241, 243]]], null, 'outer'); if (!bowNear) motor();
+  st.line([[0.9, -0.72, 0.74], [2.35, -0.32, 0.90], [2.35, 0.32, 0.90], [0.9, 0.72, 0.74]], [214, 220, 228], 0.045);
   return st.done();
 }
 const TRAINER = { shirt: [206, 62, 48], pants: [44, 52, 74], legs: 'long', hat: [242, 242, 238], hair: 0, skin: 0, sleeve: 1 }, DRIVER = { shirt: [52, 82, 118], pants: [70, 74, 82], legs: 'long', vest: [240, 150, 40], hair: 2, skin: 1, sleeve: 1, tail: true };

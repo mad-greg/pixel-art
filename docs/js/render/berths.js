@@ -4,9 +4,9 @@
  * sails stowed, an open motorboat. Painted once per kind, colour, heading and light.
  */
 
-import { blit, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=33.2';
-import { place } from './stamps.js?v=33.2';
-import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=33.2';
+import { blit, block, frameOf, inTime, indexOf, makeStage, onGround } from './solid.js?v=33.3';
+import { place } from './stamps.js?v=33.3';
+import { houseLine, hullLine, planks, raise, shell, waterShade } from './boats.js?v=33.3';
 
 /** Below so many canvas pixels to the metre a boat is a hull and its cover. */
 export const TINY = 1.3;
@@ -74,22 +74,23 @@ function paint(kind, colour, size, heading, mode, snow) {
     const ridge = (l) => deck(l) + 0.62 * Math.sin(Math.PI * Math.min(1, Math.max(0.04, (l + L * 0.5) / (L * 1.02)))) ** 0.7;
     cover(st, inner, (l) => deck(l) + 0.02, ridge, cloth, -L, L * 0.40);
   } else if (kind === 'open') {
-    if (wood) planks(st, inner, deck, 0.26, [232, 196, 146], 0.5);
-    const floor = snow ? SNOW : (wood ? [96, 52, 32] : [150, 146, 140]);
+    if (wood) planks(st, inner, deck, 0.24, [232, 196, 146], 0.55);
+    const floor = snow ? SNOW : (wood ? [96, 52, 32] : [156, 164, 174]);
+    if (!wood && !snow) st.face([[1.2, -0.58, 0.72], [2.4, -0.36, 0.82], [2.4, 0.36, 0.82], [1.2, 0.58, 0.72]], [0, 0, 1], [218, 224, 230]);
     st.face([[-2.4, -0.74, 0.7], [0.7, -0.80, 0.7], [0.7, 0.80, 0.7], [-2.4, 0.74, 0.7]], [0, 0, 1], floor);
-    for (const l of [-1.9, -0.5]) {
-      st.face([[l, -0.62, 0.80], [l + 0.6, -0.62, 0.80], [l + 0.6, 0.62, 0.80], [l, 0.62, 0.80]], [0, 0, 1], snow ? SNOW : (dark && !wood ? own : [236, 228, 210]));
-      st.face([[l, -0.62, 0.80], [l, 0.62, 0.80], [l - 0.1, 0.62, 1.16], [l - 0.1, -0.62, 1.16]], [1, 0, 0.2], dark && !wood ? own : [222, 212, 192]);
-    }
-    st.g.globalAlpha = 0.6;
-    st.face([[0.9, -0.82, 0.8], [0.9, 0.82, 0.8], [0.58, 0.72, 1.34], [0.58, -0.72, 1.34]], [0.9, 0, 0.45], [198, 220, 236]);
-    st.g.globalAlpha = 1;
-    st.line([[0.58, -0.72, 1.34], [0.58, 0.72, 1.34]], [236, 238, 242], 0.07);
-    st.line([[-3.0, 0, 0.75], [-3.18, 0, 1.12]], [48, 52, 60], 0.42);     // outboard motor
+    for (const s of [-0.42, 0.42]) block(st, -0.22, 0.36, s - 0.22, s + 0.22, 0.72, 1.14, snow ? SNOW : (dark && !wood ? own : WHITE), snow ? SNOW : [228, 220, 204]);
+    st.face([[-2.55, -0.70, 0.78], [-1.40, -0.72, 0.78], [-1.40, 0.72, 0.78], [-2.55, 0.70, 0.78]], [0, 0, 1], snow ? SNOW : (dark && !wood ? own : [232, 224, 208]));
+    st.glass([[0.92, -0.84, 0.82], [0.92, 0.84, 0.82], [0.56, 0.72, 1.36], [0.56, -0.72, 1.36]], [0.9, 0, 0.45], mode === 'night' ? [34, 48, 70] : [46, 72, 98]);
+    st.line([[0.92, -0.84, 0.82], [0.56, -0.72, 1.36], [0.56, 0.72, 1.36], [0.92, 0.84, 0.82]], [214, 220, 228], 0.06);
+    block(st, -3.40, -2.96, -0.21, 0.21, 0.48, 1.24, [38, 42, 50], [74, 82, 92]);
   } else {
-    const cabin = houseLine(-0.3, 1.9, 0.70, 0.9, 0);
-    shell(st, raise(cabin, 0.78), raise(cabin.map(([l, w]) => [l, w * 0.86]), 1.18), [[0, 1, WHITE]], snow ? SNOW : [234, 230, 220]);
-    for (const s of [-1, 1]) st.glass([[-0.1, s * 0.70, 0.9], [0.9, s * 0.68, 0.9], [0.8, s * 0.63, 1.08], [-0.1, s * 0.64, 1.08]], [0, s, 0.2], mode === 'night' ? [30, 38, 58] : null);
+    const cabin = houseLine(-0.3, 1.95, 0.72, 0.9, 0);
+    shell(st, raise(cabin, 0.78), raise(cabin.map(([l, w]) => [l, w * 0.86]), 1.20), [[0, 1, WHITE]], snow ? SNOW : [238, 236, 228]);
+    for (const s of [-1, 1]) {
+      if (st.near([0, s, 0]) <= 0.02) continue;
+      st.glass([[-0.1, s * 0.72, 0.9], [0.98, s * 0.70, 0.9], [0.88, s * 0.65, 1.10], [-0.1, s * 0.66, 1.10]], [0, s, 0.2], mode === 'night' ? [30, 38, 58] : [32, 48, 68]);
+      st.line([[-0.15, s * 0.56, 1.22], [1.05, s * 0.56, 1.22]], [166, 122, 76], 0.05);
+    }
     const boom = dark ? cloth : (snow ? SNOW : [66, 92, 158]);
     if (dark) cover(st, inner, (l) => deck(l) + 0.02, (l) => deck(l) + 0.1 + 0.55 * Math.min(1, (l + 3.4) / 2), cloth, -L, -0.35);
     else st.face([[-2.6, -0.62, 0.70], [-0.4, -0.66, 0.70], [-0.4, 0.66, 0.70], [-2.6, 0.62, 0.70]], [0, 0, 1], snow ? SNOW : [150, 108, 70]);
