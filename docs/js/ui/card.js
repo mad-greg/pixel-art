@@ -1,13 +1,10 @@
 /**
  * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a bus with its passengers, a
- * thing or an animal, or the whole town at this moment. The residents are invented: houses tell nothing, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
+ * thing or an animal, or the Kilchberg riddles album. The residents are invented: houses tell nothing, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
  */
-import { drawPerson } from '../living/people.js?v=33.3';
-import { PARTS, clockOf } from '../town/story.js?v=33.3';
+import { drawPerson } from '../living/people.js?v=33.4';
 
-const COLOURS = { off: '#3987e5', busy: '#c98500', out: '#199e70', home: '#3a475e' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const num = (n) => Math.round(n).toLocaleString('en-US');
 const ICON = { close: '<path d="M4 4l8 8M12 4l-8 8"/>', back: '<path d="M10 3L5 8l5 5"/>' };
 const icon = (k) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">${ICON[k]}</svg>`;
 
@@ -20,7 +17,7 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
   el.innerHTML = `<header class="lc-head"><button class="lc-btn lc-back hidden" type="button" aria-label="Back">${icon('back')}</button><canvas class="lc-face hidden" width="88" height="112" aria-hidden="true"></canvas><div class="lc-name"><h2 id="insp-title"></h2><p id="insp-sub"></p></div><button class="lc-btn lc-close" type="button" aria-label="Close">${icon('close')}</button></header><div class="lc-body"><div class="lc-main" id="insp-specs"></div></div><footer class="lc-foot hidden"></footer>`;
   host.appendChild(el);
   const $ = (s) => el.querySelector(s), title = $('#insp-title'), sub = $('#insp-sub'), main = $('.lc-main'), foot = $('.lc-foot'), face = $('.lc-face'), body = $('.lc-body'), back = $('.lc-back');
-  let view = null, past = [], shown = '', probe = null, timer = 0, faced = null;
+  let view = null, past = [], shown = '', timer = 0, faced = null;
 
   const person = (p, text) => `<button class="lc-row" type="button" data-who="${esc(p.id)}"><span class="lc-row-a">${esc(p.name)}</span><span class="lc-row-b">${esc(text)}</span></button>`;
   const facts = (list) => (list && list.length ? `<dl class="lc-facts">${list.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : '');
@@ -29,24 +26,6 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
   function personHtml(d) {
     const rows = d.plan.map((r) => `<li class="is-${r.state}${r.skipped ? ' is-open' : ''}"><time>${esc(r.at)}</time><div><b>${esc(r.what)}</b>${r.where ? ` <span>${esc(r.where)}</span>` : ''}<small>${esc([r.until ? `until ${r.until}` : '', r.how, r.company, r.skipped].filter(Boolean).join(' · '))}</small></div></li>`).join('');
     return `${nowLine(d.now, d.state)}<h3>Today</h3>${rows ? `<ol class="lc-plan">${rows}</ol>` : `<p class="lc-none">${d.note === 'ill' ? 'Ill today, and staying in bed.' : d.note === 'on holiday' ? 'Away on holiday all day.' : 'No plans. A day at home.'}</p>`}<p class="lc-none">Everybody in this Kilchberg is invented.</p>`;
-  }
-
-  // ---- the course of the day as a picture ------------------------------------------------------------------------------------------------------------------
-  const W = 312, H = 104;
-  function areas(d) {
-    const N = d.course.home.length - 1, base = new Array(N + 1).fill(0), x = (k) => (k / N) * W, y = (n) => H - (n / d.total) * H;
-    let out = '';
-    for (const [key] of PARTS) {
-      const low = base.slice(), top = base.map((b, k) => (base[k] = b + d.course[key][k]));
-      out += `<path fill="${COLOURS[key]}" d="M${top.map((n, k) => `${x(k).toFixed(1)} ${y(n).toFixed(1)}`).join('L')}L${low.map((n, k) => `${x(k).toFixed(1)} ${y(n).toFixed(1)}`).reverse().join('L')}Z"/>`;
-    }
-    return out;
-  }
-  let courseKey = null, coursePaths = '';
-  function townHtml(d) {
-    if (courseKey !== d.course) { courseKey = d.course; coursePaths = areas(d); }
-    const k = probe === null ? null : Math.round(probe * (d.course.home.length - 1)), at = k === null ? d.sec : k * 600, vals = k === null ? d.parts : Object.fromEntries(PARTS.map(([p]) => [p, d.course[p][k]]));
-    return `<p class="lc-big"><b>${num(d.here)}</b> people are in town right now</p><h3>Where the ${num(d.total)} residents are<small>${k === null ? `now, ${clockOf(at)}` : `at ${clockOf(at)}, as planned`}</small></h3><div class="lc-chart" role="img" aria-label="Residents out of town, at work or school in Kilchberg, out and about, and at home over the 24 hours of today"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${coursePaths}<line x1="${(at / 86400) * W}" x2="${(at / 86400) * W}" y1="0" y2="${H}" vector-effect="non-scaling-stroke"/></svg><div class="lc-hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div><ul class="lc-legend">${[...PARTS].reverse().map(([p, name]) => `<li><i style="background:${COLOURS[p]}"></i>${name}<b>${num(vals[p])}</b></li>`).join('')}</ul>${facts(d.facts)}<p class="lc-note">This Kilchberg is a model at 1 : ${d.scale.toFixed(1)}. Its ${num(d.total)} residents are invented, and none of them stands for a real person or household. Only their ages, families, jobs and ways to work follow the official figures for the ${num(d.total * d.scale)} real ones.</p>`;
   }
 
   function busHtml(d) { return `${nowLine(d.now)}<h3>On board</h3>${d.aboard.length ? d.aboard.map((p) => person(p, p.now)).join('') : '<p class="lc-none">Nobody at the moment.</p>'}${facts(d.facts)}`; }
@@ -59,7 +38,6 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
     if (view.kind === 'thing') return { ...view, ...(view.live ? view.live() : null) };
     if (!S) return null;
     if (view.kind === 'person') return S.person(view.id);
-    if (view.kind === 'town') return S.town();
     if (view.kind === 'bus') return bus(view.id);
     return null;
   }
@@ -79,7 +57,7 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
     if (!view) return;
     const d = data();
     if (!d) { if (view.kind !== 'thing' && story()) { if (past.length) goBack(); else close(); } return; }
-    const html = d.html ? d.html : d.kind === 'person' ? personHtml(d) : d.kind === 'town' ? townHtml(d) : d.kind === 'bus' ? busHtml(d) : `${nowLine(d.now)}${facts(d.specs)}${d.story ? `<p class="lc-note lc-story">${esc(d.story)}</p>` : ''}`;
+    const html = d.html ? d.html : d.kind === 'person' ? personHtml(d) : d.kind === 'bus' ? busHtml(d) : `${nowLine(d.now)}${facts(d.specs)}${d.story ? `<p class="lc-note lc-story">${esc(d.story)}</p>` : ''}`;
     const who = d.follow || d.id, moves = d.kind === 'person' || d.kind === 'bus' || !!d.follow, follow = moves && isFollowing(d.kind, who), can = d.kind === 'bus' || !!d.follow || (d.kind === 'person' && d.inTown && d.seen);
     const end = moves ? `<button class="lc-act${follow ? ' is-on' : ''}" type="button" data-act="follow"${can || follow ? '' : ' disabled'}>${follow ? 'Stop following' : 'Follow'}</button><button class="lc-act" type="button" data-act="goto"${can ? '' : ' disabled'}>${d.kind === 'person' && !can ? (d.inTown ? 'Not outside' : 'Out of town') : 'Show on map'}</button>` : d.go ? '<button class="lc-act" type="button" data-act="goto">Take me there</button>' : '';
     const key = `${d.title}|${d.sub}|${html}|${end}|${past.length}`;
@@ -99,7 +77,7 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
     open(next);
   }
   function open(next) {
-    view = next; probe = null; shown = ''; body.scrollTop = 0;
+    view = next; shown = ''; body.scrollTop = 0;
     el.classList.remove('hidden');
     document.body.classList.add('card-open');
     refresh();
@@ -125,10 +103,6 @@ export function createCard({ host, story, bus, album, onFollow, isFollowing, onG
     if (b.dataset.stamp) { show({ kind: 'stamp', id: b.dataset.stamp }, { keep: true }); return; }
     if (b.dataset.who) { const id = b.dataset.who; show({ kind: 'person', id }, { keep: true }); onGoTo('person', id); } else if (b.dataset.act === 'follow') { { const who = view.follow || view.id; onFollow(view.kind, who, !isFollowing(view.kind, who)); } refresh(); } else if (b.dataset.act === 'goto') onGoTo(view.kind, view.follow || view.id);
   });
-  const move = (e) => { const c = e.target.closest && e.target.closest('.lc-chart'); if (!c) { if (probe !== null) { probe = null; refresh(); } return; } const r = c.getBoundingClientRect(); probe = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); refresh(); };
-  main.addEventListener('pointermove', move);
-  main.addEventListener('pointerdown', move);
-  main.addEventListener('pointerleave', () => { if (probe !== null) { probe = null; refresh(); } });
   for (const k of ['wheel', 'pointerdown', 'dblclick', 'touchmove', 'keydown']) el.addEventListener(k, (e) => { if (k !== 'keydown' || e.key !== 'Escape') e.stopPropagation(); }, { passive: true });
 
   return { show, close, refresh, back: goBack, get view() { return view; }, el };

@@ -3,13 +3,13 @@
  * bungee trampoline, goal wall, diving tank, fire engine, stands, chains of lights. Built in metres (p to the right, q towards the viewer, z up) with the pencil
  * of render/schwinget.js; whatever keeps its shape is painted once per size and light and then only placed.
  */
-import { TC, TILT, TS } from '../sim/dorffest.js?v=33.3';
-import { blitGlow } from '../living/draw.js?v=33.3';
-import { joints, newBody } from '../sim/schwingen.js?v=33.3';
-import { mulberry32 } from '../sim/rng.js?v=33.3';
-import { paintBody, tone } from './schwing_body.js?v=33.3';
-import { RISE } from './solid.js?v=33.3';
-import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=33.3';
+import { TC, TILT, TS } from '../sim/dorffest.js?v=33.4';
+import { blitGlow } from '../living/draw.js?v=33.4';
+import { joints, newBody } from '../sim/schwingen.js?v=33.4';
+import { mulberry32 } from '../sim/rng.js?v=33.4';
+import { paintBody, tone } from './schwing_body.js?v=33.4';
+import { RISE } from './solid.js?v=33.4';
+import { DRY, LOOKS, P0, SIT, drawGuest, drawTable, lay, mug, pen, picture, rect } from './schwinget.js?v=33.4';
 
 const TAU = 6.2832, PI = Math.PI, body = newBody();
 const WHITE = [246, 243, 234], RED = [202, 58, 50], ORANGE = [240, 146, 38], YELLOW = [246, 202, 74], BLUE = [54, 112, 184], GREEN = [78, 148, 92], PINK = [232, 128, 164], TEAL = [58, 158, 160], STEEL = [150, 156, 166], DARK = [46, 48, 58], WOOD = [190, 150, 102];
@@ -369,12 +369,49 @@ export function drawStall(g, x, y, k, mode, kind, on, T, a = TILT) {
   }), x, y, k);
   if (on && mode !== 'day') blitGlow(g, x, y + (0.4 - 1.8 * RISE) * k, 1.7 * k, '255,206,124', (dark(mode) ? 0.55 : 0.2) * (0.97 + 0.03 * Math.sin(T * 3)));
 }
-/** Chain of bulbs from (0, 0) to (dl, dw) with small flags by day: hangs from `z` metres. */
+/** Chain of bulbs from (0, 0) to (dl, dw) with festive Swiss/Zürich/Kilchberg Wimpel bunting by day. */
 export function drawChain(g, x, y, k, mode, key, dl, dw, dz, on) {
   const Z = 4.5, m = Math.hypot(dl, dw), box = [Math.max(0, -dl) + 1, Z + 1 + Math.max(0, -dw * 0.5) + Math.max(0, dz) * RISE, Math.max(0, dl) + 1, Math.max(0, dw * 0.5) + 1];
   lay(g, picture(`df-chain${key}${on ? 1 : 0}`, k, mode, box, (q, cx, cy, kk) => {
-    const s = pen(q, cx, cy, kk, mode), n = Math.round(m / 0.9), at = (t) => [dl * t, dw * t, Z + dz * t - Math.min(1.1, m * 0.055) * 4 * t * (1 - t)]; s.line(Array.from({ length: 21 }, (_, i) => at(i / 20)), [60, 62, 70], 0.03);
-    for (let i = 1; i < n; i++) { const p = at(i / n), u = s.X(p[0], p[1]), v = s.Y(...p); if (i % 2 && mode === 'day') { const c = [RED, YELLOW, BLUE, WHITE, GREEN][(i >> 1) % 5]; q.fillStyle = tone(c, mode, 1); q.beginPath(); q.moveTo(u - 0.16 * kk, v); q.lineTo(u + 0.16 * kk, v); q.lineTo(u, v + 0.36 * kk); q.closePath(); q.fill(); continue; } q.fillStyle = on ? `rgb(${DOTS[i % 5].join(',')})` : tone(DOTS[i % 5], mode, 0.8); q.beginPath(); q.arc(u, v + 0.06 * kk, Math.max(0.5, 0.085 * kk), 0, TAU); q.fill(); if (on && mode !== 'day') blitGlow(q, u, v + 0.06 * kk, 0.52 * kk, BULBS[i % 5], dark(mode) ? 0.7 : 0.3); }
+    const s = pen(q, cx, cy, kk, mode), n = Math.round(m / 0.9), at = (t) => [dl * t, dw * t, Z + dz * t - Math.min(1.1, m * 0.055) * 4 * t * (1 - t)];
+    s.line(Array.from({ length: 21 }, (_, i) => at(i / 20)), [60, 62, 70], 0.03);
+    for (let i = 1; i < n; i++) {
+      const p = at(i / n), u = s.X(p[0], p[1]), v = s.Y(...p);
+      if (i % 2 && mode === 'day') {
+        const idx = (i >> 1) % 5;
+        const hw = 0.21 * kk, fh = 0.44 * kk, sway = Math.sin(i * 1.7 + String(key).length) * 0.06 * kk;
+        const isSwallow = idx % 2 === 1;
+        const base = idx === 0 ? RED : idx === 1 ? [28, 102, 186] : idx === 2 ? [26, 95, 182] : idx === 3 ? YELLOW : GREEN;
+        // Lit left half
+        q.fillStyle = tone(base, mode, 1.06);
+        q.beginPath();
+        q.moveTo(u - hw, v); q.lineTo(u, v);
+        q.lineTo(u + sway * 0.5, v + (isSwallow ? fh * 0.66 : fh));
+        if (isSwallow) q.lineTo(u - hw * 0.72 + sway, v + fh);
+        q.closePath(); q.fill();
+        // Shaded right half (Zürich splits white/blue!)
+        q.fillStyle = idx === 1 ? tone(WHITE, mode, 0.98) : tone(base, mode, 0.84);
+        q.beginPath();
+        q.moveTo(u, v); q.lineTo(u + hw, v);
+        if (isSwallow) q.lineTo(u + hw * 0.72 + sway, v + fh);
+        q.lineTo(u + sway * 0.5, v + (isSwallow ? fh * 0.66 : fh));
+        q.closePath(); q.fill();
+        if (kk > 7 && idx === 0) { // tiny Swiss white cross tick
+          q.fillStyle = tone(WHITE, mode, 1);
+          q.fillRect(u - 0.03 * kk + sway * 0.2, v + 0.08 * kk, 0.06 * kk, 0.16 * kk);
+          q.fillRect(u - 0.08 * kk + sway * 0.2, v + 0.13 * kk, 0.16 * kk, 0.06 * kk);
+        } else if (kk > 7 && idx === 2) { // tiny Kilchberg white/gold blossom dot
+          q.fillStyle = tone(WHITE, mode, 1);
+          q.beginPath(); q.arc(u + sway * 0.2, v + 0.17 * kk, 0.075 * kk, 0, TAU); q.fill();
+          q.fillStyle = tone(YELLOW, mode, 1);
+          q.beginPath(); q.arc(u + sway * 0.2, v + 0.17 * kk, 0.035 * kk, 0, TAU); q.fill();
+        }
+        continue;
+      }
+      q.fillStyle = on ? `rgb(${DOTS[i % 5].join(',')})` : tone(DOTS[i % 5], mode, 0.8);
+      q.beginPath(); q.arc(u, v + 0.06 * kk, Math.max(0.5, 0.085 * kk), 0, TAU); q.fill();
+      if (on && mode !== 'day') blitGlow(q, u, v + 0.06 * kk, 0.52 * kk, BULBS[i % 5], dark(mode) ? 0.7 : 0.3);
+    }
   }), x, y, k);
 }
 export function drawPole(g, x, y, k, mode) { lay(g, picture('df-pole', k, mode, [0.6, 5.2, 2.6, 0.5], (q, cx, cy, kk) => { const s = pen(q, cx, cy, kk, mode); s.shade(rect(0, 0, 0.1, 0.1), 4.4); s.tub(0, 0, 0, 0.3, 0.34, 0.3, [120, 122, 128]); s.line([[0, 0, 0.2], [0, 0, 4.6]], [206, 208, 212], 0.09); }), x, y, k); }

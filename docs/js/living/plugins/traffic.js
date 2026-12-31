@@ -5,9 +5,9 @@
  * that town in step with the picture and draws its vehicles.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=33.3';
-import { formatRoadName } from '../../sim/schedule.js?v=33.3';
-import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=33.3';
+import { townOf, stepTown } from '../../town/town.js?v=33.4';
+import { formatRoadName } from '../../sim/schedule.js?v=33.4';
+import { drawArticulatedBus, drawBicycle, drawBus, drawCar, drawLorry, drawPostScooter } from '../../render/wheels.js?v=33.4';
 
 /** How far a vehicle reaches around its place in the picture (metres-ish units of wScale): half length, sides, above, below, metres to look above the ground. */
 const REACH = {
@@ -24,6 +24,9 @@ export function createTrafficPlugin() {
   let undo = [];
   let counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
   let cachedInspectables = [];
+  const farVisMap = new Map();
+  let lastFarT = null;
+  let farSweep = 0;
 
   return {
     id: 'traffic',
@@ -63,6 +66,9 @@ export function createTrafficPlugin() {
       if (typeof globalThis !== 'undefined') globalThis.__trafficDebug = { get sim() { return sim; }, get shared() { return ctx.shared; }, get town() { return town; } };
       counts = { cars: 0, buses: 0, cyclists: 0, postal: 0 };
       cachedInspectables = [];
+      farVisMap.clear();
+      lastFarT = null;
+      farSweep = 0;
     },
 
     update(_dt, ctx) {
@@ -93,6 +99,10 @@ export function createTrafficPlugin() {
 
       const veh = sim.getDrawableVehicles(worldW, worldH, wScale);
       ctx.shared._frameDrawableVehicles = { tSec, mode, worldW, worldH, wScale, data: veh };
+      const farDt = (lastFarT === null || Math.abs(tSec - lastFarT) > 2.0) ? -1 : Math.abs(tSec - lastFarT);
+      lastFarT = tSec;
+      if (((++farSweep) & 255) === 0 && farVisMap.size > 600) farVisMap.clear();
+      const depthU16Ref = hasDepth && depthMgr.getMasks ? depthMgr.getMasks().depthU16 : null;
 
       const inPicture = (p, margin) => {
         if (!canCull) return true;
@@ -106,12 +116,35 @@ export function createTrafficPlugin() {
         if (looking && about) inspectables.push({ wx: p.wx, wy: p.wy, id: item.id, ...about() });
         if (item.signals) { item.signals.overcast = overcast; item.signals.wetness = wetness; }
         const a = item.alpha === undefined ? 1 : item.alpha;
-        const paint = a > 0.99 ? draw : (g, c) => { const was = g.globalAlpha; g.globalAlpha = was * a; try { draw(g, c); } finally { g.globalAlpha = was; } };
-        if (far) {
-          if (hasDepth && depthMgr.isOccludedAt(p.wx, p.wy, p.d16, worldW, worldH)) return;
+        const isLong = kind === 'bus' || kind === 'truck';
+        if (far && !isLong) {
+          let vis = 1;
+          if (hasDepth && depthMgr.farVehicleVisibility) {
+            const halfW = (kind === 'scooter' ? 3.5 : 8.5) * wScale;
+            const upW = (kind === 'scooter' ? 1.2 : 1.6) * wScale;
+            if (still !== null) {
+              if (!item._farOcc || item._farOcc.of !== depthU16Ref || item._farOcc.w !== worldW) {
+                item._farOcc = { of: depthU16Ref, w: worldW, v: depthMgr.farVehicleVisibility(p.wx, p.wy, p.tx, p.ty, halfW, p.d16, worldW, worldH, upW) };
+              }
+              vis = item._farOcc.v;
+            } else {
+              const target = depthMgr.farVehicleVisibility(p.wx, p.wy, p.tx, p.ty, halfW, p.d16, worldW, worldH, upW);
+              const prev = farVisMap.get(item.id);
+              if (prev === undefined || farDt < 0) vis = target;
+              else if (farDt === 0) vis = prev;
+              else vis = prev + (target - prev) * (1 - Math.exp(-farDt / 0.18));
+              farVisMap.set(item.id, vis);
+            }
+          } else if (hasDepth && depthMgr.isOccludedAt(p.wx, p.wy, p.d16, worldW, worldH)) {
+            return;
+          }
+          if (vis < 0.04) return;
+          const effA = a * vis;
+          const paint = effA > 0.99 ? draw : (g, c) => { const was = g.globalAlpha; g.globalAlpha = was * effA; try { draw(g, c); } finally { g.globalAlpha = was; } };
           drawables.push({ layer: 'ground_y', sortY, depthMasked: false, draw: paint });
           return;
         }
+        const paint = a > 0.99 ? draw : (g, c) => { const was = g.globalAlpha; g.globalAlpha = was * a; try { draw(g, c); } finally { g.globalAlpha = was; } };
         const lit = item.signals && item.signals.parked ? 0 : (isNight ? r.glow : (isSunset ? r.glow * 0.85 : 0));
         const tx = Math.abs(p.tx) * r.long; const ty = Math.abs(p.ty) * r.long;
         drawables.push({
@@ -227,6 +260,9 @@ export function createTrafficPlugin() {
       undo = [];
       town = sim = null;
       cachedInspectables = [];
+      farVisMap.clear();
+      lastFarT = null;
+      farSweep = 0;
     },
   };
 }

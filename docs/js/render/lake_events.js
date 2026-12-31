@@ -3,9 +3,9 @@
  * the work boat of the lake station with its winch. A hull is painted once for each heading, light and size, in layers, so that people stand between the two
  * bulwarks; wheels, oars, foam, smoke, lines and people are drawn live.
  */
-import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.3';
-import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=33.3';
-import { drawFigure } from './lake_figures.js?v=33.3';
+import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.4';
+import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=33.4';
+import { drawFigure } from './lake_figures.js?v=33.4';
 
 const DARK = [44, 42, 48], OCHRE = [220, 186, 112], WOOD = [166, 122, 80], DECKS = [198, 162, 116], CREAM = [238, 230, 210], GREEN = [52, 84, 72];
 const SIZES = [1, 2, 4, 6];                                              // times the resolution of the picture
@@ -134,8 +134,31 @@ function paintMinerva(layer, fine, heading, mode, near) {
   st.line([[MAST.l, 0, deck(MAST.l)], [MAST.l, 0, MAST.z]], [178, 134, 88], 0.24); st.line([[MAST.l, 0, 8.6], [MAST.l, 0, MAST.z]], [226, 206, 160], 0.15);
   st.line([[MAST.l - 0.2, 0, 3.5], [MAST.l - 4.6, 0, 4.1]], [150, 106, 66], 0.14); st.line([[MAST.l - 0.4, 0, 3.75], [MAST.l - 4.3, 0, 4.3]], [236, 226, 200], 0.32); for (let i = 0; i < 5; i++) { const l = MAST.l - 0.9 - i * 0.8; st.line([[l, 0, 3.6 + i * 0.1], [l, 0, 4.0 + i * 0.1]], [120, 92, 60], 0.06); }
   g.globalAlpha = 0.65; for (const w of [-2.1, 2.1]) for (const d of [-0.5, 0.5]) st.line([[MAST.l + d - 0.4, w, rail(MAST.l)], [MAST.l, 0, 9.4]], [74, 66, 60], 0.05); g.globalAlpha = 1;
-  // dressed for the day: pennants from the bowsprit over the mast to the stern
-  const rope = (a, b, sag, n) => { const pts = Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return [a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t)]; }); st.line(pts, [90, 80, 74], 0.04); for (let i = 0; i < n; i++) { const p = pts[i], q = pts[i + 1], t = 0.7; st.path([p, [p[0] + (q[0] - p[0]) * t, 0, p[2] + (q[2] - p[2]) * t], [p[0] + (q[0] - p[0]) * t * 0.5, 0, (p[2] + q[2]) / 2 - 0.55]]); g.closePath(); g.fillStyle = st.lit([[52, 102, 170], [244, 242, 234], [206, 62, 52], [238, 190, 70]][i % 4], [0, 0.7, 0.5]); g.fill(); } };
+  // dressed for the day: nautical signal flags & swallowtail pennants from the bowsprit over the mast to the stern
+  const rope = (a, b, sag, n) => {
+    const pts = Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return [a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t)]; });
+    st.line(pts, [90, 80, 74], 0.04);
+    const pal = [[34, 96, 178], [248, 246, 238], [214, 42, 40], [238, 190, 62]];
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], q = pts[i + 1], t = 0.72, fl = 0.07 * Math.sin(i * 1.9);
+      const qx = p[0] + (q[0] - p[0]) * t, qz = p[2] + (q[2] - p[2]) * t;
+      const mz = (p[2] + qz) * 0.5 - 0.58;
+      if (i % 3 === 0) { // rectangular Zürich / Swiss signal flag
+        st.path([p, [qx, 0, qz], [qx, fl, qz - 0.54], [p[0], fl, p[2] - 0.54]]); g.closePath();
+        g.fillStyle = st.lit(i % 6 === 0 ? pal[0] : pal[2], [0, 0.7, 0.5]); g.fill();
+        st.path(i % 6 === 0
+          ? [p, [qx, fl, qz - 0.54], [p[0], fl, p[2] - 0.54]]
+          : [[p[0] + (qx - p[0]) * 0.25, fl * 0.5, p[2] - 0.20], [p[0] + (qx - p[0]) * 0.75, fl * 0.5, qz - 0.20], [p[0] + (qx - p[0]) * 0.75, fl * 0.5, qz - 0.34], [p[0] + (qx - p[0]) * 0.25, fl * 0.5, p[2] - 0.34]]);
+        g.closePath(); g.fillStyle = st.lit(pal[1], [0, 0.7, 0.5]); g.fill();
+      } else if (i % 3 === 1) { // swallowtail burgee
+        st.path([p, [qx, 0, qz], [(p[0] + qx) * 0.5, fl * 0.7, mz + 0.14], [p[0], fl, mz]]); g.closePath();
+        g.fillStyle = st.lit(pal[i % 4], [0, 0.7, 0.5]); g.fill();
+      } else { // triangular pennant
+        st.path([p, [qx, 0, qz], [(p[0] + qx) * 0.5, fl * 1.1, mz - 0.04]]); g.closePath();
+        g.fillStyle = st.lit(pal[(i + 1) % 4], [0, 0.7, 0.5]); g.fill();
+      }
+    }
+  };
   rope([BOW + 2.5, rail(BOW) + 1.05], [MAST.l, 11.9], 0.35, 15); rope([MAST.l, 11.9], [STAFF.l, STAFF.z], 1.1, 30);
   st.line([[STAFF.l + 0.3, 0, rail(STAFF.l)], [STAFF.l, 0, STAFF.z]], [226, 206, 160], 0.1);
   return st.done();
@@ -173,14 +196,22 @@ function lump(kind, mode) {
   soft.set(key, c); return c;
 }
 
-/** Zurich's flag, white and blue parted by a slanting line, streaming from its staff in four bends. */
+/** Zurich's flag, white and blue parted by a slanting line, streaming from its staff with dual-harmonic wave. */
 function zurichFlag(g, p, h, t, mode) {
-  if (h < 2) return;
-  const N = 8, w = h * 1.3, y = (u) => Math.sin(u * 5 - t * 4.6) * h * 0.09 * u + u * h * 0.1, col = (rgb, u) => css(rgb, mode, 0.7 + 0.35 * Math.cos(u * 5 - t * 4.6));
+  if (h < 1.8) return;
+  const N = 12, w = h * 1.32;
+  const y = (u) => (Math.sin(u * 5.2 - t * 4.8) + 0.24 * Math.sin(u * 10.4 - t * 7.2)) * h * 0.085 * u + u * u * h * 0.095;
+  const xAt = (u) => p[0] + w * (u - 0.03 * u * Math.sin(u * 5.2 - t * 4.8));
+  const col = (rgb, u) => css(rgb, mode, 0.74 + 0.34 * Math.cos(u * 5.2 - t * 4.8));
   for (let i = 0; i < N; i++) {
-    const a = i / N, b = (i + 1) / N, x0 = p[0] + a * w, x1 = p[0] + b * w + 0.5, ya = p[1] + y(a), yb = p[1] + y(b);
-    poly(g, [[x0, ya], [x1, yb], [x1, yb + h * b], [x0, ya + h * a]], col([246, 246, 242], a)); poly(g, [[x0, ya + h * a], [x1, yb + h * b], [x1, yb + h], [x0, ya + h]], col([38, 96, 172], a));
+    const a = i / N, b = (i + 1) / N, x0 = xAt(a), x1 = xAt(b) + 0.45, ya = p[1] + y(a), yb = p[1] + y(b);
+    poly(g, [[x0, ya], [x1, yb], [x1, yb + h * b], [x0, ya + h * a]], col([248, 248, 244], a));
+    poly(g, [[x0, ya + h * a], [x1, yb + h * b], [x1, yb + h], [x0, ya + h]], col([28, 98, 178], a));
   }
+  // Hoist heading seam
+  g.strokeStyle = col([234, 232, 222], 0);
+  g.lineWidth = Math.max(0.6, h * 0.05);
+  g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[0], p[1] + h); g.stroke();
 }
 
 const hash = (n) => { const h = Math.imul(n ^ 0x5bd1e995, 2654435761) >>> 0; return ((h ^ (h >>> 15)) >>> 0) / 4294967296; };

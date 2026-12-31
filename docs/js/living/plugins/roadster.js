@@ -8,10 +8,10 @@
  * - The roof is open on dry, warm days and closed in rain, snow and cold.
  */
 
-import { dayNumber, isHoliday } from '../../town/buses.js?v=33.3';
-import { townOf } from '../../town/town.js?v=33.3';
-import { unproject } from '../../town/net.js?v=33.3';
-import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=33.3';
+import { dayNumber, isHoliday } from '../../town/buses.js?v=33.4';
+import { townOf } from '../../town/town.js?v=33.4';
+import { unproject } from '../../town/net.js?v=33.4';
+import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=33.4';
 
 const TWO_HOURS_SEC = 7200;
 const DAY_SEC = 86400;
@@ -713,6 +713,8 @@ export function createRoadsterPlugin() {
   let home = null;                                                      // the parking place of the house
   let car = null;                                                       // { at: where it stands, trip: { v }, goal }
   let bike = null;                                                      // { place: 'home' | 'away', trip: { v } }
+  let farMx5Vis = null;
+  let lastFarMx5T = null;
   const CAR = { group: 'own', id: 'own_mx5', colorIdx: 0, label: 'Moon-Grey Mazda MX-5' };
   const BIKE = { group: 'own', id: 'own_cyclist', colorIdx: 0, label: 'Cyclist' };
   const spot = {};
@@ -868,6 +870,8 @@ export function createRoadsterPlugin() {
 
     init(ctx) {
       town = null;
+      farMx5Vis = null;
+      lastFarMx5T = null;
       evaluateFrame(ctx);
     },
 
@@ -916,33 +920,42 @@ export function createRoadsterPlugin() {
           const pad = m.lightsOn ? 90 : 48;
           if (isInView(ctx, cam, sx, sy, pad)) {
             if (s < 0.35) {
-              drawables.push({
-                layer: 'ground_y',
-                sortY: p.wy,
-                depthMasked: false,
-                wx: p.wx,
-                wy: p.wy,
-                d16: p.d16,
-                extraVertPx: 3.0,
-                draw(targetCtx, drawCam) {
-                  if (!targetCtx || !isValidCam(drawCam)) return;
-                  const dsx = p.wx * drawCam.scale + drawCam.offsetX;
-                  const dsy = p.wy * drawCam.scale + drawCam.offsetY;
-                  const camW = (Number.isFinite(drawCam.width) && drawCam.width > 0) ? drawCam.width : 1280;
-                  const camH = (Number.isFinite(drawCam.height) && drawCam.height > 0) ? drawCam.height : 720;
-                  if (!Number.isFinite(dsx) || !Number.isFinite(dsy) ||
-                      dsx < -12 || dsx > camW + 12 || dsy < -12 || dsy > camH + 12) return;
-                  const ds = drawCam.scale * wScale;
-                  const w = Math.max(3, Math.round(5.4 * ds));
-                  const h = Math.max(2, Math.round(3.4 * ds));
-                  targetCtx.fillStyle = isNight ? MX5_PALETTE.lodNight : MX5_PALETTE.lodDay;
-                  targetCtx.fillRect(Math.round(dsx - w * 0.5), Math.round(dsy - h * 0.5), w, h);
-                  if (m.topDown && w >= 4) {
-                    targetCtx.fillStyle = '#242933';
-                    targetCtx.fillRect(Math.round(dsx - 1), Math.round(dsy - 1), 2, 2);
-                  }
-                },
-              });
+              const tSec = Number.isFinite(ctx && ctx.tSec) ? ctx.tSec : 0;
+              const farDt = (lastFarMx5T === null || Math.abs(tSec - lastFarMx5T) > 2.0) ? -1 : Math.abs(tSec - lastFarMx5T);
+              lastFarMx5T = tSec;
+              const depthMgr = ctx && ctx.depthMgr;
+              let vis = 1;
+              if (depthMgr && depthMgr.hasDepthMap && depthMgr.hasDepthMap() && depthMgr.farVehicleVisibility) {
+                const target = depthMgr.farVehicleVisibility(p.wx, p.wy, p.tx, p.ty, 8.0 * wScale, p.d16, lastWorldW, lastWorldH, 1.4 * wScale);
+                if (farMx5Vis === null || farDt < 0) vis = target;
+                else if (farDt === 0) vis = farMx5Vis;
+                else vis = farMx5Vis + (target - farMx5Vis) * (1 - Math.exp(-farDt / 0.18));
+                farMx5Vis = vis;
+              }
+              if (vis >= 0.04) {
+                const drawOpts = {
+                  topDown: m.topDown,
+                  lightsOn: m.lightsOn,
+                  isDriving: m.isDriving,
+                  braking: m.braking,
+                };
+                drawables.push({
+                  layer: 'ground_y',
+                  sortY: p.wy,
+                  depthMasked: false,
+                  wx: p.wx,
+                  wy: p.wy,
+                  d16: p.d16,
+                  extraVertPx: 3.0,
+                  draw(targetCtx, drawCam) {
+                    if (!targetCtx || !isValidCam(drawCam)) return;
+                    const was = targetCtx.globalAlpha;
+                    targetCtx.globalAlpha = was * p.alpha * vis;
+                    draw3DMazdaMX5(targetCtx, drawCam, p, wScale, mode, drawOpts);
+                    targetCtx.globalAlpha = was;
+                  },
+                });
+              }
             } else {
               const atx = Math.abs(p.tx);
               const aty = Math.abs(p.ty);

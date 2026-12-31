@@ -120,26 +120,33 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   opacity: 0.35;
 }
 
-/* ---- Top-left Kilchberg ZH Coat of Arms Brand Badge ---- */
+/* ---- Top-left Kilchberg ZH Coat of Arms + Riddles Badges ---- */
 .brand-row {
   position: absolute;
   top: 14px;
   left: 14px;
   z-index: 14;
   display: flex;
+  flex-direction: row;
+  align-items: center;
   gap: 7px;
   pointer-events: none;
 }
 .brand-badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 5px 10px 5px 7px;
+  gap: 7px;
+  height: 34px;
+  padding: 0 10px 0 8px;
   background: rgba(19, 25, 36, 0.9);
   border: 1px solid rgba(140, 125, 98, 0.55);
   border-radius: 6px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   pointer-events: auto;
+}
+.brand-crest-badge {
+  padding: 0 7px;
+  justify-content: center;
 }
 .kilchberg-crest {
   width: 20px;
@@ -148,13 +155,6 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   flex-shrink: 0;
   image-rendering: pixelated;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
-}
-.brand-name {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  color: var(--text-primary);
-  white-space: nowrap;
 }
 
 /* ---- Top-right Live Time / Date / Weather + Cinema Controls ---- */
@@ -876,19 +876,20 @@ body.cinema-mode .exit-cinema-btn {
     top: 10px;
     left: 10px;
     gap: 5px;
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    align-items: center;
   }
   .brand-badge {
-    padding: 5px 6px;
+    height: 32px;
+    padding: 0 8px 0 6px;
   }
-  .brand-name {
-    display: none;
+  .brand-crest-badge {
+    padding: 0 6px;
   }
   .kilchberg-clock {
     top: 10px;
     right: 10px;
-    max-width: calc(100vw - 56px);
+    max-width: calc(100vw - 128px);
   }
   .hud-pill-row {
     gap: 5px;
@@ -1003,9 +1004,6 @@ button.brand-badge:focus-visible {
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
-@media (min-width: 761px) {
-  .brand-count:not(.album-count):not(:empty)::after { content: ' in town'; }
-}
 .album-icon {
   width: 20px;
   height: 22px;
@@ -1057,15 +1055,6 @@ button.brand-badge:focus-visible {
 .toast.has-stamp { top: 58px; bottom: auto; width: max-content; max-width: calc(100vw - 32px); display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 8px; }
 @media (prefers-reduced-motion: reduce) {
   #btn-album.is-new { animation: none; }
-}
-.brand-count:not(.album-count):not(:empty)::before {
-  content: '';
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-right: 6px;
-  vertical-align: 2px;
-  background: #4ade80;
 }
 .life-card {
   position: absolute;

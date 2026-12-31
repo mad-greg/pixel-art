@@ -2,10 +2,10 @@
  * What belongs to the Schnällschte Chilchberger: children who sprint, the finish with its clock, the podium, the desk with the numbers, the tent on the school yard.
  * Built in metres with the pencil of render/schwinget.js, which is turned here so that its w runs across the track towards the football field.
  */
-import { LANES, TILT, inPicture, laneW } from '../sim/sprint_day.js?v=33.3';
-import { joints, newBody } from '../sim/schwingen.js?v=33.3';
-import { tone } from './schwing_body.js?v=33.3';
-import { paintBody, paintShade, walker, RISE, lay, pen, picture, rect, P0, SIT, LOOKS } from './schwinget.js?v=33.3';
+import { LANES, TILT, inPicture, laneW } from '../sim/sprint_day.js?v=33.4';
+import { joints, newBody } from '../sim/schwingen.js?v=33.4';
+import { tone } from './schwing_body.js?v=33.4';
+import { paintBody, paintShade, walker, RISE, lay, pen, picture, rect, P0, SIT, LOOKS } from './schwinget.js?v=33.4';
 
 const PI = Math.PI, body = newBody(), P = P0([0, 0, 0.7], [0, 0, 0, 0], [0, 0.2, 1], [0, -0.2, 1]), solo = [{ o: body, x: 0, y: 0 }];
 const WHITE = [246, 243, 234], RED = [202, 58, 50], BLUE = [54, 112, 184], STEEL = [170, 176, 186], DARK = [44, 48, 58], WOOD = [196, 156, 106], GOLD = [246, 200, 70], SILVER = [214, 218, 226], BRONZE = [206, 134, 78];
@@ -70,8 +70,29 @@ export function drawGate(g, x, y, k, mode, near) {
   lay(g, picture(`sp-gate${near ? 1 : 0}`, k, mode, [4.6, 5.6, 5.6, 3], (q, cx, cy, kk) => {
     const s = pen(q, cx, cy, kk, mode, TILT), post = (w) => { s.tub(0, w, 0, 0.22, 0.3, 0.26, [96, 100, 110]); s.line([[0, w, 0.2], [0, w, 3.5]], STEEL, 0.11); };
     if (!near) { s.shade(rect(0, -HALF, 0.1, 0.1), 3.4); s.shade(rect(0, HALF, 0.1, 0.1), 3.4); post(-HALF); return; }
-    post(HALF); s.cloth([[0, -HALF, 3.5], [0, HALF, 3.5], [0, HALF, 2.65], [0, -HALF, 2.65]], [-1, 0, 0], BLUE, 1.12); for (const z of [2.65, 3.5]) s.line([[0, -HALF, z], [0, HALF, z]], WHITE, 0.05);
-    write(s, 'ZIEL', (l, z) => [-0.02, -1.32 + l, 2.82 + z], 0.44, 0.5, 0.29, WHITE, 0.1); for (const e of [-1, 1]) for (let i = 0; i < 6; i++) { const w = e * 2.24 + (i % 3 - 1) * 0.2, z = 2.95 + Math.floor(i / 3) * 0.2; s.cloth([[-0.02, w - 0.1, z], [-0.02, w + 0.1, z], [-0.02, w + 0.1, z + 0.2], [-0.02, w - 0.1, z + 0.2]], [-1, 0, 0], i % 2 ? WHITE : DARK); }
+    post(HALF);
+    // Subtle vertical cloth fold shading strips across the blue ZIEL banner
+    const strips = 10;
+    for (let i = 0; i < strips; i++) {
+      const w0 = -HALF + (2 * HALF * i) / strips;
+      const w1 = -HALF + (2 * HALF * (i + 1)) / strips;
+      s.cloth([[0, w0, 3.5], [0, w1, 3.5], [0, w1, 2.65], [0, w0, 2.65]], [-1, 0, 0], BLUE, 1.04 + 0.08 * Math.sin(i * 1.4));
+    }
+    // Crisp top/bottom tension ropes & corner brass eyelets
+    for (const z of [2.65, 3.5]) s.line([[-0.01, -HALF, z], [-0.01, HALF, z]], WHITE, 0.055);
+    for (const e of [-1, 1]) for (const z of [2.74, 3.41]) s.dot(-0.025, e * (HALF - 0.12), z, 0.055, GOLD);
+    write(s, 'ZIEL', (l, z) => [-0.025, -1.32 + l, 2.82 + z], 0.44, 0.5, 0.29, WHITE, 0.1);
+    for (const e of [-1, 1]) {
+      for (let i = 0; i < 6; i++) {
+        const w = e * 2.24 + (i % 3 - 1) * 0.2, z = 2.95 + Math.floor(i / 3) * 0.2;
+        s.cloth([[-0.02, w - 0.1, z], [-0.02, w + 0.1, z], [-0.02, w + 0.1, z + 0.2], [-0.02, w - 0.1, z + 0.2]], [-1, 0, 0], i % 2 ? WHITE : DARK);
+      }
+      // Small Kilchberg-inspired azure/white/gold race badge beside each checkered end block
+      const bw = e * 1.66;
+      s.cloth([[-0.025, bw - 0.14, 2.94], [-0.025, bw + 0.14, 2.94], [-0.025, bw + 0.14, 3.22], [-0.025, bw - 0.14, 3.22]], [-1, 0, 0], [26, 95, 182]);
+      s.dot(-0.03, bw, 3.08, 0.095, WHITE);
+      s.dot(-0.035, bw, 3.08, 0.04, GOLD);
+    }
   }), x, y, k);
 }
 /** The lines and the numbers of the lanes, on the ground: the start, and the finish. */

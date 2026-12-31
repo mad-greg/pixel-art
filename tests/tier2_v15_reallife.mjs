@@ -589,9 +589,13 @@ async function runTests(harness, test) {
         if (typeof cz.select !== 'function') return { ok: false, reason: 'citizens.select missing' };
 
         // the residents are invented: nothing here may look like a register of people
-        document.getElementById('btn-town').click();
+        if (document.getElementById('btn-town') !== null || document.getElementById('town-count') !== null) {
+          return { ok: false, reason: 'citizen count / town card button must be removed' };
+        }
+        document.getElementById('btn-album').click();
         const card = document.querySelector('.lc-main').closest('[role=dialog]');
         if (cz.search || card.querySelector('input')) return { ok: false, reason: 'people can be searched for' };
+        card.querySelector('.lc-close')?.click();
 
         // nor say where somebody lives: no card of a person names an address, no card of a house names a person
         const T = window.__trafficDebug.town, S = T.story, address = /(strasse|weg|gasse|platz|rain|halde|steig|hof)\\s?\\d/i;

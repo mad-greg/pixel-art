@@ -6,15 +6,15 @@
  * Deterministic (zero Math.random()), waterMask-safe, and depth-masked.
  */
 
-import { hashCoords } from '../sim/rng.js?v=33.3';
+import { hashCoords } from '../sim/rng.js?v=33.4';
 import {
   evalBellState,
   evalTrainState,
   evalWithStationStop,
   getWindVector,
   samplePathAt,
-} from '../sim/schedule.js?v=33.3';
-import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=33.3';
+} from '../sim/schedule.js?v=33.4';
+import { drawPixelRectWorld, shadeHex } from './vehicles.js?v=33.4';
 
 // Deterministic pseudo-random helper for sparkling lake glints & fireflies
 function hash01(n) {
@@ -482,69 +482,150 @@ function drawWaterLapRings(ctx, depthMgr, toX, toY, u, v, s, tSec, isNight, isSu
 }
 
 function drawSwissOrMuniFlag(ctx, cam, fx, fy, wScale, wind, phaseIdx, isNight, kind = 'swiss') {
-  const waveStep = Math.floor(wind.wavePhase) % 4;
-  const billow = Math.min(1.0, Math.max(0.65, wind.strength * 1.1));
-  const fPhase = (waveStep + phaseIdx) % 4;
-  const dy1 = (fPhase === 1 ? -0.6 : (fPhase === 3 ? 0.6 : 0)) * billow * wScale;
-  const dy2 = (fPhase === 2 ? -0.7 : (fPhase === 0 ? 0.7 : 0)) * billow * wScale;
-  const poleCol = isNight ? '#8a99b2' : '#d8dce2';
-  const finialCol = isNight ? '#c8a852' : '#f2ca52';
-  const whiteCross = isNight ? '#cfd6e2' : '#f8f6f0';
+  const { scale, offsetX, offsetY } = cam;
+  const s = scale * wScale;
+  const x = offsetX + fx * scale;
+  const y = offsetY + fy * scale;
+  const wavePhase = (wind && Number.isFinite(wind.wavePhase)) ? wind.wavePhase : 0;
+  const strength = (wind && Number.isFinite(wind.strength)) ? wind.strength : 0.72;
+  const dir = (wind && wind.wx < 0) ? -1 : 1;
+  const ph = wavePhase * 1.15 + phaseIdx * 1.37;
+  const billow = Math.min(1.05, Math.max(0.45, strength));
+  const rgb = (base, f) => `rgb(${Math.min(255, Math.max(0, Math.round(base[0] * f)))},${Math.min(255, Math.max(0, Math.round(base[1] * f)))},${Math.min(255, Math.max(0, Math.round(base[2] * f)))})`;
+  const poleH = (kind === 'kilchberg' ? 15.8 : 16.2) * s;
+  const mastX = x + 0.6 * s;
+  const topY = y - poleH + 0.6 * s;
+
+  ctx.save();
+  if (!isNight) {
+    ctx.strokeStyle = 'rgba(18, 24, 42, 0.24)';
+    ctx.lineWidth = Math.max(0.8, 1.0 * s);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(mastX, y);
+    ctx.lineTo(mastX + 4.8 * s, y - 5.2 * s);
+    ctx.stroke();
+  }
+  ctx.fillStyle = isNight ? '#586478' : '#7b8594';
+  ctx.fillRect(Math.round(x - 1.0 * s), Math.round(y - 0.8 * s), Math.max(2, Math.round(2.6 * s)), Math.max(1, Math.round(1.3 * s)));
+  const poleW = Math.max(1.1, 1.25 * s);
+  ctx.fillStyle = isNight ? '#64728a' : '#9aa4b4';
+  ctx.fillRect(mastX - poleW * 0.5, y - poleH, poleW, poleH + 0.4 * s);
+  ctx.fillStyle = isNight ? '#9aa8c0' : '#eef2f7';
+  ctx.fillRect(mastX - poleW * 0.5, y - poleH, Math.max(0.6, poleW * 0.44), poleH + 0.2 * s);
+  if (s >= 0.7) {
+    ctx.strokeStyle = isNight ? 'rgba(170,180,196,0.65)' : 'rgba(226,222,210,0.85)';
+    ctx.lineWidth = Math.max(0.45, 0.22 * s);
+    ctx.beginPath();
+    ctx.moveTo(mastX + dir * poleW * 0.55, topY + 0.3 * s);
+    ctx.lineTo(mastX + dir * (poleW * 0.65 + 0.18 * s), y - 4.5 * s);
+    ctx.stroke();
+  }
+  const finR = Math.max(1.0, 1.05 * s);
+  ctx.fillStyle = isNight ? '#b59238' : '#c49228';
+  ctx.beginPath();
+  ctx.arc(mastX, y - poleH - 0.3 * s, finR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = isNight ? '#e8cc78' : '#fff0a6';
+  ctx.beginPath();
+  ctx.arc(mastX - finR * 0.30, y - poleH - 0.3 * s - finR * 0.28, finR * 0.46, 0, Math.PI * 2);
+  ctx.fill();
+
+  const N = 12;
+  const W = 7.8 * s;
+  const H = 7.4 * s;
+  const x0 = x + (dir > 0 ? 1.35 : -0.15) * s;
+  const yOff = (u) => (Math.sin(u * 5.4 - ph) * 0.82 + Math.sin(u * 10.2 - ph * 1.65) * 0.22) * billow * u * s + (1.15 - 0.65 * billow) * u * u * 1.1 * s;
+  const xPos = (u) => x0 + dir * W * (u * (0.96 - 0.06 * (1 - billow)) - 0.03 * u * Math.sin(u * 5.4 - ph));
+  const shadeAt = (u) => Math.max(0.80, Math.min(1.14, 0.96 + 0.16 * Math.cos(u * 5.4 - ph) * (0.35 + 0.65 * u)));
+  const stripQuad = (u0, u1, v0, v1, col) => {
+    const px0 = xPos(u0);
+    const px1 = xPos(u1) + dir * 0.35;
+    const py0 = topY + yOff(u0);
+    const py1 = topY + yOff(u1);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(px0, py0 + H * v0);
+    ctx.lineTo(px1, py1 + H * v0);
+    ctx.lineTo(px1, py1 + H * v1);
+    ctx.lineTo(px0, py0 + H * v1);
+    ctx.closePath();
+    ctx.fill();
+  };
 
   if (kind === 'kilchberg') {
-    // Authentic Kilchberg (ZH) municipal Wappen: azure #1a5fb4 + 4-petal white flower (Blume) + gold center (Butzen)
-    const { scale, offsetX, offsetY } = cam;
-    const s = scale * wScale;
-    drawPixelRectWorld(ctx, cam, fx, fy - 14.5 * wScale, 1.4, 15.5, poleCol, wScale);
-    drawPixelRectWorld(ctx, cam, fx - 0.3 * wScale, fy - 15.5 * wScale, 2.0, 1.3, finialCol, wScale);
-    const kAzure = isNight ? '#12427e' : '#1a5fb4';
+    const kAzureBase = isNight ? [18, 66, 126] : [26, 95, 182];
     const kPetal = isNight ? '#cfd6e2' : '#f8fafc';
-    const kPetalShade = isNight ? '#94a3b8' : '#cbd5e1';
+    const kPetalShade = isNight ? '#7a8ca6' : '#b8c8dc';
     const kGold = isNight ? '#c49d28' : '#f2c430';
     const kGoldEdge = isNight ? '#854d0e' : '#b45309';
 
-    // Crisp square-ish municipal flag body (waving in 3 strips, clean edges)
-    const segY0 = fy - 14.5 * wScale;
-    drawPixelRectWorld(ctx, cam, fx + 1.4 * wScale, segY0, 2.8, 7.2, kAzure, wScale);
-    drawPixelRectWorld(ctx, cam, fx + 4.1 * wScale, segY0 + dy1, 3.0, 7.2, kAzure, wScale);
-    drawPixelRectWorld(ctx, cam, fx + 7.0 * wScale, segY0 + dy2, 2.6, 7.2, kAzure, wScale);
-
-    // 4-petal rounded white flower (top, right, bottom, left lobes) + gold center
-    const cx = offsetX + (fx + 5.5 * wScale) * scale;
-    const cy = offsetY + (segY0 + 3.6 * wScale + dy1) * scale;
-    const petalDist = 1.65 * s;
-    const petalR = 1.25 * s;
-    ctx.save();
-    ctx.fillStyle = kPetal;
-    ctx.strokeStyle = kPetalShade;
-    ctx.lineWidth = Math.max(0.6, 0.35 * s);
+    for (let i = 0; i < N; i++) {
+      const u0 = i / N;
+      const u1 = (i + 1) / N;
+      stripQuad(u0, u1, 0, 1, rgb(kAzureBase, shadeAt((u0 + u1) * 0.5)));
+    }
+    const cx = xPos(0.50);
+    const cy = topY + yOff(0.50) + H * 0.50;
+    const denom = 0.16 * W * dir;
+    const rawSlope = Math.abs(denom) > 1e-4 ? (yOff(0.58) - yOff(0.42)) / denom : 0;
+    const slope = Number.isFinite(rawSlope) ? Math.max(-0.35, Math.min(0.35, rawSlope)) : 0;
+    const petalDist = 1.72 * s;
+    const petalR = 1.32 * s;
     const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.transform(1, slope, 0, 1, 0, 0);
+    ctx.fillStyle = kPetalShade;
     for (let i = 0; i < 4; i++) {
       ctx.beginPath();
-      ctx.arc(cx + dirs[i][0] * petalDist, cy + dirs[i][1] * petalDist, petalR, 0, Math.PI * 2);
+      ctx.arc(dirs[i][0] * petalDist + 0.08 * s, dirs[i][1] * petalDist + 0.10 * s, petalR, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Subtle inner shading + crisp round gold Butzen
+    ctx.fillStyle = kPetal;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath();
+      ctx.arc(dirs[i][0] * petalDist, dirs[i][1] * petalDist, petalR * 0.94, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const gR = Math.max(1.0, 0.96 * s);
+    ctx.fillStyle = kGoldEdge;
+    ctx.beginPath();
+    ctx.arc(0, 0, gR, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = kGold;
     ctx.beginPath();
-    ctx.arc(cx, cy, Math.max(1.0, 0.95 * s), 0, Math.PI * 2);
+    ctx.arc(-0.04 * gR, -0.05 * gR, gR * 0.84, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = kGoldEdge;
-    ctx.lineWidth = Math.max(0.5, 0.25 * s);
-    ctx.stroke();
+    ctx.restore();
+    for (let i = 2; i < N - 2; i++) {
+      const u0 = i / N;
+      const u1 = (i + 1) / N;
+      const f = shadeAt((u0 + u1) * 0.5) - 0.96;
+      if (Math.abs(f) > 0.03) {
+        stripQuad(u0, u1, 0.08, 0.92, f > 0 ? `rgba(255,255,255,${(f * 0.95).toFixed(3)})` : `rgba(10,20,42,${(-f * 1.15).toFixed(3)})`);
+      }
+    }
     ctx.restore();
     return;
   }
 
-  drawPixelRectWorld(ctx, cam, fx, fy - 15 * wScale, 1.5, 16, poleCol, wScale);
-  drawPixelRectWorld(ctx, cam, fx - 0.3 * wScale, fy - 16 * wScale, 2.1, 1.6, finialCol, wScale);
-  const segY0 = fy - 14.5 * wScale;
-  const redFlag = isNight ? '#9e2828' : '#d62c28';
-  drawPixelRectWorld(ctx, cam, fx + 1.5 * wScale, segY0, 3, 6, redFlag, wScale);
-  drawPixelRectWorld(ctx, cam, fx + 4.2 * wScale, segY0 + dy1, 3.2, 6, redFlag, wScale);
-  drawPixelRectWorld(ctx, cam, fx + 7.2 * wScale, segY0 + dy2, 2.8, 6, redFlag, wScale);
-  drawPixelRectWorld(ctx, cam, fx + 4.6 * wScale, segY0 + dy1 + 1.2 * wScale, 1.4, 3.6, whiteCross, wScale);
-  drawPixelRectWorld(ctx, cam, fx + 3.4 * wScale, segY0 + dy1 + 2.3 * wScale, 3.8, 1.4, whiteCross, wScale);
+  const redBase = isNight ? [156, 38, 40] : [216, 38, 34];
+  const whiteBase = isNight ? [208, 215, 228] : [250, 248, 244];
+  for (let i = 0; i < N; i++) {
+    const u0 = i / N;
+    const u1 = (i + 1) / N;
+    const sh = shadeAt((u0 + u1) * 0.5);
+    stripQuad(u0, u1, 0, 1, rgb(redBase, sh));
+    const wCol = rgb(whiteBase, sh);
+    const h0 = Math.max(u0, 0.19);
+    const h1 = Math.min(u1, 0.81);
+    if (h1 > h0) stripQuad(h0, h1, 0.405, 0.595, wCol);
+    const v0 = Math.max(u0, 0.405);
+    const v1 = Math.min(u1, 0.595);
+    if (v1 > v0) stripQuad(v0, v1, 0.19, 0.81, wCol);
+  }
+  ctx.restore();
 }
 
 /**

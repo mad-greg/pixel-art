@@ -1,25 +1,25 @@
-import { createAudioEngine } from './js/sound/engine.js?v=33.3';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.3';
-import { fromFull } from './js/living/moon.js?v=33.3';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.3';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.3';
-import { setLoading } from './js/render/solid.js?v=33.3';
-import { createLens } from './js/render/lens.js?v=33.3';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.3';
-import { createTileManager } from './js/tiles.js?v=33.3';
-import { createDepthManager } from './js/render/depth.js?v=33.3';
-import { evalBellState } from './js/sim/schedule.js?v=33.3';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.3';
-import { createWeatherService } from './js/living/weather.js?v=33.3';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.3';
-import { createPace } from './js/render/pace.js?v=33.3';
-import { createGround } from './js/render/ground.js?v=33.3';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.3';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=33.3';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=33.3';
-import { createCard } from './js/ui/card.js?v=33.3';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.3';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.3';
+import { createAudioEngine } from './js/sound/engine.js?v=33.4';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.4';
+import { fromFull } from './js/living/moon.js?v=33.4';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.4';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.4';
+import { setLoading } from './js/render/solid.js?v=33.4';
+import { createLens } from './js/render/lens.js?v=33.4';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.4';
+import { createTileManager } from './js/tiles.js?v=33.4';
+import { createDepthManager } from './js/render/depth.js?v=33.4';
+import { evalBellState } from './js/sim/schedule.js?v=33.4';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.4';
+import { createWeatherService } from './js/living/weather.js?v=33.4';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.4';
+import { createPace } from './js/render/pace.js?v=33.4';
+import { createGround } from './js/render/ground.js?v=33.4';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.4';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=33.4';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=33.4';
+import { createCard } from './js/ui/card.js?v=33.4';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.4';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.4';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -174,7 +174,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.3';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '33.3';
+  const ASSET_VER = '33.4';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -1434,10 +1434,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.3';
   });
   let followedBus = null;
   function followBus(id) { followedBus = id; theTown().trafficSim.followBus(id); setFollowMode('bus', { glide: true }); }
-  const townButton = document.getElementById('btn-town'), townCount = document.getElementById('town-count');
-  if (townButton) townButton.addEventListener('click', () => { if (lifeCard.view && lifeCard.view.kind === 'town') lifeCard.close(); else lifeCard.show({ kind: 'town', id: 'town' }); });
-  function countTown() { const T = theTown(); if (T && T.ready && townCount && T.life.people.length) townCount.textContent = T.story.town().here.toLocaleString('en-US'); }
-  if (fixedAnimTime === null) setInterval(() => { if (!document.hidden) countTown(); }, 4000);
   /** Where in the window something should be so that the card does not cover it: the shift from the middle, in canvas pixels. */
   function beside() {
     if (!lifeCard.view) return { x: 0, y: 0 };

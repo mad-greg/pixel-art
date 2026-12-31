@@ -145,7 +145,7 @@ export function createDepthManager() {
       };
       timerId = setTimeout(() => finish(null), 15000);
       try {
-        worker = new Worker(new URL('./depth_worker.js?v=33.3', import.meta.url), { type: 'module' });
+        worker = new Worker(new URL('./depth_worker.js?v=33.4', import.meta.url), { type: 'module' });
         worker.onmessage = (ev) => finish(ev.data && ev.data.ok ? ev.data.result : null);
         worker.onerror = () => finish(null);
         worker.postMessage({ url: new URL(relUrl, document.baseURI).href, kind });
@@ -156,7 +156,7 @@ export function createDepthManager() {
   }
 
   /** Depth of everything that can hide a vehicle or a person: with trees in leaf, or (bare) seen through the branches. */
-  function loadDepthMap(assetVer = '33.3', bare = false) {
+  function loadDepthMap(assetVer = '33.4', bare = false) {
     if (depthBare === bare) return Promise.resolve();
     depthBare = bare;
     return readPicture(`assets/kilchberg_depth${bare ? '_bare' : ''}.png?v=${assetVer}`, 'depth').then((d) => {
@@ -169,7 +169,7 @@ export function createDepthManager() {
   }
 
   /** What the picture shows at every point (surface codes of the renderer: 0 outside, 5 street, 9 lake, ...). */
-  function loadSurface(assetVer = '33.3') {
+  function loadSurface(assetVer = '33.4') {
     return readPicture(`assets/kilchberg_surface.png?v=${assetVer}`, 'surface').then((s) => {
       if (!s) return;
       surface = s.codes;
@@ -187,7 +187,7 @@ export function createDepthManager() {
   }
 
   /** Height of the ground at every point of the picture, one value for 32 x 32 of its pixels. */
-  function loadGround(assetVer = '33.3') {
+  function loadGround(assetVer = '33.4') {
     return readPicture(`assets/kilchberg_ground.png?v=${assetVer}`, 'ground').then((g) => { if (g) ground = g; });
   }
 
@@ -275,6 +275,7 @@ export function createDepthManager() {
   }
 
   let hiddenCells = null;                                               // kept between calls
+  let smoothedCells = null;                                             // canopy-smoothed mask buffer for far-zoom strip clipping
 
   /** The body of something long between two points { wx, wy, d16 } of its middle line, `wide` and `high` metres; for the masks. Their depths
    *  are those of a point `raised` metres nearer than the ground. */
@@ -578,15 +579,59 @@ export function createDepthManager() {
       // copying points out of a canvas and back.
       // Whoever can draw a `part` of itself (x, y, w, h) is asked for the strips that show; for the others they become a clip.
       const part = boundsOrPadW.part;
+      let mask = hidden;
+      let sy0 = hy0;
+      let sy1 = hy1;
+      if (!part && gw >= 3 && gh >= 3) {
+        const need = gw * gh;
+        if (!smoothedCells || smoothedCells.length < need) smoothedCells = new Uint8Array(Math.max(4096, need * 2));
+        mask = smoothedCells;
+        for (let i = 0; i < gw; i++) {
+          mask[i] = hidden[i];
+          mask[(gh - 1) * gw + i] = hidden[(gh - 1) * gw + i];
+        }
+        for (let j = 1; j < gh - 1; j++) {
+          const row = j * gw;
+          mask[row] = hidden[row];
+          mask[row + gw - 1] = hidden[row + gw - 1];
+        }
+        sy0 = gh;
+        sy1 = -1;
+        for (let j = 1; j < gh - 1; j++) {
+          const row = j * gw;
+          for (let i = 1; i < gw - 1; i++) {
+            const idx = row + i;
+            const c = hidden[idx];
+            const nb = hidden[idx - gw - 1] + hidden[idx - gw] + hidden[idx - gw + 1]
+              + hidden[idx - 1] + hidden[idx + 1]
+              + hidden[idx + gw - 1] + hidden[idx + gw] + hidden[idx + gw + 1];
+            const v = (c === 0 && nb >= 6) ? 1 : ((c === 1 && nb <= 1) ? 0 : c);
+            mask[idx] = v;
+            if (v) {
+              if (j < sy0) sy0 = j;
+              if (j > sy1) sy1 = j;
+            }
+          }
+        }
+        // Check borders as well in case an occluder touches the edge
+        for (let i = 0; i < gw; i++) {
+          if (mask[i]) { if (0 < sy0) sy0 = 0; if (0 > sy1) sy1 = 0; }
+          if (mask[(gh - 1) * gw + i]) { if (gh - 1 < sy0) sy0 = gh - 1; if (gh - 1 > sy1) sy1 = gh - 1; }
+        }
+        for (let j = 1; j < gh - 1; j++) {
+          if (mask[j * gw] || mask[j * gw + gw - 1]) { if (j < sy0) sy0 = j; if (j > sy1) sy1 = j; }
+        }
+        if (sy1 < 0) { drawFn(ctx); return; }
+      }
       if (!part) { ctx.save(); ctx.beginPath(); }
       const px = (i) => Math.round(offsetX + (gx0 + i) / invWorldScaleX); const py = (j) => Math.round(offsetY + (gy0 + j) / invWorldScaleY);
       for (let i = 0; i < gw;) {                                        // upright strips of the box, columns alike taken together
         let n = i + 1;
-        same: for (; n < gw; n++) for (let j = hy0; j <= hy1; j++) if (hidden[j * gw + n] !== hidden[j * gw + i]) break same;
+        same: for (; n < gw; n++) for (let j = sy0; j <= sy1; j++) if (mask[j * gw + n] !== mask[j * gw + i]) break same;
         const x = i === 0 ? cx0 : px(i); const w = (n === gw ? cx1 : px(n)) - x;
         for (let j = 0; j < gh && w > 0;) {
-          if (hidden[j * gw + i]) { j++; continue; }
-          let m = j + 1; while (m < gh && !hidden[m * gw + i]) m++;
+          if (mask[j * gw + i]) { j++; continue; }
+          let m = j + 1; while (m < gh && !mask[m * gw + i]) m++;
           const y = j === 0 ? cy0 : py(j); const h = (m === gh ? cy1 : py(m)) - y;
           if (h > 0) { if (part) part(ctx, x, y, w, h); else ctx.rect(x, y, w, h); }
           j = m;
@@ -783,6 +828,46 @@ export function createDepthManager() {
     return d16 > depthU16[idx] + 8;
   }
 
+  /**
+   * 5 longitudinal stations × 2 heights (wheel line + cabin roof) visibility estimate for small
+   * vehicles at far zoom: 1 when open, 0 behind solid buildings/bridges, 0.38..0.88 behind partial foliage.
+   */
+  const FAR_STATIONS = [-0.85, -0.42, 0, 0.42, 0.85];
+  function farVehicleVisibility(wx, wy, tx, ty, halfWorld, d16, worldW, worldH, upWorld = 0) {
+    if (!depthU16 || !occMask || depthW <= 0 || depthH <= 0 || !Number.isFinite(d16)) return 1;
+    const dc = cachedDepthConstants;
+    const masterW = (animData && animData.canvas_width) ? animData.canvas_width : 28024;
+    const wSafe = Math.max(1, worldW);
+    const hSafe = Math.max(1, worldH);
+    const wScaleInv = masterW / wSafe;
+    const kx = depthW / wSafe;
+    const ky = depthH / hSafe;
+    const len = Math.hypot(tx || 0, ty || 0) || 1;
+    const ux = (tx || 0) / len;
+    const uy = (ty || 0) / len;
+    const occAt = (x, y, d) => {
+      const dx = Math.floor(x * kx);
+      const dy = Math.floor(y * ky);
+      if (dx < 0 || dx >= depthW || dy < 0 || dy >= depthH) return false;
+      const idx = dy * depthW + dx;
+      return occMask[idx] === 1 && d > depthU16[idx] + 8;
+    };
+    let clear = 0;
+    for (let i = 0; i < FAR_STATIONS.length; i++) {
+      const f = FAR_STATIONS[i];
+      const px = wx + ux * f * halfWorld;
+      const py = wy + uy * f * halfWorld;
+      const pd16 = d16 - (uy * f * halfWorld) * wScaleInv * dc.depthSlopeGround;
+      const cd16 = pd16 - (upWorld * wScaleInv) * dc.depthSlopeVert;
+      if (!occAt(px, py, pd16)) clear++;
+      if (!(upWorld > 0 ? occAt(px, py - upWorld, cd16) : occAt(px, py, pd16))) clear++;
+    }
+    const raw = clear / 10;
+    if (raw >= 0.88) return 1;
+    if (raw <= 0.12) return 0;
+    return 0.38 + ((raw - 0.12) / 0.76) * 0.50;
+  }
+
   function getMasks() {
     return {
       waterMask,
@@ -816,6 +901,7 @@ export function createDepthManager() {
     neverCovered,
     drawCovered,
     isOccludedAt,
+    farVehicleVisibility,
     bodyBetween,
     resetDepthStats,
     getDepthStats,

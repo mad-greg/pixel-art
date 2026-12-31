@@ -16,14 +16,14 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=33.3';
-import { dayNumber } from '../../town/buses.js?v=33.3';
-import { dayInfo } from '../../town/calendar.js?v=33.3';
-import { townOf } from '../../town/town.js?v=33.3';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.3';
-import { shadeHex } from '../../render/vehicles.js?v=33.3';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=33.3';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.3';
+import { formatRoadName } from '../../sim/schedule.js?v=33.4';
+import { dayNumber } from '../../town/buses.js?v=33.4';
+import { dayInfo } from '../../town/calendar.js?v=33.4';
+import { townOf } from '../../town/town.js?v=33.4';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.4';
+import { shadeHex } from '../../render/vehicles.js?v=33.4';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=33.4';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.4';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
@@ -224,6 +224,8 @@ export function createMunicipalEventsPlugin() {
   let lindtVisitorSlots = [];
   let matchSpectatorSlots = [];
   let initialized = false;
+  const farVisMap = new Map();
+  let lastFarT = null;
 
   function setEventOverride(val) {
     eventOverride = normalizeOverride(val);
@@ -382,6 +384,8 @@ export function createMunicipalEventsPlugin() {
       const weatherSnap = (ctx && (ctx.weather || ctx.weatherSnap || (ctx.shared && ctx.shared.weather))) || null;
       lastActiveEvents = evalActiveEvents(clockSnap, weatherSnap, eventOverride);
       activeVehicles = [];
+      farVisMap.clear();
+      lastFarT = null;
       counts = {
         snowplows: 0,
         garbageTrucks: 0,
@@ -464,6 +468,8 @@ export function createMunicipalEventsPlugin() {
       const isRain = Boolean(weatherSnap && weatherSnap.condition === 'rain');
       const isOvercast = Boolean(weatherSnap && (weatherSnap.condition === 'rain' || weatherSnap.condition === 'cloudy' || weatherSnap.condition === 'fog' || weatherSnap.condition === 'snow'));
       const useDetail = s >= 0.35;
+      const farDt = (lastFarT === null || Math.abs(tSec - lastFarT) > 2.0) ? -1 : Math.abs(tSec - lastFarT);
+      lastFarT = tSec;
       const vehicleBounds = { ex: 32 * wScale, eyUp: 28 * wScale, eyDn: 18 * wScale };
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 11.2 * wScale, eyDn: 3.5 * wScale };
 
@@ -491,39 +497,26 @@ export function createMunicipalEventsPlugin() {
           ],
         });
 
-        if (!useDetail) {
-          // Lightweight Fit-zoom LOD pixel rect (no offscreen depth readback)
-          const lodCol = v.kind === 'snowplow'
-            ? '#f97316'
-            : v.kind === 'garbage_truck'
-              ? '#15803d'
-              : v.kind === 'street_sweeper'
-                ? '#ea580c'
-                : '#d4a017';
-          const sz = v.kind === 'tourist_bus' ? 5 : 4;
-          drawables.push({
-            layer: 'ground_y',
-            sortY: v.wy,
-            depthMasked: false,
-            draw(targetCtx) {
-              const px = ctx.toX(v.u);
-              const py = ctx.toY(v.v);
-              targetCtx.fillStyle = shadeHex(lodCol, 1.0, mode);
-              targetCtx.fillRect(Math.round(px - sz * 0.5), Math.round(py - sz * 0.5), sz, sz);
-            },
-          });
-          continue;
-        }
-
         const extraVertPx = v.kind === 'tourist_bus' ? 6.2 : (v.kind === 'street_sweeper' ? 3.5 : 5.5);
         const inRailUnderpass = worldW > 0 && worldH > 0
           && (v.wx / worldW) >= 0.4035 && (v.wx / worldW) <= 0.4130
           && (v.wy / worldH) >= 0.5805 && (v.wy / worldH) <= 0.5920;
         const useMask = !!(depthMgr && v.d16) && !inRailUnderpass;
+        let farAlphaMul = 1;
+        const isSmallSweeperFar = v.kind === 'street_sweeper' && s < 0.55;
+        if (isSmallSweeperFar && useMask && depthMgr.farVehicleVisibility) {
+          const target = depthMgr.farVehicleVisibility(v.wx, v.wy, v.tx || 1, v.ty || 0, 6.5 * wScale, v.d16, worldW, worldH, 1.8 * wScale);
+          const prev = farVisMap.get(v.id);
+          if (prev === undefined || farDt < 0) farAlphaMul = target;
+          else if (farDt === 0) farAlphaMul = prev;
+          else farAlphaMul = prev + (target - prev) * (1 - Math.exp(-farDt / 0.18));
+          farVisMap.set(v.id, farAlphaMul);
+          if (farAlphaMul < 0.04) continue;
+        }
         drawables.push({
           layer: 'ground_y',
           sortY: v.wy,
-          depthMasked: useMask,
+          depthMasked: isSmallSweeperFar ? false : useMask,
           wx: v.wx,
           wy: v.wy,
           bounds: vehicleBounds,
@@ -533,7 +526,7 @@ export function createMunicipalEventsPlugin() {
             const activeCam = drawCam || cam;
             if (!activeCam) return;
             const was = targetCtx.globalAlpha;
-            targetCtx.globalAlpha = was * v.alpha;
+            targetCtx.globalAlpha = was * v.alpha * farAlphaMul;
             if (v.kind === 'snowplow') {
               drawPlough(targetCtx, activeCam, v, wScale, mode, tSec);
             } else if (v.kind === 'garbage_truck') {
@@ -655,28 +648,68 @@ export function createMunicipalEventsPlugin() {
             layer: 'landmark',
             sortY: fCV * worldH,
             draw(targetCtx) {
-              // 4 fluttering corner flags
+              // 4 fluttering checkered corner flags with ground shadow, flexible angled pole & gold tip
               const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-              const poleH = Math.max(4, 5.2 * s);
+              const poleH = Math.max(4.5, 5.8 * s);
+              const windDir = (wind && wind.wx < 0) ? -1 : 1;
               for (let ci = 0; ci < corners.length; ci++) {
                 const cp = fieldUV(corners[ci][0], corners[ci][1]);
                 const fx = ctx.toX(cp.u);
                 const fy = ctx.toY(cp.v);
-                const flutter = Math.sin(windPhase * 2.2 + ci * 1.4) * Math.max(1.2, 1.5 * s);
-                targetCtx.fillStyle = '#f8fafc';
-                targetCtx.fillRect(Math.round(fx), Math.round(fy - poleH), Math.max(1, Math.round(0.6 * s)), Math.round(poleH));
-                targetCtx.fillStyle = ci % 2 === 0 ? '#2563eb' : '#ef4444';
+                const fW = Math.max(3.6, 4.4 * s);
+                const fH = Math.max(2.6, 3.0 * s);
+                const topX = fx + windDir * 0.6 * s;
+                const topY = fy - poleH;
+                if (!isNight) {
+                  targetCtx.strokeStyle = 'rgba(18, 24, 38, 0.24)';
+                  targetCtx.lineWidth = Math.max(0.8, 0.7 * s);
+                  targetCtx.beginPath();
+                  targetCtx.moveTo(fx, fy);
+                  targetCtx.lineTo(fx + 2.8 * s, fy - 1.8 * s);
+                  targetCtx.stroke();
+                }
+                // Base peg + flexible white pole + gold tip
+                targetCtx.fillStyle = shadeHex('#334155', 1.0, mode);
+                targetCtx.fillRect(Math.round(fx - 0.8 * s), Math.round(fy - 0.4 * s), Math.max(2, Math.round(1.6 * s)), Math.max(1, Math.round(0.9 * s)));
+                targetCtx.strokeStyle = shadeHex('#f8fafc', 1.0, mode);
+                targetCtx.lineWidth = Math.max(0.9, 0.75 * s);
                 targetCtx.beginPath();
-                targetCtx.moveTo(fx + 0.5, fy - poleH);
-                targetCtx.lineTo(fx + Math.max(3, 3.6 * s), fy - poleH + 1.0 * s + flutter * 0.4);
-                targetCtx.lineTo(fx + 0.5, fy - poleH + Math.max(2, 2.3 * s));
-                targetCtx.closePath();
+                targetCtx.moveTo(fx, fy);
+                targetCtx.lineTo(topX, topY);
+                targetCtx.stroke();
+                targetCtx.fillStyle = shadeHex('#eab308', 1.0, mode);
+                targetCtx.beginPath();
+                targetCtx.arc(topX, topY - 0.3 * s, Math.max(0.7, 0.55 * s), 0, Math.PI * 2);
                 targetCtx.fill();
+                // 3-strip waving checkered corner flag
+                const mainCol = shadeHex(ci % 2 === 0 ? '#1d4ed8' : '#dc2626', 1.0, mode);
+                const altCol = shadeHex('#f8fafc', 1.0, mode);
+                for (let si = 0; si < 3; si++) {
+                  const u0 = si / 3;
+                  const u1 = (si + 1) / 3;
+                  const w0 = Math.sin(windPhase * 2.2 + ci * 1.4 - u0 * 3.0) * 0.65 * s * u0;
+                  const w1 = Math.sin(windPhase * 2.2 + ci * 1.4 - u1 * 3.0) * 0.65 * s * u1;
+                  const x0 = topX + windDir * u0 * fW;
+                  const x1 = topX + windDir * (u1 * fW + 0.3);
+                  const y0 = topY + w0;
+                  const y1 = topY + w1;
+                  for (let row = 0; row < 2; row++) {
+                    targetCtx.fillStyle = (si + row) % 2 === 0 ? mainCol : altCol;
+                    targetCtx.beginPath();
+                    targetCtx.moveTo(x0, y0 + row * fH * 0.5);
+                    targetCtx.lineTo(x1, y1 + row * fH * 0.5);
+                    targetCtx.lineTo(x1, y1 + (row + 1) * fH * 0.5);
+                    targetCtx.lineTo(x0, y0 + (row + 1) * fH * 0.5);
+                    targetCtx.closePath();
+                    targetCtx.fill();
+                  }
+                }
               }
 
-              // Sideline FC Kilchberg blue/white banners along lv = -1.07
+              // 3D isometric FC Kilchberg touchline perimeter boards along lv = -1.07
               const bStart = fieldUV(-0.72, -1.07);
               const bEnd = fieldUV(0.72, -1.07);
+              const boardH = Math.max(2.2, 2.5 * s);
               const segs = 8;
               for (let bi = 0; bi < segs; bi++) {
                 const f0 = bi / segs;
@@ -685,11 +718,44 @@ export function createMunicipalEventsPlugin() {
                 const y0 = ctx.toY(bStart.v + (bEnd.v - bStart.v) * f0);
                 const x1 = ctx.toX(bStart.u + (bEnd.u - bStart.u) * f1);
                 const y1 = ctx.toY(bStart.v + (bEnd.v - bStart.v) * f1);
-                targetCtx.strokeStyle = bi % 2 === 0 ? shadeHex('#1d4ed8', 1.0, mode) : shadeHex('#f8fafc', 1.0, mode);
-                targetCtx.lineWidth = Math.max(1.5, 1.8 * s);
+                // Turf shadow & rear A-frame support ticks
+                if (!isNight) {
+                  targetCtx.strokeStyle = 'rgba(14, 24, 18, 0.25)';
+                  targetCtx.lineWidth = Math.max(1.0, 1.3 * s);
+                  targetCtx.beginPath();
+                  targetCtx.moveTo(x0, y0 + 0.5 * s);
+                  targetCtx.lineTo(x1, y1 + 0.5 * s);
+                  targetCtx.stroke();
+                }
+                const xm = (x0 + x1) * 0.5;
+                const ym = (y0 + y1) * 0.5;
+                targetCtx.strokeStyle = shadeHex('#334155', 1.0, mode);
+                targetCtx.lineWidth = Math.max(0.7, 0.55 * s);
+                targetCtx.beginPath();
+                targetCtx.moveTo(xm, ym - boardH * 0.72);
+                targetCtx.lineTo(xm - 0.5 * s, ym - boardH * 1.12);
+                targetCtx.stroke();
+                // Board face
+                targetCtx.fillStyle = shadeHex(bi % 2 === 0 ? '#1d4ed8' : '#f8fafc', 1.0, mode);
                 targetCtx.beginPath();
                 targetCtx.moveTo(x0, y0);
                 targetCtx.lineTo(x1, y1);
+                targetCtx.lineTo(x1, y1 - boardH);
+                targetCtx.lineTo(x0, y0 - boardH);
+                targetCtx.closePath();
+                targetCtx.fill();
+                // Panel accent stripe + white top rail cap
+                targetCtx.strokeStyle = shadeHex(bi % 2 === 0 ? '#f8fafc' : '#1d4ed8', 1.0, mode);
+                targetCtx.lineWidth = Math.max(0.6, 0.5 * s);
+                targetCtx.beginPath();
+                targetCtx.moveTo(x0, y0 - boardH * 0.45);
+                targetCtx.lineTo(x1, y1 - boardH * 0.45);
+                targetCtx.stroke();
+                targetCtx.strokeStyle = shadeHex('#ffffff', 0.95, mode);
+                targetCtx.lineWidth = Math.max(0.7, 0.55 * s);
+                targetCtx.beginPath();
+                targetCtx.moveTo(x0, y0 - boardH);
+                targetCtx.lineTo(x1, y1 - boardH);
                 targetCtx.stroke();
               }
             },
@@ -779,6 +845,8 @@ export function createMunicipalEventsPlugin() {
       poisById.clear();
       vignettes = {};
       activeVehicles = [];
+      farVisMap.clear();
+      lastFarT = null;
       cachedInspectables = [];
       lindtVisitorSlots = [];
       matchSpectatorSlots = [];

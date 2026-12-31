@@ -119,20 +119,20 @@
       box-shadow: 0 0 4px rgba(72, 184, 192, 0.7);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.3" />
-  <link rel="modulepreload" href="app.js?v=33.3" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.3" />
-  <link rel="modulepreload" href="js/camera.js?v=33.3" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.3" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.3" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.3" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.3" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.3" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.3" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.3" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.3" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.3" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.3" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.4" />
+  <link rel="modulepreload" href="app.js?v=33.4" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.4" />
+  <link rel="modulepreload" href="js/camera.js?v=33.4" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.4" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.4" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.4" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.4" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.4" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.4" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.4" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.4" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.4" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.4" as="fetch" crossorigin />
 </head>
 <body>
   <main class="workspace">
@@ -216,25 +216,23 @@
       <button id="btn-exit-cinema" class="exit-cinema-btn" type="button" title="Exit Cinema Mode (H / Esc)">Exit Cinema</button>
 
       <div class="brand-row">
-      <button class="brand-badge viewport-ui chrome-auto" id="btn-town" type="button" title="Who is where in Kilchberg right now">
-        <svg class="kilchberg-crest" viewBox="0 0 16 18" shape-rendering="crispEdges" role="img" aria-label="Coat of arms of Kilchberg ZH">
-          <path fill="#0f1520" d="M0 0h16v12h-1v2h-1v1h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-1H1v-2H0z"/>
-          <path fill="#246fcb" d="M1 1h14v11h-1v2h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-2H1z"/>
-          <rect x="1" y="1" width="14" height="1" fill="#3a84de"/>
-          <path fill="#f7f9fc" d="M3 2h3v1h1v3H6v1H3V6H2V3h1zm7 0h3v1h1v3h-1v1h-3V6H9V3h1zM3 9h3v1h1v3H6v1H3v-1H2v-3h1zm7 0h3v1h1v3h-1v1h-3v-1H9v-3h1z"/>
-          <rect x="6" y="6" width="4" height="4" fill="#f7f9fc"/>
-          <path fill="#bfd0e6" d="M4 4h1v1H4zm1 1h1v1H5zm6-1h1v1h-1zm-1 1h1v1h-1zm-6 6h1v1H4zm1-1h1v1H5zm6 1h1v1h-1zm-1-1h1v1h-1z"/>
-          <rect x="7" y="7" width="2" height="2" fill="#ffd836"/>
-          <rect x="7" y="7" width="1" height="1" fill="#fff29c"/>
-          <rect x="8" y="8" width="1" height="1" fill="#d99616"/>
-        </svg>
-        <span class="brand-name">Kilchberg ZH</span>
-        <span id="town-count" class="brand-count" aria-hidden="true"></span>
-      </button>
-      <button class="brand-badge viewport-ui chrome-auto" id="btn-album" type="button" title="Kilchberg album: riddles about everything hidden here" aria-label="Kilchberg album">
-        <svg class="album-icon" viewBox="0 0 20 22" aria-hidden="true"><path fill="#f3ead6" d="M1 1h18v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v5H1v-5a1 1 0 0 0 0-2v-3a1 1 0 0 0 0-2V6a1 1 0 0 0 0-2z"/><path fill="#7fb7d6" d="M4 4h12v14H4z"/><path fill="#5d8f4c" d="M4 14q6-3 12 0v4H4z"/><path fill="#b9b2a4" d="M8 9h4v7H8z"/><path fill="#8a4b36" d="M7.500 9 10 4.500 12.500 9z"/></svg>
-        <span id="album-count" class="brand-count album-count"></span>
-      </button>
+        <div class="brand-badge brand-crest-badge viewport-ui chrome-auto" role="img" aria-label="Coat of arms of Kilchberg ZH" title="Kilchberg ZH">
+          <svg class="kilchberg-crest" viewBox="0 0 16 18" shape-rendering="crispEdges" aria-hidden="true">
+            <path fill="#0f1520" d="M0 0h16v12h-1v2h-1v1h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-1H1v-2H0z"/>
+            <path fill="#246fcb" d="M1 1h14v11h-1v2h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-2H1z"/>
+            <rect x="1" y="1" width="14" height="1" fill="#3a84de"/>
+            <path fill="#f7f9fc" d="M3 2h3v1h1v3H6v1H3V6H2V3h1zm7 0h3v1h1v3h-1v1h-3V6H9V3h1zM3 9h3v1h1v3H6v1H3v-1H2v-3h1zm7 0h3v1h1v3h-1v1h-3v-1H9v-3h1z"/>
+            <rect x="6" y="6" width="4" height="4" fill="#f7f9fc"/>
+            <path fill="#bfd0e6" d="M4 4h1v1H4zm1 1h1v1H5zm6-1h1v1h-1zm-1 1h1v1h-1zm-6 6h1v1H4zm1-1h1v1H5zm6 1h1v1h-1zm-1-1h1v1h-1z"/>
+            <rect x="7" y="7" width="2" height="2" fill="#ffd836"/>
+            <rect x="7" y="7" width="1" height="1" fill="#fff29c"/>
+            <rect x="8" y="8" width="1" height="1" fill="#d99616"/>
+          </svg>
+        </div>
+        <button class="brand-badge viewport-ui chrome-auto" id="btn-album" type="button" title="Kilchberg riddles: hidden stories to find" aria-label="Kilchberg riddles">
+          <svg class="album-icon" viewBox="0 0 20 22" aria-hidden="true"><path fill="#f3ead6" d="M1 1h18v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v5H1v-5a1 1 0 0 0 0-2v-3a1 1 0 0 0 0-2V6a1 1 0 0 0 0-2z"/><path fill="#7fb7d6" d="M4 4h12v14H4z"/><path fill="#5d8f4c" d="M4 14q6-3 12 0v4H4z"/><path fill="#b9b2a4" d="M8 9h4v7H8z"/><path fill="#8a4b36" d="M7.500 9 10 4.500 12.500 9z"/></svg>
+          <span id="album-count" class="brand-count album-count"></span>
+        </button>
       </div>
 
       <div id="kilchberg-clock" class="kilchberg-clock viewport-ui chrome-auto" data-clock-hud role="region" aria-label="Kilchberg live time, weather and cinema controls">
@@ -364,6 +362,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.3"></script>
+  <script type="module" src="app.js?v=33.4"></script>
 </body>
 </html>

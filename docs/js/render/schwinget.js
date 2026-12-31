@@ -5,12 +5,12 @@
  * Whatever keeps its shape is painted once per size and light and then only placed. The crowd is painted row by row: everybody on a bench is taken from a sheet with
  * all looks and postures, and a row is put together anew only when somebody in it moves. So hundreds of people cost some forty pictures.
  */
-import { blitGlow } from '../living/draw.js?v=33.3';
-import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=33.3';
-import { hashCoords, mulberry32 } from '../sim/rng.js?v=33.3';
-import { drawParts } from './animals.js?v=33.3';
-import { paintBody, paintShade, tone } from './schwing_body.js?v=33.3';
-import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=33.3';
+import { blitGlow } from '../living/draw.js?v=33.4';
+import { POSE, joints, newBody, posed, walker } from '../sim/schwingen.js?v=33.4';
+import { hashCoords, mulberry32 } from '../sim/rng.js?v=33.4';
+import { drawParts } from './animals.js?v=33.4';
+import { paintBody, paintShade, tone } from './schwing_body.js?v=33.4';
+import { LIGHT, RISE, SUN, dot, normalize } from './solid.js?v=33.4';
 
 const part = (a, b, c) => hashCoords(a, b, c) / 4294967296;             // 0..1, always the same for the same numbers
 const TAU = 6.2832, VIEW = [0, 0.8660254, 0.5], WOOD = [186, 148, 102], DARK = [128, 98, 66];
@@ -144,7 +144,18 @@ function place(g, b, look, sit, way, x, y, f) {
   if (!n) {
     n = cellOf(b, id); const q = n.q.g, cx = n.x + b.w / 2, cy = n.y + 1 + UP * b.kk, a = (way / WAYS) * TAU;
     q.save(); q.beginPath(); q.rect(n.x, n.y, b.w, b.h); q.clip(); if (sit >= GAIT) walker(0, 0, a, ((sit - GAIT) / STEPS) * 1.84, 1.1, 1, body); else joints(SITS[sit], 0, 0, a, 1, body); paintBody(q, body, cx, cy, b.kk, LOOKS[look], b.mode, 1);
-    if (sit === SIT.flagA || sit === SIT.flagB) { const hx = cx + body[15] * b.kk, hy = cy + (body[16] * 0.5 - body[17] * RISE) * b.kk, d = sit === SIT.flagA ? 1 : -1, z = 0.34 * b.kk; q.strokeStyle = tone([226, 214, 190], b.mode); q.lineWidth = Math.max(0.6, 0.03 * b.kk); q.beginPath(); q.moveTo(hx, hy); q.lineTo(hx + d * 0.05 * b.kk, hy - 1.5 * z); q.stroke(); q.fillStyle = tone([214, 40, 40], b.mode); q.fillRect(hx + d * 0.05 * b.kk - (d < 0 ? z : 0), hy - 1.55 * z, z, z); q.fillStyle = tone([250, 250, 250], b.mode); const mx = hx + d * 0.05 * b.kk + d * z * 0.5, my = hy - 1.05 * z; q.fillRect(mx - z * 0.3, my - z * 0.1, z * 0.6, z * 0.2); q.fillRect(mx - z * 0.1, my - z * 0.3, z * 0.2, z * 0.6); }
+    if (sit === SIT.flagA || sit === SIT.flagB) {
+      const hx = cx + body[15] * b.kk, hy = cy + (body[16] * 0.5 - body[17] * RISE) * b.kk, d = sit === SIT.flagA ? 1 : -1, z = 0.36 * b.kk;
+      const tilt = d * 0.09 * b.kk, tx = hx + tilt, ty = hy - 1.55 * z, wave = d * 0.18 * z;
+      q.strokeStyle = tone([226, 214, 190], b.mode); q.lineWidth = Math.max(0.6, 0.03 * b.kk); q.beginPath(); q.moveTo(hx, hy); q.lineTo(tx, ty); q.stroke();
+      const x0 = tx, x1 = tx + d * z * 0.52, x2 = tx + d * z * 1.04, y0 = ty, y1 = ty - wave * 0.45, y2 = ty + wave * 0.25;
+      q.fillStyle = tone([216, 38, 34], b.mode); q.beginPath(); q.moveTo(x0, y0); q.lineTo(x1, y1); q.lineTo(x1, y1 + z * 0.92); q.lineTo(x0, y0 + z * 0.92); q.closePath(); q.fill();
+      q.fillStyle = tone([192, 32, 30], b.mode); q.beginPath(); q.moveTo(x1, y1); q.lineTo(x2, y2); q.lineTo(x2, y2 + z * 0.92); q.lineTo(x1, y1 + z * 0.92); q.closePath(); q.fill();
+      q.fillStyle = tone([250, 250, 248], b.mode);
+      q.save(); q.translate(x1, y1 + z * 0.46); q.rotate(d * -0.10);
+      q.fillRect(-z * 0.28, -z * 0.09, z * 0.56, z * 0.18); q.fillRect(-z * 0.09, -z * 0.28, z * 0.18, z * 0.56);
+      q.restore();
+    }
     if (sit === SIT.drink) { q.fillStyle = tone([232, 184, 70], b.mode); const hx = cx + body[15] * b.kk, hy = cy + (body[16] * 0.5 - body[17] * RISE) * b.kk; q.fillRect(hx - 0.05 * b.kk, hy - 0.12 * b.kk, 0.1 * b.kk, 0.15 * b.kk); q.fillStyle = tone([255, 252, 240], b.mode); q.fillRect(hx - 0.05 * b.kk, hy - 0.15 * b.kk, 0.1 * b.kk, 0.05 * b.kk); }
     q.restore();
   }
@@ -322,24 +333,45 @@ const cloths = new Map();
 /** The cloth of a flag, square: Switzerland, the canton of Zürich, Kilchberg. */
 function clothOf(kind, mode) {
   const id = `${kind}|${mode}`; let c = cloths.get(id); if (c) return c;
-  const n = 96; c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), col = (r) => tone(r, mode);
-  if (kind === 'swiss') { g.fillStyle = col([218, 36, 34]); g.fillRect(0, 0, n, n); g.fillStyle = col([252, 252, 250]); g.fillRect(n * 0.406, n * 0.19, n * 0.188, n * 0.62); g.fillRect(n * 0.19, n * 0.406, n * 0.62, n * 0.188); } else if (kind === 'zurich') {
-    g.fillStyle = col([250, 250, 250]); g.fillRect(0, 0, n, n); g.fillStyle = col([28, 104, 186]); g.beginPath(); g.moveTo(0, 0); g.lineTo(n, n); g.lineTo(0, n); g.closePath(); g.fill();
+  const n = 112; c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'), col = (r) => tone(r, mode);
+  if (kind === 'swiss') {
+    g.fillStyle = col([218, 36, 34]); g.fillRect(0, 0, n, n);
+    g.fillStyle = col([252, 252, 250]); g.fillRect(n * 0.406, n * 0.188, n * 0.188, n * 0.624); g.fillRect(n * 0.188, n * 0.406, n * 0.624, n * 0.188);
+    g.strokeStyle = col([174, 24, 24]);
+  } else if (kind === 'zurich') {
+    g.fillStyle = col([250, 250, 248]); g.fillRect(0, 0, n, n);
+    g.fillStyle = col([28, 102, 186]); g.beginPath(); g.moveTo(0, 0); g.lineTo(n, n); g.lineTo(0, n); g.closePath(); g.fill();
+    g.strokeStyle = col([196, 206, 218]);
   } else {
-    g.fillStyle = col([26, 95, 180]); g.fillRect(0, 0, n, n); const m = n / 2;
-    for (let i = 0; i < 4; i++) { const a = (i * TAU) / 4, x = m + Math.cos(a) * n * 0.2, y = m + Math.sin(a) * n * 0.2; g.fillStyle = col([176, 188, 204]); g.beginPath(); g.arc(x, y, n * 0.165, 0, TAU); g.fill(); g.fillStyle = col([240, 244, 250]); g.beginPath(); g.arc(x - n * 0.008, y - n * 0.012, n * 0.148, 0, TAU); g.fill(); }
-    g.fillStyle = col([176, 118, 20]); g.beginPath(); g.arc(m, m, n * 0.112, 0, TAU); g.fill(); g.fillStyle = col([246, 200, 52]); g.beginPath(); g.arc(m, m, n * 0.095, 0, TAU); g.fill();
+    g.fillStyle = col([26, 95, 182]); g.fillRect(0, 0, n, n); const m = n / 2;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4, x = m + Math.cos(a) * n * 0.205, y = m + Math.sin(a) * n * 0.205;
+      g.fillStyle = col([168, 182, 202]); g.beginPath(); g.arc(x + n * 0.008, y + n * 0.012, n * 0.168, 0, TAU); g.fill();
+      g.fillStyle = col([248, 250, 252]); g.beginPath(); g.arc(x - n * 0.004, y - n * 0.006, n * 0.152, 0, TAU); g.fill();
+    }
+    g.strokeStyle = col([168, 182, 202]); g.lineWidth = n * 0.016;
+    for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { g.beginPath(); g.moveTo(m + sx * n * 0.095, m + sy * n * 0.095); g.lineTo(m + sx * n * 0.155, m + sy * n * 0.155); g.stroke(); }
+    g.fillStyle = col([176, 114, 18]); g.beginPath(); g.arc(m, m, n * 0.116, 0, TAU); g.fill();
+    g.fillStyle = col([246, 202, 52]); g.beginPath(); g.arc(m - n * 0.006, m - n * 0.006, n * 0.096, 0, TAU); g.fill();
+    g.fillStyle = col([255, 244, 174]); g.beginPath(); g.arc(m - n * 0.032, m - n * 0.032, n * 0.032, 0, TAU); g.fill();
+    g.strokeStyle = col([18, 66, 134]);
   }
+  // Subtle stitched hem border & canvas hoist sleeve
+  g.lineWidth = n * 0.025; g.strokeRect(n * 0.012, n * 0.012, n * 0.976, n * 0.976);
+  g.fillStyle = col([236, 232, 222]); g.fillRect(0, 0, n * 0.032, n);
   cloths.set(id, c); return c;
 }
-/** Cloth waving from (x, y), its upper corner at the pole: strips of the picture, each a little higher or lower and lighter or darker than the one before. */
+/** Cloth waving from (x, y), its upper corner at the pole: strips of the picture with dual-harmonic ripple and fold shading. */
 export function drawCloth(g, x, y, size, kind, mode, t, wind = 1, dir = 1) {
-  const c = clothOf(kind, mode), n = size > 60 ? 18 : size > 22 ? 14 : 7, w = size / n, sw = c.width / n; g.imageSmoothingEnabled = true;
+  const c = clothOf(kind, mode), n = size > 60 ? 20 : size > 22 ? 15 : 8, w = size / n, sw = c.width / n; g.imageSmoothingEnabled = true;
   let px = x, py = y;
   for (let i = 0; i < n; i++) {
-    const f = (i + 1) / n, a = Math.sin(t * 4.4 * (0.8 + 0.2 * wind) - f * 6.4) * f, up = a * size * 0.075 * wind + f * f * size * 0.13 * (1.35 - wind), wide = w * (0.95 - 0.1 * Math.abs(Math.cos(t * 4.4 - f * 6.4)));
+    const f = (i + 1) / n, ph = t * 4.6 * (0.8 + 0.2 * wind) - f * 6.4;
+    const a = (Math.sin(ph) + 0.22 * Math.sin(ph * 1.9 + 0.8)) * f;
+    const up = a * size * 0.072 * wind + f * f * size * 0.13 * (1.35 - wind), wide = w * (0.95 - 0.1 * Math.abs(Math.cos(ph)));
     g.drawImage(c, i * sw, 0, sw, c.height, dir > 0 ? px : px - wide - 0.4, y + up, wide + 0.4, size);
-    const l = Math.cos(t * 4.4 * (0.8 + 0.2 * wind) - f * 6.4) * f; if (Math.abs(l) > 0.12) { g.fillStyle = l > 0 ? `rgba(255,255,255,${(0.16 * l).toFixed(2)})` : `rgba(10,14,40,${(-0.2 * l).toFixed(2)})`; g.fillRect(dir > 0 ? px : px - wide, y + up, wide, size); }
+    const l = Math.cos(ph) * f;
+    if (Math.abs(l) > 0.09) { g.fillStyle = l > 0 ? `rgba(255,255,255,${(0.20 * l).toFixed(2)})` : `rgba(10,14,40,${(-0.24 * l).toFixed(2)})`; g.fillRect(dir > 0 ? px : px - wide, y + up, wide + 0.3, size); }
     px += dir * wide; py = y + up;
   }
   return py;
@@ -347,8 +379,16 @@ export function drawCloth(g, x, y, size, kind, mode, t, wind = 1, dir = 1) {
 export function drawFlagpole(g, x, y, k, kind, mode, t, wind, high = 9, size = 2.3) {
   const top = y - high * RISE * k; g.lineCap = 'round';
   if (mode !== 'night') { g.strokeStyle = 'rgba(18,24,46,0.24)'; g.lineWidth = Math.max(0.7, 0.12 * k); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 0.4 * high * k, y - 0.497 * high * k); g.stroke(); }
-  g.strokeStyle = tone([176, 180, 188], mode); g.lineWidth = Math.max(0.8, 0.12 * k); g.beginPath(); g.moveTo(x, y); g.lineTo(x, top); g.stroke(); g.strokeStyle = tone([248, 248, 250], mode); g.lineWidth = Math.max(0.5, 0.05 * k); g.beginPath(); g.moveTo(x - 0.02 * k, y); g.lineTo(x - 0.02 * k, top); g.stroke();
-  g.fillStyle = tone([236, 190, 72], mode); g.beginPath(); g.arc(x, top - 0.08 * k, Math.max(0.8, 0.12 * k), 0, TAU); g.fill();
+  // Ground collar base
+  g.fillStyle = tone([112, 118, 128], mode); g.beginPath(); g.ellipse(x, y + 0.02 * k, Math.max(1.2, 0.28 * k), Math.max(0.7, 0.14 * k), 0, 0, TAU); g.fill();
+  // Tapered aluminium pole + highlight + halyard rope
+  g.strokeStyle = tone([166, 174, 186], mode); g.lineWidth = Math.max(0.9, 0.14 * k); g.beginPath(); g.moveTo(x, y); g.lineTo(x, top); g.stroke();
+  g.strokeStyle = tone([246, 248, 252], mode); g.lineWidth = Math.max(0.5, 0.055 * k); g.beginPath(); g.moveTo(x - 0.025 * k, y); g.lineTo(x - 0.02 * k, top); g.stroke();
+  if (k > 2.2) { g.strokeStyle = tone([228, 224, 212], mode); g.lineWidth = Math.max(0.45, 0.025 * k); g.beginPath(); g.moveTo(x + 0.07 * k, top + 0.2 * k); g.lineTo(x + 0.09 * k, y - high * 0.22 * RISE * k); g.stroke(); }
+  // Highlighted 3D brass finial sphere
+  const fr = Math.max(0.9, 0.15 * k);
+  g.fillStyle = tone([196, 144, 38], mode); g.beginPath(); g.arc(x, top - 0.10 * k, fr, 0, TAU); g.fill();
+  g.fillStyle = tone([255, 240, 168], mode); g.beginPath(); g.arc(x - fr * 0.3, top - 0.10 * k - fr * 0.28, fr * 0.44, 0, TAU); g.fill();
   drawCloth(g, x + 0.06 * k, top + 0.15 * k, size * k, kind, mode, t, wind);
 }
 

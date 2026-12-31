@@ -5,8 +5,8 @@
  * once per heading, light and variant at the resolution of the pictures, and kept. Wakes, smoke and flags are drawn live.
  */
 
-import { getWindVector, samplePathAt } from '../sim/schedule.js?v=33.3';
-import { GLASS, LIGHT, MPP, UNIT, blit, block, frameOf, indexOf, makeStage, onGround } from './solid.js?v=33.3';
+import { getWindVector, samplePathAt } from '../sim/schedule.js?v=33.4';
+import { GLASS, LIGHT, MPP, UNIT, blit, block, frameOf, indexOf, makeStage, onGround } from './solid.js?v=33.4';
 
 const TEAK = [186, 146, 102];
 const WHITE = [244, 242, 236];
@@ -522,30 +522,50 @@ export function drawBow(g, f, sprite, strength, mode, tSec, s) {
   }
 }
 
-/** Swiss flag or pennant in the wind; two bends run along it. */
+/** Swiss marine ensign or tapered yacht-club burgee/pennant rippling in the wind. */
 export function drawFlag(g, p, size, tSec, wind, mode, colour) {
-  if (size < 1.6) return;
+  if (size < 1.5) return;
   const k = LIGHT[mode].amb; const s = LIGHT[mode].sun;
   const col = (rgb, d) => `rgb(${rgb.map((v, i) => Math.min(255, Math.round(v * (k[i] + s[i] * d)))).join(',')})`;
   const dir = (wind && wind.wx < 0) ? -1 : 1;
-  const N = 6;
-  const w = colour ? size * 1.5 : size; const h = colour ? size * 0.55 : size;
-  const y = (t) => Math.sin(t * 5.2 - tSec * 5.5) * size * 0.10 * t + t * size * 0.10;
+  const N = 10;
+  const w = colour ? size * 1.65 : size * 1.02;
+  const h = colour ? size * 0.56 : size * 0.92;
+  const y = (t) => (Math.sin(t * 5.6 - tSec * 5.8) + 0.25 * Math.sin(t * 11.0 - tSec * 8.4)) * size * 0.095 * t + t * size * 0.09;
+  const quad = (u0, u1, v0, v1, t0, t1, fill) => {
+    const x0 = p[0] + dir * u0 * w; const x1 = p[0] + dir * (u1 * w + 0.35);
+    const ya = p[1] + y(u0); const yb = p[1] + y(u1);
+    const ta0 = t0; const tb0 = t1;
+    g.fillStyle = fill;
+    g.beginPath();
+    g.moveTo(x0, ya + ta0 + v0 * (h - 2 * ta0));
+    g.lineTo(x1, yb + tb0 + v0 * (h - 2 * tb0));
+    g.lineTo(x1, yb + tb0 + v1 * (h - 2 * tb0));
+    g.lineTo(x0, ya + ta0 + v1 * (h - 2 * ta0));
+    g.closePath();
+    g.fill();
+  };
   for (let i = 0; i < N; i++) {
     const a = i / N; const b = (i + 1) / N;
-    const x0 = p[0] + dir * a * w; const x1 = p[0] + dir * (b * w + 0.4);
-    const ya = p[1] + y(a); const yb = p[1] + y(b);
-    const taper = colour ? [a * h * 0.5, b * h * 0.5] : [0, 0];
-    g.fillStyle = col(colour || [214, 40, 40], 0.75 + 0.35 * Math.cos(a * 5.2 - tSec * 5.5));
-    g.beginPath();
-    g.moveTo(x0, ya + taper[0]); g.lineTo(x1, yb + taper[1]); g.lineTo(x1, yb + h - taper[1]); g.lineTo(x0, ya + h - taper[0]);
-    g.fill();
-  }
-  if (!colour && size >= 4) {
-    g.fillStyle = col([255, 255, 255], 1);
-    const cx = p[0] + dir * w * 0.5; const cy = p[1] + y(0.5) + h * 0.5; const u = size * 0.1;
-    g.fillRect(cx - u, cy - u * 3, u * 2, u * 6);
-    g.fillRect(cx - u * 3, cy - u, u * 6, u * 2);
+    const d = 0.74 + 0.36 * Math.cos(a * 5.6 - tSec * 5.8);
+    if (colour) {
+      const t0 = a * h * 0.48; const t1 = b * h * 0.48;
+      quad(a, b, 0, 1, t0, t1, col(colour, d));
+      if (size >= 3.0 && a < 0.62) {
+        const c1 = Math.min(b, 0.62);
+        const ct1 = c1 * h * 0.48;
+        quad(a, c1, 0.35, 0.65, t0, ct1, col([246, 244, 238], d));
+      }
+    } else {
+      quad(a, b, 0, 1, 0, 0, col([216, 38, 36], d));
+      if (size >= 2.8) {
+        const wCol = col([250, 250, 248], d);
+        const h0 = Math.max(a, 0.20); const h1 = Math.min(b, 0.80);
+        if (h1 > h0) quad(h0, h1, 0.40, 0.60, 0, 0, wCol);
+        const v0 = Math.max(a, 0.40); const v1 = Math.min(b, 0.60);
+        if (v1 > v0) quad(v0, v1, 0.20, 0.80, 0, 0, wCol);
+      }
+    }
   }
 }
 

@@ -2,8 +2,8 @@
  * What the quiet scenes of the night are drawn with (../living/plugins/night_tales.js): a sheet of paper that folds itself into a bird, the ghost of
  * a Polish count with the flag of his country, and the light that falls through a window on the ground.
  */
-import { blitGlow } from '../living/draw.js?v=33.3';
-import { project, unproject } from '../town/net.js?v=33.3';
+import { blitGlow } from '../living/draw.js?v=33.4';
+import { project, unproject } from '../town/net.js?v=33.4';
 
 const RX = 0.2079, RY = 0.9781, DX = -0.9781, DY = 0.2079, SP = 0.5, CP = 0.866;      // the camera of the picture, as in ../town/net.js
 export const smooth = (x) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
@@ -74,14 +74,21 @@ const K = { coat: '#8a6a98', shade: '#5f5181', fold: '#4b4270', robe: '#cdd7f3',
 let sheet = null;
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
-/** The flag of Poland, white above red, flying to the right from (x, y), the top of the cloth at the pole. */
+/** The flag of Poland, white above red, flying to the right from (x, y), dual-harmonic silk wave and subtle gold fringe. */
 function flag(g, p, x, y, t) {
-  const L = 5.6, H = 3.5, N = 14, X = [], Y = [];
-  for (let i = 0; i <= N; i++) { const u = i / N, a = u * 5.4 - t * 2.1; X.push((x + L * (u - 0.035 * u * Math.sin(a * 1.1))) * p); Y.push((y + 0.75 * u ** 1.6 + 0.34 * u ** 0.8 * Math.sin(a) + 0.1 * u * Math.sin(a * 2.2 + 1)) * p); }
+  const L = 5.6, H = 3.5, N = 16, X = [], Y = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, a = u * 5.6 - t * 2.15;
+    X.push((x + L * (u - 0.038 * u * Math.sin(a * 1.1))) * p);
+    Y.push((y + 0.72 * u ** 1.55 + 0.36 * u ** 0.8 * (Math.sin(a) + 0.24 * Math.sin(a * 2.0 + 0.7)) + 0.09 * u * Math.sin(a * 2.4 + 1.1)) * p);
+  }
   const band = (col, from, to) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i <= N; i++) g.lineTo(X[i], Y[i] + from * H * p); for (let i = N; i >= 0; i--) g.lineTo(X[i], Y[i] + to * H * p); g.closePath(); g.fill(); };
   band(K.red, 0.49, 1); band(K.white, 0, 0.505);
+  // Subtle gold trim along bottom & fly edge
+  g.strokeStyle = 'rgba(236, 208, 138, 0.58)'; g.lineWidth = Math.max(0.5, 0.11 * p);
+  g.beginPath(); for (let i = 0; i <= N; i++) (i ? g.lineTo : g.moveTo).call(g, X[i], Y[i] + H * p); g.lineTo(X[N], Y[N]); g.stroke();
   for (let i = 0; i < N; i++) {                                         // the waves in the cloth: light where it turns to us, dark where it turns away
-    const s = (Y[i + 1] - Y[i]) / (X[i + 1] - X[i]) - 0.16; g.fillStyle = s > 0 ? `rgba(40,30,80,${Math.min(0.34, s * 0.62)})` : `rgba(255,255,255,${Math.min(0.26, -s * 0.5)})`;
+    const s = (Y[i + 1] - Y[i]) / Math.max(0.1, X[i + 1] - X[i]) - 0.16; g.fillStyle = s > 0 ? `rgba(40,30,80,${Math.min(0.36, s * 0.65)})` : `rgba(255,255,255,${Math.min(0.28, -s * 0.52)})`;
     g.beginPath(); g.moveTo(X[i], Y[i]); g.lineTo(X[i + 1] + 0.4, Y[i + 1]); g.lineTo(X[i + 1] + 0.4, Y[i + 1] + H * p); g.lineTo(X[i], Y[i] + H * p); g.fill();
   }
 }
@@ -99,7 +106,12 @@ function figure(g, p, m) {
   g.lineCap = g.lineJoin = 'round';
   // the right hand holds the pole: on the left of the picture when he looks at us, on the right when we see his back, before him when he walks past; never in front of his face
   const px = 1.45 * Math.tanh(3 * (w - 0.58 * m.to)), hold = -4.9 - 1.5 * m.lift, foot = -0.9 - 2.9 * m.lift, top = foot - 12.9;
-  const pole = () => { line(K.pole, 0.2, [px, foot], [px, top]); ball(K.sash, px, top - 0.12, 0.24); };
+  const pole = () => {
+    line(K.pole, 0.2, [px, foot], [px, top]);
+    ball(K.sash, px, top - 0.12, 0.25);
+    line(K.sashy, 0.09, [px + 0.04, top + 0.28], [px - 0.28 + breeze * 0.5, top + 1.05]);
+    ball(K.sash, px - 0.30 + breeze * 0.5, top + 1.15, 0.13);
+  };
   const arm = (s, hand) => { const from = [s * 0.82 * wide, -5.55]; line(s === dir ? K.coat : K.shade, 0.68, from, [mix(from[0], hand[0], 0.5) + s * 0.34, mix(from[1], hand[1], 0.5) + 0.55, hand[0], hand[1]]); ball(K.fur, mix(from[0], hand[0], 0.9), mix(from[1] + 0.3, hand[1], 0.9), 0.36); ball(K.skin, hand[0], hand[1], 0.27); };
   const right = px < 0 ? -1 : 1, left = -right;
   const sabre = () => { const x = left * 0.8 * wide; line(K.metal, 0.2, [x, -3.75], [x + left * 0.4 - w * 0.3, -2.6, x + left * 0.85 - w * 0.4 + drag * 0.3, -1.35]); line(K.sash, 0.24, [x - left * 0.12, -4.25], [x + left * 0.08, -3.7]); };
