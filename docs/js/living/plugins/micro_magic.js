@@ -23,10 +23,10 @@
  *        steam wisp, and walks back inside (ground_y, depthMasked: true).
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=32.8';
-import { drawFowl } from '../../render/animals.js?v=32.8';
-import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=32.8';
-import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=32.8';
+import { shadeHex } from '../../render/vehicles.js?v=32.9';
+import { drawFowl } from '../../render/animals.js?v=32.9';
+import { drawDiver, drawSplash, drawSwimmer } from '../../render/bathers.js?v=32.9';
+import { drawMiniPersonV2, drawWaterRipples } from '../draw.js?v=32.9';
 
 // ── Time Windows (seconds of Europe/Zurich day) ────────────────────────────────
 const SEEBAD_START_SEC = 13 * 3600;                  // 13:00 (46800)
@@ -242,18 +242,26 @@ export function evalMicroMagicState(clockSnap, weatherSnap, mode, fallbackTSec =
     }
   }
 
-  // 2. Dawn Duckling Parade: 05:45–07:30, !winter, dry
+  // 2. Dawn Duckling Parade: 05:45–07:30, April–August brood season (spring/summer), dry
+  const isLiveClock = !!(clockSnap && clockSnap.clockMode !== 'deterministic');
+  const month = (clockSnap && Number.isInteger(clockSnap.month)) ? clockSnap.month : null;
+  const dom = (clockSnap && Number.isInteger(clockSnap.dayOfMonth)) ? clockSnap.dayOfMonth : 1;
+  const hasExplicitSeason = !!(weatherSnap && typeof weatherSnap.seasonMode === 'string' && weatherSnap.seasonMode !== 'auto');
+  const broodMonthOk = !isLiveClock || hasExplicitSeason || month === null || (month >= 4 && month <= 8);
   const ducklingParadeActive = (
     daySec >= DUCKLING_START_SEC
     && daySec < DUCKLING_END_SEC
-    && season !== 'winter'
+    && (season === 'spring' || season === 'summer')
+    && broodMonthOk
     && isDry
   );
   const ducklingCount = ducklingParadeActive ? DUCKLING_COUNT : 0;
 
-  // 3A. Lindt Chocolatier Espresso Break: 10:15–10:30 & 15:00–15:15, dry
+  // 3A. Lindt Chocolatier Espresso Break: 10:15–10:30 & 15:00–15:15, dry, mild, open days
+  const lindtClosedHoliday = isLiveClock && ((month === 12 && dom === 25) || (month === 1 && dom === 1));
+  const bistroOk = isDry && condition !== 'fog' && !lindtClosedHoliday && (temperatureC === null || temperatureC >= 7);
   let breakElapsed = -1;
-  if (isDry) {
+  if (bistroOk) {
     if (daySec >= CHOC_MORNING_START_SEC && daySec < CHOC_MORNING_END_SEC) {
       breakElapsed = daySec - CHOC_MORNING_START_SEC;
     } else if (daySec >= CHOC_AFTERNOON_START_SEC && daySec < CHOC_AFTERNOON_END_SEC) {

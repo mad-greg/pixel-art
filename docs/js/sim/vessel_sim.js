@@ -19,10 +19,10 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { HARBOUR_BOATS } from './harbour_boats.js?v=32.8';
-import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=32.8';
-import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=32.8';
-import { berthed, lane, planOf } from './ship_timetable.js?v=32.8';
+import { HARBOUR_BOATS } from './harbour_boats.js?v=32.9';
+import { buildStopSchedule, evalStopSchedule, evalWithStationStop } from './schedule.js?v=32.9';
+import { createSpatialGrid, metersToUv, uvToMeters } from './spatial.js?v=32.9';
+import { berthed, lane, planOf } from './ship_timetable.js?v=32.9';
 
 const PERIOD_SEC = 1800.0;
 const DAY_SEC = 86400.0;
@@ -120,8 +120,12 @@ export function computeLakeLeisureProfile(clockSnapshot = null, weatherSnapshot 
     };
   }
 
-  // Warm summer day/sunset: full fleet & Seebad activity
-  if (season === 'summer' && (condition === 'sunny' || condition === 'cloudy') && temperatureC >= 18) {
+  // Warm summer (or warm May/early-September Badi-season) day/sunset: full fleet & Seebad activity
+  const isLiveClock = !!(clockSnapshot && clockSnapshot.clockMode !== 'deterministic');
+  const month = (clockSnapshot && Number.isInteger(clockSnapshot.month)) ? clockSnapshot.month : null;
+  const dom = (clockSnapshot && Number.isInteger(clockSnapshot.dayOfMonth)) ? clockSnapshot.dayOfMonth : 1;
+  const inWarmShoulderBadi = isLiveClock && (month === 5 || (month === 9 && dom <= 20)) && temperatureC >= 20;
+  if ((season === 'summer' && temperatureC >= 18 || inWarmShoulderBadi) && (condition === 'sunny' || condition === 'cloudy')) {
     const umbrellas = (condition === 'cloudy' && temperatureC < 20) ? 2 : 3;
     return {
       level: 2,
@@ -142,15 +146,16 @@ export function computeLakeLeisureProfile(clockSnapshot = null, weatherSnapshot 
 
   // Cool / Spring / Autumn: reduced leisure fleet & heated pool swimmers
   const isSunny = condition === 'sunny';
+  const tooColdForOpenCraft = isLiveClock && (month === 11 || (month !== null && month <= 2) || temperatureC < 9);
   return {
     level: 1,
     season,
     condition,
     temperatureC,
-    sailboats: isSunny ? 2 : 1,
+    sailboats: tooColdForOpenCraft ? 0 : (isSunny ? 2 : 1),
     sups: daytimeSups,
-    skiff: true,
-    motorboat: isSunny,
+    skiff: !tooColdForOpenCraft,
+    motorboat: !tooColdForOpenCraft && isSunny,
     seebadPoolSwimmers: 2,
     seebadLakeSwimmers: 0,
     seebadBathers: isSunny ? 2 : 1,

@@ -6,10 +6,10 @@
  *
  * The result is a list of ways per person: { t, to, act, by, ... } in seconds of the day; life.js lets them walk, ride and drive.
  */
-import { dayInfo } from './calendar.js?v=32.8';
-import { DOORS as FEST } from '../sim/dorffest.js?v=32.8';
-import { DOORS as RACE } from '../sim/sprint_day.js?v=32.8';
-import { hash, homeOf, isHere } from './residents.js?v=32.8';
+import { dayInfo } from './calendar.js?v=32.9';
+import { DOORS as FEST } from '../sim/dorffest.js?v=32.9';
+import { DOORS as RACE } from '../sim/sprint_day.js?v=32.9';
+import { hash, homeOf, isHere } from './residents.js?v=32.9';
 
 // minutes from door to door: public transport, car, bicycle; and by which end of the town one leaves
 const TOWNS = {
@@ -364,9 +364,9 @@ export function createDays(pop, where, corners) {
       // children after school: play, clubs, friends
       for (const p of here.filter((q) => q.c.age >= 5 && q.c.age < 18)) {
         const c = p.c, like = (x) => c.likes.includes(x), day = (k, days) => days[hash(c.id, k) % days.length] === D.dow, alone = c.age > 8, mum = alone ? [] : [big.find((q) => free(q, 900, 1080))].filter(Boolean), who = [p, ...mum];
-        if (like('football') && D.lessons && (day(1, [2]) || day(2, [4]))) stay(who, 'poi_sportplatz_hochweid', 'football', 1030, 1150, 88);
+        if (like('football') && D.lessons && D.season !== 'winter' && (day(1, [2]) || day(2, [4]))) stay(who, 'poi_sportplatz_hochweid', 'football', 1030, 1150, 88);
         if (like('football') && D.dow === 6 && D.season !== 'winter' && r() < 0.6) stay(who, 'poi_sportplatz_hochweid', 'football', 560, 820, 100);
-        if (like('tennis') && D.dow < 6 && D.season !== 'winter' && day(3, [1, 2, 3, 4, 5])) stay(who, 'poi_tc_kilchberg', 'tennis', 960, 1130, 58);
+        if (like('tennis') && D.dow < 6 && D.m >= 4 && D.m <= 10 && day(3, [1, 2, 3, 4, 5])) stay(who, 'poi_tc_kilchberg', 'tennis', 960, 1130, 58);
         if (like('swim') && (day(4, [1, 3, 5, 6]))) stay(who, 'poi_hallenbad_hochweid', 'swim', 900, 1120, 60);
         if (like('music') && D.lessons && day(5, [1, 2, 3, 4, 5])) stay(alone ? [p] : who, c.age < 10 ? 'poi_schulhaus_dorf' : 'poi_schulhaus_alte_landstr', 'music', 910, 1090, 35);
         if (like('dance') && D.lessons && day(6, [2, 3, 4])) stay(who, SPORT, 'dance', 930, 1110, 55);
@@ -413,8 +413,8 @@ export function createDays(pop, where, corners) {
         if (like('run') && (day(11, D.weekend ? [6, 7] : [1, 2, 3, 4, 5]) || day(12, [1, 2, 3, 4, 5, 6, 7]))) { if (D.weekend || off || r() < 0.5) run(p, wake(p) - 25, D.weekend || off ? 660 : 470); else run(p, 1020, 1270); }
         if (like('gym') && (day(13, [1, 2, 3, 4, 5]) || day(14, [1, 3, 5, 6, 7]))) stay([p], SPORT, 'gym', off ? 540 : D.weekend ? 560 : 1020, off || D.weekend ? 760 : 1290, 65);
         if (like('swim') && day(15, [1, 2, 3, 4, 5, 6, 7])) stay([p], 'poi_hallenbad_hochweid', 'swim', off || D.weekend ? 480 : 1030, off || D.weekend ? 690 : 1255, 50);
-        if (like('tennis') && (D.season !== 'winter' || r() < 0.4) && day(16, [1, 2, 3, 4, 6, 7])) stay([p], 'poi_tc_kilchberg', 'tennis', off || D.weekend ? 540 : 1050, off || D.weekend ? 1080 : 1255, 75);
-        if (like('football') && (D.dow === 2 || D.dow === 4) && r() < 0.6) stay([p], 'poi_sportplatz_hochweid', 'football', 1150, 1290, 92);
+        if (like('tennis') && D.m >= 4 && D.m <= 10 && day(16, [1, 2, 3, 4, 6, 7])) stay([p], 'poi_tc_kilchberg', 'tennis', off || D.weekend ? 540 : 1050, off || D.weekend ? 1080 : 1255, 75);
+        if (like('football') && D.season !== 'winter' && (D.dow === 2 || D.dow === 4) && r() < 0.6) stay([p], 'poi_sportplatz_hochweid', 'football', 1150, 1290, 92);
         if (like('yoga') && day(17, [1, 2, 3, 4])) stay([p], SPORT, 'yoga', old || off ? 540 : 1075, old || off ? 700 : 1270, 62);
         if (like('dance') && D.dow === 4 && r() < 0.5) stay([p], SPORT, 'dance', 1130, 1290, 80);
         if (like('choir') && D.dow === 3 && !D.schoolHoliday) stay([p], 'poi_kirche', 'choir', 1180, 1300, 100);

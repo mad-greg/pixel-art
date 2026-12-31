@@ -16,12 +16,14 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=32.8';
-import { townOf } from '../../town/town.js?v=32.8';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=32.8';
-import { shadeHex } from '../../render/vehicles.js?v=32.8';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=32.8';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=32.8';
+import { formatRoadName } from '../../sim/schedule.js?v=32.9';
+import { dayNumber } from '../../town/buses.js?v=32.9';
+import { dayInfo } from '../../town/calendar.js?v=32.9';
+import { townOf } from '../../town/town.js?v=32.9';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=32.9';
+import { shadeHex } from '../../render/vehicles.js?v=32.9';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=32.9';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=32.9';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
@@ -83,25 +85,44 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
 
   const condition = (weatherSnap && typeof weatherSnap.condition === 'string') ? weatherSnap.condition : 'sunny';
   const snowCover = (weatherSnap && Number.isFinite(Number(weatherSnap.snowCover))) ? Number(weatherSnap.snowCover) : 0;
+  const temperatureC = (weatherSnap && Number.isFinite(Number(weatherSnap.temperatureC))) ? Number(weatherSnap.temperatureC) : null;
+  const precipIntensity = (weatherSnap && Number.isFinite(Number(weatherSnap.precipIntensity)))
+    ? Number(weatherSnap.precipIntensity)
+    : (condition === 'rain' ? 0.72 : 0);
+  const season = (weatherSnap && typeof weatherSnap.season === 'string')
+    ? weatherSnap.season
+    : ((clockSnap && typeof clockSnap.season === 'string') ? clockSnap.season : (month >= 3 && month <= 5 ? 'spring' : month >= 6 && month <= 8 ? 'summer' : month >= 9 && month <= 11 ? 'autumn' : 'winter'));
+  const isLiveClock = !!(clockSnap && clockSnap.clockMode !== 'deterministic');
+  const hasDate = isLiveClock && Number.isInteger(clockSnap.year) && Number.isInteger(clockSnap.month) && Number.isInteger(clockSnap.dayOfMonth);
+  const isPublicHoliday = hasDate
+    ? Boolean(dayInfo(dayNumber(clockSnap.year, clockSnap.month, clockSnap.dayOfMonth)).holiday)
+    : false;
 
   // 1. Winterdienst (Swiss Snowplow): active during snowfall or early-morning 05:00–09:30 sweeps
   const winterSweepHours = sec >= 5 * 3600 && sec < 9.5 * 3600;
   const winterdienst = override === 'winterdienst' || condition === 'snow' || (snowCover >= 0.40 && winterSweepHours);
 
-  // 2. Kehrichtabfuhr (Garbage Truck): Tue (2) & Fri (5), 07:00–10:30
-  const kehrichtabfuhr = (dayOfWeek === 2 || dayOfWeek === 5) && sec >= 7 * 3600 && sec < 10.5 * 3600;
+  // 2. Kehrichtabfuhr (Garbage Truck): Tue (2) & Fri (5), 07:00–10:30 (not on public holidays)
+  const kehrichtabfuhr = !isPublicHoliday && (dayOfWeek === 2 || dayOfWeek === 5) && sec >= 7 * 3600 && sec < 10.5 * 3600;
 
-  // 3. Wischmaschine (Street Sweeper): Mon (1) & Thu (4), 07:30–10:00
-  const wischmaschine = (dayOfWeek === 1 || dayOfWeek === 4) && sec >= 7.5 * 3600 && sec < 10 * 3600;
+  // 3. Wischmaschine (Street Sweeper): Mon (1) & Thu (4), 07:30–10:00 (not on public holidays, snow, or frost)
+  const sweeperBlocked = isPublicHoliday || condition === 'snow' || snowCover >= 0.10 || (temperatureC !== null && temperatureC < 1);
+  const wischmaschine = !sweeperBlocked && (dayOfWeek === 1 || dayOfWeek === 4) && sec >= 7.5 * 3600 && sec < 10 * 3600;
 
-  // 4. Lindt Home of Chocolate Tourism: 10:00–18:00, amplified Sat/Sun
+  // 4. Lindt Home of Chocolate Tourism: 10:00–18:00 (closed Dec 25 / Jan 1, early close Dec 24 / 31), amplified Sat/Sun
   const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-  const lindtActive = sec >= 10 * 3600 && sec < 18 * 3600;
+  const lindtClosed = isLiveClock && ((month === 12 && dayOfMonth === 25) || (month === 1 && dayOfMonth === 1));
+  const lindtCloseHour = (isLiveClock && month === 12 && (dayOfMonth === 24 || dayOfMonth === 31)) ? 16 : 18;
+  const lindtActive = !lindtClosed && sec >= 10 * 3600 && sec < lindtCloseHour * 3600;
+  const basePlazaCrowd = isWeekend ? 14 : (month === 12 ? 9 : 6);
+  const plazaCrowdCount = lindtActive
+    ? ((condition === 'rain' || condition === 'snow') ? Math.max(2, Math.round(basePlazaCrowd * 0.35)) : basePlazaCrowd)
+    : 0;
   const lindtTourism = {
     active: lindtActive,
     isWeekend,
     busCount: lindtActive ? (isWeekend ? (month === 12 ? 3 : 2) : 1) : 0,
-    plazaCrowdCount: lindtActive ? (isWeekend ? 14 : (month === 12 ? 9 : 6)) : 0,
+    plazaCrowdCount,
   };
 
   // 5. 1. August Swiss National Day Fireworks: Aug 1, 21:15–23:15 (or override)
@@ -141,8 +162,14 @@ export function evalActiveEvents(clockSnap, weatherSnap, eventOverride = null) {
   // 6c. Sledding beside the Tannenweg (sledding.js): daytime 09:00–17:00 on snow
   const schlitteln = (condition === 'snow' || snowCover > 0.25) && sec >= 9 * 3600 && sec < 17 * 3600;
 
-  // 7. Weekend FC Kilchberg Football Match Day: Sat/Sun 10:00–18:00
-  const fcKilchbergMatch = isWeekend && sec >= 10 * 3600 && sec < 18 * 3600;
+  // 7. Weekend FC Kilchberg Football Match Day: Sat/Sun 10:00–18:00 (respects Winterpause & extreme weather; plays in ordinary rain)
+  const hasExplicitSeason = !!(weatherSnap && typeof weatherSnap.seasonMode === 'string' && weatherSnap.seasonMode !== 'auto');
+  const effMonth = hasExplicitSeason ? ({ spring: 5, summer: 7, autumn: 10, winter: 1 }[season] || month) : month;
+  const fcBlocked = condition === 'snow'
+    || snowCover > 0.10
+    || (condition === 'rain' && precipIntensity >= 0.55)
+    || (isLiveClock && (season === 'winter' || effMonth < 3 || effMonth > 11 || (temperatureC !== null && temperatureC <= 0)));
+  const fcKilchbergMatch = !fcBlocked && isWeekend && sec >= 10 * 3600 && sec < 18 * 3600;
 
   const activeList = [];
   if (winterdienst) activeList.push('winterdienst');

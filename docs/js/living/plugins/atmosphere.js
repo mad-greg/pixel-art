@@ -6,14 +6,16 @@
  * simStats.pedestrians.
  */
 
-import { townLights } from '../town_lights.js?v=32.8';
-import { shadeHex } from '../../render/vehicles.js?v=32.8';
+import { townLights } from '../town_lights.js?v=32.9';
+import { dayNumber } from '../../town/buses.js?v=32.9';
+import { dayInfo } from '../../town/calendar.js?v=32.9';
+import { shadeHex } from '../../render/vehicles.js?v=32.9';
 import {
   blitGlow,
   drawMiniPersonV2,
   drawSmokePuffs,
   drawSwissOrMuniFlag,
-} from '../draw.js?v=32.8';
+} from '../draw.js?v=32.9';
 
 const depthTo16 = (d) => Math.round(((d + 2400) / 4800) * 65535);
 
@@ -68,11 +70,31 @@ export function createAtmospherePlugin() {
       const wCond = weatherActive ? (weather.condition || 'sunny') : 'sunny';
       const wTemp = (weatherActive && Number.isFinite(weather.temperatureC)) ? weather.temperatureC : null;
 
-      const showVineyard = !isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'snow'));
+      const showVineyard = (() => {
+        if (isNight || (weatherActive && (wSeason === 'winter' || wCond === 'snow' || Number(weather.snowCover) > 0.10))) return false;
+        const c = ctx.clock;
+        if (c && c.clockMode !== 'deterministic') {
+          const hasExplicitSeason = !!(weather && typeof weather.seasonMode === 'string' && weather.seasonMode !== 'auto');
+          if (!hasExplicitSeason && Number.isInteger(c.month) && (c.month < 3 || c.month > 10)) return false;
+          if (c.dayOfWeek === 0) return false;
+          if (Number.isInteger(c.year) && Number.isInteger(c.month) && Number.isInteger(c.dayOfMonth)
+            && dayInfo(dayNumber(c.year, c.month, c.dayOfMonth)).holiday) return false;
+          if (Number.isFinite(c.zurichSecOfDay) && (c.zurichSecOfDay < 7.5 * 3600 || c.zurichSecOfDay > 18 * 3600)) return false;
+          if (weatherActive && wCond === 'rain') {
+            const intensity = Number.isFinite(weather.precipIntensity) ? weather.precipIntensity : 0.72;
+            if (intensity >= 0.35) return false;
+          }
+        }
+        return true;
+      })();
       const cold = wSeason === 'winter' || wCond === 'snow' || (wTemp !== null && wTemp <= 8);
       const showChimneys = cold || ((isSunset || isNight) && wSeason !== 'summer');
       const snowy = weatherActive && weather.snowCover > 0.3;
-      const showFireflies = isNight && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
+      const fireflyMonthOk = !ctx.clock || ctx.clock.clockMode === 'deterministic'
+        || !Number.isInteger(ctx.clock.month)
+        || (weather && typeof weather.seasonMode === 'string' && weather.seasonMode !== 'auto')
+        || (ctx.clock.month >= 6 && ctx.clock.month <= 8);
+      const showFireflies = isNight && fireflyMonthOk && (!weatherActive || (wSeason === 'summer' && wCond !== 'rain' && wCond !== 'snow' && wCond !== 'fog' && (wTemp === null || wTemp >= 13)));
 
       const drawables = [];
       const inspectables = [];
@@ -228,7 +250,7 @@ export function createAtmospherePlugin() {
           targetCtx.save();
 
           // 4a. Moths around the street lamps on mild, dry nights, when the lamp is near enough to see them
-          const showMoths = isNight && s >= 0.8 && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow'));
+          const showMoths = isNight && s >= 0.8 && !(weatherActive && (wSeason === 'winter' || wCond === 'rain' || wCond === 'snow' || (wTemp !== null && wTemp < 8)));
           const lights = showMoths ? townLights() : null;
           if (lights) {
             const mSz = Math.max(1, Math.round(0.75 * s));

@@ -14,8 +14,10 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { hashString, mulberry32 } from './rng.js?v=32.8';
-import { uvToMeters } from './spatial.js?v=32.8';
+import { hashString, mulberry32 } from './rng.js?v=32.9';
+import { uvToMeters } from './spatial.js?v=32.9';
+import { dayNumber } from '../town/buses.js?v=32.9';
+import { dayInfo } from '../town/calendar.js?v=32.9';
 
 const PERIOD_SEC = 180.0;
 const FIXED_DT = 0.05;
@@ -51,6 +53,28 @@ function measureUvSpanM(du, dv) {
   return Math.hypot(m.xM, m.yM);
 }
 
+const SEASON_TO_MONTH = { spring: 5, summer: 7, autumn: 10, winter: 1 };
+
+function seasonFromMonth(m) {
+  if (m >= 3 && m <= 5) return 'spring';
+  if (m >= 6 && m <= 8) return 'summer';
+  if (m >= 9 && m <= 11) return 'autumn';
+  return 'winter';
+}
+
+function isVenueSeasonActive(spec, clockSnapshot) {
+  if (!Array.isArray(spec.activeMonths) || !clockSnapshot) return true;
+  const rawMonth = Number.isInteger(clockSnapshot.month) ? clockSnapshot.month : null;
+  const rawSeason = typeof clockSnapshot.season === 'string' ? clockSnapshot.season : null;
+  if (rawSeason && SEASON_TO_MONTH[rawSeason] && (rawMonth === null || seasonFromMonth(rawMonth) !== rawSeason)) {
+    return spec.activeMonths.includes(SEASON_TO_MONTH[rawSeason]);
+  }
+  if (rawMonth !== null) {
+    return spec.activeMonths.includes(rawMonth);
+  }
+  return true;
+}
+
 function isVenueActiveForMode(spec, mode, clockSnapshot) {
   if (!spec) return mode !== 'night';
   if (mode === 'night') {
@@ -59,18 +83,23 @@ function isVenueActiveForMode(spec, mode, clockSnapshot) {
   if (spec.diurnal && spec.diurnal[mode] === false) {
     return false;
   }
-  // In live/manual clock mode, gently consult sessions if provided;
-  // in deterministic mode (or daytime), always keep venues active.
+  // In live/manual clock mode, enforce seasonal availability, school calendar, and session hours;
+  // in deterministic mode, keep venues active for ?t= baseline parity.
   if (clockSnapshot && clockSnapshot.clockMode !== 'deterministic' && Array.isArray(spec.sessions) && spec.sessions.length > 0) {
+    if (!isVenueSeasonActive(spec, clockSnapshot)) return false;
     const mins = (clockSnapshot.hours || 0) * 60 + (clockSnapshot.minutes || 0);
     const dow = clockSnapshot.dayOfWeek != null ? clockSnapshot.dayOfWeek : 6;
+    const hasDate = Number.isInteger(clockSnapshot.year) && Number.isInteger(clockSnapshot.month) && Number.isInteger(clockSnapshot.dayOfMonth);
+    const hasLessons = hasDate
+      ? dayInfo(dayNumber(clockSnapshot.year, clockSnapshot.month, clockSnapshot.dayOfMonth)).lessons
+      : (dow >= 1 && dow <= 5);
     for (let i = 0; i < spec.sessions.length; i++) {
       const ses = spec.sessions[i];
+      if (ses.requiresLessons && !hasLessons) continue;
       if (Array.isArray(ses.days) && !ses.days.includes(dow)) continue;
       if (mins >= ses.startMin && mins <= ses.endMin) return true;
     }
-    // Keep floodlit venues open in evening sunset
-    return !!(spec.floodlit && mode === 'sunset');
+    return false;
   }
   return true;
 }

@@ -3,11 +3,11 @@
  * people are drawn joint by joint, because at every moment of a stroke legs, back and arms stand differently.
  * `l` is metres towards the bow, `w` to the side, `z` up from the water; `f.at(l, w, z)` is the place on the canvas.
  */
-import { boat, paintBoard, drawBow, drawWake, hullLine, raise, straightTrail, water, waterShade } from './boats.js?v=32.8';
-import { blitGlow } from '../living/draw.js?v=32.8';
-import { HULLS } from '../sim/rowing.js?v=32.8';
-import { blit, block, makeStage } from './solid.js?v=32.8';
-import { css, model, sides } from './lake_events.js?v=32.8';
+import { boat, paintBoard, drawBow, drawWake, hullLine, raise, straightTrail, water, waterShade } from './boats.js?v=32.9';
+import { blitGlow } from '../living/draw.js?v=32.9';
+import { HULLS } from '../sim/rowing.js?v=32.9';
+import { blit, block, makeStage } from './solid.js?v=32.9';
+import { css, model, sides } from './lake_events.js?v=32.9';
 
 const mix = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
 const SKIN = [[236, 194, 156], [222, 172, 132], [240, 204, 172], [176, 124, 88]], HAIR = [[74, 52, 38], [44, 38, 34], [138, 98, 56], [176, 138, 80], [96, 60, 40]];

@@ -8,9 +8,10 @@
  * - The roof is open on dry, warm days and closed in rain, snow and cold.
  */
 
-import { townOf } from '../../town/town.js?v=32.8';
-import { unproject } from '../../town/net.js?v=32.8';
-import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=32.8';
+import { dayNumber, isHoliday } from '../../town/buses.js?v=32.9';
+import { townOf } from '../../town/town.js?v=32.9';
+import { unproject } from '../../town/net.js?v=32.9';
+import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=32.9';
 
 const TWO_HOURS_SEC = 7200;
 const DAY_SEC = 86400;
@@ -340,7 +341,12 @@ export function evalCyclistSchedule(clockSnap, weatherSnap, routeLengths = null)
   const w = normalizeWeather(weatherSnap, clockNorm);
   const slots = clockNorm.isWeekend ? CYCLIST_RIDE_SLOTS.weekend : CYCLIST_RIDE_SLOTS.weekday;
 
-  if (w.condition === 'snow' || w.snowCover >= 0.35) {
+  // Cyclists ride in rain; stay home only in snow/slush, freezing rain (black ice), or extreme cold.
+  const roadUnsafe = w.condition === 'snow'
+    || w.snowCover >= 0.15
+    || (w.condition === 'rain' && w.temperatureC !== null && w.temperatureC <= 0)
+    || (w.temperatureC !== null && w.temperatureC <= -6);
+  if (roadUnsafe) {
     return {
       state: 'home_snow',
       phase: 'home',
@@ -348,7 +354,9 @@ export function evalCyclistSchedule(clockSnap, weatherSnap, routeLengths = null)
       lightsOn: false,
       slotId: null,
       corridor: null,
-      label: 'At home (snow, the bike stays indoors)',
+      label: w.condition === 'rain'
+        ? 'At home (freezing rain, icy roads)'
+        : ((w.condition === 'snow' || w.snowCover >= 0.15) ? 'At home (snow, the bike stays indoors)' : 'At home (sub-freezing cold)'),
       departSec: null,
       returnSec: null,
       departTime: null,
@@ -528,8 +536,9 @@ export function evalMx5Schedule(clockSnap, weatherSnap, routeLengths = null) {
     const trip = trips[i];
     if (sec >= trip.startSec && sec < trip.endSec) {
       let destKey = resolveMx5DestKey(trip.destKey, clockNorm, topDown, w);
-      // Hard guardrail: Coop is NEVER open on Sunday in Kilchberg ZH
-      if (clockNorm.isSunday && destKey === 'coop') {
+      // Hard guardrail: Coop is NEVER open on Sunday or public holidays in Kilchberg ZH
+      const isPublicHoliday = !!(clockSnap && clockSnap.clockMode !== 'deterministic' && Number.isInteger(clockSnap.year) && Number.isInteger(clockSnap.month) && Number.isInteger(clockSnap.dayOfMonth) && isHoliday(dayNumber(clockSnap.year, clockSnap.month, clockSnap.dayOfMonth)));
+      if ((clockNorm.isSunday || isPublicHoliday) && destKey === 'coop') {
         destKey = 'dorfplatz';
       }
       const dest = MX5_DESTINATIONS[destKey] || MX5_DESTINATIONS.dorfplatz;

@@ -25,7 +25,7 @@ export function createFountainsPlugin() {
 
     getAudioSignals(ctx) {
       const list = ctx.animData && ctx.animData.ambient && ctx.animData.ambient.fountains, w = ctx.weather || {};
-      if (!list || w.condition === 'snow' || (Number.isFinite(w.temperatureC) && w.temperatureC < -1)) return [];
+      if (!list || w.condition === 'snow' || Number(w.snowCover) > 0.15 || (Number.isFinite(w.temperatureC) && w.temperatureC <= 1)) return [];
       return list.map((f, i) => (f.jets ? { what: 'fountain', id: i, u: f.u, v: f.v } : null)).filter(Boolean);
     },
 
@@ -35,7 +35,7 @@ export function createFountainsPlugin() {
       const { depthMgr, worldW, worldH, wScale, tSec, mode } = ctx;
       const k = 4 * wScale * cam.scale;                                // canvas points per metre
       if (!list || k < 2.2) return [];
-      const frost = ctx.weather && (ctx.weather.condition === 'snow' || (Number.isFinite(ctx.weather.temperatureC) && ctx.weather.temperatureC < -1));
+      const frost = ctx.weather && (ctx.weather.condition === 'snow' || Number(ctx.weather.snowCover) > 0.15 || (Number.isFinite(ctx.weather.temperatureC) && ctx.weather.temperatureC <= 1));
       if (frost) return [];
       const t = TINT[mode] || TINT.day;
       const drawables = [];

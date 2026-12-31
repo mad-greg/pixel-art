@@ -14,9 +14,9 @@
  * Counts reported under livingCounts (sportsPlayers, sportsSpectators), NEVER simStats.pedestrians.
  */
 
-import { shadeHex } from '../../render/vehicles.js?v=32.8';
-import { createSportsSim } from '../../sim/sports_sim.js?v=32.8';
-import { blitGlow, drawBall, drawMiniPersonV2, drawSpot } from '../draw.js?v=32.8';
+import { shadeHex } from '../../render/vehicles.js?v=32.9';
+import { createSportsSim } from '../../sim/sports_sim.js?v=32.9';
+import { blitGlow, drawBall, drawMiniPersonV2, drawSpot } from '../draw.js?v=32.9';
 
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458'];
 const SPEC_COATS = ['#334155', '#0d9488', '#d97706', '#64748b', '#7c3aed', '#2563eb'];
@@ -52,16 +52,63 @@ function humanizeSportsFieldName(fld, idx) {
   return `Sports ground ${idx + 1}`;
 }
 
-function isOutdoorSportsSuppressedByWeather(ctx) {
+function isDeterministicSunny(w) {
+  return !w || !w.condition || (w.source === 'deterministic' && w.condition === 'sunny');
+}
+
+function isInActiveMonths(clock, weather, minMonth, maxMonth) {
+  const seasonOverride = (weather && typeof weather.seasonMode === 'string' && weather.seasonMode !== 'auto')
+    ? weather.seasonMode
+    : ((clock && typeof clock.season === 'string' && Number.isInteger(clock.month))
+      ? ((clock.month >= 3 && clock.month <= 5 ? 'spring' : clock.month >= 6 && clock.month <= 8 ? 'summer' : clock.month >= 9 && clock.month <= 11 ? 'autumn' : 'winter') !== clock.season ? clock.season : null)
+      : null);
+  if (seasonOverride) {
+    const mapped = { spring: 5, summer: 7, autumn: 10, winter: 1 }[seasonOverride];
+    return mapped ? (mapped >= minMonth && mapped <= maxMonth) : true;
+  }
+  if (clock && Number.isInteger(clock.month)) {
+    return clock.month >= minMonth && clock.month <= maxMonth;
+  }
+  return true;
+}
+
+function isTennisSuppressed(ctx) {
   const w = ctx && ctx.weather;
-  if (!w || !w.condition) return false;
-  if (w.source === 'deterministic' && w.condition === 'sunny') return false;
-  if (w.condition === 'snow' || Number(w.snowCover) > 0.15) return true;      // nobody plays while snow lies on the courts
+  if (isDeterministicSunny(w)) return false;
+  if (w.season === 'winter') return true;
+  if (w.condition === 'snow' || Number(w.snowCover) > 0.08) return true;
+  if (w.condition === 'rain') return true;                                  // red clay cannot be played in rain
+  if (Number.isFinite(w.wetness) && w.wetness > 0.45) return true;          // soaked clay
+  if (Number.isFinite(w.temperatureC) && w.temperatureC < 6) return true;
+  return false;
+}
+
+function isGrassFootballSuppressed(ctx) {
+  const w = ctx && ctx.weather;
+  if (isDeterministicSunny(w)) return false;
+  if (w.season === 'winter') return true;                                   // Swiss Winterpause on natural grass
+  if (w.condition === 'snow' || Number(w.snowCover) > 0.10) return true;
+  if (Number.isFinite(w.temperatureC) && w.temperatureC <= 0) return true;  // frozen turf
   if (w.condition === 'rain') {
     const intensity = Number.isFinite(w.precipIntensity) ? w.precipIntensity : 0.72;
-    return intensity >= 0.5;
+    return intensity >= 0.55;                                               // normal rain plays on
   }
   return false;
+}
+
+function isSchoolCourtSuppressed(ctx) {
+  const w = ctx && ctx.weather;
+  if (isDeterministicSunny(w)) return false;
+  if (w.condition === 'snow' || Number(w.snowCover) > 0.10) return true;
+  if (w.condition === 'rain') return true;
+  if (Number.isFinite(w.temperatureC) && w.temperatureC < 3) return true;
+  return false;
+}
+
+function isExtraFieldSuppressed(fld, ctx) {
+  if (fld.kind === 'tennis') return isTennisSuppressed(ctx);
+  if (fld.kind === 'football' && !(fld.id && fld.id.includes('brunnenmoos'))) return isGrassFootballSuppressed(ctx);
+  return isSchoolCourtSuppressed(ctx);
 }
 
 /** Nobody plays where the Dorffest stands, nor on the football field while the children race beside it. */
@@ -112,7 +159,14 @@ export function createSportsPlugin() {
     getDrawables(cam, ctx) {
       const sim = ensureSim(ctx);
       const { animData, depthMgr, worldW, worldH, wScale, tSec, mode, isNight, isSunset, s } = ctx;
-      const weatherSuppressed = isOutdoorSportsSuppressedByWeather(ctx);
+      const tennisSuppressed = isTennisSuppressed(ctx);
+      const footballSuppressed = isGrassFootballSuppressed(ctx);
+      const clock = ctx.clock || null;
+      const isLiveClock = !!(clock && clock.clockMode !== 'deterministic');
+      const secOfDay = (clock && Number.isFinite(clock.zurichSecOfDay)) ? clock.zurichSecOfDay : 12 * 3600;
+      const dow = (clock && Number.isInteger(clock.dayOfWeek)) ? clock.dayOfWeek : 3;
+      const tcLightsOn = isNight && (!isLiveClock || (!tennisSuppressed && isInActiveMonths(clock, ctx.weather, 4, 10) && secOfDay >= 17 * 3600 && secOfDay <= 21.5 * 3600));
+      const hochweidLightsOn = isNight && (!isLiveClock || (!footballSuppressed && isInActiveMonths(clock, ctx.weather, 3, 11) && dow >= 2 && dow <= 5 && secOfDay >= 18 * 3600 && secOfDay <= 21.25 * 3600));
       const vig = (animData && animData.ambient && animData.ambient.vignettes) || {};
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
 
@@ -171,7 +225,7 @@ export function createSportsPlugin() {
         ];
 
       let activeTcCourts = 0;
-      if (!weatherSuppressed) {
+      if (!tennisSuppressed) {
         for (let ci = 0; ci < tcSrc.length; ci++) {
           if (!isNight && sim.isVenueActive(`tc_kilchberg_court_${ci}`)) activeTcCourts++;
         }
@@ -182,7 +236,7 @@ export function createSportsPlugin() {
       }
 
       if (ctx.boxInView(0.156, 0.334, 0.188, 0.362)) {
-        if (isNight) {
+        if (tcLightsOn) {
           drawables.push({
             layer: 'landmark',
             sortY: 0.345 * worldH,
@@ -199,7 +253,7 @@ export function createSportsPlugin() {
               }
             },
           });
-        } else if (!weatherSuppressed) {
+        } else if (!isNight && !tennisSuppressed) {
           const whiteKit = isSunset ? '#ffe8d4' : '#f4f7fa';
 
           if (activeTcCourts > 0) {
@@ -318,7 +372,7 @@ export function createSportsPlugin() {
       };
       const fCU = spVig.center[0];
       const fCV = spVig.center[1];
-      const hochweidActive = !isNight && !weatherSuppressed && sim.isVenueActive('sportplatz_hochweid');
+      const hochweidActive = !isNight && !footballSuppressed && sim.isVenueActive('sportplatz_hochweid');
       if (hochweidActive) {
         counts.sportsPlayers += 12;
         counts.sportsSpectators += 4;
@@ -334,7 +388,7 @@ export function createSportsPlugin() {
           v: fCV + lu * fLenV + lv * fLatV,
         });
 
-        if (isNight) {
+        if (hochweidLightsOn) {
           drawables.push({
             layer: 'landmark',
             sortY: fCV * worldH,
@@ -429,10 +483,11 @@ export function createSportsPlugin() {
       const extraSports = (animData && animData.network && Array.isArray(animData.network.extra_sports))
         ? animData.network.extra_sports
         : [];
-      if (!isNight && !weatherSuppressed && extraSports.length > 0) {
+      if (!isNight && extraSports.length > 0) {
         for (let fi = 0; fi < extraSports.length; fi++) {
           const fld = extraSports[fi];
           const fid = fld.id || `extra_sport_${fi}`;
+          if (isExtraFieldSuppressed(fld, ctx)) continue;
           if (!sim.isVenueActive(fid) || taken(ctx.shared, fid)) continue;
           counts.sportsPlayers += fld.kind === 'tennis' ? 2 : (fld.kind === 'football' ? 10 : 4);
           if (s < 0.25) continue;
@@ -569,18 +624,19 @@ export function createSportsPlugin() {
     },
 
     getAudioSignals(ctx) {
-      if (!ctx || !sportsSim || isOutdoorSportsSuppressedByWeather(ctx) || ctx.isNight) return [];
+      if (!ctx || !sportsSim || ctx.isNight) return [];
       const data = ctx.animData || {}, main = data.ambient && data.ambient.vignettes && data.ambient.vignettes.sportplatz_hochweid, tc = data.ambient && data.ambient.vignettes && data.ambient.vignettes.tc_kilchberg, facts = [];
-      const place = (id, u, v) => {
-        if (taken(ctx.shared, id)) return;
-        if (!sportsSim.isVenueActive(id.startsWith('tc_') ? 'tc_kilchberg' : id)) return;
+      const place = (id, u, v, suppressed) => {
+        if (suppressed || taken(ctx.shared, id)) return;
+        if (!sportsSim.isVenueActive(id)) return;
         const p = sportsSim.getSoccerPitch(id), t = sportsSim.getTennisCourt(id);
         if (p) facts.push({ what: 'pitch', id, u, v, kicks: p.kickCount || 0, goals: p.goalCount || 0, whistles: p.whistleCount || 0, power: p.lastKickPower });
         if (t) facts.push({ what: 'court', id, u, v, swing: Math.max(t.players[0].swingTimer, t.players[1].swingTimer) });
       };
-      place('sportplatz_hochweid', main && main.center ? main.center[0] : 0.31344, main && main.center ? main.center[1] : 0.22808);
-      (Array.isArray(tc) ? tc : []).forEach((c, i) => place(`tc_kilchberg_court_${i}`, (c.sw[0] + c.ne[0]) / 2, (c.sw[1] + c.ne[1]) / 2));
-      ((data.network && data.network.extra_sports) || []).forEach((f, i) => { if (f) place(f.id || `extra_sport_${i}`, f.u, f.v); });
+      place('sportplatz_hochweid', main && main.center ? main.center[0] : 0.31344, main && main.center ? main.center[1] : 0.22808, isGrassFootballSuppressed(ctx));
+      const tennisOff = isTennisSuppressed(ctx);
+      (Array.isArray(tc) ? tc : []).forEach((c, i) => place(`tc_kilchberg_court_${i}`, (c.sw[0] + c.ne[0]) / 2, (c.sw[1] + c.ne[1]) / 2, tennisOff));
+      ((data.network && data.network.extra_sports) || []).forEach((f, i) => { if (f) place(f.id || `extra_sport_${i}`, f.u, f.v, isExtraFieldSuppressed(f, ctx)); });
       return facts;
     },
 

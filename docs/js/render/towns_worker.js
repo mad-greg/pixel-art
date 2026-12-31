@@ -3,7 +3,7 @@
  *   in:  { load, version } once, then { id, mode, look, level, cx, cy }
  *   out: { info } or { info: null }, then { id, bmp, ms } with the ImageBitmap transferred (null: nothing to see there)
  */
-import { createTownPainter } from './towns.js?v=32.8';
+import { createTownPainter } from './towns.js?v=32.9';
 
 const painter = createTownPainter();
 

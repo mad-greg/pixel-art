@@ -30,10 +30,10 @@
  *   - Viewport-culled with fit-zoom LOD (s < 0.35) and detail zoom (s >= 0.35)
  */
 
-import { hashCoords, hashString } from '../../sim/rng.js?v=32.8';
-import { townOf } from '../../town/town.js?v=32.8';
-import { shadeHex } from '../../render/vehicles.js?v=32.8';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=32.8';
+import { hashCoords, hashString } from '../../sim/rng.js?v=32.9';
+import { townOf } from '../../town/town.js?v=32.9';
+import { shadeHex } from '../../render/vehicles.js?v=32.9';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=32.9';
 
 const DAY_SEC = 86400;
 const Z_METERS_TO_PX = 3.4;
@@ -269,12 +269,28 @@ export function evalSportsTeamsSchedule(clockSnap, weatherSnap) {
     defaultTempForSeason(season)
   );
 
-  // Weather suppression gates
-  const snowed = condition === 'snow' || toFiniteOr(weatherSnap ? weatherSnap.snowCover : undefined, 0) > 0.15;      // as in sports.js
-  const fcSuppressed = snowed || (condition === 'rain' && precipIntensity >= 0.55);
-  const runSuppressed = condition === 'snow' || (condition === 'rain' && precipIntensity >= 0.65);
-  const beachSuppressed = snowed || condition === 'rain';
-  const tennisSuppressed = snowed || condition === 'rain';
+  // Weather & season suppression gates
+  const snowCover = toFiniteOr(weatherSnap ? weatherSnap.snowCover : undefined, 0);
+  const wetness = toFiniteOr(weatherSnap ? weatherSnap.wetness : undefined, condition === 'rain' ? 0.7 : 0);
+  const hasExplicitSeason = Boolean(
+    (weatherSnap && typeof weatherSnap.seasonMode === 'string' && weatherSnap.seasonMode !== 'auto')
+    || (clockSnap && typeof clockSnap.season === 'string' && deriveSeasonFromMonth(month) !== clockSnap.season)
+  );
+  const effMonth = hasExplicitSeason ? ({ spring: 5, summer: 7, autumn: 10, winter: 1 }[season] || month) : month;
+  const isLive = clockMode !== 'deterministic';
+  const snowed = condition === 'snow' || snowCover > 0.15;
+  const fcSuppressed = snowed
+    || (condition === 'rain' && precipIntensity >= 0.55)
+    || (isLive && (season === 'winter' || effMonth < 3 || effMonth > 11 || temperatureC <= 0));
+  const runSuppressed = condition === 'snow'
+    || snowCover > 0.25
+    || (condition === 'rain' && precipIntensity >= 0.60)
+    || (isLive && temperatureC < -6);
+  const beachSuppressed = snowed || condition === 'rain' || wetness > 0.45;
+  const tennisSuppressed = snowed
+    || condition === 'rain'
+    || wetness > 0.45
+    || (isLive && (season === 'winter' || effMonth < 4 || effMonth > 10 || temperatureC < 6));
 
   // --- A. FC Kilchberg ---
   let fcPhase = 'idle';
@@ -419,7 +435,9 @@ export function evalSportsTeamsSchedule(clockSnap, weatherSnap) {
   };
 
   // --- C. Beach Volleyball (Seebad Kilchberg 2v2) ---
-  const warmEnough = season === 'summer' || season === 'spring' || temperatureC >= 17;
+  const warmEnough = isLive
+    ? (season !== 'winter' && effMonth >= 5 && effMonth <= 9 && temperatureC >= 15)
+    : (season === 'summer' || season === 'spring' || temperatureC >= 17);
   const beachTimeOk = sec >= 10 * 3600 && sec < 19.5 * 3600;
   const beachActive = !beachSuppressed && !isNight && warmEnough && (beachTimeOk || clockMode === 'deterministic');
 

@@ -14,13 +14,15 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=32.8';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=32.8';
-import { shadeHex } from '../../render/vehicles.js?v=32.8';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=32.8';
-import { townOf } from '../../town/town.js?v=32.8';
-import { createFireworks, showAt } from '../fireworks.js?v=32.8';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=32.8';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=32.9';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=32.9';
+import { shadeHex } from '../../render/vehicles.js?v=32.9';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=32.9';
+import { dayNumber } from '../../town/buses.js?v=32.9';
+import { dayInfo } from '../../town/calendar.js?v=32.9';
+import { townOf } from '../../town/town.js?v=32.9';
+import { createFireworks, showAt } from '../fireworks.js?v=32.9';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=32.9';
 
 const DAY_SEC = 86400;
 
@@ -221,10 +223,13 @@ export function evalEasterEggsState(clockSnap, weatherSnap, eggOverride = null, 
 
   // 1B. Snowmen & Recess Snowball Fights — ONLY when actual snow is present (condition === 'snow' or real snowpack >= 0.5, never dry winter frost)
   const snowmen = override === 'snowball' || condition === 'snow' || snowCover >= 0.5;
-  const isSchoolDay = dayOfWeek >= 1 && dayOfWeek <= 5;
+  const hasDate = !isDeterministic && clockSnap && Number.isInteger(clockSnap.year) && Number.isInteger(clockSnap.month) && Number.isInteger(clockSnap.dayOfMonth);
+  const isSchoolDay = hasDate
+    ? dayInfo(dayNumber(clockSnap.year, clockSnap.month, clockSnap.dayOfMonth)).lessons
+    : (dayOfWeek >= 1 && dayOfWeek <= 5);
   const isMorningRecess = sec >= (9 * 3600 + 50 * 60) && sec < (10 * 3600 + 15 * 60);
   const isPreClassPlay = dayOfWeek !== 3 && sec >= (13 * 3600 + 15 * 60) && sec < (13 * 3600 + 35 * 60);
-  const isAfternoonRecess = sec >= (14 * 3600 + 30 * 60) && sec < (14 * 3600 + 50 * 60);
+  const isAfternoonRecess = dayOfWeek !== 3 && sec >= (14 * 3600 + 30 * 60) && sec < (14 * 3600 + 50 * 60);
   const snowballFight = override === 'snowball' || (snowmen && isSchoolDay && (isMorningRecess || isAfternoonRecess));
   const schoolRecessPlay = !isDeterministic && !snowballFight && condition !== 'rain' && isSchoolDay && (isMorningRecess || isPreClassPlay);
 

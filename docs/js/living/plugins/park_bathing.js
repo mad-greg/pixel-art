@@ -3,14 +3,14 @@
  * who get up, climb in, swim a round and lie down again. Where everybody is follows from the time (../../sim/park_bathing.js). The count is reported as
  * parkBathers, never as pedestrians.
  */
-import * as D from '../../sim/seebad_day.js?v=32.8';
-import * as P from '../../sim/park_bathing.js?v=32.8';
-import * as R from '../../render/seebad.js?v=32.8';
-import { startPicture } from '../../render/schwinget.js?v=32.8';
-import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=32.8';
-import { drawSwimmer } from '../../render/bathers.js?v=32.8';
-import { drawWading } from '../../render/lake_crossing.js?v=32.8';
-import { bather, drawFigure, swimColours } from '../../render/lake_figures.js?v=32.8';
+import * as D from '../../sim/seebad_day.js?v=32.9';
+import * as P from '../../sim/park_bathing.js?v=32.9';
+import * as R from '../../render/seebad.js?v=32.9';
+import { startPicture } from '../../render/schwinget.js?v=32.9';
+import { computeLakeLeisureProfile } from '../../sim/vessel_sim.js?v=32.9';
+import { drawSwimmer } from '../../render/bathers.js?v=32.9';
+import { drawWading } from '../../render/lake_crossing.js?v=32.9';
+import { bather, drawFigure, swimColours } from '../../render/lake_figures.js?v=32.9';
 
 const SUITED = Array.from({ length: 12 }, (_, i) => ({ ...bather(i * 3 + 2, 'suit'), id: `pb${i}`, hat: 'none' }));
 const CHILDREN = Array.from({ length: 4 }, (_, i) => ({ ...SUITED[i * 2 + 1], id: `pk${i}`, tall: 0.72 + (i % 3) * 0.05 }));

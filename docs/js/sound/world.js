@@ -4,11 +4,13 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=32.8';
-import { hashString } from '../sim/rng.js?v=32.8';
-import { KIND } from '../nature/land.js?v=32.8';
-import { project } from '../town/net.js?v=32.8';
-import { H_M, W_M } from './ear.js?v=32.8';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=32.9';
+import { hashString } from '../sim/rng.js?v=32.9';
+import { KIND } from '../nature/land.js?v=32.9';
+import { dayNumber } from '../town/buses.js?v=32.9';
+import { dayInfo } from '../town/calendar.js?v=32.9';
+import { project } from '../town/net.js?v=32.9';
+import { H_M, W_M } from './ear.js?v=32.9';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -24,7 +26,7 @@ const SCHOOLS = [[0.537, 0.3755], [0.476, 0.507], [0.376, 0.392]]; // Alte Lands
 /** The boats at their moorings, a few together, for the halyards that tap at the masts. */
 const HARBOURS = (() => {
   const list = [];
-  for (const [u, v, , len] of HARBOUR_BOATS) { if (len < 6.5) continue; const c = list.find((q) => Math.hypot((q.u - u) * W_M, (q.v - v) * H_M) < 70); if (c) { c.n++; } else list.push({ u, v, n: 1 }); }
+  for (const [u, v, , len, , , allYear] of HARBOUR_BOATS) { if (len < 6.5) continue; const c = list.find((q) => Math.hypot((q.u - u) * W_M, (q.v - v) * H_M) < 70); if (c) { c.n++; if (allYear) c.allYear++; } else list.push({ u, v, n: 1, allYear: allYear ? 1 : 0 }); }
   return list.filter((c) => c.n > 3).map((c, i) => ({ ...c, id: `harbour:${i}` }));
 })();
 
@@ -157,8 +159,11 @@ export function createWorld() {
       loop(`crowd:${g.id}`, 'people', u, v, clamp((g.n - 4) / 4, 0, 1) * Math.sqrt((g.n / 12) * (1 - big))); loop(`many:${g.id}`, 'crowd', u, v, Math.sqrt((g.n / 200) * big));
       loop(`young:${g.id}`, 'children', u, v, clamp((g.young - 1.5) / 2, 0, 1) * Math.sqrt(Math.min(g.young, 30) / 8));
     }
-    const lessons = dow > 0 && dow < 6 && season !== 'none' && !(clock.month === 7 || (clock.month === 8 && clock.day < 18) || (clock.month === 12 && clock.day > 22));
-    if (lessons && !wet && !ctx.isNight && ((hour > 9.92 && hour < 10.25) || (hour > 15.0 && hour < 15.25))) SCHOOLS.forEach(([u, v], i) => loop(`school:${i}`, 'children', u, v, 1.6));
+    const hasDate = Number.isInteger(clock.year) && Number.isInteger(clock.month) && Number.isInteger(clock.dayOfMonth);
+    const lessons = hasDate
+      ? dayInfo(dayNumber(clock.year, clock.month, clock.dayOfMonth)).lessons
+      : (dow > 0 && dow < 6 && season !== 'none' && !(clock.month === 7 || (clock.month === 8 && clock.day < 18) || (clock.month === 12 && clock.day > 22)));
+    if (lessons && !wet && !ctx.isNight && ((hour > 9.92 && hour < 10.25) || (dow !== 3 && hour > 15.0 && hour < 15.25))) SCHOOLS.forEach(([u, v], i) => loop(`school:${i}`, 'children', u, v, 1.6));
 
     // ---- gardens, workshop, harbour
     if (dry && season !== 'winter' && dow > 0 && ((hour > 8.5 && hour < 12) || (hour > 13.5 && hour < (dow === 6 ? 17 : 19))) && shared.land && town) {
@@ -170,7 +175,7 @@ export function createWorld() {
       (mown || []).forEach((m, i) => { if (hour > m.h && hour < m.h + 0.7) loop(`mower:${i}`, 'mower', m.u + 0.0012 * Math.sin(now * 0.12), m.v + 0.001 * Math.sin(now * 0.31), 0.8, 1); });
     }
     const gusts = 0.65 + 0.35 * Math.sin(now * 0.31) * Math.sin(now * 0.117 + 1);
-    for (const h of HARBOURS) loop(h.id, 'rigging', h.u, h.v, clamp((wind / 22) * gusts, 0.12, 1.1) * clamp(h.n / 12, 0.4, 1));
+    for (const h of HARBOURS) { const boatsHere = season === 'winter' ? h.allYear : h.n; if (boatsHere > 0) loop(h.id, 'rigging', h.u, h.v, clamp((wind / 22) * gusts, 0.12, 1.1) * clamp(boatsHere / 12, 0.2, 1)); }
     if (dry && dow > 0 && dow < 6 && (season === 'spring' || season === 'autumn') && ((hour > 7.5 && hour < 11.8) || (hour > 13 && hour < 17)) && HARBOURS.length) nowAndThen('yard', 7, () => { for (let i = 0; i < 4; i++) after(i * 0.62, 'yard', 'hammer', HARBOURS[0].u, HARBOURS[0].v, 0.7); });
 
     // ---- weather: all around

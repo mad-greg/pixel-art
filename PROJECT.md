@@ -180,6 +180,8 @@ Small boats (`docs/js/sim/vessel_sim.js`): how far beside its way a boat passes 
 goes round them in one bow; at the end of its way it slows down and turns within a few seconds (`bowX`, `bowY`: where the bow points). The two paddle boarders of
 this file are only there with `?t=`; in the real time of the day those of `rowing.js` go out, on warm dry days. Test: `tests/tier2_v33_boats.mjs`.
 
+Activity seasons, school calendar & weather (32.9): clay tennis runs April–October in dry weather (`>= 6 °C`), natural grass football takes Swiss Winterpause Dec–Feb (`<= 0 °C` or heavy rain `>= 0.55`, playing on in ordinary rain), cyclists keep riding in non-freezing rain (staying home for snow/slush, freezing rain `<= 0 °C`, or `<= -6 °C`), schoolyard recess/PE follows `dayInfo().lessons` (morning-only Wednesdays), court/pitch floodlights run only in evening session hours, sweepers/fountains shut off in frost/snow, and Lindt/Seebad/ducklings/vineyard/fireflies/moths follow realistic seasons & holidays. Test: `tests/tier2_v33_activity_times.mjs`.
+
 ## Sound
 
 `docs/js/sound/`: `engine.js` (on and off, ten beats a second), `world.js` (what can be heard now: trains, vehicles, boats, bells,

@@ -7,8 +7,8 @@
  *
  * Places are metres in the plane of the lake as the picture shows it, as in lake_events.js. Everything follows from the time alone: the same second, the same picture.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=32.8';
-import { guestOf, layWay, smooth } from './lake_events.js?v=32.8';
+import { hashCoords, mulberry32 } from './rng.js?v=32.9';
+import { guestOf, layWay, smooth } from './lake_events.js?v=32.9';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), at_ = (h, m) => h * 3600 + m * 60, part = (a, b, c) => hashCoords(a, b, c) / 4294967296;
 
@@ -71,7 +71,7 @@ const isCrossing = (c) => c.month === 8 && c.dayOfWeek === 0 && c.dayOfMonth >= 
 /** The eight trains every morning from April to September, but not on the day of the Seeüberquerung. */
 export const isTrainingDay = (c) => !!c && c.month >= 4 && c.month <= 9 && !isCrossing(c);
 /** Nobody rows in fog, in heavy rain, in a storm, or when it is freezing. */
-export const isRough = (w) => !!w && (w.windSpeedKmh > 30 || w.wmoCode >= 95 || w.precipitationMm > 2 || w.condition === 'foggy' || w.condition === 'fog' || w.condition === 'snowy' || w.temperatureC < 1);
+export const isRough = (w) => !!w && (w.windSpeedKmh > 30 || w.wmoCode >= 95 || ((w.precipitationMm ?? w.precipMm) || 0) > 2 || w.condition === 'foggy' || w.condition === 'fog' || w.condition === 'snowy' || w.condition === 'snow' || w.temperatureC < 1);
 
 let kept = { key: '', list: [] };
 /** All crews of a morning: { id, kind, t0, out, look }. */
@@ -134,7 +134,7 @@ const SLOT = BAYS.map((b) => b.laps * b.lap + b.gap);
 /** How many want to go out, 0..1: by the month, the day of the week, the hour and the warmth. */
 export function wish(c, w, h) {
   const live = c && c.clockMode !== 'deterministic', month = live ? c.month : 7, free = !live || c.dayOfWeek === 0 || c.dayOfWeek === 6, warm = w && Number.isFinite(w.temperatureC) ? clamp((w.temperatureC - 15) / 10, 0, 1) : 0.8;
-  if (w && (isRough(w) || (w.windSpeedKmh || 0) > 25 || (w.precipitationMm || 0) > 0.3 || w.condition === 'rainy' || w.season === 'winter')) return 0;
+  if (w && (isRough(w) || (w.windSpeedKmh || 0) > 25 || ((w.precipitationMm ?? w.precipMm) || 0) > 0.2 || w.condition === 'rain' || w.condition === 'rainy' || w.condition === 'snow' || w.condition === 'fog' || w.season === 'winter')) return 0;
   const day = clamp((h - 8.4) / 3, 0, 1) * clamp((20.3 - h) / 3, 0, 1); return [0, 0, 0, 0, 0, 0.5, 0.85, 1, 1, 0.6, 0, 0, 0][month] * (free ? 1 : 0.75) * warm * day * (w && w.condition === 'cloudy' ? 0.7 : 1) * 0.8;
 }
 const crossingNow = (c, t) => !!c && c.clockMode !== 'deterministic' && isCrossing(c) && t < at_(11, 20);
