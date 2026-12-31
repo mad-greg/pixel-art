@@ -13,8 +13,8 @@
  * Layers: 'water_fx' lake glints; 'overlay' shadow of the veil, haze, precipitation, the veil seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=32.4';
-import { createVeil, openSky } from '../../render/veil.js?v=32.4';
+import { stepsInTime } from '../../render/solid.js?v=32.5';
+import { createVeil, openSky } from '../../render/veil.js?v=32.5';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 
@@ -212,7 +212,8 @@ function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready, tints
   g.restore();
 }
 
-function paintHaze(view, block, tex, ground, tSec, windKmh, strength, rgb, tints) {
+/** The fog and the tints for a view, put together small: { c, k }, `k` pixels of it for one of the view. */
+function smallHaze(view, tex, ground, tSec, windKmh, strength, rgb, tints) {
   const k = 1 / (6 * view.dpr);
   const w = Math.max(8, Math.ceil(view.width * k));
   const h = Math.max(8, Math.ceil(view.height * k));
@@ -256,6 +257,11 @@ function paintHaze(view, block, tex, ground, tSec, windKmh, strength, rgb, tints
   }
   q.globalAlpha = strength;
   q.drawImage(hazeCanvas, 0, 0);
+  return { c: veilCanvas, k };
+}
+
+function paintHaze(view, block, ...rest) {
+  const { c, k } = smallHaze(view, ...rest);
   const ww = Math.ceil(view.width / block);
   const wh = Math.ceil(view.height / block);
   if (!kept.c) kept.c = document.createElement('canvas');
@@ -264,7 +270,7 @@ function paintHaze(view, block, tex, ground, tSec, windKmh, strength, rgb, tints
   l.globalCompositeOperation = 'copy';
   l.imageSmoothingEnabled = true;
   l.imageSmoothingQuality = 'low';
-  l.drawImage(veilCanvas, 0, 0, w / k / block, h / k / block);
+  l.drawImage(c, 0, 0, c.width / k / block, c.height / k / block);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -554,13 +560,30 @@ export function createWeatherPlugin() {
           const gloom = condition === 'rain' ? 0.20 + 0.08 * intensity : (condition === 'cloudy' ? 0.13 : (condition === 'snow' ? 0.07 : (condition === 'fog' ? 0.10 : 0)));
           const tints = gloom > 0 ? [[...GLOOM[mode], gloom]] : [];
 
-          if (condition === 'fog') {
+          // The clouds, the haze of rain and snow and the gloom of a grey day share one large picture: covering the whole view is dear on large screens
+          const mist = ripe ? (mode === 'night' ? 0.55 : 0.74) * (1 - near) : 0;
+          const shade = !ripe || mode === 'night' || wetSky ? 0 : (condition === 'cloudy' ? 0.17 : 0.22) * (mode === 'sunset' ? 0.75 : 1) * Math.max(near, smooth(0.2, 0.4, cover));      // a few thin wisps cast none that shows from far up
+          const strength = wetSky ? (condition === 'rain' ? 0.24 : 0.30) * (0.6 + 0.4 * intensity) : 0;
+          const tex = wetSky && fogTexture(); const land = wetSky && (fogGround(surfaceAt, ready) || painted.get('ground0'));
+          const together = mist > 0.004 && tints.length > 0 && (!wetSky || (tex && land));
+          const under = !together ? null : {
+            key: `${mode}${condition}${gloom.toFixed(2)}${strength.toFixed(2)}${ready}`,
+            paint(q, wide, block) {
+              if (wetSky) {
+                const { c, k } = smallHaze(wide, tex, land, tSec, windKmh, strength, HAZE[mode], tints);
+                q.drawImage(c, 0, 0, c.width / k / block, c.height / k / block);
+              } else for (const [r, gr, b, a] of tints) { q.fillStyle = `rgba(${r}, ${gr}, ${b}, ${a.toFixed(3)})`; q.fillRect(0, 0, wide.width / block + 1, wide.height / block + 1); }
+            },
+          };
+
+          if (ripe) veil.draw(g, view, tSec, windKmh, mist, shade, afresh, under);
+          if (under) { /* it is laid down already */ } else if (condition === 'fog') {
             const far = Number.isFinite(weather.visibilityM) ? weather.visibilityM : 350;
             const dense = Math.max(0.45, Math.min(1, 1 - (far - 200) / 1400));
             tints.push([...HAZE[mode], 0.20 * dense]);
             drawHaze(g, view, tSec, windKmh, 0.86 * dense, HAZE[mode], surfaceAt, ready, tints, afresh);
           } else if (wetSky) {
-            drawHaze(g, view, tSec, windKmh, (condition === 'rain' ? 0.24 : 0.30) * (0.6 + 0.4 * intensity), HAZE[mode], surfaceAt, ready, tints, afresh);
+            drawHaze(g, view, tSec, windKmh, strength, HAZE[mode], surfaceAt, ready, tints, afresh);
           } else if (tints.length) {
             drawHaze(g, view, tSec, windKmh, 0, HAZE[mode], surfaceAt, ready, tints, afresh);
           }
@@ -572,10 +595,6 @@ export function createWeatherPlugin() {
             drawFalling(g, view, tSec, mode, windKmh, false, 0.12 + 0.5 * smooth(280, 306, doy) * (1 - smooth(322, 336, doy)), surfaceAt);
           }
 
-          if (ripe) {
-            const shade = mode === 'night' || wetSky ? 0 : (condition === 'cloudy' ? 0.17 : 0.22) * (mode === 'sunset' ? 0.75 : 1) * Math.max(near, smooth(0.2, 0.4, cover));      // a few thin wisps cast none that shows from far up
-            veil.draw(g, view, tSec, windKmh, (mode === 'night' ? 0.55 : 0.74) * (1 - near), shade, afresh);
-          }
           g.restore();
         },
       });
