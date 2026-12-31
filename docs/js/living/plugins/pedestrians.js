@@ -4,8 +4,8 @@
  * Where they go and how they get there is decided in docs/js/town/; this plugin draws them and tells about them.
  */
 
-import { townOf, stepTown } from '../../town/town.js?v=33.0';
-import { drawPerson } from '../people.js?v=33.0';
+import { townOf, stepTown } from '../../town/town.js?v=33.1';
+import { drawPerson } from '../people.js?v=33.1';
 
 export function createPedestriansPlugin() {
   let town = null;
@@ -49,7 +49,7 @@ export function createPedestriansPlugin() {
       const zoom = cam && cam.scale > 0 ? cam.scale / dpr : ctx.s / Math.max(0.1, ctx.wScale || 1);
       counts = { roadPeds: 0, busStopCommuters: 0, citizensOutdoor: 0 };
       cachedInspectables = [];
-      if (!town || zoom < 0.25) return [];
+      if (!town || zoom < 0.18) return [];
 
       const { worldW, worldH, wScale, tSec, mode, depthMgr } = ctx;
       const looking = (!(cam && cam.moving && !cam.tapping) && zoom >= 0.2) || !!(ctx.shared && ctx.shared.followedId);

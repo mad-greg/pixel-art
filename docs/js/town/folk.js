@@ -4,9 +4,9 @@
  * driveway or the garage and look for a place to park. Parents and children go together, the smallest in a pram. When something comes in between - a full
  * street, a missed bus, bad weather - they carry on with their day from where they are.
  */
-import { createDays, townOfName } from './days.js?v=33.0';
-import { hash, homeOf, openResidents, whoIs } from './residents.js?v=33.0';
-import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=33.0';
+import { createDays, townOfName } from './days.js?v=33.1';
+import { hash, homeOf, openResidents, whoIs } from './residents.js?v=33.1';
+import { SBB_KILCHBERG_SERVICES } from '../specs/sbb_kilchberg.js?v=33.1';
 
 const DAY = 86400;
 const part = (h) => (h % 100003) / 100003;
@@ -358,7 +358,7 @@ export function createFolk(K) {
     const e = T.env;
     if (leg.warm && (e.wet || e.temp < 21)) return true;
     if (!leg.open || !LEISURE.has(leg.act)) return false;
-    return part(leg.set != null ? hash(leg.say, 90 + today) : hash(leg.group || me.h, 90 + leg.slot * 7 + today)) > (e.wet > 1 ? 0.12 : e.wet ? 0.3 : e.cold ? (leg.act === 'play' ? 0.5 : 0.75) : 1);
+    return part(leg.set != null ? hash(leg.say, 90 + today) : hash(leg.group || me.h, 90 + leg.slot * 7 + today)) > (e.wet > 1 ? 0.22 : e.wet ? 0.58 : e.cold ? (leg.act === 'play' ? 0.5 : 0.75) : 1);
   };
   const HEAD = { home: 'On the way home', festival: 'On the way to the Dorffest', race: 'On the way to the race', commute_home: 'On the way home', work: 'On the way to work', visit_work: 'On the way to a customer', school: 'On the way to school', nursery: 'On the way to the nursery', bring: 'Taking the children there', fetch: 'Fetching the children', holidays: 'Leaving for the holidays', study: 'On the way to university', visit: 'Visiting', bathing: 'Going for a swim' };
   const headed = (me, leg) => HEAD[leg.act] || ACT[leg.act] || 'Out and about';

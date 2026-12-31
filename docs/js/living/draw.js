@@ -7,7 +7,7 @@
  *   - Pure vector/pixel geometry (all building signage is baked via pipeline/signage.py)
  */
 
-import { facing, place } from '../render/stamps.js?v=33.0';
+import { facing, place } from '../render/stamps.js?v=33.1';
 
 const GLOW_SPRITE_SIZE = 64;
 const GLOW_CACHE_MAX = 32;
@@ -179,7 +179,7 @@ export function drawMiniPersonV2(ctx, x, y, s, opts = {}) {
     const gdy = Math.sin(hAng) * 0.5;
     const tall = !!(o.umbrellaCol || o.parasolCol);
     const key = `person3|${hdg}|${step}|${o.coatCol}|${o.pantsCol}|${o.hairCol}|${o.hatCol}|${o.scarfCol}|${o.sweatbandCol}|${o.bagCol || o.bag}|${o.umbrellaCol || o.parasolCol}|${o.isNight ? 1 : 0}${o.isSunset ? 1 : 0}${o.overcast ? 1 : 0}${o.isJogger ? 1 : 0}${o.sitting ? 1 : 0}|${o.seed ? (o.seed & 3) : 0}`;
-    if (place(ctx, key, x, y, p, (k) => [(tall ? 3.8 : 2.8) * k, (tall ? 11.2 : 8.2) * k, (tall ? 4.4 : 4.1) * k, 1.8 * k], (g, k) => paintPerson(g, 0, 0, k, { ...o, phase: (step / 16) * 6.283185307, dirX: gdx, dirY: gdy }))) return;
+    if (place(ctx, key, x, y, p, (k) => [(tall ? 4.3 : 2.8) * k, (tall ? 11.5 : 8.2) * k, (tall ? 4.6 : 4.1) * k, 1.8 * k], (g, k) => paintPerson(g, 0, 0, k, { ...o, phase: (step / 16) * 6.283185307, dirX: gdx, dirY: gdy }))) return;
   }
   paintPerson(ctx, x, y, p, opts);
 }
@@ -388,7 +388,7 @@ export function paintPerson(ctx, x, y, p, opts) {
   // Helper to paint umbrella shaft + J-handle passing directly through `gripP`, and ribbed dome canopy
   const drawUmbrellaAssembly = (gripP) => {
     const tiltX = gx * 0.16;
-    const tipTop = [gripP[0] + tiltX * p, gripP[1] - 3.32 * p];
+    const tipTop = [gripP[0] + tiltX * p, gripP[1] - 3.45 * p];
     const stemBot = [gripP[0] - tiltX * 0.14 * p, gripP[1] + 0.56 * p];
     const shaftCol = isNight ? '#64748b' : '#2e3440';
     // Shaft from lower J-handle through the gripping hand up to canopy top
@@ -404,18 +404,18 @@ export function paintPerson(ctx, x, y, p, opts) {
     // Canopy centered slightly closer to head center when viewed from behind
     const cx = facingAway ? gripP[0] - gx * 0.22 * p : gripP[0] + tiltX * 0.85 * p;
     const cy = gripP[1] - (facingAway ? 2.65 : 2.38) * p;
-    seg([cx, cy - 1.50 * p], [cx, cy - 1.88 * p], 0.20, isNight ? '#94a3b8' : '#475569');
+    seg([cx, cy - 1.64 * p], [cx, cy - 2.02 * p], 0.20, isNight ? '#94a3b8' : '#475569');
 
-    // Multi-panel ribbed dome canopy (rx=2.55, ry=1.52) with subtle scalloped rim
-    const rx = 2.55 * p;
-    const ry = 1.52 * p;
+    // Multi-panel ribbed dome canopy (rx=2.80, ry=1.66) with subtle scalloped rim
+    const rx = 2.80 * p;
+    const ry = 1.66 * p;
     // Soft underside dark inside of dome visible near rim
     ctx.fillStyle = darker(umbrella, 0.52);
     ctx.beginPath();
     ctx.ellipse(cx, cy + 0.06 * p, rx * 0.96, ry * 0.24, 0, 0, 6.2832);
     ctx.fill();
     // Base right/back shadow hemisphere
-    ctx.fillStyle = darker(umbrella, 0.78);
+    ctx.fillStyle = darker(umbrella, 0.82);
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx, ry, 0, Math.PI, 6.2832);
     ctx.quadraticCurveTo(cx + rx * 0.45, cy - ry * 0.14, cx, cy + 0.08 * p);
@@ -423,7 +423,7 @@ export function paintPerson(ctx, x, y, p, opts) {
     ctx.closePath();
     ctx.fill();
     // Mid-tone gore panels
-    ctx.fillStyle = darker(umbrella, 0.94);
+    ctx.fillStyle = darker(umbrella, 0.96);
     ctx.beginPath();
     ctx.moveTo(cx, cy - ry);
     ctx.quadraticCurveTo(cx + rx * 0.58, cy - ry * 0.55, cx + rx * 0.36, cy + 0.05 * p);
@@ -441,7 +441,7 @@ export function paintPerson(ctx, x, y, p, opts) {
     ctx.closePath();
     ctx.fill();
     // Subtle curved specular highlight streak on sunlit gore
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
     ctx.lineWidth = Math.max(0.5, 0.18 * p);
     ctx.beginPath();
     ctx.moveTo(cx - rx * 0.12, cy - ry * 0.84);

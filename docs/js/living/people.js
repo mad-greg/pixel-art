@@ -2,13 +2,14 @@
  * People in the picture, drawn as shapes: alone or in twos, with umbrella, dog or pram, walking, waiting or sitting on a bench.
  */
 
-import { hashString } from '../sim/rng.js?v=33.0';
-import { shadeHex } from '../render/vehicles.js?v=33.0';
-import { drawMiniPersonV2 } from './draw.js?v=33.0';
+import { hashString } from '../sim/rng.js?v=33.1';
+import { shadeHex } from '../render/vehicles.js?v=33.1';
+import { drawMiniPersonV2 } from './draw.js?v=33.1';
 
 const HATS = ['#475569', '#78350f', '#1e293b', '#92400e'];
 const EVENING_SCARVES = ['#dc2626', '#f59e0b', '#e2e8f0', '#0284c7'];
 const SCHOOL_BAGS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
+const PARTNER_UMBRELLAS = ['#dc2626', '#0284c7', '#059669', '#eab308', '#7c3aed', '#1d4ed8'];
 const TURN = Math.PI * 2;
 
 function line(g, x0, y0, x1, y1, w, colour) {
@@ -100,6 +101,7 @@ export function drawPerson(g, cam, item, wScale, mode, tSec = 0) {
       drawMiniPersonV2(g, x, y, size * 0.96, {
         ...base, coatCol: paint(item.partnerCoat), pantsCol: paint(item.pantsCol, 0.9), hairCol: item.partnerHair || item.hairCol, phase: calm ? 0 : item.stridePhase + 0.9,
         bagCol: item.role === 'schoolkid' ? SCHOOL_BAGS[(seed + 2) % 6] : null, scarfCol: item.scarfCol && seed % 2 ? paint('#f59e0b') : null,
+        umbrellaCol: item.umbrellaCol ? paint(PARTNER_UMBRELLAS[(seed >>> 6) % PARTNER_UMBRELLAS.length]) : null,
       });
       if (item.vestCol) { g.lineCap = 'round'; vest(g, x, y, p * 0.96, item.vestCol, mode); }
     };

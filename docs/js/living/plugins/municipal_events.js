@@ -16,14 +16,14 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=33.0';
-import { dayNumber } from '../../town/buses.js?v=33.0';
-import { dayInfo } from '../../town/calendar.js?v=33.0';
-import { townOf } from '../../town/town.js?v=33.0';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.0';
-import { shadeHex } from '../../render/vehicles.js?v=33.0';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=33.0';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.0';
+import { formatRoadName } from '../../sim/schedule.js?v=33.1';
+import { dayNumber } from '../../town/buses.js?v=33.1';
+import { dayInfo } from '../../town/calendar.js?v=33.1';
+import { townOf } from '../../town/town.js?v=33.1';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.1';
+import { shadeHex } from '../../render/vehicles.js?v=33.1';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=33.1';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.1';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 
@@ -33,6 +33,7 @@ const TOURIST_COATS = ['#b91c1c', '#1d4ed8', '#0f766e', '#7c3aed', '#b45309', '#
 const TOURIST_PANTS = ['#1e293b', '#334155', '#3f3f46', '#1f2937', '#44403c'];
 const TOURIST_HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458', '#d6c5a9'];
 const TOURIST_BAGS = ['#d4a017', '#eab308', '#b45309', '#dc2626', null];
+const LINDT_UMBRELLAS = ['#dc2626', '#1d4ed8', '#eab308', '#059669', '#7c3aed'];
 
 const FAN_COATS = ['#1d4ed8', '#2563eb', '#f8fafc', '#1e40af', '#334155', '#0f766e', '#dc2626', '#475569'];
 
@@ -459,9 +460,12 @@ export function createMunicipalEventsPlugin() {
         return drawables;
       }
 
+      const weatherSnap = ctx.weather || ctx.weatherSnap || (ctx.shared && ctx.shared.weather) || null;
+      const isRain = Boolean(weatherSnap && weatherSnap.condition === 'rain');
+      const isOvercast = Boolean(weatherSnap && (weatherSnap.condition === 'rain' || weatherSnap.condition === 'cloudy' || weatherSnap.condition === 'fog' || weatherSnap.condition === 'snow'));
       const useDetail = s >= 0.35;
       const vehicleBounds = { ex: 32 * wScale, eyUp: 28 * wScale, eyDn: 18 * wScale };
-      const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
+      const walkerBounds = { ex: 4.5 * wScale, eyUp: 11.2 * wScale, eyDn: 3.5 * wScale };
 
       // ---------------------------------------------------------------------
       // A. MUNICIPAL & LINDT TOURIST VEHICLES (ground_y)
@@ -595,6 +599,8 @@ export function createMunicipalEventsPlugin() {
                   hairCol: sl.hair,
                   bagCol: sl.bag,
                   hatCol: sl.hat,
+                  umbrellaCol: (isRain && !sl.isPhotographer) ? shadeHex(LINDT_UMBRELLAS[i % LINDT_UMBRELLAS.length], 1.0, mode) : null,
+                  overcast: isOvercast,
                   isNight,
                   phase: sl.strollRadius > 0 ? (tSec * 2.4 + sl.phaseOffset) : 0,
                   isChatting: sl.isChatting,

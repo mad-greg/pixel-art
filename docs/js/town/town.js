@@ -2,15 +2,15 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { patience } from '../render/solid.js?v=33.0';
-import { whoIs } from './residents.js?v=33.0';
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=33.0';
-import { createRoads, SIZES } from './roads.js?v=33.0';
-import { createWalkers } from './walkers.js?v=33.0';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=33.0';
-import { createStory } from './story.js?v=33.0';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=33.0';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=33.0';
+import { patience } from '../render/solid.js?v=33.1';
+import { whoIs } from './residents.js?v=33.1';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=33.1';
+import { createRoads, SIZES } from './roads.js?v=33.1';
+import { createWalkers } from './walkers.js?v=33.1';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=33.1';
+import { createStory } from './story.js?v=33.1';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=33.1';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=33.1';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -44,7 +44,7 @@ export function createTown(raw) {
     const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
     return {
       rush, through: life.flow(), people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
-      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 3 ? 2 : 1) : 0, cold: t < 7, temp: t, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
+      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 4.5 ? 2 : 1) : 0, cold: t < 7, temp: t, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
     };
   }
   /** The calendar day of the clock; a weekday picked by hand is an ordinary one of that name. On public holidays the town keeps Sunday. */
@@ -265,10 +265,10 @@ item.info = () => busInfo(v);
     const item = {
       type: c ? 'citizen' : 'pedestrian', id: p.id, pos, role, tall, state: sitting ? 'sitting' : still ? (p.wait > 0 ? 'curb_wait' : p.train ? 'platform_wait' : p.lines !== undefined && p.lines !== null || p.aboard !== undefined && p.state === 'stay' ? 'queue_bus' : 'standing') : p.on ? 'crossing' : p.v < 0.05 ? 'curb_wait' : 'walking',
       tripLabel: c ? whoIs(c) : null, originName: p.from || 'Kilchberg', destName: p.to || 'Kilchberg', activity: act || L.role, activityLabel: p.label || (act ? ACT[act] : null) || 'Out and about',
-      bounds: { ex: (L.hasDog || L.hasStroller || L.partnerCoat ? 7.5 : 4.5) * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale },
+      bounds: { ex: (L.hasDog || L.hasStroller || L.partnerCoat ? 7.5 : 4.5) * wScale, eyUp: 11.2 * wScale, eyDn: 3.5 * wScale },
       coatCol: L.coatCol, pantsCol: L.pantsCol, hairCol: L.hairCol, bagCol: L.bagCol, hatCol: L.hatCol || (isCold && L.h % 3 === 0 && L.role !== 'jogger' ? ['#334155', '#7f1d1d', '#1e3a5f', '#e2e8f0'][(L.h >>> 6) % 4] : null), bandCol: L.bandCol || null, vestCol: kid && act === 'commute_school' ? (L.h & 1 ? '#facc15' : '#fb923c') : null,
       hasDog: L.hasDog && !sitting, dogCol: L.dogCol, hasStroller: L.hasStroller, partnerCoat: L.partnerCoat, partnerHair: L.partnerHair, stridePhase: (p.walked - (1 - f) * p.v * DT) * (kid ? 5.6 : L.role === 'jogger' ? 2.9 : 4.6),
-      umbrellaCol: (isRain || (isSnow && L.h % 3 === 0)) && L.role !== 'jogger' && !kid && L.h % 5 !== 0 ? UMBRELLAS[(L.h >>> 5) % 8] : null, scarfCol: isCold && L.h % 2 ? SCARVES[(L.h >>> 8) % 6] : null, alpha: (p.alpha0 + (p.alpha - p.alpha0) * f) * veil, sitting,
+      umbrellaCol: (isRain || (isSnow && L.h % 3 === 0)) && L.role !== 'jogger' && !(c && c.age < 5) && L.h % 12 !== 0 ? UMBRELLAS[(L.h >>> 5) % 8] : null, scarfCol: isCold && L.h % 2 ? SCARVES[(L.h >>> 8) % 6] : null, alpha: (p.alpha0 + (p.alpha - p.alpha0) * f) * veil, sitting,
     };
     if (c) { item.citizenId = item.inhabitantId = c.id; item.inhabitantName = whoIs(c); }
     return item;

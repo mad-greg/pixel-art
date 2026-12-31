@@ -14,15 +14,15 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.0';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.0';
-import { shadeHex } from '../../render/vehicles.js?v=33.0';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.0';
-import { dayNumber } from '../../town/buses.js?v=33.0';
-import { dayInfo } from '../../town/calendar.js?v=33.0';
-import { townOf } from '../../town/town.js?v=33.0';
-import { createFireworks, showAt } from '../fireworks.js?v=33.0';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.0';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.1';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.1';
+import { shadeHex } from '../../render/vehicles.js?v=33.1';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.1';
+import { dayNumber } from '../../town/buses.js?v=33.1';
+import { dayInfo } from '../../town/calendar.js?v=33.1';
+import { townOf } from '../../town/town.js?v=33.1';
+import { createFireworks, showAt } from '../fireworks.js?v=33.1';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.1';
 
 const DAY_SEC = 86400;
 
@@ -41,7 +41,7 @@ const UMBRELLA_PALETTE = [
   '#dc2626', // Swiss red
   '#eab308', // Bright yellow
   '#2563eb', // Cobalt blue
-  '#1e293b', // Charcoal black
+  '#059669', // Emerald green
 ];
 
 // Feature B: 18 verified Kilchberg snowman coordinates (8 schoolyards + 10 residential yards/parks — strictly off streets & buildings)
@@ -595,8 +595,10 @@ export function createEasterEggsBigPlugin() {
       const effCam = cam || ctx.cam || null;
       const camW = effCam && Number.isFinite(effCam.width) ? effCam.width : 1280;
       const camH = effCam && Number.isFinite(effCam.height) ? effCam.height : 800;
-      const useDetail = s >= 0.35;
-      const walkerBounds = { ex: 4.5 * wScale, eyUp: 9.5 * wScale, eyDn: 3.5 * wScale };
+      const dpr = (effCam && effCam.dpr > 0) ? effCam.dpr : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+      const cssZoom = (effCam && effCam.scale > 0) ? (effCam.scale / dpr) : (s / Math.max(0.1, wScale * dpr));
+      const pedPluginDrawsWalkers = cssZoom >= 0.18 && s >= 0.35;
+      const walkerBounds = { ex: 4.5 * wScale, eyUp: 11.2 * wScale, eyDn: 3.5 * wScale };
 
       // ---------------------------------------------------------------------
       // 1A. SIMULTANEOUS PIXEL UMBRELLA BLOOM (ground_y)
@@ -614,11 +616,11 @@ export function createEasterEggsBigPlugin() {
           if (seenWalkerIds.has(wid)) continue;
           seenWalkerIds.add(wid);
 
-          // At detail zoom during real rain, citizens.js + drawMiniPersonV2 already renders
-          // umbrellas for cit:* citizens with stride bounce, facing, and depth masking.
-          // Skip duplicating them here; still draw cit:* at overview zoom (s < 0.35) or
-          // when eggOverride === 'umbrellas' forces umbrellas on a non-rainy day.
-          if (useDetail && isRealRain && wid.startsWith('cit:')) continue;
+          // At detail zoom during real rain, pedestrians.js + drawMiniPersonV2 already renders
+          // 3D depth-masked one-handed umbrellas for all active walkers in gatherActiveWalkers(ctx).
+          // Skip duplicating them here; still draw overview caps when !pedPluginDrawsWalkers
+          // (cssZoom < 0.18 on any DPR) or when eggOverride === 'umbrellas' forces umbrellas.
+          if (pedPluginDrawsWalkers && isRealRain) continue;
 
           const sx = ctx.toX(w.u);
           const sy = ctx.toY(w.v);
@@ -627,18 +629,22 @@ export function createEasterEggsBigPlugin() {
           const col = UMBRELLA_PALETTE[hashString(wid) % UMBRELLA_PALETTE.length];
           const wy = w.v * worldH;
 
-          if (!useDetail) {
+          if (!pedPluginDrawsWalkers) {
             drawables.push({
               layer: 'ground_y',
               sortY: wy + 1.5,
               depthMasked: false,
               draw(targetCtx) {
                 const px = Math.round(ctx.toX(w.u));
-                const py = Math.round(ctx.toY(w.v) - 2);
-                const bw = Math.max(1, Math.round(3 * effBloom));
-                const bh = Math.max(1, Math.round(2 * effBloom));
-                targetCtx.fillStyle = shadeHex(col, 1.0, mode);
-                targetCtx.fillRect(px - Math.floor(bw * 0.5), py - bh, bw, bh);
+                const py = Math.round(ctx.toY(w.v) - 2 * dpr);
+                const bw = Math.max(2, Math.round(3.4 * dpr * effBloom));
+                const bh = Math.max(2, Math.round(2.1 * dpr * effBloom));
+                const x0 = px - Math.floor(bw * 0.5);
+                const y0 = py - bh;
+                targetCtx.fillStyle = shadeHex(col, 1.05, mode);
+                targetCtx.fillRect(x0, y0, bw, bh);
+                targetCtx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+                targetCtx.fillRect(x0, y0 + bh, bw, Math.max(1, Math.round(0.6 * dpr)));
               },
             });
           } else {

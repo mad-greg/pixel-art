@@ -4,12 +4,12 @@
  *
  * Everything is at one scale: 2,000 of 9,528 residents, so also one of 4.76 of those who come from outside and of the cars that pass. Timetables are the real ones.
  */
-import { WAY } from './net.js?v=33.0';
-import { SIZES } from './roads.js?v=33.0';
-import { createBuses } from './buses.js?v=33.0';
-import { createFolk } from './folk.js?v=33.0';
-import { hash } from './residents.js?v=33.0';
-import { dayInfo } from './calendar.js?v=33.0';
+import { WAY } from './net.js?v=33.1';
+import { SIZES } from './roads.js?v=33.1';
+import { createBuses } from './buses.js?v=33.1';
+import { createFolk } from './folk.js?v=33.1';
+import { hash } from './residents.js?v=33.1';
+import { dayInfo } from './calendar.js?v=33.1';
 
 export const COATS = ['#c53030', '#2b6cb0', '#2f855a', '#d69e2e', '#6b46c1', '#dd6b20', '#334155', '#2c7a7b', '#b83280', '#4a5568', '#1e40af', '#0f766e'];
 const TOPS = ['#ef4444', '#06b6d4', '#eab308', '#10b981', '#f97316', '#38bdf8'];
@@ -17,7 +17,7 @@ const BAGS = ['#ef4444', '#3b82f6', '#eab308', '#10b981', '#ec4899', '#8b5cf6'];
 const HAIRS = ['#2d241c', '#5c4028', '#8a6842', '#3a3430', '#b89458', '#cbd5e1'];
 const DOGS = ['#9c6b3b', '#4a3728', '#d4b483', '#2d2d2d', '#b87a4b'];
 const PANTS = ['#1e293b', '#263040', '#334155', '#1f2937', '#2b3a4a'];
-export const UMBRELLAS = ['#1e293b', '#dc2626', '#0284c7', '#059669', '#d97706', '#7c3aed', '#334155', '#be123c'];
+export const UMBRELLAS = ['#1d4ed8', '#dc2626', '#0284c7', '#059669', '#eab308', '#7c3aed', '#ea580c', '#be123c'];
 export const SCARVES = ['#dc2626', '#f59e0b', '#e2e8f0', '#0284c7', '#10b981', '#be185d'];
 
 const DAY = 86400;

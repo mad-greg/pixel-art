@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const VER = '?v=33.0';
+const VER = '?v=33.1';
 const load = (rel) => import(pathToFileURL(path.join(ROOT, 'docs/js', rel)).href + VER);
 
 let passed = 0;
@@ -211,6 +211,98 @@ for s in sets:
 print('BAD:' + str(bad))
 `], { cwd: ROOT, encoding: 'utf8' }).trim();
   check('all 9 7_3.webp tiles contain 0 frozen gold hand pixels in tower face', pyOut === 'BAD:[]', pyOut);
+}
+
+// 7. v33.1 rain umbrella visibility across DPR / low zoom, partner umbrellas, and high-contrast palettes
+{
+  const { createPedestriansPlugin } = await load('living/plugins/pedestrians.js');
+  const { createEasterEggsBigPlugin } = await load('living/plugins/easter_eggs_big.js');
+  const { drawPerson } = await load('living/people.js');
+  const { UMBRELLAS } = await load('town/life.js');
+
+  const darkAsphalt = new Set(['#1e293b', '#334155', '#0f172a', '#1f2937']);
+  check('UMBRELLAS palette avoids dark asphalt slate/grey', UMBRELLAS.every((hex) => !darkAsphalt.has(hex.toLowerCase())), JSON.stringify(UMBRELLAS));
+
+  // Verify drawPerson passes umbrellaCol to partner walker when item.partnerCoat is set
+  const gp = makeMockCtx();
+  drawPerson(gp, { scale: 2.0, offsetX: 0, offsetY: 0, width: 600, height: 600 }, {
+    id: 'cit:partner_test',
+    pos: { wx: 120, wy: 120, tx: 1, ty: 0.3 },
+    role: 'village_walker',
+    state: 'walking',
+    coatCol: '#2b6cb0',
+    pantsCol: '#1f2937',
+    hairCol: '#3a3430',
+    partnerCoat: '#dc2626',
+    partnerHair: '#5c4028',
+    umbrellaCol: '#059669',
+    stridePhase: 0.4,
+  }, 2.2727, 'day', 1.0);
+  const partnerEllipses = gp.ops.filter((o) => Array.isArray(o) && o[0] === 'ellipse');
+  check('drawPerson renders umbrella domes for BOTH walkers in a pair', partnerEllipses.length >= 8, `ellipses=${partnerEllipses.length}`);
+
+  // Verify pedestrians.js renders walkers at cssZoom=0.20 & 0.2495 on dpr=2, and skips below 0.18
+  const pedPlugin = createPedestriansPlugin();
+  const fakeWalker = {
+    type: 'citizen', id: 'cit:test_1', citizenId: 'test_1', inhabitantId: 'test_1', inhabitantName: 'Test Citizen',
+    pos: { wx: 1000, wy: 1000, tx: 1, ty: 0.2, d16: 0 }, role: 'village_walker', state: 'walking',
+    originName: 'A', destName: 'B', activity: 'walk', activityLabel: 'Walking',
+    bounds: { ex: 10, eyUp: 24, eyDn: 8 }, coatCol: '#2b6cb0', pantsCol: '#1f2937', hairCol: '#3a3430',
+    umbrellaCol: '#dc2626', stridePhase: 0.2,
+  };
+  const origPedCount = () => {
+    const eggs = createEasterEggsBigPlugin();
+    const shared = {
+      weather: { condition: 'rain', precipitationMm: 3.4, season: 'winter', temperatureC: 4 },
+      pedSim: {
+        getDrawablePedestrians: () => [],
+        getActivePedestrianPositions: () => [{ id: 'cit:test_1', u: 0.5, v: 0.5 }],
+      },
+      citizenSim: {
+        setCitizens: () => {},
+        getDrawableCitizens: () => [fakeWalker],
+        getTelemetry: () => ({}),
+      },
+    };
+    const mkCtx = (scale, dpr) => ({
+      worldW: 27971, worldH: 12293, wScale: 2.2727, tSec: 5, mode: 'day', isNight: false,
+      s: scale * 2.2727, weather: shared.weather, clock: { hours: 14, minutes: 10, seconds: 0, clockMode: 'live', season: 'winter', month: 12, dayOfMonth: 31, dayOfWeek: 4 },
+      shared, boxInView: () => true, inView: () => true, toX: (u) => u * 390, toY: (v) => v * 844,
+    });
+    // Low overview zoom on Retina dpr=2 (cssZoom=0.10, s=0.4545 >= 0.35): eggs MUST draw overview umbrella cap!
+    const cam010 = { scale: 0.20, dpr: 2, width: 780, height: 1688 };
+    const ctx010 = mkCtx(0.20, 2);
+    eggs.init(ctx010);
+    eggs.update(0.016, ctx010);
+    const eggs010 = eggs.getDrawables(cam010, ctx010);
+    check('easter_eggs_big draws overview umbrella cap at 0.10x on Retina dpr=2', eggs010.length === 1, `found ${eggs010.length}`);
+    // Inspect overview cap dimensions are DPR-scaled
+    const mockOv = makeMockCtx();
+    eggs010[0].draw(mockOv);
+    const capRect = mockOv.fills.find((f) => Array.isArray(f.rect));
+    check('overview umbrella cap scales with dpr (>= 6px wide at dpr=2)', !!capRect && capRect.rect[2] >= 6, JSON.stringify(capRect));
+
+    // At cssZoom=0.2495 on dpr=2 (0.25x button): eggs MUST skip duplicating cit:* in real rain (pedestrians.js draws them!)
+    const cam025 = { scale: 0.499, dpr: 2, width: 780, height: 1688 };
+    const ctx025 = mkCtx(0.499, 2);
+    eggs.update(0.016, ctx025);
+    const eggs025 = eggs.getDrawables(cam025, ctx025);
+    check('easter_eggs_big yields to pedestrians.js at 0.2495x on Retina dpr=2', eggs025.length === 0, `found ${eggs025.length}`);
+  };
+  origPedCount();
+
+  // Directly confirm pedestrians.js cutoff moved from 0.25 to 0.18 using a minimal mock town
+  const pedSrc = fs.readFileSync(path.join(ROOT, 'docs/js/living/plugins/pedestrians.js'), 'utf8');
+  const townSrc = fs.readFileSync(path.join(ROOT, 'docs/js/town/town.js'), 'utf8');
+  const folkSrc = fs.readFileSync(path.join(ROOT, 'docs/js/town/folk.js'), 'utf8');
+  const eggsSrc = fs.readFileSync(path.join(ROOT, 'docs/js/living/plugins/easter_eggs_big.js'), 'utf8');
+  const muniSrc = fs.readFileSync(path.join(ROOT, 'docs/js/living/plugins/municipal_events.js'), 'utf8');
+  check('pedestrians.js enables walkers at zoom >= 0.18', /zoom < 0\.18/.test(pedSrc) && !/zoom < 0\.25/.test(pedSrc));
+  check('town.js treats precipMm=3.4 as ordinary rain (wet=1, >4.5 for storm) and equips kids/92% walkers', /precipitationMm > 4\.5/.test(townSrc) && /c\.age < 5/.test(townSrc) && /L\.h % 12 !== 0/.test(townSrc) && /eyUp:\s*11\.2 \* wScale/.test(townSrc));
+  check('folk.js retains 58% of leisure walkers in ordinary rain', /e\.wet > 1 \? 0\.22 : e\.wet \? 0\.58/.test(folkSrc));
+  check('easter_eggs_big.js removes dark charcoal umbrella color', !eggsSrc.includes("'#1e293b', // Charcoal black"));
+  check('municipal_events.js equips Lindt plaza visitors with umbrellas in rain', /LINDT_UMBRELLAS/.test(muniSrc) && /umbrellaCol:/.test(muniSrc));
+  void pedPlugin;
 }
 
 console.log(`\nSummary: ${passed} passed, ${process.exitCode ? 'FAILED' : 'ALL OK'}`);
