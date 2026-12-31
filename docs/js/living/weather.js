@@ -95,13 +95,13 @@ export function mapWmoToCondition(wmoCode, extras = {}) {
 export function computeSnowCover(season, condition, temperatureC, { snowDepthM = null, seasonChosen = false } = {}) {
   if (condition === 'snow') return 0.85;
   if (season !== 'winter' && seasonChosen) return 0;
-  if (!seasonChosen && Number.isFinite(snowDepthM)) {
+  if (!seasonChosen && condition !== 'rain' && Number.isFinite(snowDepthM)) {
     // Measured depth: a dusting melts in patches, six centimetres cover everything
     return Math.round(clamp(snowDepthM / 0.07, 0, 0.85) * 100) / 100;
   }
   if (season !== 'winter' || condition === 'rain') return 0;
   if (seasonChosen) return 0.85;
-  return (Number.isFinite(temperatureC) && temperatureC <= 0.5) ? 0.34 : 0;
+  return 0;
 }
 
 /**
@@ -206,6 +206,7 @@ function readStorageCache(storageKey, now) {
       windSpeedKmh: Math.max(0, parsed.windSpeedKmh),
       precipMm: Math.max(0, parsed.precipMm),
       snowfallCm: Math.max(0, parsed.snowfallCm),
+      snowDepthM: parseOptionalNumber(parsed.snowDepthM, null),
       wmoCode: parsed.wmoCode,
       visibilityM: finiteOr(parsed.visibilityM, defaultVisM),
       fetchedAtMs: parsed.fetchedAtMs,

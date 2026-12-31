@@ -8,10 +8,10 @@
  * - The roof is open on dry, warm days and closed in rain, snow and cold.
  */
 
-import { dayNumber, isHoliday } from '../../town/buses.js?v=33.1';
-import { townOf } from '../../town/town.js?v=33.1';
-import { unproject } from '../../town/net.js?v=33.1';
-import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=33.1';
+import { dayNumber, isHoliday } from '../../town/buses.js?v=33.2';
+import { townOf } from '../../town/town.js?v=33.2';
+import { unproject } from '../../town/net.js?v=33.2';
+import { drawBicycle, drawRoadster } from '../../render/wheels.js?v=33.2';
 
 const TWO_HOURS_SEC = 7200;
 const DAY_SEC = 86400;

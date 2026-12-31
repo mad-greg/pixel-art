@@ -3,8 +3,8 @@
  * step, lantern and glow included, on one sheet, and pictures take them from there. Where a tree or a house stands in front only the strips of a figure that
  * can be seen are taken. There is a sheet for every doubling of the size; nothing is painted anew while one zooms or walks along.
  */
-import { blitGlow, paintPerson } from '../living/draw.js?v=33.1';
-import { shadeHex } from './vehicles.js?v=33.1';
+import { blitGlow, paintPerson } from '../living/draw.js?v=33.2';
+import { shadeHex } from './vehicles.js?v=33.2';
 
 export const HUES = ['255,168,88', '255,142,104', '255,198,112', '255,154,136'];      // light through a turnip
 export const STRIDE = 8, STAND = 4;                                      // pictures of a double step, and of swinging a lantern while standing

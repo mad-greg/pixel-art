@@ -270,7 +270,7 @@ export function composePixels(out, px, cls, w, h, look, mode, x0, y0, step, tabl
   const base = bare || leaf || snow;
   // the noise in two sizes, blended between its points: first down the picture for a whole row, then along it
   const noisy = partial || wet > 0 || litter > 0;
-  const FINE = step > 4 ? 0.067 : 0.25; const BROAD = 0.067;
+  const FINE = 0.25; const BROAD = 0.067;
   const f0 = Math.floor(x0 * FINE); const b0 = Math.floor(x0 * BROAD + 37);
   const fine = new Float32Array(noisy ? Math.ceil(w * step * FINE) + 3 : 0); const broad = new Float32Array(noisy ? Math.ceil(w * step * BROAD) + 3 : 0);
   const fillRow = (row, at, from) => {
@@ -409,7 +409,7 @@ export async function runComposeJob(job) {
 
 /** Hands compose jobs to a small pool of workers, most urgent first. */
 export function createComposer(opts = {}) {
-  const assetVer = opts.assetVer || '33.1';
+  const assetVer = opts.assetVer || '33.2';
   const wanted = opts.workers != null ? opts.workers : 2;
   const pool = [];
   const waiting = [];

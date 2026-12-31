@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const VER = '?v=33.1';
+const VER = '?v=33.2';
 const load = (rel) => import(pathToFileURL(path.join(ROOT, 'docs/js', rel)).href + VER);
 
 let passed = 0;
@@ -303,6 +303,102 @@ print('BAD:' + str(bad))
   check('easter_eggs_big.js removes dark charcoal umbrella color', !eggsSrc.includes("'#1e293b', // Charcoal black"));
   check('municipal_events.js equips Lindt plaza visitors with umbrellas in rain', /LINDT_UMBRELLAS/.test(muniSrc) && /umbrellaCol:/.test(muniSrc));
   void pedPlugin;
+}
+
+// 8. v33.2 winter fog snow fallback removal, snowDepthM localStorage round-trip & multi-zoom noise consistency
+{
+  const { computeSnowCover, createWeatherService } = await load('living/weather.js');
+  const { resolveLook, buildLeafTable, composePixels } = await load('render/seasons.js');
+
+  check('computeSnowCover(winter, fog, 0) === 0 without measured snowpack', computeSnowCover('winter', 'fog', 0) === 0);
+  check('computeSnowCover(winter, cloudy, -1) === 0 without measured snowpack', computeSnowCover('winter', 'cloudy', -1) === 0);
+  check('computeSnowCover(winter, snow, -1) === 0.85', computeSnowCover('winter', 'snow', -1) === 0.85);
+  check('computeSnowCover(winter, sunny, 1, seasonChosen) === 0.85', computeSnowCover('winter', 'sunny', 1, { seasonChosen: true }) === 0.85);
+  check('computeSnowCover(winter, fog, 0, snowDepthM=0.035) === 0.5', computeSnowCover('winter', 'fog', 0, { snowDepthM: 0.035 }) === 0.5);
+  check('computeSnowCover(winter, rain, 0, snowDepthM=0.05) === 0', computeSnowCover('winter', 'rain', 0, { snowDepthM: 0.05 }) === 0);
+
+  // Verify localStorage round-trip preserves snowDepthM and fog override stays snow-free in winter
+  const store = new Map();
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+  };
+  try {
+    const now = Date.now();
+    store.set('test_weather_v332', JSON.stringify({
+      condition: 'fog', temperatureC: 0, cloudCoverPct: 90, windSpeedKmh: 5,
+      precipMm: 0, snowfallCm: 0, snowDepthM: 0, wmoCode: 45, visibilityM: 350, fetchedAtMs: now,
+    }));
+    const ws = createWeatherService({ storageKey: 'test_weather_v332', nowMs: () => now });
+    const liveSnap = ws.getSnapshot({ season: 'winter', month: 12 });
+    check('weather cache preserves snowDepthM=0 in live winter fog', liveSnap.snowCover === 0, JSON.stringify(liveSnap));
+
+    store.set('test_weather_v332_snow', JSON.stringify({
+      condition: 'fog', temperatureC: 0, cloudCoverPct: 90, windSpeedKmh: 5,
+      precipMm: 0, snowfallCm: 0, snowDepthM: 0.035, wmoCode: 45, visibilityM: 350, fetchedAtMs: now,
+    }));
+    const wsSnow = createWeatherService({ storageKey: 'test_weather_v332_snow', nowMs: () => now });
+    check('weather cache restores measured snowDepthM=0.035 -> snowCover=0.5', wsSnow.getSnapshot({ season: 'winter', month: 12 }).snowCover === 0.5);
+
+    ws.setWeatherOverride('fog');
+    const ovSnap = ws.getSnapshot({ season: 'winter', month: 12 });
+    check('weather fog override in auto winter yields snowCover=0', ovSnap.condition === 'fog' && ovSnap.snowCover === 0, JSON.stringify(ovSnap));
+  } finally {
+    globalThis.localStorage = prevLS;
+  }
+
+  // Verify composePixels partial snow matches at identical world coords across step=8 (10%), step=2 (21%), and step=1 (100%)
+  const look = resolveLook('p365w0', 0.35);
+  const table = buildLeafTable(look);
+  const sampleGrid = (step) => {
+    // Evaluate 64x32 world points spaced by 8 world px starting at (6400, 3200)
+    const cols = 64, rows = 32;
+    const out = new Uint8ClampedArray(cols * rows * 4);
+    const bare = new Uint8ClampedArray(cols * rows * 4);
+    const snow = new Uint8ClampedArray(cols * rows * 4);
+    const cls = new Uint8ClampedArray(cols * rows * 4);
+    for (let i = 0; i < cols * rows * 4; i += 4) {
+      bare[i] = 100; bare[i + 1] = 120; bare[i + 2] = 80; bare[i + 3] = 255;
+      snow[i] = 230; snow[i + 1] = 236; snow[i + 2] = 246; snow[i + 3] = 255;
+      cls[i] = 1; // lawn
+      cls[i + 3] = 255;
+    }
+    const stride = Math.round(8 / step);
+    const W = cols * stride, H = rows * stride;
+    const fullOut = new Uint8ClampedArray(W * H * 4);
+    const fullBare = new Uint8ClampedArray(W * H * 4);
+    const fullSnow = new Uint8ClampedArray(W * H * 4);
+    const fullCls = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H * 4; i += 4) {
+      fullBare[i] = 100; fullBare[i + 1] = 120; fullBare[i + 2] = 80; fullBare[i + 3] = 255;
+      fullSnow[i] = 230; fullSnow[i + 1] = 236; fullSnow[i + 2] = 246; fullSnow[i + 3] = 255;
+      fullCls[i] = 1; fullCls[i + 3] = 255;
+    }
+    composePixels(fullOut, { bare: fullBare, snow: fullSnow }, fullCls, W, H, look, 'day', 6400, 3200, step, table);
+    const mask = new Uint8Array(cols * rows);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = ((r * stride) * W + (c * stride)) * 4;
+        mask[r * cols + c] = fullOut[idx] > 165 ? 1 : 0;
+      }
+    }
+    void out; void bare; void snow; void cls;
+    return mask;
+  };
+  const m8 = sampleGrid(8);
+  const m2 = sampleGrid(2);
+  const m1 = sampleGrid(1);
+  let agree82 = 0, agree21 = 0, snowSum = 0;
+  for (let i = 0; i < m8.length; i++) {
+    if (m8[i] === m2[i]) agree82++;
+    if (m2[i] === m1[i]) agree21++;
+    snowSum += m8[i];
+  }
+  const frac82 = agree82 / m8.length;
+  const frac21 = agree21 / m8.length;
+  check('composePixels partial snow matches across step=8 and step=2 (>= 97%)', snowSum > 100 && snowSum < m8.length - 100 && frac82 >= 0.97, `snow=${snowSum}/${m8.length} agree82=${frac82.toFixed(4)}`);
+  check('composePixels partial snow matches across step=2 and step=1 (>= 97%)', frac21 >= 0.97, `agree21=${frac21.toFixed(4)}`);
 }
 
 console.log(`\nSummary: ${passed} passed, ${process.exitCode ? 'FAILED' : 'ALL OK'}`);
