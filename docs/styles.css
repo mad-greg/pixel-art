@@ -1,3 +1,113 @@
+/* Self-hosted SIL OFL 1.1 fonts (zero external font requests) */
+/* latin-ext */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-mono-400-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-mono-400-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-mono-500-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-mono-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-mono-600-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'IBM Plex Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/ibm-plex-mono-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('assets/fonts/space-grotesk-500-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('assets/fonts/space-grotesk-500-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/space-grotesk-600-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('assets/fonts/space-grotesk-600-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* latin-ext */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('assets/fonts/space-grotesk-700-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* latin */
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('assets/fonts/space-grotesk-700-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   --bg-deep: #131924;
   --bg-panel: #1a2230;
@@ -9,7 +119,6 @@
   --text-muted: #7c8ba1;
   --accent-gold: #e2b45b;
   --accent-teal: #48b8c0;
-  --kilchberg-blue: #246fcb;
 }
 
 * {
@@ -120,7 +229,7 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   opacity: 0.35;
 }
 
-/* ---- Top-left Kilchberg ZH Coat of Arms + Riddles Badges ---- */
+/* ---- Top-left Riddles Badge ---- */
 .brand-row {
   position: absolute;
   top: 14px;
@@ -143,18 +252,6 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   border-radius: 6px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   pointer-events: auto;
-}
-.brand-crest-badge {
-  padding: 0 7px;
-  justify-content: center;
-}
-.kilchberg-crest {
-  width: 20px;
-  height: 22px;
-  display: block;
-  flex-shrink: 0;
-  image-rendering: pixelated;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
 }
 
 /* ---- Top-right Live Time / Date / Weather + Cinema Controls ---- */
@@ -454,48 +551,192 @@ body.chrome-idle:not(.popover-open) .kilchberg-clock.chrome-auto {
   color: #fff3d6;
 }
 
-/* ---- Bottom-left Official Public Datasets Attribution ---- */
+/* ---- Bottom-left Copyright, Datasets & Audio Attribution ---- */
 .data-attribution {
   position: absolute;
   left: 14px;
   bottom: 14px;
   z-index: 14;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 5px;
+  flex-direction: column;
+  align-items: stretch;
   max-width: calc(100% - 410px);
   padding: 5px 9px;
-  background: rgba(19, 25, 36, 0.84);
-  border: 1px solid rgba(140, 125, 98, 0.36);
+  background: rgba(19, 25, 36, 0.86);
+  border: 1px solid rgba(140, 125, 98, 0.4);
   border-radius: 5px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 9.5px;
-  line-height: 1.4;
-  color: rgba(174, 186, 204, 0.8);
+  font-size: 9px;
+  line-height: 1.38;
+  color: rgba(174, 186, 204, 0.86);
   pointer-events: auto;
 }
+.attr-top-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
 .attr-summary-btn {
-  display: none;
+  display: inline;
   background: none;
   border: 0;
   padding: 0;
-  color: rgba(196, 206, 222, 0.88);
+  color: rgba(214, 222, 235, 0.9);
   font: inherit;
+  text-align: left;
   cursor: pointer;
-  align-items: center;
-  gap: 4px;
+}
+.attr-summary-btn:hover,
+.attr-summary-btn:focus-visible {
+  color: #fff4d8;
+  outline: none;
+}
+.attr-summary-btn:focus-visible {
+  text-decoration: underline;
 }
 .attr-info-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  height: 11px;
+  margin-left: 2px;
+  border: 1px solid var(--accent-gold);
+  border-radius: 50%;
+  color: var(--accent-gold);
+  font-size: 7.5px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: -1px;
+}
+.attr-close-btn {
+  display: none;
+}
+.data-attribution:not(.is-expanded) .attr-full {
+  display: none;
+}
+body.chrome-idle:not(.popover-open) .data-attribution.is-expanded {
+  opacity: 1;
+}
+.data-attribution.is-expanded {
+  z-index: 28;
+  width: min(650px, calc(100vw - 28px));
+  max-width: calc(100vw - 28px);
+  gap: 6px;
+  padding: 8px 11px 9px;
+  background: rgba(19, 25, 36, 0.96);
+  border-color: var(--border-warm);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.68);
+}
+.data-attribution.is-expanded .attr-top-row {
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(140, 125, 98, 0.28);
+}
+.data-attribution.is-expanded .attr-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin: -2px -3px 0 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(140, 125, 98, 0.45);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.data-attribution.is-expanded .attr-close-btn:hover,
+.data-attribution.is-expanded .attr-close-btn:focus-visible {
+  background: rgba(226, 180, 91, 0.2);
+  border-color: var(--accent-gold);
+  color: #fff3d6;
+  outline: none;
+}
+.attr-full {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: min(56vh, 380px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+  touch-action: pan-y;
+  user-select: text;
+  -webkit-user-select: text;
+  padding-right: 3px;
+}
+.attr-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.attr-group {
+  line-height: 1.45;
+}
+.attr-provider {
   color: var(--accent-gold);
   font-weight: 600;
 }
-.attr-full {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 5px;
+.attr-note {
+  color: var(--text-muted);
+}
+.attr-sound-details {
+  margin-top: 3px;
+  border-top: 1px solid rgba(140, 125, 98, 0.25);
+  padding-top: 5px;
+}
+.attr-sound-summary {
+  cursor: pointer;
+  color: var(--accent-gold);
+  font-weight: 500;
+  list-style-position: inside;
+}
+.attr-sound-summary:hover,
+.attr-sound-summary:focus-visible {
+  color: #fff3d6;
+  outline: none;
+}
+.attr-sound-table-wrap {
+  margin-top: 5px;
+  max-height: 200px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color-scheme: dark;
+  touch-action: pan-y;
+  border: 1px solid rgba(140, 125, 98, 0.25);
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: rgba(12, 17, 26, 0.72);
+  font-size: 8.5px;
+}
+.attr-sound-table {
+  width: 100%;
+  border-collapse: collapse;
+  line-height: 1.35;
+}
+.attr-sound-table th,
+.attr-sound-table td {
+  padding: 2px 4px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(140, 125, 98, 0.16);
+}
+.attr-sound-table th {
+  color: var(--accent-gold);
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  background: rgba(12, 17, 26, 0.96);
+}
+.attr-sound-foot {
+  margin-top: 4px;
+  color: var(--text-muted);
+  text-align: right;
 }
 body.cinema-mode .data-attribution {
   display: none !important;
@@ -508,7 +749,6 @@ body.cinema-mode .data-attribution {
 }
 .data-attribution .attr-credit {
   color: var(--text-muted);
-  white-space: nowrap;
 }
 .data-attribution a {
   color: rgba(226, 232, 240, 0.86);
@@ -883,9 +1123,6 @@ body.cinema-mode .exit-cinema-btn {
     height: 32px;
     padding: 0 8px 0 6px;
   }
-  .brand-crest-badge {
-    padding: 0 6px;
-  }
   .kilchberg-clock {
     top: 10px;
     right: 10px;
@@ -915,25 +1152,22 @@ body.cinema-mode .exit-cinema-btn {
   .data-attribution {
     left: 10px;
     right: auto;
-    bottom: 46px;
+    bottom: 48px;
     max-width: calc(100vw - 20px);
     font-size: 8.5px;
     line-height: 1.35;
-    padding: 3px 8px;
-  }
-  .data-attribution .attr-summary-btn {
-    display: inline-flex;
-  }
-  .data-attribution:not(.is-expanded) .attr-full {
-    display: none;
+    padding: 4px 8px;
   }
   .data-attribution.is-expanded {
+    left: 10px;
     right: 10px;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 3px;
-    padding: 5px 8px;
-    background: rgba(19, 25, 36, 0.92);
+    width: auto;
+    max-width: calc(100vw - 20px);
+    bottom: 48px;
+    padding: 7px 9px 8px;
+  }
+  .data-attribution.is-expanded .attr-full {
+    max-height: min(52vh, 340px);
   }
   .zoom-dock {
     left: 10px;

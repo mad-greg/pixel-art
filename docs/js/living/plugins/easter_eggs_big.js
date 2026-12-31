@@ -14,15 +14,15 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.4';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.4';
-import { shadeHex } from '../../render/vehicles.js?v=33.4';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.4';
-import { dayNumber } from '../../town/buses.js?v=33.4';
-import { dayInfo } from '../../town/calendar.js?v=33.4';
-import { townOf } from '../../town/town.js?v=33.4';
-import { createFireworks, showAt } from '../fireworks.js?v=33.4';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.4';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.5';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.5';
+import { shadeHex } from '../../render/vehicles.js?v=33.5';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.5';
+import { dayNumber } from '../../town/buses.js?v=33.5';
+import { dayInfo } from '../../town/calendar.js?v=33.5';
+import { townOf } from '../../town/town.js?v=33.5';
+import { createFireworks, showAt } from '../fireworks.js?v=33.5';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.5';
 
 const DAY_SEC = 86400;
 

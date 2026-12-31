@@ -72,7 +72,7 @@ function loadSyntheticDepth(dm, w, h, fillFn) {
       getImageData: () => ({ data: rgba }),
     }),
   });
-  return dm.loadDepthMap('33.4', false).finally(() => {
+  return dm.loadDepthMap('33.5', false).finally(() => {
     globalThis.document.createElement = origCreate;
   });
 }
@@ -90,7 +90,7 @@ const cardSrc = fs.readFileSync(path.join(DOCS, 'js/ui/card.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(DOCS, 'app.js'), 'utf8');
 
 check('index.html removes #btn-town, #town-count, and .brand-name', !/id=["']btn-town["']/.test(html) && !/id=["']town-count["']/.test(html) && !/class=["']brand-name["']/.test(html));
-check('index.html keeps .brand-crest-badge and #btn-album + #album-count in .brand-row', /class="brand-row"[\s\S]*brand-crest-badge[\s\S]*id="btn-album"[\s\S]*id="album-count"/.test(html));
+check('index.html keeps #btn-album + #album-count in .brand-row', /class="brand-row"[\s\S]*id="btn-album"[\s\S]*id="album-count"/.test(html));
 check('styles.css keeps .brand-row horizontal on mobile (@media max-width: 760px)', (() => {
   const m = /@media \(max-width: 760px\) \{[\s\S]*?\.brand-row \{([^}]*)\}/.exec(css);
   return !!m && /flex-direction:\s*row/.test(m[1]) && !/flex-direction:\s*column/.test(m[1]);

@@ -1,0 +1,18 @@
+Self-Hosted Fonts — SIL Open Font License 1.1
+==============================================
+
+The .woff2 font binaries in this directory are self-hosted locally so the
+application makes zero requests to external font CDNs.
+
+1. IBM Plex Mono (weights 400, 500, 600; latin & latin-ext subsets)
+   Copyright © 2017 IBM Corp., with Reserved Font Name "Plex".
+   Licensed under the SIL Open Font License, Version 1.1.
+   https://github.com/IBM/plex
+
+2. Space Grotesk (weights 500, 600, 700; latin & latin-ext subsets)
+   Copyright © 2018 Florian Karsten.
+   Licensed under the SIL Open Font License, Version 1.1.
+   https://github.com/floriankarsten/space-grotesk
+
+Full text of the SIL Open Font License, Version 1.1:
+https://openfontlicense.org/

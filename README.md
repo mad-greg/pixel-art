@@ -50,17 +50,18 @@ shapes. No photograph is copied into the picture.
 
 | What | Source |
 | :--- | :--- |
-| Terrain, surface, buildings, streets, lake bed, municipal border | swisstopo: swissALTI3D, swissSURFACE3D, swissBUILDINGS3D 3.0, swissTLM3D, swissBATHY3D, swissBOUNDARIES3D |
+| Terrain, surface, buildings, streets, lake bed, municipal border | swisstopo: swissALTI3D, swissSURFACE3D, swissBUILDINGS3D 3.0, swissTLM3D, [Base Map Vector Tiles / swissNAMES3D](https://www.swisstopo.admin.ch/en/web-maps-base-map), swissBATHY3D, swissBOUNDARIES3D |
 | Aerial photographs | swisstopo SWISSIMAGE (10 cm); [canton of Zurich orthophotos](https://geolion.zh.ch/geodatensatz/5011) (5 cm) |
 | Yards, garden walls, stairs, pools | Amtliche Vermessung, canton of Zurich ([maps.zh.ch](https://maps.zh.ch/wfs/OGDZHWFS)) |
 | Storeys, year of construction, use | [Federal Register of Buildings and Dwellings](https://www.housing-stat.ch/), Federal Statistical Office |
 | Houses with solar panels | Register of electricity production plants, Swiss Federal Office of Energy |
 | Courses and stops of the bus lines | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL |
-| Bus departures | Swiss public timetable through [transport.opendata.ch](https://transport.opendata.ch/) |
+| Public timetables & DIDOK stops (ZVV buses, SBB trains, ZSG ships) | [opentransportdata.swiss](https://opentransportdata.swiss/en/) & [transport.opendata.ch](https://transport.opendata.ch/) |
 | Residents by age, households, cars | [Statistical office of the canton of Zurich](https://www.zh.ch/de/politik-staat/statistik-daten.html) |
 | Commuters, jobs, ways to work, number of flats | Federal Statistical Office: commuter matrix 2020, STATENT 2024, Mikrozensus Mobilität 2021, building register |
 | How often people drive; vehicles a day on the Seestrasse | Canton of Zurich: [statistik.info 2023/05](https://www.web.statistik.zh.ch/ogd/daten/ressourcen/KTZH_00002342_00004583.pdf), counting station 109 of the Tiefbauamt |
 | Weather and snow depth | [Open-Meteo](https://open-meteo.com/) |
+| Sound recordings (CC BY 3.0 & CC0 1.0) | [Freesound](https://freesound.org/) (via [FSD50K](https://zenodo.org/records/4060432)) & [Internet Archive](https://archive.org/details/SwitzerlandCows) — see [CREDITS.md](docs/assets/sound/CREDITS.md) |
 
 ## Painting it yourself
 

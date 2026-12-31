@@ -1,25 +1,25 @@
-import { createAudioEngine } from './js/sound/engine.js?v=33.4';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.4';
-import { fromFull } from './js/living/moon.js?v=33.4';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.4';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.4';
-import { setLoading } from './js/render/solid.js?v=33.4';
-import { createLens } from './js/render/lens.js?v=33.4';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.4';
-import { createTileManager } from './js/tiles.js?v=33.4';
-import { createDepthManager } from './js/render/depth.js?v=33.4';
-import { evalBellState } from './js/sim/schedule.js?v=33.4';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.4';
-import { createWeatherService } from './js/living/weather.js?v=33.4';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.4';
-import { createPace } from './js/render/pace.js?v=33.4';
-import { createGround } from './js/render/ground.js?v=33.4';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.4';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=33.4';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=33.4';
-import { createCard } from './js/ui/card.js?v=33.4';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.4';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.4';
+import { createAudioEngine } from './js/sound/engine.js?v=33.5';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.5';
+import { fromFull } from './js/living/moon.js?v=33.5';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.5';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.5';
+import { setLoading } from './js/render/solid.js?v=33.5';
+import { createLens } from './js/render/lens.js?v=33.5';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.5';
+import { createTileManager } from './js/tiles.js?v=33.5';
+import { createDepthManager } from './js/render/depth.js?v=33.5';
+import { evalBellState } from './js/sim/schedule.js?v=33.5';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.5';
+import { createWeatherService } from './js/living/weather.js?v=33.5';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.5';
+import { createPace } from './js/render/pace.js?v=33.5';
+import { createGround } from './js/render/ground.js?v=33.5';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.5';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=33.5';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=33.5';
+import { createCard } from './js/ui/card.js?v=33.5';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.5';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.5';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -174,7 +174,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.4';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '33.4';
+  const ASSET_VER = '33.5';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#1b2b42',
@@ -1858,6 +1858,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.4';
       } else if (timelapseCtrl.isRunning()) {
         timelapseCtrl.stop({ returnToPresent: false });
         syncClockMutation(true);
+      } else if (dataAttrEl && dataAttrEl.classList.contains('is-expanded')) {
+        setDataAttrExpanded(false);
       } else if (cinemaMode) setCinemaMode(false);
       else if (followTarget) setFollowMode(null);
       else if (lifeCard.view) lifeCard.close();
@@ -3262,19 +3264,120 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.4';
   const DEFAULT_START_POSE = { u: 0.5196, v: 0.5078, zoom: 0.1 };
   const PORTRAIT_START_POSE = { u: 0.4850, v: 0.4520, zoom: 0.135 };
 
-  // Mobile collapsed attribution toggle (#13)
+  // Expandable data & audio attribution popover (desktop + mobile)
   const dataAttrEl = document.getElementById('data-attribution');
   const dataAttrToggleBtn = document.getElementById('data-attr-toggle');
+  const dataAttrCloseBtn = document.getElementById('data-attr-close');
+  const attrSoundDetails = document.getElementById('attr-sound-details');
+  const attrSoundTableWrap = document.getElementById('attr-sound-table-wrap');
+  let attrSoundLoaded = false;
+
+  function setDataAttrExpanded(open) {
+    if (!dataAttrEl || !dataAttrToggleBtn) return;
+    dataAttrEl.classList.toggle('is-expanded', open);
+    dataAttrToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  function appendMdCell(parent, raw) {
+    const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(raw);
+    if (m && /^https?:\/\//i.test(m[2])) {
+      const a = document.createElement('a');
+      a.href = m[2];
+      a.textContent = m[1];
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      parent.appendChild(a);
+    } else {
+      parent.textContent = raw;
+    }
+  }
+
+  async function loadSoundCreditsTable() {
+    if (attrSoundLoaded || !attrSoundTableWrap) return;
+    attrSoundLoaded = true;
+    try {
+      const res = await fetch(`assets/sound/CREDITS.md?v=${ASSET_VER}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const md = await res.text();
+      const rows = [];
+      for (const line of md.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('|')) continue;
+        const cells = trimmed.slice(1, trimmed.endsWith('|') ? -1 : undefined).split('|').map((c) => c.trim());
+        if (cells.length < 4) continue;
+        if (cells[0] === 'Sound' || /^:?-{2,}:?$/.test(cells[0])) continue;
+        rows.push(cells);
+      }
+      const frag = document.createDocumentFragment();
+      const table = document.createElement('table');
+      table.className = 'attr-sound-table';
+      const thead = document.createElement('thead');
+      const htr = document.createElement('tr');
+      for (const h of ['Sound', 'Recording', 'By', 'Licence']) {
+        const th = document.createElement('th');
+        th.textContent = h;
+        htr.appendChild(th);
+      }
+      thead.appendChild(htr);
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      for (const cells of rows) {
+        const tr = document.createElement('tr');
+        for (let i = 0; i < 4; i++) {
+          const td = document.createElement('td');
+          if (i === 1 || i === 3) appendMdCell(td, cells[i]);
+          else td.textContent = cells[i];
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      frag.appendChild(table);
+      const foot = document.createElement('div');
+      foot.className = 'attr-sound-foot';
+      const fullLink = document.createElement('a');
+      fullLink.href = 'assets/sound/CREDITS.md';
+      fullLink.target = '_blank';
+      fullLink.rel = 'noopener noreferrer';
+      fullLink.textContent = `${rows.length} entries · Raw CREDITS.md`;
+      foot.appendChild(fullLink);
+      frag.appendChild(foot);
+      attrSoundTableWrap.textContent = '';
+      attrSoundTableWrap.appendChild(frag);
+    } catch (_) {
+      attrSoundLoaded = false;
+      attrSoundTableWrap.textContent = 'Could not load inline table. ';
+      const link = document.createElement('a');
+      link.href = 'assets/sound/CREDITS.md';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Open CREDITS.md';
+      attrSoundTableWrap.appendChild(link);
+    }
+  }
+
   if (dataAttrEl && dataAttrToggleBtn) {
     dataAttrToggleBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const exp = dataAttrEl.classList.toggle('is-expanded');
-      dataAttrToggleBtn.setAttribute('aria-expanded', exp ? 'true' : 'false');
+      setDataAttrExpanded(!dataAttrEl.classList.contains('is-expanded'));
     });
+    if (dataAttrCloseBtn) {
+      dataAttrCloseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setDataAttrExpanded(false);
+      });
+    }
+    for (const evt of ['wheel', 'dblclick', 'touchmove']) {
+      dataAttrEl.addEventListener(evt, (e) => e.stopPropagation(), { passive: true });
+    }
+    if (attrSoundDetails) {
+      attrSoundDetails.addEventListener('toggle', () => {
+        if (attrSoundDetails.open) loadSoundCreditsTable();
+      });
+    }
     document.addEventListener('pointerdown', (e) => {
       if (dataAttrEl.classList.contains('is-expanded') && !e.target.closest('#data-attribution')) {
-        dataAttrEl.classList.remove('is-expanded');
-        dataAttrToggleBtn.setAttribute('aria-expanded', 'false');
+        setDataAttrExpanded(false);
       }
     });
   }

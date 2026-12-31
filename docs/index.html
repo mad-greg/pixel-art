@@ -6,11 +6,7 @@
   <meta name="theme-color" content="#131924" />
   <title>Kilchberg ZH — Live 90s Pixel-Art Diorama</title>
   <meta name="description" content="A living pixel-art model of Kilchberg on Lake Zurich, made from official swisstopo data." />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 18' shape-rendering='crispEdges'%3E%3Cpath fill='%230f1520' d='M0 0h16v12h-1v2h-1v1h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-1H1v-2H0z'/%3E%3Cpath fill='%23246fcb' d='M1 1h14v11h-1v2h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-2H1z'/%3E%3Cpath fill='%23f7f9fc' d='M3 2h3v1h1v3H6v1H3V6H2V3h1zm7 0h3v1h1v3h-1v1h-3V6H9V3h1zM3 9h3v1h1v3H6v1H3v-1H2v-3h1zm7 0h3v1h1v3h-1v1h-3v-1H9v-3h1z'/%3E%3Crect x='6' y='6' width='4' height='4' fill='%23f7f9fc'/%3E%3Crect x='7' y='7' width='2' height='2' fill='%23ffd836'/%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
-  <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" /></noscript>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%23131924'/%3E%3Crect x='1' y='1' width='14' height='9' fill='%237fb7d6'/%3E%3Crect x='1' y='9' width='14' height='3' fill='%235d8f4c'/%3E%3Crect x='1' y='12' width='14' height='3' fill='%232b6cb0'/%3E%3Cpath fill='%23b85233' d='M7 3h2v1h2v1h1v1H4V5h1V4h2z'/%3E%3Crect x='5' y='6' width='6' height='5' fill='%23f2ede2'/%3E%3Crect x='7' y='7' width='2' height='2' fill='%23ffd836'/%3E%3C/svg%3E" />
   <script>
     (function () {
       var t = new URLSearchParams(location.search).get('t');
@@ -67,13 +63,6 @@
       letter-spacing: 0.08em;
       color: #e2b45b;
     }
-    .boot-crest {
-      width: 16px;
-      height: 18px;
-      flex: 0 0 16px;
-      display: block;
-      image-rendering: pixelated;
-    }
     .boot-pct {
       font-size: 12px;
       font-weight: 600;
@@ -119,20 +108,20 @@
       box-shadow: 0 0 4px rgba(72, 184, 192, 0.7);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.4" />
-  <link rel="modulepreload" href="app.js?v=33.4" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.4" />
-  <link rel="modulepreload" href="js/camera.js?v=33.4" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.4" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.4" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.4" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.4" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.4" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.4" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.4" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.4" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.4" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.4" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.5" />
+  <link rel="modulepreload" href="app.js?v=33.5" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.5" />
+  <link rel="modulepreload" href="js/camera.js?v=33.5" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.5" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.5" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.5" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.5" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.5" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.5" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.5" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.5" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.5" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.5" as="fetch" crossorigin />
 </head>
 <body>
   <main class="workspace">
@@ -143,17 +132,6 @@
         <div class="boot-card">
           <div class="boot-head">
             <div class="boot-title-wrap">
-              <svg class="boot-crest" viewBox="0 0 16 18" shape-rendering="crispEdges" aria-hidden="true">
-                <path fill="#0f1520" d="M0 0h16v12h-1v2h-1v1h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-1H1v-2H0z"/>
-                <path fill="#246fcb" d="M1 1h14v11h-1v2h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-2H1z"/>
-                <rect x="1" y="1" width="14" height="1" fill="#3a84de"/>
-                <path fill="#f7f9fc" d="M3 2h3v1h1v3H6v1H3V6H2V3h1zm7 0h3v1h1v3h-1v1h-3V6H9V3h1zM3 9h3v1h1v3H6v1H3v-1H2v-3h1zm7 0h3v1h1v3h-1v1h-3v-1H9v-3h1z"/>
-                <rect x="6" y="6" width="4" height="4" fill="#f7f9fc"/>
-                <path fill="#bfd0e6" d="M4 4h1v1H4zm1 1h1v1H5zm6-1h1v1h-1zm-1 1h1v1h-1zm-6 6h1v1H4zm1-1h1v1H5zm6 1h1v1h-1zm-1-1h1v1h-1z"/>
-                <rect x="7" y="7" width="2" height="2" fill="#ffd836"/>
-                <rect x="7" y="7" width="1" height="1" fill="#fff29c"/>
-                <rect x="8" y="8" width="1" height="1" fill="#d99616"/>
-              </svg>
               <span>KILCHBERG ZH · LIVE</span>
             </div>
             <span id="boot-progress-pct" class="boot-pct">0%</span>
@@ -216,19 +194,6 @@
       <button id="btn-exit-cinema" class="exit-cinema-btn" type="button" title="Exit Cinema Mode (H / Esc)">Exit Cinema</button>
 
       <div class="brand-row">
-        <div class="brand-badge brand-crest-badge viewport-ui chrome-auto" role="img" aria-label="Coat of arms of Kilchberg ZH" title="Kilchberg ZH">
-          <svg class="kilchberg-crest" viewBox="0 0 16 18" shape-rendering="crispEdges" aria-hidden="true">
-            <path fill="#0f1520" d="M0 0h16v12h-1v2h-1v1h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-1H1v-2H0z"/>
-            <path fill="#246fcb" d="M1 1h14v11h-1v2h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2v-2H1z"/>
-            <rect x="1" y="1" width="14" height="1" fill="#3a84de"/>
-            <path fill="#f7f9fc" d="M3 2h3v1h1v3H6v1H3V6H2V3h1zm7 0h3v1h1v3h-1v1h-3V6H9V3h1zM3 9h3v1h1v3H6v1H3v-1H2v-3h1zm7 0h3v1h1v3h-1v1h-3v-1H9v-3h1z"/>
-            <rect x="6" y="6" width="4" height="4" fill="#f7f9fc"/>
-            <path fill="#bfd0e6" d="M4 4h1v1H4zm1 1h1v1H5zm6-1h1v1h-1zm-1 1h1v1h-1zm-6 6h1v1H4zm1-1h1v1H5zm6 1h1v1h-1zm-1-1h1v1h-1z"/>
-            <rect x="7" y="7" width="2" height="2" fill="#ffd836"/>
-            <rect x="7" y="7" width="1" height="1" fill="#fff29c"/>
-            <rect x="8" y="8" width="1" height="1" fill="#d99616"/>
-          </svg>
-        </div>
         <button class="brand-badge viewport-ui chrome-auto" id="btn-album" type="button" title="Kilchberg riddles: hidden stories to find" aria-label="Kilchberg riddles">
           <svg class="album-icon" viewBox="0 0 20 22" aria-hidden="true"><path fill="#f3ead6" d="M1 1h18v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v5H1v-5a1 1 0 0 0 0-2v-3a1 1 0 0 0 0-2V6a1 1 0 0 0 0-2z"/><path fill="#7fb7d6" d="M4 4h12v14H4z"/><path fill="#5d8f4c" d="M4 14q6-3 12 0v4H4z"/><path fill="#b9b2a4" d="M8 9h4v7H8z"/><path fill="#8a4b36" d="M7.500 9 10 4.500 12.500 9z"/></svg>
           <span id="album-count" class="brand-count album-count"></span>
@@ -304,43 +269,88 @@
         </div>
       </div>
 
-      <div class="data-attribution viewport-ui chrome-auto" id="data-attribution" role="contentinfo" aria-label="Official public datasets">
-        <button id="data-attr-toggle" class="attr-summary-btn" type="button" aria-expanded="false" title="Show full dataset attribution">© swisstopo · Kanton Zürich · Open-Meteo <span class="attr-info-icon" aria-hidden="true">ⓘ</span></button>
-        <div class="attr-full">
-        <span class="attr-label">Data:</span>
-        <a href="https://www.swisstopo.admin.ch/en/height-model-swissalti3d" target="_blank" rel="noopener noreferrer">swissALTI3D</a>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster" target="_blank" rel="noopener noreferrer">swissSURFACE3D</a>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta" target="_blank" rel="noopener noreferrer">swissBUILDINGS3D</a>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10" target="_blank" rel="noopener noreferrer">SWISSIMAGE</a>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.swisstopo.admin.ch/en/landscape-model-swisstlm3d" target="_blank" rel="noopener noreferrer">swissTLM3D</a>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.swisstopo.admin.ch/en/height-model-swissbathy3d" target="_blank" rel="noopener noreferrer">swissBATHY3D</a>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissboundaries3d" target="_blank" rel="noopener noreferrer">swissBOUNDARIES3D</a>
-        <span class="attr-credit">(© <a href="https://www.swisstopo.admin.ch/en" target="_blank" rel="noopener noreferrer">swisstopo</a>)</span>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://geolion.zh.ch/geodatensatz/5011" target="_blank" rel="noopener noreferrer">Aerial photos &amp; official survey</a>
-        <span class="attr-credit">(© Kanton Zürich)</span>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.housing-stat.ch/" target="_blank" rel="noopener noreferrer">Building register</a>
-        <span class="attr-credit">(FSO)</span>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://map.geo.admin.ch/?layers=ch.bfe.elektrizitaetsproduktionsanlagen" target="_blank" rel="noopener noreferrer">Solar plants</a>
-        <span class="attr-credit">(SFOE)</span>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://transport.opendata.ch/" target="_blank" rel="noopener noreferrer">Bus timetable</a>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Bus routes</a>
-        <span class="attr-credit">(© OpenStreetMap contributors)</span>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://www.zh.ch/de/politik-staat/statistik-daten.html" target="_blank" rel="noopener noreferrer">Population figures</a>
-        <span class="attr-credit">(Statistisches Amt Kanton Zürich, BFS)</span>
-        <span class="attr-sep" aria-hidden="true">·</span>
-        <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+      <div class="data-attribution viewport-ui chrome-auto" id="data-attribution" role="contentinfo" aria-label="Data and audio sources">
+        <div class="attr-top-row">
+          <button id="data-attr-toggle" class="attr-summary-btn" type="button" aria-expanded="false" aria-controls="data-attr-panel" title="Show all datasets, licences &amp; audio credits">© G. Głowaty, data sources used: swisstopo · Kanton Zürich · FSO · SFOE · OpenStreetMap · opentransportdata.swiss · Open-Meteo · Freesound &amp; Internet Archive <span class="attr-info-icon" aria-hidden="true">i</span></button>
+          <button id="data-attr-close" class="attr-close-btn" type="button" aria-label="Close data sources" title="Close (Esc)">×</button>
+        </div>
+        <div id="data-attr-panel" class="attr-full">
+          <div class="attr-groups">
+            <div class="attr-group">
+              <span class="attr-provider">swisstopo</span> <span class="attr-credit">(© swisstopo, Swiss OGD):</span>
+              <a href="https://www.swisstopo.admin.ch/en/height-model-swissalti3d" target="_blank" rel="noopener noreferrer">swissALTI3D</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster" target="_blank" rel="noopener noreferrer">swissSURFACE3D Raster</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta" target="_blank" rel="noopener noreferrer">swissBUILDINGS3D 3.0</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10" target="_blank" rel="noopener noreferrer">SWISSIMAGE 10 cm</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.swisstopo.admin.ch/en/landscape-model-swisstlm3d" target="_blank" rel="noopener noreferrer">swissTLM3D</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.swisstopo.admin.ch/en/web-maps-base-map" target="_blank" rel="noopener noreferrer">Base Map Vector Tiles &amp; swissNAMES3D</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.swisstopo.admin.ch/en/height-model-swissbathy3d" target="_blank" rel="noopener noreferrer">swissBATHY3D</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissboundaries3d" target="_blank" rel="noopener noreferrer">swissBOUNDARIES3D</a>
+            </div>
+            <div class="attr-group">
+              <span class="attr-provider">Kanton Zürich</span> <span class="attr-credit">(© Kanton Zürich, OGD / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>):</span>
+              <a href="https://geolion.zh.ch/geodatensatz/5011" target="_blank" rel="noopener noreferrer">Orthofoto ZH 5 cm &amp; Amtliche Vermessung</a>
+              (<a href="https://maps.zh.ch/wfs/OGDZHWFS" target="_blank" rel="noopener noreferrer">GIS-ZH WFS</a>)
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.zh.ch/de/politik-staat/statistik-daten.html" target="_blank" rel="noopener noreferrer">Population &amp; mobility statistics</a>
+              (<a href="https://www.web.statistik.zh.ch/ogd/daten/ressourcen/KTZH_00002342_00004583.pdf" target="_blank" rel="noopener noreferrer">statistik.info 2023/05</a>)
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.zh.ch/de/mobilitaet/gesamtverkehrsplanung/verkehrsdaten.html" target="_blank" rel="noopener noreferrer">Seestrasse traffic counts &amp; vehicle figures</a>
+              <span class="attr-note">(Tiefbauamt #109, Strassenverkehrsamt)</span>
+            </div>
+            <div class="attr-group">
+              <span class="attr-provider">FSO / BFS</span> <span class="attr-credit">(Swiss Federal Statistical Office, OGD):</span>
+              <a href="https://www.housing-stat.ch/" target="_blank" rel="noopener noreferrer">Federal Register of Buildings and Dwellings (GWR)</a>
+              <span class="attr-sep" aria-hidden="true">·</span>
+              <a href="https://www.bfs.admin.ch/bfs/en/home/statistics.html" target="_blank" rel="noopener noreferrer">STATENT 2024, Commuter Matrix &amp; Mobility Microcensus</a>
+              <span class="attr-note">(synthetic 1:4.8 residents; no personal data)</span>
+            </div>
+            <div class="attr-group">
+              <span class="attr-provider">SFOE / BFE</span> <span class="attr-credit">(Swiss Federal Office of Energy, OGD):</span>
+              <a href="https://map.geo.admin.ch/?layers=ch.bfe.elektrizitaetsproduktionsanlagen" target="_blank" rel="noopener noreferrer">Electricity Production Plants</a>
+              <span class="attr-note">(rooftop solar PV)</span>
+            </div>
+            <div class="attr-group">
+              <span class="attr-provider">OpenStreetMap</span> <span class="attr-credit">(© OpenStreetMap contributors, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>):</span>
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Bus route courses &amp; pedestrian crossings</a>
+            </div>
+            <div class="attr-group">
+              <span class="attr-provider">opentransportdata.swiss</span> <span class="attr-credit">(Swiss Open Transport Data, OGD):</span>
+              <a href="https://opentransportdata.swiss/en/" target="_blank" rel="noopener noreferrer">opentransportdata.swiss</a>
+              &amp;
+              <a href="https://transport.opendata.ch/" target="_blank" rel="noopener noreferrer">transport.opendata.ch</a>
+              — public timetables &amp; DIDOK stops
+              (<a href="https://www.zvv.ch/" target="_blank" rel="noopener noreferrer">ZVV</a> buses,
+              <a href="https://www.sbb.ch/" target="_blank" rel="noopener noreferrer">SBB</a> Seebahn trains,
+              <a href="https://www.zsg.ch/" target="_blank" rel="noopener noreferrer">ZSG</a> ships)
+            </div>
+            <div class="attr-group">
+              <span class="attr-provider">Open-Meteo</span> <span class="attr-credit">(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, non-commercial API):</span>
+              <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo Weather API</a>
+              <span class="attr-note">(incorporating MeteoSwiss &amp; DWD models)</span>
+            </div>
+            <div class="attr-group">
+              <span class="attr-provider">Freesound &amp; Internet Archive</span> <span class="attr-credit">(<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> &amp; <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0 1.0</a>):</span>
+              <a href="https://freesound.org/" target="_blank" rel="noopener noreferrer">Freesound</a>
+              via
+              <a href="https://zenodo.org/records/4060432" target="_blank" rel="noopener noreferrer">FSD50K</a>
+              <span class="attr-note">(Fonseca et al. 2020)</span>
+              &amp;
+              <a href="https://archive.org/details/SwitzerlandCows" target="_blank" rel="noopener noreferrer">Internet Archive</a>
+              <span class="attr-note">(Hicham Chahidi) — recordings cut, filtered &amp; looped</span>
+            </div>
+          </div>
+          <details id="attr-sound-details" class="attr-sound-details">
+            <summary class="attr-sound-summary">All sound recording credits (authors &amp; CC BY 3.0 / CC0 licences)</summary>
+            <div id="attr-sound-table-wrap" class="attr-sound-table-wrap">Loading sound credits… <a href="assets/sound/CREDITS.md" target="_blank" rel="noopener noreferrer">CREDITS.md</a></div>
+          </details>
         </div>
       </div>
 
@@ -362,6 +372,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.4"></script>
+  <script type="module" src="app.js?v=33.5"></script>
 </body>
 </html>

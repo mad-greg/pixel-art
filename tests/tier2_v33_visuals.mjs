@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const VER = '?v=33.4';
+const VER = '?v=33.5';
 const load = (rel) => import(pathToFileURL(path.join(ROOT, 'docs/js', rel)).href + VER);
 
 let passed = 0;
