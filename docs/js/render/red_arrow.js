@@ -3,7 +3,7 @@
  * silver roof & lower aerodynamic skirt, 3-pane wrap-around chrome-pillar cab glass, warm dining lamps,
  * cast bogie frames, and copper-busbar diamond pantographs.
  */
-import { beam, blit, block, frameOf, indexOf, loft, makeStage, onGround, plan } from './solid.js?v=33.8';
+import { beam, blit, block, frameOf, indexOf, loft, makeStage, onGround, plan } from './solid.js?v=33.9';
 
 const HEADINGS = 256, HALF = 11.5, W = 1.46, N = 6, DESK = 8.7;
 const RED = [212, 26, 26], RED_DK = [148, 18, 20], SILVER = [204, 210, 218], SKIRT = [174, 182, 192];

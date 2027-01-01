@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// v33.8 verification: Bendlikon fireworks on shore (not water/raft), simplified direct top
-// time picker / date / Present bar (no speed buttons, no slider, no 24h timelapse in UI or code),
-// left weather icon dock, right season icon dock, and bright light self-hosted typography.
+// v33.8 + v33.9 verification: Bendlikon fireworks on shore (not water/raft), single-row
+// .top-hud-bar (Riddles | Time Picker / Date / Present | Cinema), no speed buttons/slider/24h timelapse,
+// left weather icon dock, right season icon dock, always-bright light UI theme (no dark mode),
+// and auto-fade away on idle or scrolling/interacting (both desktop & mobile).
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -46,7 +47,8 @@ await test('Bendlikon firework launch site is on dry shore lawn with full ±21m 
   assert.equal(/\braft\b/i.test(fwSrc), false, 'fireworks.js should have no remaining raft references');
 });
 
-await test('Simplified top bar has direct Time Picker, Date, and Present (no speed buttons, no slider, Cinema kept)', () => {
+await test('Single-row .top-hud-bar wraps Riddles, Time/Date/Present bar, and Cinema (no speed buttons or slider)', () => {
+  assert.match(html, /<div class="top-hud-bar">[\s\S]*?id="btn-album"[\s\S]*?id="kilchberg-clock"[\s\S]*?id="btn-cinema"[\s\S]*?<\/div>/, 'Expected single-row .top-hud-bar wrapping all 3 top controls');
   const m = /<div id="kilchberg-clock"[^>]*>([\s\S]*?)<\/div>\s*<div class="cinema-top-row">/.exec(html);
   assert.ok(m, 'Missing #kilchberg-clock before .cinema-top-row');
   const block = m[1];
@@ -59,12 +61,13 @@ await test('Simplified top bar has direct Time Picker, Date, and Present (no spe
     'id="btn-clock-live"',
     'id="clock-time-popover"',
     'id="clock-time-input"',
+    'data-time-step="-60"',
+    'data-time-step="60"',
   ]) {
     assert.ok(block.includes(needle), `Missing ${needle} inside #kilchberg-clock`);
   }
   assert.equal((block.match(/data-time-hour="/g) || []).length, 24, 'Expected 24 hour buttons (00..23)');
   assert.equal((block.match(/data-time-min="/g) || []).length, 4, 'Expected 4 minute buttons (:00/:15/:30/:45)');
-  assert.match(html, /<div class="cinema-top-row">[\s\S]*?id="btn-cinema"[\s\S]*?<\/div>/, 'Cinema button should remain in top-right');
 
   for (const forbidden of [
     'id="clock-scrub"',
@@ -110,7 +113,7 @@ await test('Left #weather-dock has 6 SVG icon buttons and right #season-dock has
   assert.equal((sm[1].match(/<svg /g) || []).length, 5, 'Expected 5 season SVG icons');
 });
 
-await test('Self-hosted 300/400 WOFF2 fonts exist and HUD + credits CSS use bright light typography', () => {
+await test('Always-bright light theme across HTML/CSS and self-hosted 300/400 WOFF2 fonts', () => {
   for (const fname of [
     'ibm-plex-mono-300-latin.woff2',
     'ibm-plex-mono-300-latin-ext.woff2',
@@ -122,10 +125,22 @@ await test('Self-hosted 300/400 WOFF2 fonts exist and HUD + credits CSS use brig
     const buf = fs.readFileSync(path.join(FONTS_DIR, fname));
     assert.equal(buf.readUInt32BE(0), 0x774f4632, `${fname} invalid wOF2 magic`);
   }
+  assert.match(html, /<meta name="color-scheme" content="light"\s*\/>/);
+  assert.equal(/color-scheme:\s*dark/i.test(html), false, 'index.html should not declare dark color-scheme');
+  assert.equal(/color-scheme:\s*dark/i.test(css), false, 'styles.css should not declare dark color-scheme');
+  assert.match(css, /:root\s*\{[\s\S]*?color-scheme:\s*light;/);
+  assert.match(css, /--text-primary:\s*#0f172a;/);
+  assert.match(css, /--hud-glass:\s*rgba\(252,\s*252,\s*250,/);
   assert.match(css, /\.kilchberg-clock\s*\{[\s\S]*?font-weight:\s*300;/);
   assert.match(css, /\.data-attribution\s*\{[\s\S]*?font-weight:\s*300;/);
-  assert.match(css, /\.data-attribution a\s*\{[\s\S]*?color:\s*#f8fafc;/);
-  assert.match(css, /--text-primary:\s*#f8fafc;/);
+  assert.match(css, /\.data-attribution a\s*\{[\s\S]*?color:\s*#0f172a;/);
 });
 
-console.log(`\nALL ${passed}/${passed} v33.8 checks PASSED`);
+await test('Controls fade completely to opacity 0 on idle and map interaction (including touch devices)', () => {
+  assert.match(css, /body\.chrome-idle:not\(\.popover-open\):not\(\.card-open\):not\(\.attr-open\)\s*\.chrome-auto,\s*body\.chrome-interacting:not\(\.popover-open\):not\(\.card-open\):not\(\.attr-open\)\s*\.chrome-auto\s*\{\s*opacity:\s*0;/);
+  assert.equal(/opacity:\s*0\.38/.test(css), false, 'Top controls should fade fully to 0 instead of 0.38 ghost');
+  assert.equal(/coarsePointerQuery/.test(appJs), false, 'Mobile/touch devices should also fade controls when idle');
+  assert.match(appJs, /function noteMapInteraction\(\)/);
+});
+
+console.log(`\nALL ${passed}/${passed} v33.8/v33.9 checks PASSED`);

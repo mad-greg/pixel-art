@@ -5,13 +5,13 @@
  * The calendar (days, hours, strength of the lights) is evalActiveEvents() of municipal_events.js.
  */
 
-import { hashCoords } from '../../sim/rng.js?v=33.8';
-import { shadeHex } from '../../render/vehicles.js?v=33.8';
-import { drawFir, drawStall, drawString, drawTable, star } from '../../render/christmas.js?v=33.8';
-import { RISE } from '../../render/solid.js?v=33.8';
-import { blitGlow, drawMiniPersonV2, drawSmokePuffs } from '../draw.js?v=33.8';
-import { townLights } from '../town_lights.js?v=33.8';
-import { evalActiveEvents } from './municipal_events.js?v=33.8';
+import { hashCoords } from '../../sim/rng.js?v=33.9';
+import { shadeHex } from '../../render/vehicles.js?v=33.9';
+import { drawFir, drawStall, drawString, drawTable, star } from '../../render/christmas.js?v=33.9';
+import { RISE } from '../../render/solid.js?v=33.9';
+import { blitGlow, drawMiniPersonV2, drawSmokePuffs } from '../draw.js?v=33.9';
+import { townLights } from '../town_lights.js?v=33.9';
+import { evalActiveEvents } from './municipal_events.js?v=33.9';
 
 const U = 1 / (0.11 * 27971);                                          // one metre across, in parts of the picture
 const V = 0.5 / (0.11 * 12293);                                        // one metre towards the viewer on level ground

@@ -1,8 +1,8 @@
 /** The boats of the Seeüberquerung as small solids in metres, the buoys at the finish, and swimmers seen from far away or climbing out of the water. */
-import { drawBow, drawWake, hullLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.8';
-import { blit, block, makeStage } from './solid.js?v=33.8';
-import { css, model, sides, wheelhouse } from './lake_events.js?v=33.8';
-import { drawFigure } from './lake_figures.js?v=33.8';
+import { drawBow, drawWake, hullLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.9';
+import { blit, block, makeStage } from './solid.js?v=33.9';
+import { css, model, sides, wheelhouse } from './lake_events.js?v=33.9';
+import { drawFigure } from './lake_figures.js?v=33.9';
 
 const LINE = hullLine(8, 2.6, 0.34, 14), rim = (l) => 0.92 + 0.26 * Math.max(0, l / 4) ** 2, FLOOR = 0.42, WHITE = [240, 243, 245];
 const STRIPES = [[44, 98, 150], [40, 128, 112], [196, 138, 40], [206, 58, 40]];
