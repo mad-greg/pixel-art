@@ -3,39 +3,39 @@
  * Registers all modular living-world plugins in deterministic priority order.
  */
 
-import { createShorelinePlugin } from './shoreline.js?v=33.5';
-import { createVesselsPlugin } from './vessels.js?v=33.5';
-import { createWildlifePlugin } from './wildlife.js?v=33.5';
-import { createWildlifeLandPlugin } from './wildlife_land.js?v=33.5';
-import { createNaturePlugin } from './nature.js?v=33.5';
-import { createFountainsPlugin } from './fountains.js?v=33.5';
-import { createSeebadPlugin } from './seebad.js?v=33.5';
-import { createParkBathingPlugin } from './park_bathing.js?v=33.5';
-import { createTrafficPlugin } from './traffic.js?v=33.5';
-import { createSportsPlugin } from './sports.js?v=33.5';
-import { createRoadsterPlugin } from './roadster.js?v=33.5';
-import { createSportsTeamsPlugin } from './sports_teams.js?v=33.5';
-import { createPedestriansPlugin } from './pedestrians.js?v=33.5';
-import { createMunicipalEventsPlugin } from './municipal_events.js?v=33.5';
-import { createChristmasPlugin } from './christmas.js?v=33.5';
-import { createRaebeliechtliPlugin } from './raebeliechtli.js?v=33.5';
-import { createSamichlausPlugin } from './samichlaus.js?v=33.5';
-import { createLakeEventsPlugin } from './lake_events.js?v=33.5';
-import { createLakeCrossingPlugin } from './lake_crossing.js?v=33.5';
-import { createRowingPlugin } from './rowing.js?v=33.5';
-import { createSleddingPlugin } from './sledding.js?v=33.5';
-import { createSchwingetPlugin } from './schwinget.js?v=33.5';
-import { createDorffestPlugin } from './dorffest.js?v=33.5';
-import { createSprintPlugin } from './sprint.js?v=33.5';
-import { createTrainsPlugin } from './trains.js?v=33.5';
-import { createLandmarksPlugin } from './landmarks.js?v=33.5';
-import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=33.5';
-import { createMicroMagicPlugin } from './micro_magic.js?v=33.5';
-import { createNightTalesPlugin } from './night_tales.js?v=33.5';
-import { createNightLightsPlugin } from './night_lights.js?v=33.5';
-import { createStreetLightingPlugin } from './street_lighting.js?v=33.5';
-import { createAtmospherePlugin } from './atmosphere.js?v=33.5';
-import { createWeatherPlugin } from './weather.js?v=33.5';
+import { createShorelinePlugin } from './shoreline.js?v=33.6';
+import { createVesselsPlugin } from './vessels.js?v=33.6';
+import { createWildlifePlugin } from './wildlife.js?v=33.6';
+import { createWildlifeLandPlugin } from './wildlife_land.js?v=33.6';
+import { createNaturePlugin } from './nature.js?v=33.6';
+import { createFountainsPlugin } from './fountains.js?v=33.6';
+import { createSeebadPlugin } from './seebad.js?v=33.6';
+import { createParkBathingPlugin } from './park_bathing.js?v=33.6';
+import { createTrafficPlugin } from './traffic.js?v=33.6';
+import { createSportsPlugin } from './sports.js?v=33.6';
+import { createRoadsterPlugin } from './roadster.js?v=33.6';
+import { createSportsTeamsPlugin } from './sports_teams.js?v=33.6';
+import { createPedestriansPlugin } from './pedestrians.js?v=33.6';
+import { createMunicipalEventsPlugin } from './municipal_events.js?v=33.6';
+import { createChristmasPlugin } from './christmas.js?v=33.6';
+import { createRaebeliechtliPlugin } from './raebeliechtli.js?v=33.6';
+import { createSamichlausPlugin } from './samichlaus.js?v=33.6';
+import { createLakeEventsPlugin } from './lake_events.js?v=33.6';
+import { createLakeCrossingPlugin } from './lake_crossing.js?v=33.6';
+import { createRowingPlugin } from './rowing.js?v=33.6';
+import { createSleddingPlugin } from './sledding.js?v=33.6';
+import { createSchwingetPlugin } from './schwinget.js?v=33.6';
+import { createDorffestPlugin } from './dorffest.js?v=33.6';
+import { createSprintPlugin } from './sprint.js?v=33.6';
+import { createTrainsPlugin } from './trains.js?v=33.6';
+import { createLandmarksPlugin } from './landmarks.js?v=33.6';
+import { createEasterEggsBigPlugin } from './easter_eggs_big.js?v=33.6';
+import { createMicroMagicPlugin } from './micro_magic.js?v=33.6';
+import { createNightTalesPlugin } from './night_tales.js?v=33.6';
+import { createNightLightsPlugin } from './night_lights.js?v=33.6';
+import { createStreetLightingPlugin } from './street_lighting.js?v=33.6';
+import { createAtmospherePlugin } from './atmosphere.js?v=33.6';
+import { createWeatherPlugin } from './weather.js?v=33.6';
 
 export function registerDefaultPlugins(engine) {
   if (!engine || typeof engine.register !== 'function') {

@@ -72,7 +72,7 @@ function loadSyntheticDepth(dm, w, h, fillFn) {
       getImageData: () => ({ data: rgba }),
     }),
   });
-  return dm.loadDepthMap('33.5', false).finally(() => {
+  return dm.loadDepthMap('33.6', false).finally(() => {
     globalThis.document.createElement = origCreate;
   });
 }

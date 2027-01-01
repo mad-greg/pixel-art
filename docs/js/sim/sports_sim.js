@@ -14,10 +14,10 @@
  * 100% deterministic (zero Math.random()), extreme-timestamp safe (?t=-5, 1e16, NaN).
  */
 
-import { hashString, mulberry32 } from './rng.js?v=33.5';
-import { uvToMeters } from './spatial.js?v=33.5';
-import { dayNumber } from '../town/buses.js?v=33.5';
-import { dayInfo } from '../town/calendar.js?v=33.5';
+import { hashString, mulberry32 } from './rng.js?v=33.6';
+import { uvToMeters } from './spatial.js?v=33.6';
+import { dayNumber } from '../town/buses.js?v=33.6';
+import { dayInfo } from '../town/calendar.js?v=33.6';
 
 const PERIOD_SEC = 180.0;
 const FIXED_DT = 0.05;

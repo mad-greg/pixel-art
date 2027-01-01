@@ -172,7 +172,7 @@ test('boats.js paintShip is untouched (only ?v= import bumps allowed)', () => {
     .split('\n')
     .filter((l) => (l.startsWith('+') || l.startsWith('-')) && !l.startsWith('+++') && !l.startsWith('---'));
   for (const line of nonMeta) {
-    assert.match(line, /\?v=33\.[45]'/, `Unexpected boats.js modification: ${line}`);
+    assert.match(line, /\?v=33\.\d+'/, `Unexpected boats.js modification: ${line}`);
   }
 });
 

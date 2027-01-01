@@ -7,7 +7,7 @@
  * cut out of every piece. Here the finished pieces are kept and laid over the picture; moving the view only moves pieces.
  */
 
-import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=33.5';
+import { createTownPainter, normalizeMode, PIECE, TOP } from './towns.js?v=33.6';
 
 // Kilchberg in normalized picture coordinates (clockwise, +u right, +v down); the camera stays inside it.
 export const KILCHBERG_BOUNDS_POLY = [
@@ -43,8 +43,8 @@ const INWARD_NUDGE = 1e-6;
 const MAX_PIECES = 72;
 const MAX_LOOKS = 4;               // looks whose coarse picture is kept (day, sunset, night and the one before)
 const NAMES = {
-  land: { day: 'rgba(255,255,255,0.74)', sunset: 'rgba(255,232,216,0.72)', night: 'rgba(170,196,228,0.62)' },
-  lake: { day: 'rgba(214,236,250,0.52)', sunset: 'rgba(214,236,250,0.52)', night: 'rgba(150,196,236,0.46)' },
+  land: { day: 'rgba(244,240,228,0.58)', sunset: 'rgba(255,224,200,0.56)', night: 'rgba(170,196,228,0.48)' },
+  lake: { day: 'rgba(204,228,246,0.44)', sunset: 'rgba(204,222,240,0.44)', night: 'rgba(140,186,228,0.38)' },
 };
 
 const PIXEL_FONT_5X7 = {
@@ -187,6 +187,112 @@ export function createSurroundingsRenderer() {
   const now = () => performance.now();
   const drop = (c) => { if (c && c.close) c.close(); };
 
+  let borderCache = null;          // decoded { leaf: { open, under }, bare: { open, under }, water }
+
+  function decodeBorderRuns(runs) {
+    if (!Array.isArray(runs)) return [];
+    const out = [];
+    for (const flat of runs) {
+      if (!Array.isArray(flat) || flat.length < 4) continue;
+      const n = flat.length >> 1;
+      const p = new Float32Array(n * 2);
+      let x = 0; let y = 0; let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+      for (let i = 0; i < n; i++) {
+        x += flat[i * 2]; y += flat[i * 2 + 1];
+        p[i * 2] = x; p[i * 2 + 1] = y;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      out.push({ p, x0, y0, x1, y1 });
+    }
+    return out;
+  }
+
+  function getBorderCache() {
+    if (borderCache) return borderCache;
+    if (!info || !info.border) return null;
+    borderCache = {
+      leaf: { open: decodeBorderRuns(info.border.leaf?.open), under: decodeBorderRuns(info.border.leaf?.under) },
+      bare: { open: decodeBorderRuns(info.border.bare?.open), under: decodeBorderRuns(info.border.bare?.under) },
+      water: decodeBorderRuns(info.border.water),
+    };
+    return borderCache;
+  }
+
+  function traceBorder(g, runs, scale, ox, oy, worldBox) {
+    let any = false;
+    g.beginPath();
+    for (const s of runs) {
+      if (worldBox && (s.x1 < worldBox.x0 || s.x0 > worldBox.x1 || s.y1 < worldBox.y0 || s.y0 > worldBox.y1)) continue;
+      const { p } = s;
+      any = true;
+      g.moveTo(ox + p[0] * scale, oy + p[1] * scale);
+      for (let i = 2; i < p.length; i += 2) g.lineTo(ox + p[i] * scale, oy + p[i + 1] * scale);
+    }
+    return any;
+  }
+
+  /** Subtle-yet-noticeable Swiss cartographic dash-dot Kilchberg municipal border. */
+  function paintBorder(g, scale, ox, oy, rect = null, dpr = null) {
+    const bc = getBorderCache();
+    if (!bc || !shown) return;
+    const effDpr = (dpr && dpr > 0) ? dpr : (shown.dpr > 0 ? shown.dpr : 1);
+    const zoom = scale / effDpr;
+    const lw = Math.max(1.2 * effDpr, Math.min(2.3 * effDpr, 7.0 * scale));
+    const padW = lw * 4 / Math.max(1e-6, scale);
+    const worldBox = rect
+      ? { x0: (rect.x0 - ox) / scale - padW, y0: (rect.y0 - oy) / scale - padW, x1: (rect.x1 - ox) / scale + padW, y1: (rect.y1 - oy) / scale + padW }
+      : null;
+
+    const bset = shown.bare ? bc.bare : bc.leaf;
+    const mainCol = shown.mode === 'night'
+      ? 'rgba(182,208,244,0.46)'
+      : (shown.mode === 'sunset'
+        ? 'rgba(255,210,152,0.58)'
+        : (shown.snow > 0.4 ? 'rgba(218,166,74,0.62)' : 'rgba(246,226,174,0.56)'));
+    const underAlpha = zoom >= 0.35 ? 0.07 : (zoom <= 0.12 ? 0.22 : 0.13);
+    const underCol = shown.mode === 'night'
+      ? `rgba(182,208,244,${underAlpha})`
+      : (shown.mode === 'sunset'
+        ? `rgba(255,210,152,${underAlpha})`
+        : (shown.snow > 0.4 ? `rgba(218,166,74,${underAlpha})` : `rgba(246,226,174,${underAlpha})`));
+    const waterCol = shown.mode === 'night' ? 'rgba(182,208,244,0.30)' : 'rgba(246,226,174,0.32)';
+
+    g.save();
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+
+    // 1. 3D-occluded segments behind houses/trees (no casing, faint ghost at overview zoom)
+    if (bset.under.length && traceBorder(g, bset.under, scale, ox, oy, worldBox)) {
+      g.strokeStyle = underCol;
+      g.lineWidth = lw;
+      g.setLineDash([6 * lw, 4.2 * lw, 1.6 * lw, 4.2 * lw]);
+      g.stroke();
+    }
+
+    // 2. Open ground municipal border (soft dark casing + crisp Swiss dash-dot line)
+    if (bset.open.length && traceBorder(g, bset.open, scale, ox, oy, worldBox)) {
+      g.setLineDash([]);
+      g.strokeStyle = 'rgba(10,14,22,0.34)';
+      g.lineWidth = lw + 1.4 * effDpr;
+      g.stroke();
+      g.strokeStyle = mainCol;
+      g.lineWidth = lw;
+      g.setLineDash([7 * lw, 4.2 * lw, 1.8 * lw, 4.2 * lw]);
+      g.stroke();
+    }
+
+    // 3. Short 65 m offshore endpoint ticks at Horn & Sulzergut
+    if (bc.water.length && traceBorder(g, bc.water, scale, ox, oy, worldBox)) {
+      g.strokeStyle = waterCol;
+      g.lineWidth = Math.max(1.0 * effDpr, lw * 0.9);
+      g.setLineDash([4 * lw, 4 * lw]);
+      g.stroke();
+    }
+
+    g.restore();
+  }
+
   function paintHere(version) {
     worker = null;
     running.clear();
@@ -322,7 +428,7 @@ export function createSurroundingsRenderer() {
     const level = Math.max(0, Math.min(TOP, Math.floor(Math.log2(1 / sc) + 0.35)));
     stats.level = level;
 
-    if (!o.second) shown = { name: show.name, mode: show.mode, level };
+    if (!o.second) shown = { name: show.name, mode: show.mode, level, bare: show.look.leaf < 0.5, snow: show.look.snow || 0, dpr: cam.dpr > 0 ? cam.dpr : 1 };
     lay(o.planOnly ? null : g, cam, viewW, viewH, show, level, o, sync);
     stats.skipped = stats.visible === 0;
     stats.drawMs = now() - t0;
@@ -358,12 +464,15 @@ export function createSurroundingsRenderer() {
       if (c) g.drawImage(c, ox + cx * s, oy + cy * s, e, e);
       else if (c === undefined && level !== TOP) standIn(g, cam, far, level, { cx, cy });
     });
+    paintBorder(g, scale, ox, oy, rect, shown.dpr);
   }
 
   /** All the towns around, coarsely, over a small picture of the whole map; `scale`: its pixels per pixel of the map. */
   function paintAll(g, scale) {
     const far = shown && coarse.get(shown.name), s = (PIECE << TOP) * scale, e = ((PIECE + 1) << TOP) * scale; if (!far) return false;
-    for (const [k, c] of far) if (c) { const [, cx, cy] = k.split(':'); g.drawImage(c, cx * s, cy * s, e, e); } return true;
+    for (const [k, c] of far) if (c) { const [, cx, cy] = k.split(':'); g.drawImage(c, cx * s, cy * s, e, e); }
+    paintBorder(g, scale, 0, 0, null, 1);
+    return true;
   }
 
   let seenParts = new Map();       // piece -> picture, as found by the last changedParts
@@ -451,6 +560,7 @@ export function createSurroundingsRenderer() {
     }
     if (!g) return;
     g.imageSmoothingEnabled = smooth;
+    paintBorder(g, sc, cam.offsetX, cam.offsetY, { x0: 0, y0: 0, x1: viewW, y1: viewH }, cam.dpr > 0 ? cam.dpr : 1);
     drawNames(g, cam, viewW, viewH, show.mode);
   }
 
@@ -504,6 +614,7 @@ export function createSurroundingsRenderer() {
     paintPart,
     changedParts,
     paintNames,
+    paintBorder,
     paintAll,
     getShown: () => (shown ? `${shown.name}|${shown.level}` : ''),
     idleBuild,
