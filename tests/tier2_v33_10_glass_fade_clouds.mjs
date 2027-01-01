@@ -20,7 +20,7 @@ async function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.12'));
+const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.13'));
 const css = fs.readFileSync(path.join(DOCS_DIR, 'styles.css'), 'utf8');
 const html = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(DOCS_DIR, 'app.js'), 'utf8');
@@ -87,24 +87,25 @@ await test('weather.js respects no-gradient / no-Math.random guardrails and uses
   assert.deepEqual(hits, [], `Math.random() found in: ${hits.join(', ')}`);
 });
 
-await test('CSS defines semi-transparent thick ice/glass, line-art egg icon, light album typography, and swapped bottom panes', () => {
+await test('CSS defines Look 1 Frosted Arctic Ice dock, line-art egg icon, light album typography, and full-width credits', () => {
   assert.match(css, /:root\s*\{[\s\S]*?color-scheme:\s*light;/);
   assert.match(html, /<meta name="color-scheme" content="light"\s*\/>/);
-  assert.match(css, /--hud-blur:\s*blur\(5\.5px\)\s+saturate\(155%\)\s+contrast\(1\.10\)\s+brightness\(1\.08\);/);
-  assert.match(css, /html\.has-svg-backdrop\s*\{[\s\S]*?url\(#ice-glass-pill\)[\s\S]*?url\(#ice-glass-sheet\)/);
-  assert.equal(/blur\(2[0-9]px\)|contrast\(0\.86\)/.test(css), false, 'Muddy high blur or low contrast should be removed');
-  assert.match(html, /id="ice-glass-pill"[\s\S]*?<feDisplacementMap/);
-  assert.match(html, /id="ice-glass-sheet"[\s\S]*?<feDisplacementMap/);
+  assert.match(css, /--hud-blur:\s*blur\(22px\)\s+saturate\(190%\)\s+brightness\(1\.07\);/);
+  assert.match(css, /--hud-blur-sheet:\s*blur\(22px\)\s+saturate\(190%\)\s+brightness\(1\.07\);/);
+  assert.equal(/has-svg-backdrop/.test(html), false, 'Blink SVG displacement hack should be removed');
+  assert.equal(/id="ice-glass-pill"/.test(html), false, 'SVG displacement filter should be removed');
   assert.equal(/rgba\(246,\s*244,\s*238,\s*0\.84\)/.test(html), false, 'Opaque beige boot curtain should be removed');
   const glassLine = /--hud-glass:\s*linear-gradient\(([^;]+)\);/.exec(css);
   const sheetLine = /--hud-glass-sheet:\s*linear-gradient\(([^;]+)\);/.exec(css);
   assert.ok(glassLine && sheetLine, 'Missing --hud-glass or --hud-glass-sheet');
   const glassAlphas = [...glassLine[1].matchAll(/rgba\([^)]+,\s*([0-9.]+)\)/g)].map((m) => Number(m[1]));
-  assert.ok(glassAlphas.some((a) => a <= 0.12) && glassAlphas.every((a) => a <= 0.40), `--hud-glass should be clear ice (<=0.12 core, <=0.40 rim), got ${glassAlphas}`);
+  assert.ok(glassAlphas.every((a) => a >= 0.75 && a <= 0.86), `--hud-glass should be Frosted Arctic Ice (0.75..0.86), got ${glassAlphas}`);
   const sheetAlphas = [...sheetLine[1].matchAll(/rgba\([^)]+,\s*([0-9.]+)\)/g)].map((m) => Number(m[1]));
-  assert.ok(sheetAlphas.some((a) => a <= 0.16) && sheetAlphas.every((a) => a <= 0.48), `--hud-glass-sheet should be clear ice, got ${sheetAlphas}`);
+  assert.ok(sheetAlphas.every((a) => a >= 0.75 && a <= 0.86), `--hud-glass-sheet should be Frosted Arctic Ice (0.75..0.86), got ${sheetAlphas}`);
   for (const sel of [
     '.brand-badge',
+    '.bottom-dock',
+    '.bottom-dock-handle',
     '.kilchberg-clock',
     '.clock-step-btn',
     '.clock-time-btn',
@@ -115,8 +116,9 @@ await test('CSS defines semi-transparent thick ice/glass, line-art egg icon, lig
     '.clock-time-direct',
     '.time-min-btn',
     '.time-hour-btn',
+    '.dock-collapse-btn',
     '.cinema-pill-btn',
-    '.side-icon-dock',
+    '.dock-seg-well',
     '.side-icon-btn',
     '.data-attribution',
     '.zoom-dock',
@@ -132,14 +134,11 @@ await test('CSS defines semi-transparent thick ice/glass, line-art egg icon, lig
   }
   assert.match(html, /\.boot-card\s*\{[^}]*border:\s*0;/);
   assert.match(html, /class="album-icon" viewBox="0 0 20 20"[^>]*fill="none" stroke="currentColor"/);
-  assert.match(css, /\.zoom-dock\s*\{[^}]*left:\s*14px;[^}]*right:\s*auto;/);
-  assert.match(css, /\.data-attribution\s*\{[^}]*right:\s*14px;[^}]*left:\s*auto;/);
+  assert.match(css, /\.data-attribution\s*\{[\s\S]*?width:\s*100%;/);
   assert.match(css, /\.lc-name h2\s*\{[^}]*font-weight:\s*400;/);
   assert.match(css, /\.lc-riddle\s*\{[^}]*font-weight:\s*400;/);
-  assert.match(css, /\.brand-count\s*\{[^}]*IBM Plex Mono[^}]*font-weight:\s*400;/);
-  assert.match(appJs, /CHROME_SOFT_OPACITY = 0\.88/);
-  assert.match(appJs, /CHROME_IDLE_OPACITY = 0\.5/);
-  assert.match(appJs, /CHROME_MIN_OPACITY = 0\.28/);
+  assert.match(css, /\.brand-count\s*\{[^}]*IBM Plex Mono[^}]*font-weight:\s*500;/);
+  assert.match(appJs, /setProperty\('--chrome-opacity',\s*'1'\)/);
   assert.equal(/pointerdown.*swallow/s.test(appJs), false, 'Touch click-swallowing capture handler should be removed');
 });
 

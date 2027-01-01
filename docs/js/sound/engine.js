@@ -3,11 +3,11 @@
  *
  * Browsers allow sound only after a click, a touch or a key. Until then nothing is fetched and nothing computed.
  */
-import { createBank } from './bank.js?v=33.12';
-import { earOf } from './ear.js?v=33.12';
-import { GROUPS } from './kinds.js?v=33.12';
-import { createMixer } from './mixer.js?v=33.12';
-import { createWorld } from './world.js?v=33.12';
+import { createBank } from './bank.js?v=33.13';
+import { earOf } from './ear.js?v=33.13';
+import { GROUPS } from './kinds.js?v=33.13';
+import { createMixer } from './mixer.js?v=33.13';
+import { createWorld } from './world.js?v=33.13';
 
 const BEAT = 90, LOUD = 2;
 
@@ -20,7 +20,11 @@ export function createAudioEngine({ assetVer = '', defaultEnabled = true, getCam
 
   function show() {
     const b = button(); if (!b) return;
-    b.textContent = on ? 'Sound: On' : 'Sound: Off'; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const lbl = typeof document === 'undefined' ? null : document.getElementById('sound-state-label');
+    if (lbl && b.contains(lbl)) lbl.textContent = on ? 'On' : 'Off';
+    else b.textContent = on ? 'Sound: On' : 'Sound: Off';
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
   function open() {
     if (ctx) return true;

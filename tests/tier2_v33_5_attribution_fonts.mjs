@@ -105,7 +105,7 @@ test('Collapsed #data-attr-toggle lists © G. Głowaty and all 8 provider groups
 });
 
 test('Expanded #data-attr-panel lists all audited datasets, licences, and CREDITS.md', () => {
-  const m = /<div id="data-attr-panel"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<div class="zoom-dock/.exec(html);
+  const m = /<div id="data-attr-panel"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>\s*<\/section>/.exec(html);
   assert.ok(m, 'Missing #data-attr-panel block');
   const panel = m[1];
   for (const needle of [
@@ -152,7 +152,7 @@ test('CSS collapses .attr-full by default on both desktop and mobile', () => {
   assert.ok(idx > 0, 'Missing mobile media query');
   const desktopCss = css.slice(0, idx);
   assert.match(desktopCss, /\.data-attribution:not\(\.is-expanded\)\s*\.attr-full\s*\{\s*display:\s*none;/);
-  assert.match(desktopCss, /body\.chrome-idle:not\(\.popover-open\)\s*\.data-attribution\.is-expanded\s*\{\s*opacity:\s*1;/);
+  assert.match(desktopCss, /\.data-attribution\.is-expanded\s*\{[\s\S]*?width:\s*100%;/);
 });
 
 test('Guardrail: zero prohibited aerial terms in docs/*.{html,js,css,json}', () => {

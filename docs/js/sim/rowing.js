@@ -7,8 +7,8 @@
  *
  * Places are metres in the plane of the lake as the picture shows it, as in lake_events.js. Everything follows from the time alone: the same second, the same picture.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=33.12';
-import { guestOf, layWay, smooth } from './lake_events.js?v=33.12';
+import { hashCoords, mulberry32 } from './rng.js?v=33.13';
+import { guestOf, layWay, smooth } from './lake_events.js?v=33.13';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), at_ = (h, m) => h * 3600 + m * 60, part = (a, b, c) => hashCoords(a, b, c) / 4294967296;
 

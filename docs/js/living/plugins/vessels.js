@@ -13,13 +13,13 @@
  * ALL vessels are inspectable via getInspectables().
  */
 
-import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=33.12';
-import { boarder, drawBoarder } from '../../render/rowing.js?v=33.12';
-import { UNIT, frameOf, indexOf } from '../../render/solid.js?v=33.12';
-import { drawBoat, drawSkiff } from '../../render/boats.js?v=33.12';
-import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=33.12';
-import { atEdge, xOf, yOf } from '../../sim/lake_events.js?v=33.12';
-import { createVesselSim } from '../../sim/vessel_sim.js?v=33.12';
+import { drawBerthed, readBerths, TINY } from '../../render/berths.js?v=33.13';
+import { boarder, drawBoarder } from '../../render/rowing.js?v=33.13';
+import { UNIT, frameOf, indexOf } from '../../render/solid.js?v=33.13';
+import { drawBoat, drawSkiff } from '../../render/boats.js?v=33.13';
+import { HARBOUR_BOATS } from '../../sim/harbour_boats.js?v=33.13';
+import { atEdge, xOf, yOf } from '../../sim/lake_events.js?v=33.13';
+import { createVesselSim } from '../../sim/vessel_sim.js?v=33.13';
 
 const clockName = (t) => `${String(Math.floor(t / 3600)).padStart(2, '0')}:${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}`;
 const SUP_LOOKS = [{ ...boarder(21), board: 0 }, { ...boarder(34), board: 1 }];

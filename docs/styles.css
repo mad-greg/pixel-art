@@ -167,69 +167,61 @@
   --bg-deep: #07090e;
   --bg-panel: rgba(255, 255, 255, 0.96);
   --bg-elevated: #f1f5f9;
-  --border-subtle: rgba(15, 23, 42, 0.12);
-  --border-warm: rgba(180, 134, 42, 0.45);
-  --text-primary: #06101f;
-  --text-secondary: #10233d;
-  --text-muted: #243b58;
-  --accent-gold: #b7791f;
+  --border-subtle: rgba(7, 20, 38, 0.14);
+  --border-warm: rgba(180, 83, 9, 0.42);
+  --text-primary: #071426;
+  --text-secondary: #152b46;
+  --text-muted: #27405e;
+  --accent-ice: #0369a1;
+  --accent-gold: #b45309;
   --accent-teal: #0d9488;
+  --accent-teal-fg: #0f766e;
   --hud-glass: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.34) 0%,
-    rgba(205, 238, 255, 0.10) 18%,
-    rgba(180, 228, 255, 0.06) 42%,
-    rgba(255, 255, 255, 0.22) 50%,
-    rgba(170, 224, 255, 0.07) 58%,
-    rgba(150, 216, 255, 0.11) 82%,
-    rgba(224, 246, 255, 0.28) 100%
+    145deg,
+    rgba(235, 247, 255, 0.82) 0%,
+    rgba(214, 236, 252, 0.75) 52%,
+    rgba(228, 244, 255, 0.80) 100%
   );
   --hud-glass-hover: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.44) 0%,
-    rgba(215, 242, 255, 0.15) 18%,
-    rgba(190, 232, 255, 0.10) 42%,
-    rgba(255, 255, 255, 0.30) 50%,
-    rgba(182, 228, 255, 0.11) 58%,
-    rgba(162, 220, 255, 0.16) 82%,
-    rgba(234, 249, 255, 0.36) 100%
+    145deg,
+    rgba(242, 250, 255, 0.88) 0%,
+    rgba(224, 242, 254, 0.82) 52%,
+    rgba(236, 248, 255, 0.86) 100%
   );
   --hud-glass-sheet: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.44) 0%,
-    rgba(218, 243, 255, 0.19) 20%,
-    rgba(196, 234, 255, 0.14) 44%,
-    rgba(255, 255, 255, 0.28) 51%,
-    rgba(188, 230, 255, 0.15) 58%,
-    rgba(172, 224, 255, 0.19) 82%,
-    rgba(232, 248, 255, 0.34) 100%
+    155deg,
+    rgba(237, 248, 255, 0.85) 0%,
+    rgba(216, 237, 252, 0.78) 50%,
+    rgba(229, 245, 255, 0.83) 100%
   );
-  --hud-blur: blur(5.5px) saturate(155%) contrast(1.10) brightness(1.08);
-  --hud-blur-sheet: blur(9px) saturate(150%) contrast(1.08) brightness(1.10);
+  --hud-sheen: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.08) 38%,
+    rgba(186, 230, 253, 0.12) 68%,
+    rgba(255, 255, 255, 0.30) 100%
+  );
+  --hud-blur: blur(22px) saturate(190%) brightness(1.07);
+  --hud-blur-sheet: blur(22px) saturate(190%) brightness(1.07);
   --hud-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.88),
-    inset 1px 0 0.5px rgba(255, 255, 255, 0.44),
-    inset 0 -1.5px 1.5px rgba(125, 211, 252, 0.50),
-    inset -1px 0 1px rgba(125, 211, 252, 0.28),
-    0 10px 24px -5px rgba(4, 12, 28, 0.38),
-    0 2px 6px rgba(4, 12, 28, 0.22);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.78),
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.96),
+    inset 0 -1.5px 2px rgba(125, 211, 252, 0.58),
+    inset 0 0 14px rgba(186, 230, 253, 0.30),
+    0 14px 32px rgba(6, 15, 30, 0.28);
   --hud-shadow-sheet:
-    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.90),
-    inset 1px 0 0.5px rgba(255, 255, 255, 0.48),
-    inset 0 -2px 2.5px rgba(125, 211, 252, 0.52),
-    inset -1px 0 1.5px rgba(125, 211, 252, 0.30),
-    0 22px 48px -10px rgba(4, 12, 28, 0.42),
-    0 5px 14px rgba(4, 12, 28, 0.22);
-  --hud-well-hover: rgba(215, 242, 255, 0.22);
-  --hud-well-active: linear-gradient(145deg, rgba(255, 255, 255, 0.36) 0%, rgba(155, 222, 255, 0.22) 100%);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.80),
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 0.96),
+    inset 0 -1.5px 2.5px rgba(125, 211, 252, 0.60),
+    inset 0 0 16px rgba(186, 230, 253, 0.32),
+    0 16px 36px rgba(6, 15, 30, 0.30);
+  --hud-well-bg: rgba(14, 48, 84, 0.09);
+  --hud-well-inset: inset 0 1px 2px rgba(7, 20, 38, 0.08);
+  --hud-well-hover: rgba(255, 255, 255, 0.54);
+  --hud-well-active: rgba(255, 255, 255, 0.84);
   --hud-well-active-shadow:
-    inset 0 1px 0.5px rgba(255, 255, 255, 0.82),
-    inset 0 -1px 1px rgba(125, 211, 252, 0.44),
-    0 2px 6px rgba(4, 12, 28, 0.14);
-}
-html.has-svg-backdrop {
-  --hud-blur: url(#ice-glass-pill) saturate(150%) contrast(1.10) brightness(1.08);
-  --hud-blur-sheet: url(#ice-glass-sheet) saturate(145%) contrast(1.08) brightness(1.10);
+    inset 0 1px 0 #ffffff,
+    0 2px 6px rgba(7, 20, 38, 0.12);
 }
 
 * {
@@ -325,51 +317,50 @@ body[data-mode="night"] .viewport {
   display: none !important;
 }
 
-/* ---- Progressive floating chrome (1.0 active -> 0.88 soft -> 0.50 idle; never disappears) ---- */
+/* ---- Always-crisp on-demand controls (no auto-fade on idle or scroll) ---- */
 body {
   --chrome-opacity: 1;
 }
-.chrome-auto {
-  opacity: var(--chrome-opacity, 1);
-  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+.glass-sheen {
+  position: relative;
 }
-body.chrome-interacting .chrome-auto {
-  transition: opacity 0.18s ease-out;
+.glass-sheen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--hud-sheen);
+  z-index: 0;
 }
-body.chrome-idle:not(.popover-open):not(.card-open):not(.attr-open) .chrome-auto {
-  opacity: var(--chrome-opacity, 0.5);
+.glass-sheen > * {
+  position: relative;
+  z-index: 1;
 }
-body.popover-open .chrome-auto,
-body.card-open .chrome-auto,
-body.attr-open .chrome-auto {
-  opacity: 1;
-}
-body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrome-auto {
+body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .viewport-ui {
   pointer-events: none !important;
 }
-.chrome-auto:hover,
-.chrome-auto:focus-within {
-  opacity: 1 !important;
-  transition-duration: 0.16s;
+body.attr-open .bottom-dock,
+body.attr-open .bottom-dock-handle {
+  display: none !important;
 }
 
-/* ---- Single-Row Top HUD Bar (Riddles | Time/Date/Present | Cinema) ---- */
+/* ---- Top Corners Only (Riddles top-left | Cinema top-right) ---- */
 .top-hud-bar {
   position: absolute;
   top: 12px;
   left: 14px;
   right: 14px;
-  z-index: 16;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  z-index: 18;
+  display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   pointer-events: none;
 }
 
 /* ---- Top-left Riddles Badge ---- */
 .brand-row {
-  justify-self: start;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -381,7 +372,7 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   align-items: center;
   gap: 6px;
   height: 36px;
-  padding: 0 13px 0 11px;
+  padding: 0 12px 0 10px;
   background: var(--hud-glass);
   backdrop-filter: var(--hud-blur);
   -webkit-backdrop-filter: var(--hud-blur);
@@ -389,26 +380,74 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   border-radius: 999px;
   box-shadow: var(--hud-shadow);
   pointer-events: auto;
+  transition: background 0.18s ease, box-shadow 0.18s ease;
 }
 
-/* ---- Top-center Simplified Time & Date Bar ---- */
+/* ---- Bottom Chrome Flex Stack (Dock/Handle floating above Full-Width Credits) ---- */
+.bottom-chrome-stack {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 10px;
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.bottom-dock {
+  position: relative;
+  width: min(456px, 100%);
+  padding: 10px 12px 9px;
+  background: var(--hud-glass-sheet);
+  backdrop-filter: var(--hud-blur-sheet);
+  -webkit-backdrop-filter: var(--hud-blur-sheet);
+  border: 0;
+  border-radius: 24px;
+  box-shadow: var(--hud-shadow-sheet);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+  color: var(--text-primary);
+  text-shadow: none;
+}
+
+.dock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.dock-row-zoom {
+  padding-top: 7px;
+  border-top: 1px solid rgba(7, 20, 38, 0.14);
+  width: 100%;
+}
+
+/* ---- Dock Row 1: Time, Date, Present & Collapse ---- */
 .kilchberg-clock {
   position: relative;
-  justify-self: center;
-  display: inline-flex;
+  flex: 1;
+  min-width: 0;
+  display: flex;
   flex-direction: row;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
-  height: 36px;
-  padding: 0 11px;
-  background: var(--hud-glass);
-  backdrop-filter: var(--hud-blur);
-  -webkit-backdrop-filter: var(--hud-blur);
+  height: auto;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border: 0;
-  border-radius: 999px;
-  box-shadow: var(--hud-shadow);
+  border-radius: 0;
+  box-shadow: none;
   font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  font-weight: 300;
+  font-weight: 400;
   color: var(--text-primary);
   user-select: none;
   pointer-events: auto;
@@ -416,17 +455,24 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .kilchberg-clock,
 .brand-badge,
 .cinema-pill-btn,
+.bottom-dock,
+.bottom-dock-handle,
 .zoom-dock,
 .data-attribution,
 .exit-cinema-btn,
 .clock-time-popover,
-.life-card {
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72), 0 0 8px rgba(230, 246, 255, 0.50);
+.life-card,
+.toast {
+  text-shadow: none;
 }
 .clock-time-group {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--hud-well-bg);
+  box-shadow: var(--hud-well-inset);
   flex-shrink: 0;
 }
 .clock-step-btn {
@@ -441,8 +487,8 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   border-radius: 999px;
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 13px;
-  font-weight: 300;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   transition: background 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
@@ -450,13 +496,13 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .clock-step-btn:hover,
 .clock-step-btn:focus-visible {
   background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  color: #020617;
+  box-shadow: var(--hud-well-active-shadow);
+  color: var(--text-primary);
   outline: none;
 }
 .clock-time-btn {
   height: 24px;
-  padding: 0 8px;
+  padding: 0 6px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -471,22 +517,17 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .clock-time-btn:focus-visible,
 .clock-time-btn[aria-expanded="true"] {
   background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  box-shadow: var(--hud-well-active-shadow);
   outline: none;
-}
-.clock-bar-sep {
-  width: 1px;
-  height: 13px;
-  background: rgba(15, 23, 42, 0.11);
-  flex-shrink: 0;
 }
 .clock-time-popover {
   position: absolute;
-  top: calc(100% + 9px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 30;
-  width: 256px;
+  bottom: calc(100% + 14px);
+  top: auto;
+  left: 0;
+  transform: none;
+  z-index: 32;
+  width: min(264px, calc(100vw - 24px));
   padding: 12px;
   background: var(--hud-glass-sheet);
   backdrop-filter: var(--hud-blur-sheet);
@@ -509,9 +550,10 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   padding: 0 9px;
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--hud-well-bg);
+  box-shadow: var(--hud-well-inset);
   border: 0;
   border-radius: 999px;
   cursor: pointer;
@@ -520,7 +562,7 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .time-step-pill:hover,
 .time-step-pill:focus-visible {
   background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: var(--hud-well-active-shadow);
   outline: none;
 }
 .clock-time-direct {
@@ -530,18 +572,18 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   text-align: center;
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
   font-size: 12.5px;
-  font-weight: 400;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.72);
   border: 0;
   border-radius: 999px;
-  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 1px 2px rgba(7, 20, 38, 0.10);
   outline: none;
 }
 .clock-time-direct:focus {
-  background: rgba(255, 255, 255, 0.56);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06), 0 0 0 2px rgba(183, 121, 31, 0.25);
+  background: #ffffff;
+  box-shadow: inset 0 1px 2px rgba(7, 20, 38, 0.08), 0 0 0 2px rgba(3, 105, 161, 0.28);
 }
 .time-pop-mins {
   display: grid;
@@ -553,8 +595,8 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   padding: 0;
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
   font-size: 10.5px;
-  font-weight: 400;
-  color: var(--text-secondary);
+  font-weight: 500;
+  color: var(--text-muted);
   background: transparent;
   border: 0;
   border-radius: 999px;
@@ -571,9 +613,9 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   padding: 0;
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   background: transparent;
   border: 0;
   border-radius: 999px;
@@ -585,7 +627,7 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .time-min-btn:focus-visible,
 .time-hour-btn:focus-visible {
   background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: var(--hud-well-active-shadow);
   color: var(--text-primary);
   outline: none;
 }
@@ -593,13 +635,90 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .time-hour-btn.active {
   background: var(--hud-well-active);
   box-shadow: var(--hud-well-active-shadow);
-  color: #7c4a05;
+  color: var(--accent-ice);
+  font-weight: 600;
+}
+
+.dock-collapse-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--hud-well-bg);
+  box-shadow: var(--hud-well-inset);
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+}
+.dock-collapse-btn:hover,
+.dock-collapse-btn:focus-visible {
+  background: var(--hud-well-hover);
+  box-shadow: var(--hud-well-active-shadow);
+  color: var(--text-primary);
+  outline: none;
+}
+
+/* ---- Collapsed Dock Handle Pill ---- */
+.bottom-dock-handle {
+  height: 36px;
+  padding: 0 14px 0 13px;
+  border: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--hud-glass);
+  backdrop-filter: var(--hud-blur);
+  -webkit-backdrop-filter: var(--hud-blur);
+  box-shadow: var(--hud-shadow);
+  color: var(--text-primary);
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+  white-space: nowrap;
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+}
+.bottom-dock-handle:hover,
+.bottom-dock-handle:focus-visible {
+  background: var(--hud-glass-hover);
+  outline: none;
+}
+.dock-handle-time {
+  font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.dock-handle-sep {
+  width: 1px;
+  height: 13px;
+  background: rgba(7, 20, 38, 0.16);
+  flex-shrink: 0;
+}
+.dock-handle-weather,
+.dock-handle-chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-ice);
+}
+.dock-handle-weather svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+.dock-handle-label {
+  font-size: 11.5px;
   font-weight: 500;
+  color: var(--text-muted);
 }
 
 /* ---- Top-right Cinema Button ---- */
 .cinema-top-row {
-  justify-self: end;
   pointer-events: none;
 }
 .cinema-pill-btn {
@@ -607,7 +726,7 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   align-items: center;
   gap: 6px;
   height: 36px;
-  padding: 0 15px;
+  padding: 0 12px 0 10px;
   background: var(--hud-glass);
   backdrop-filter: var(--hud-blur);
   -webkit-backdrop-filter: var(--hud-blur);
@@ -615,133 +734,118 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   border-radius: 999px;
   color: var(--text-primary);
   font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: 12.5px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   cursor: pointer;
   pointer-events: auto;
   box-shadow: var(--hud-shadow);
-  transition: background 0.18s ease, box-shadow 0.18s ease, opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background 0.18s ease, box-shadow 0.18s ease;
 }
 .cinema-pill-btn:hover {
   background: var(--hud-glass-hover);
 }
 .cinema-icon {
-  font-size: 10.5px;
-  color: #8a5308;
+  display: block;
+  width: 14px;
+  height: 14px;
+  color: var(--accent-ice);
+  flex-shrink: 0;
 }
 
-/* ---- Vertical Left Weather & Right Time-of-Year Icon Docks ---- */
-.side-icon-dock {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 15;
+/* ---- Dock Row 2: Weather (6) & Season (5) Segmented Wells ---- */
+.dock-seg-well {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 5px;
-  background: var(--hud-glass);
-  backdrop-filter: var(--hud-blur);
-  -webkit-backdrop-filter: var(--hud-blur);
-  border: 0;
+  gap: 2px;
+  padding: 3px;
   border-radius: 999px;
-  box-shadow: var(--hud-shadow);
-  font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-weight: 300;
-}
-.weather-dock {
-  left: 14px;
-  transition: left 0.22s ease, opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.season-dock {
-  right: 14px;
-}
-@media (min-width: 761px) {
-  body.card-open .weather-dock {
-    left: 368px;
-  }
+  background: var(--hud-well-bg);
+  box-shadow: var(--hud-well-inset);
+  border: 0;
+  flex-shrink: 0;
 }
 .side-icon-btn {
   position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   background: transparent;
   border: 0;
   border-radius: 999px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 .side-icon-btn svg {
-  width: 19px;
-  height: 19px;
+  width: 16px;
+  height: 16px;
   display: block;
-  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.92)) drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.72));
+  filter: none;
 }
 .side-icon-btn:hover,
 .side-icon-btn:focus-visible {
   background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: var(--hud-well-active-shadow);
   color: var(--text-primary);
   outline: none;
 }
 .side-icon-btn.active {
   background: var(--hud-well-active);
-  color: #8a5308;
+  color: var(--accent-ice);
   box-shadow: var(--hud-well-active-shadow);
 }
 .side-icon-btn::after {
-  content: attr(data-tip);
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%) translateX(0);
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: var(--hud-glass-sheet);
-  backdrop-filter: var(--hud-blur);
-  -webkit-backdrop-filter: var(--hud-blur);
-  border: 0;
-  color: var(--text-primary);
-  font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0.015em;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.14s ease, transform 0.14s ease;
-  box-shadow: var(--hud-shadow);
+  display: none;
 }
-.weather-dock .side-icon-btn::after {
-  left: calc(100% + 9px);
-  transform: translateY(-50%) translateX(-4px);
-}
-.season-dock .side-icon-btn::after {
-  right: calc(100% + 9px);
-  transform: translateY(-50%) translateX(4px);
-}
-.side-icon-btn:hover::after,
-.side-icon-btn:focus-visible::after {
-  opacity: 1;
-  transform: translateY(-50%) translateX(0);
+@media (hover: hover) and (pointer: fine) {
+  .side-icon-btn::after {
+    display: block;
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 9px);
+    top: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%) translateY(4px);
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--hud-glass-sheet);
+    backdrop-filter: var(--hud-blur);
+    -webkit-backdrop-filter: var(--hud-blur);
+    border: 0;
+    color: var(--text-primary);
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    box-shadow: var(--hud-shadow);
+    z-index: 35;
+  }
+  .side-icon-btn:hover::after,
+  .side-icon-btn:focus-visible::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
 }
 
 .clock-dot {
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: #0d9488;
-  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.22);
+  background: var(--accent-teal);
+  box-shadow: 0 0 6px rgba(13, 148, 136, 0.72);
 }
 .clock-dot.manual {
   background: #d97706;
-  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.22);
+  box-shadow: 0 0 6px rgba(217, 119, 6, 0.6);
 }
 .clock-dot.deterministic {
   background: #64748b;
@@ -750,58 +854,57 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .clock-time {
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  font-weight: 400;
-  letter-spacing: 0.01em;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 .clock-tz {
-  color: #8a5a10;
-  font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: 10px;
-  font-weight: 400;
-  letter-spacing: 0.04em;
+  display: none;
 }
 
 .clock-date-wrap {
   position: relative;
-  width: 100px;
-  height: 24px;
-  background: transparent;
+  width: auto;
+  height: 28px;
+  padding: 0 10px;
+  background: var(--hud-well-bg);
+  box-shadow: var(--hud-well-inset);
   border: 0;
   border-radius: 999px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   transition: background 0.16s ease, box-shadow 0.16s ease;
 }
 .clock-date-wrap:hover,
 .clock-date-wrap:focus-within {
   background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: var(--hud-well-active-shadow);
 }
 .clock-date-ch {
-  position: absolute;
-  left: 7px;
-  right: 22px;
+  position: static;
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 400;
+  font-size: 10.5px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
   pointer-events: none;
   white-space: nowrap;
-  overflow: hidden;
 }
 .clock-date-input {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  opacity: 0;
   background: transparent;
   border: 0;
   color: transparent;
   font-family: inherit;
   font-size: 11px;
-  padding: 0 4px;
+  padding: 0;
   color-scheme: light;
   outline: none;
   cursor: pointer;
@@ -810,99 +913,128 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
   color: transparent;
 }
 .clock-date-input::-webkit-calendar-picker-indicator {
-  opacity: 0.78;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
   cursor: pointer;
 }
 .clock-live-btn {
   flex-shrink: 0;
-  height: 24px;
-  background: transparent;
+  height: 28px;
+  background: rgba(13, 148, 136, 0.16);
   border: 0;
   border-radius: 999px;
-  color: var(--text-primary);
+  color: var(--accent-teal-fg);
   font-family: 'Space Grotesk', system-ui, sans-serif;
-  font-size: 11px;
-  font-weight: 400;
-  padding: 0 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 10px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
 }
 .clock-live-btn:hover {
-  background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  background: rgba(13, 148, 136, 0.24);
 }
 .clock-live-btn.active {
-  background: var(--hud-well-active);
-  box-shadow: var(--hud-well-active-shadow);
-  color: #0f5c54;
-  font-weight: 500;
+  background: rgba(13, 148, 136, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  color: var(--accent-teal-fg);
+  font-weight: 600;
 }
 
-/* ---- Bottom-right Copyright, Datasets & Audio Attribution ---- */
+/* ---- Full-Width Expandable Credits Panel ---- */
 .data-attribution {
-  position: absolute;
-  right: 14px;
+  position: relative;
   left: auto;
-  bottom: 14px;
-  z-index: 14;
+  right: auto;
+  bottom: auto;
+  z-index: 16;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  max-width: calc(100% - 426px);
-  padding: 6px 14px;
+  width: 100%;
+  max-width: none;
+  padding: 6px 12px 6px 14px;
   background: var(--hud-glass);
   backdrop-filter: var(--hud-blur);
   -webkit-backdrop-filter: var(--hud-blur);
   border: 0;
-  border-radius: 999px;
+  border-radius: 16px;
   box-shadow: var(--hud-shadow);
   font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  font-size: 10px;
-  font-weight: 300;
-  letter-spacing: 0.01em;
-  line-height: 1.4;
-  color: var(--text-secondary);
+  font-size: 9.8px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.32;
+  color: var(--text-muted);
   pointer-events: auto;
 }
 .attr-top-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 .attr-summary-btn {
-  display: inline;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
   background: none;
   border: 0;
   padding: 0;
-  color: var(--text-primary);
+  color: var(--text-muted);
   font: inherit;
-  font-weight: 300;
+  font-weight: 400;
   text-align: left;
   cursor: pointer;
 }
-.attr-summary-btn:hover,
-.attr-summary-btn:focus-visible {
-  color: #020617;
-  outline: none;
+.attr-summary-text {
+  flex: 1;
+  min-width: 0;
+}
+.attr-owner {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.attr-summary-btn:hover .attr-owner,
+.attr-summary-btn:focus-visible .attr-owner {
+  color: var(--accent-ice);
 }
 .attr-summary-btn:focus-visible {
+  outline: none;
   text-decoration: underline;
+}
+.attr-indicators {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
 .attr-info-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 12px;
-  height: 12px;
-  margin-left: 3px;
-  border: 1px solid rgba(183, 121, 31, 0.6);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: 0;
   border-radius: 50%;
-  color: #8a5a10;
-  font-size: 8px;
-  font-weight: 500;
+  background: rgba(3, 105, 161, 0.16);
+  color: var(--accent-ice);
+  font-size: 9px;
+  font-weight: 600;
   line-height: 1;
-  vertical-align: -1px;
+}
+.attr-chev {
+  display: block;
+  width: 13px;
+  height: 13px;
+  color: var(--text-muted);
 }
 .attr-close-btn {
   display: none;
@@ -910,43 +1042,45 @@ body.viewport-dragging:not(.popover-open):not(.card-open):not(.attr-open) .chrom
 .data-attribution:not(.is-expanded) .attr-full {
   display: none;
 }
-body.chrome-idle:not(.popover-open) .data-attribution.is-expanded {
-  opacity: 1;
-}
 .data-attribution.is-expanded {
   z-index: 28;
-  right: 14px;
+  width: 100%;
+  max-width: none;
   left: auto;
-  width: min(680px, calc(100vw - 28px));
-  max-width: calc(100vw - 28px);
-  gap: 7px;
-  padding: 13px 16px 14px;
+  right: auto;
+  gap: 8px;
+  padding: 12px 15px 13px;
   background: var(--hud-glass-sheet);
   backdrop-filter: var(--hud-blur-sheet);
   -webkit-backdrop-filter: var(--hud-blur-sheet);
   border: 0;
-  border-radius: 20px;
+  border-radius: 22px;
   box-shadow: var(--hud-shadow-sheet);
-  font-size: 11px;
+  font-size: 10.5px;
+}
+.data-attribution.is-expanded .attr-indicators {
+  display: none;
 }
 .data-attribution.is-expanded .attr-top-row {
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  align-items: flex-start;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(7, 20, 38, 0.14);
 }
 .data-attribution.is-expanded .attr-close-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  margin: -2px -3px 0 0;
-  background: rgba(255, 255, 255, 0.28);
+  width: 26px;
+  height: 26px;
+  margin: -1px -2px 0 0;
+  background: var(--hud-well-bg);
+  box-shadow: var(--hud-well-inset);
   border: 0;
   border-radius: 999px;
   color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 400;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
 }
@@ -972,15 +1106,15 @@ body.chrome-idle:not(.popover-open) .data-attribution.is-expanded {
 .attr-groups {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 5.5px;
 }
 .attr-group {
-  line-height: 1.5;
+  line-height: 1.44;
   color: var(--text-secondary);
 }
 .attr-provider {
-  color: #7c4d08;
-  font-weight: 500;
+  color: var(--accent-ice);
+  font-weight: 600;
 }
 .attr-note {
   color: var(--text-muted);
@@ -992,7 +1126,7 @@ body.chrome-idle:not(.popover-open) .data-attribution.is-expanded {
 }
 .attr-sound-summary {
   cursor: pointer;
-  color: #7c4d08;
+  color: var(--accent-ice);
   font-weight: 500;
   list-style-position: inside;
 }
@@ -1011,31 +1145,31 @@ body.chrome-idle:not(.popover-open) .data-attribution.is-expanded {
   border: 0;
   border-radius: 10px;
   padding: 4px 7px;
-  background: rgba(255, 255, 255, 0.28);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.56);
+  box-shadow: inset 0 1px 2px rgba(7, 20, 38, 0.08);
   font-size: 9.5px;
-  font-weight: 300;
+  font-weight: 400;
 }
 .attr-sound-table {
   width: 100%;
   border-collapse: collapse;
   line-height: 1.4;
   color: var(--text-primary);
-  font-weight: 300;
+  font-weight: 400;
 }
 .attr-sound-table th,
 .attr-sound-table td {
   padding: 3px 5px;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  border-bottom: 1px solid rgba(7, 20, 38, 0.08);
 }
 .attr-sound-table th {
-  color: #7c4d08;
-  font-weight: 500;
+  color: var(--accent-ice);
+  font-weight: 600;
   position: sticky;
   top: 0;
-  background: rgba(236, 245, 255, 0.72);
+  background: rgba(226, 242, 254, 0.92);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
@@ -1044,92 +1178,162 @@ body.chrome-idle:not(.popover-open) .data-attribution.is-expanded {
   color: var(--text-muted);
   text-align: right;
 }
-body.cinema-mode .data-attribution {
+body.cinema-mode .bottom-chrome-stack {
   display: none !important;
 }
 .data-attribution .attr-label {
   color: var(--text-secondary);
 }
 .data-attribution .attr-sep {
-  color: rgba(15, 23, 42, 0.35);
+  color: rgba(7, 20, 38, 0.34);
 }
 .data-attribution .attr-credit {
   color: var(--text-muted);
-  font-weight: 300;
+  font-weight: 400;
 }
 .data-attribution a {
-  color: #0f172a;
-  font-weight: 400;
+  color: var(--text-primary);
+  font-weight: 500;
   text-decoration: none;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.22);
+  border-bottom: 1px solid rgba(3, 105, 161, 0.28);
   transition: color 0.15s, border-color 0.15s;
 }
 .data-attribution a:hover,
 .data-attribution a:focus-visible {
-  color: #8a5a10;
-  border-bottom-color: #b7791f;
+  color: var(--accent-ice);
+  border-bottom-color: var(--accent-ice);
   outline: none;
 }
 
-/* ---- Bottom-left Minimal Zoom & Sound Dock ---- */
+/* ---- Dock Row 3: Zoom Stepper, Presets & Sound Pill ---- */
 .zoom-dock {
-  position: absolute;
-  left: 14px;
-  right: auto;
-  bottom: 14px;
-  z-index: 14;
+  position: static;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  font-weight: 500;
+}
+.zoom-step-well {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px 6px;
-  background: var(--hud-glass);
-  backdrop-filter: var(--hud-blur);
-  -webkit-backdrop-filter: var(--hud-blur);
-  border: 0;
+  gap: 1px;
+  padding: 2px;
   border-radius: 999px;
-  box-shadow: var(--hud-shadow);
-  font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
-  font-weight: 300;
+  background: var(--hud-well-bg);
+  box-shadow: var(--hud-well-inset);
+  flex-shrink: 0;
+}
+.zoom-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
 }
 .dock-btn {
   background: transparent;
   border: 0;
-  color: var(--text-primary);
+  color: var(--text-muted);
   font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 400;
-  height: 26px;
-  min-width: 26px;
-  padding: 0 8px;
+  font-size: 10px;
+  font-weight: 500;
+  height: 25px;
+  min-width: 0;
+  padding: 0 6px;
   border-radius: 999px;
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
   transition: background 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+}
+.zoom-step-btn {
+  width: 22px;
+  height: 23px;
+  min-width: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.preset-btn {
+  font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  padding: 0 6px;
 }
 .dock-btn:hover {
   background: var(--hud-well-hover);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: var(--hud-well-active-shadow);
+  color: var(--text-primary);
 }
 .dock-btn.active {
   background: var(--hud-well-active);
   box-shadow: var(--hud-well-active-shadow);
-  color: #7c4a05;
-  font-weight: 500;
+  color: var(--accent-ice);
+  font-weight: 600;
 }
 .dock-readout {
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 400;
-  color: #7c4d08;
-  min-width: 44px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent-ice);
+  min-width: 34px;
+  padding: 0 3px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
 .dock-sep {
   width: 1px;
+  height: 14px;
+  background: rgba(7, 20, 38, 0.16);
+  margin: 0;
+  flex-shrink: 0;
+}
+.sound-btn {
+  height: 25px;
+  min-width: 0;
+  padding: 0 8px 0 7px;
+  border-radius: 999px;
+  background: rgba(3, 105, 161, 0.12);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+  border: 0;
+}
+.sound-btn:hover {
+  background: rgba(3, 105, 161, 0.18);
+  box-shadow: none;
+  color: var(--text-primary);
+}
+.sound-btn.active {
+  background: rgba(3, 105, 161, 0.16);
+  box-shadow: none;
+  color: var(--accent-ice);
+}
+.sound-icon {
+  display: block;
+  width: 13px;
   height: 13px;
-  background: rgba(15, 23, 42, 0.11);
-  margin: 0 2px;
+  flex-shrink: 0;
+}
+.sound-btn:not(.active) .sound-waves {
+  opacity: 0.32;
 }
 
 /* ---- Full-screen Cinema Mode (H key or Cinema button) ---- */
@@ -1221,23 +1425,33 @@ body.cinema-mode .exit-cinema-btn {
 }
 
 .dock-btn:focus-visible,
+.dock-collapse-btn:focus-visible,
+.bottom-dock-handle:focus-visible,
 .side-icon-btn:focus-visible,
 .cinema-pill-btn:focus-visible,
-.clock-live-btn:focus-visible {
-  outline: 2px solid rgba(183, 121, 31, 0.65);
+.clock-live-btn:focus-visible,
+.clock-step-btn:focus-visible,
+.clock-time-btn:focus-visible {
+  outline: 2px solid rgba(3, 105, 161, 0.65);
   outline-offset: 1px;
 }
 
-/* ---- Responsive Mobile & Compact Top Row ---- */
+/* ---- Responsive Tablet & Mobile ---- */
+@media (min-width: 761px) and (max-width: 1180px) {
+  body.card-open .bottom-dock {
+    align-self: flex-end;
+  }
+}
+
 @media (max-width: 760px) {
   .top-hud-bar {
-    top: 8px;
-    left: 8px;
-    right: 8px;
+    top: 12px;
+    left: 10px;
+    right: 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 5px;
+    gap: 8px;
   }
   .brand-row {
     gap: 4px;
@@ -1246,9 +1460,9 @@ body.cinema-mode .exit-cinema-btn {
     flex-shrink: 0;
   }
   .brand-badge {
-    height: 30px;
-    padding: 0 9px 0 7px;
-    gap: 4px;
+    height: 36px;
+    padding: 0 12px 0 10px;
+    gap: 6px;
     border-radius: 999px;
   }
   .album-icon {
@@ -1256,204 +1470,145 @@ body.cinema-mode .exit-cinema-btn {
     height: 15px;
   }
   .brand-count {
-    font-size: 10.5px;
+    font-size: 12px;
   }
   .cinema-top-row {
     flex-shrink: 0;
   }
   .cinema-pill-btn {
-    height: 30px;
-    padding: 0 9px;
-    font-size: 11px;
-    gap: 4px;
+    height: 36px;
+    padding: 0 12px 0 10px;
+    font-size: 12px;
+    gap: 6px;
     border-radius: 999px;
+  }
+  .bottom-chrome-stack {
+    left: 10px;
+    right: 10px;
+    bottom: 8px;
+    gap: 8px;
+  }
+  .bottom-dock {
+    width: 100%;
+    padding: 10px 10px 9px;
+    border-radius: 24px;
+    gap: 8px;
+  }
+  .dock-row {
+    gap: 5px;
   }
   .kilchberg-clock {
-    height: 30px;
-    padding: 0 6px;
-    gap: 3px;
-    max-width: none;
-    min-width: 0;
-    flex-shrink: 1;
-    border-radius: 999px;
-  }
-  .clock-time-group {
-    gap: 3px;
-  }
-  .clock-step-btn {
-    width: 18px;
-    height: 22px;
-    font-size: 11px;
-  }
-  .clock-time-btn {
-    height: 22px;
-    padding: 0 5px;
-    gap: 3px;
-  }
-  .clock-time {
-    font-size: 10.5px;
-  }
-  .clock-tz {
-    font-size: 9px;
-  }
-  .clock-date-wrap {
-    width: 82px;
-    height: 22px;
-  }
-  .clock-date-ch {
-    left: 4px;
-    right: 16px;
-    font-size: 9.5px;
-  }
-  .clock-date-input {
-    padding: 0 2px;
-  }
-  .clock-live-btn {
-    height: 22px;
-    font-size: 10px;
-    padding: 0 6px;
-  }
-  .clock-bar-sep {
-    height: 14px;
+    gap: 5px;
   }
   .clock-time-popover {
-    width: min(252px, calc(100vw - 20px));
-  }
-  .side-icon-dock {
-    top: 53%;
-    padding: 4px;
-    gap: 3px;
-    border-radius: 999px;
-  }
-  .weather-dock {
-    left: 8px;
-  }
-  .season-dock {
-    right: 8px;
+    width: min(260px, calc(100vw - 24px));
   }
   .side-icon-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 999px;
+    width: 27px;
+    height: 27px;
   }
   .side-icon-btn svg {
     width: 16px;
     height: 16px;
   }
-  body.card-open .side-icon-dock {
-    display: none;
-  }
   .data-attribution {
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
-    max-width: calc(100vw - 16px);
-    font-size: 8.8px;
-    line-height: 1.35;
-    padding: 5px 11px;
+    padding: 6px 9px 6px 11px;
+    font-size: 8.4px;
+    line-height: 1.28;
     border-radius: 16px;
   }
-  .data-attribution:not(.is-expanded) .attr-summary-btn {
+  .data-attribution:not(.is-expanded) .attr-summary-text {
     display: -webkit-box;
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
   .data-attribution.is-expanded {
-    left: 8px;
-    right: 8px;
-    width: auto;
-    max-width: calc(100vw - 16px);
-    bottom: 8px;
-    padding: 10px 12px 11px;
-    border-radius: 20px;
-    font-size: 10px;
+    padding: 11px 13px 12px;
+    border-radius: 22px;
+    font-size: 9.6px;
   }
   .data-attribution.is-expanded .attr-full {
     max-height: min(52vh, 340px);
   }
-  .zoom-dock {
+}
+
+@media (max-width: 380px) {
+  .bottom-chrome-stack {
     left: 8px;
     right: 8px;
-    bottom: 58px;
-    justify-content: space-between;
-    padding: 3px 5px;
-    gap: 2px;
+    bottom: 8px;
+    gap: 7px;
   }
-  .dock-btn {
-    height: 26px;
-    font-size: 10px;
-    padding: 0 5px;
-    min-width: 24px;
+  .bottom-dock {
+    padding: 9px 8px 8px;
+    gap: 7px;
+    border-radius: 22px;
   }
-  .dock-readout {
-    min-width: 34px;
-    font-size: 10px;
-  }
-  .sound-btn {
-    max-width: 72px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-@media (max-width: 640px) {
-  .clock-time-group > .clock-step-btn,
-  .clock-tz,
-  .clock-bar-sep {
-    display: none;
-  }
-  .clock-date-wrap {
-    width: 68px;
-    height: 22px;
-    justify-content: center;
-  }
-  .clock-date-ch {
-    position: static;
-    padding: 0 3px;
-    font-size: 9.8px;
-    text-align: center;
-  }
-  .clock-date-input {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    width: 100%;
-    height: 100%;
-    padding: 0;
-  }
-  .clock-time-btn {
-    padding: 0 5px;
-  }
-  .clock-live-btn {
-    padding: 0 6px;
-  }
-}
-
-@media (max-width: 355px) {
-  .cinema-icon {
-    display: none;
-  }
-  .top-hud-bar {
-    gap: 3px;
-  }
-  .brand-badge {
-    padding: 0 6px 0 5px;
-    gap: 3px;
-  }
-  .cinema-pill-btn {
-    padding: 0 6px;
+  .dock-row {
+    gap: 4px;
   }
   .kilchberg-clock {
+    gap: 4px;
+  }
+  .clock-step-btn {
+    width: 21px;
+    height: 22px;
+    font-size: 13px;
+  }
+  .clock-time-btn {
     padding: 0 4px;
-    gap: 3px;
+    gap: 4px;
+  }
+  .clock-time {
+    font-size: 12.2px;
   }
   .clock-date-wrap {
-    width: 64px;
+    height: 26px;
+    padding: 0 7px;
   }
   .clock-date-ch {
-    font-size: 9px;
+    font-size: 9.6px;
+  }
+  .clock-live-btn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+  .dock-collapse-btn {
+    width: 26px;
+    height: 26px;
+  }
+  .side-icon-btn {
+    width: 25px;
+    height: 25px;
+  }
+  .side-icon-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  .zoom-step-btn {
+    width: 19px;
+    height: 22px;
+    min-width: 19px;
+  }
+  .dock-readout {
+    min-width: 28px;
+    font-size: 9.4px;
+    padding: 0 2px;
+  }
+  .preset-btn {
+    padding: 0 4.5px;
+    font-size: 9.4px;
+  }
+  .sound-btn {
+    padding: 0 6.5px 0 5.5px;
+    font-size: 9.5px;
+    gap: 3px;
+  }
+  .data-attribution {
+    font-size: 8.1px;
+    padding: 5px 8px 5px 10px;
   }
 }
 
@@ -1471,19 +1626,19 @@ button.brand-badge:focus-visible {
 }
 .brand-count {
   font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
 .album-icon {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   display: block;
   flex-shrink: 0;
   color: var(--text-primary);
-  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.92)) drop-shadow(0 1px 1.5px rgba(255, 255, 255, 0.72));
+  filter: none;
 }
 #btn-album.is-new { animation: album-new 900ms ease-out 2; }
 @keyframes album-new {
@@ -1536,9 +1691,9 @@ button.brand-badge:focus-visible {
   position: absolute;
   top: 58px;
   left: 14px;
-  z-index: 16;
+  z-index: 22;
   width: 344px;
-  max-height: calc(100% - 58px - 84px);
+  max-height: calc(100% - 58px - 56px);
   display: flex;
   flex-direction: column;
   background: var(--hud-glass-sheet);
@@ -1904,8 +2059,7 @@ button.brand-badge:focus-visible {
     height: 40px;
     flex-basis: 40px;
   }
-  body.card-open .zoom-dock,
-  body.card-open .data-attribution {
+  body.card-open .bottom-chrome-stack {
     display: none;
   }
 }

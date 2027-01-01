@@ -16,14 +16,14 @@
  * determinism with zero drift and zero per-frame createRadialGradient allocations.
  */
 
-import { formatRoadName } from '../../sim/schedule.js?v=33.12';
-import { dayNumber } from '../../town/buses.js?v=33.12';
-import { dayInfo } from '../../town/calendar.js?v=33.12';
-import { townOf } from '../../town/town.js?v=33.12';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.12';
-import { shadeHex } from '../../render/vehicles.js?v=33.12';
-import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=33.12';
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.12';
+import { formatRoadName } from '../../sim/schedule.js?v=33.13';
+import { dayNumber } from '../../town/buses.js?v=33.13';
+import { dayInfo } from '../../town/calendar.js?v=33.13';
+import { townOf } from '../../town/town.js?v=33.13';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.13';
+import { shadeHex } from '../../render/vehicles.js?v=33.13';
+import { drawCoach, drawPlough, drawRefuseLorry, drawSweeper } from '../../render/wheels.js?v=33.13';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.13';
 
 const VALID_OVERRIDES = new Set(['august1', 'advent', 'winterdienst']);
 

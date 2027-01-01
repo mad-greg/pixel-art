@@ -47,12 +47,21 @@ await test('Bendlikon firework launch site is on dry shore lawn with full ±21m 
   assert.equal(/\braft\b/i.test(fwSrc), false, 'fireworks.js should have no remaining raft references');
 });
 
-await test('Single-row .top-hud-bar wraps Riddles, Time/Date/Present bar, and Cinema (no speed buttons or slider)', () => {
-  assert.match(html, /<div class="top-hud-bar">[\s\S]*?id="btn-album"[\s\S]*?id="kilchberg-clock"[\s\S]*?id="btn-cinema"[\s\S]*?<\/div>/, 'Expected single-row .top-hud-bar wrapping all 3 top controls');
-  const m = /<div id="kilchberg-clock"[^>]*>([\s\S]*?)<\/div>\s*<div class="cinema-top-row">/.exec(html);
-  assert.ok(m, 'Missing #kilchberg-clock before .cinema-top-row');
-  const block = m[1];
+await test('Top corners hold only Riddles and Cinema while #bottom-dock holds time, date, Present, weather, season, zoom & sound', () => {
+  const topM = /<div class="top-hud-bar">([\s\S]*?)<\/div>\s*<div class="bottom-chrome-stack">/.exec(html);
+  assert.ok(topM, 'Missing .top-hud-bar before .bottom-chrome-stack');
+  assert.ok(topM[1].includes('id="btn-album"'), 'Missing #btn-album in .top-hud-bar');
+  assert.ok(topM[1].includes('id="btn-cinema"'), 'Missing #btn-cinema in .top-hud-bar');
+  assert.equal(topM[1].includes('id="kilchberg-clock"'), false, '#kilchberg-clock should live inside #bottom-dock, not .top-hud-bar');
+
+  const dockM = /<div id="bottom-dock"[^>]*>([\s\S]*?)<\/div>\s*<button id="bottom-dock-handle"/.exec(html);
+  assert.ok(dockM, 'Missing #bottom-dock before #bottom-dock-handle');
+  const dockBlock = dockM[1];
+  assert.equal(dockBlock.includes('id="btn-album"'), false, '#btn-album must be outside #bottom-dock');
+  assert.equal(dockBlock.includes('id="btn-cinema"'), false, '#btn-cinema must be outside #bottom-dock');
+
   for (const needle of [
+    'id="kilchberg-clock"',
     'id="btn-time-prev"',
     'id="btn-time-picker"',
     'id="clock-time"',
@@ -63,11 +72,16 @@ await test('Single-row .top-hud-bar wraps Riddles, Time/Date/Present bar, and Ci
     'id="clock-time-input"',
     'data-time-step="-60"',
     'data-time-step="60"',
+    'id="btn-dock-collapse"',
+    'id="weather-dock"',
+    'id="season-dock"',
+    'class="zoom-dock"',
+    'id="btn-toggle-sound"',
   ]) {
-    assert.ok(block.includes(needle), `Missing ${needle} inside #kilchberg-clock`);
+    assert.ok(dockBlock.includes(needle), `Missing ${needle} inside #bottom-dock`);
   }
-  assert.equal((block.match(/data-time-hour="/g) || []).length, 24, 'Expected 24 hour buttons (00..23)');
-  assert.equal((block.match(/data-time-min="/g) || []).length, 4, 'Expected 4 minute buttons (:00/:15/:30/:45)');
+  assert.equal((dockBlock.match(/data-time-hour="/g) || []).length, 24, 'Expected 24 hour buttons (00..23)');
+  assert.equal((dockBlock.match(/data-time-min="/g) || []).length, 4, 'Expected 4 minute buttons (:00/:15/:30/:45)');
 
   for (const forbidden of [
     'id="clock-scrub"',
@@ -97,7 +111,7 @@ await test('24-hour timelapse is completely removed from modules, app.js, clock.
   }
 });
 
-await test('Left #weather-dock has 6 SVG icon buttons and right #season-dock has 5 SVG icon buttons', () => {
+await test('#weather-dock has 6 SVG icon buttons and #season-dock has 5 SVG icon buttons inside #bottom-dock', () => {
   const wm = /<div id="weather-dock"[^>]*>([\s\S]*?)<\/div>\s*<div id="season-dock"/.exec(html);
   assert.ok(wm, 'Missing #weather-dock');
   for (const k of ['live', 'sunny', 'cloudy', 'rain', 'snow', 'fog']) {
@@ -105,7 +119,7 @@ await test('Left #weather-dock has 6 SVG icon buttons and right #season-dock has
   }
   assert.equal((wm[1].match(/<svg /g) || []).length, 6, 'Expected 6 weather SVG icons');
 
-  const sm = /<div id="season-dock"[^>]*>([\s\S]*?)<\/div>\s*<div class="data-attribution/.exec(html);
+  const sm = /<div id="season-dock"[^>]*>([\s\S]*?)<\/div>\s*<\/div>\s*<div class="dock-row dock-row-zoom">/.exec(html);
   assert.ok(sm, 'Missing #season-dock');
   for (const k of ['auto', 'spring', 'summer', 'autumn', 'winter']) {
     assert.ok(sm[1].includes(`data-season-override="${k}"`), `Missing season icon "${k}"`);
@@ -129,23 +143,21 @@ await test('Always-bright light theme across HTML/CSS and self-hosted 300/400 WO
   assert.equal(/color-scheme:\s*dark/i.test(html), false, 'index.html should not declare dark color-scheme');
   assert.equal(/color-scheme:\s*dark/i.test(css), false, 'styles.css should not declare dark color-scheme');
   assert.match(css, /:root\s*\{[\s\S]*?color-scheme:\s*light;/);
-  assert.match(css, /--text-primary:\s*#06101f;/);
+  assert.match(css, /--text-primary:\s*#071426;/);
   assert.match(css, /--hud-glass:\s*linear-gradient\(/);
-  assert.match(css, /--hud-blur:\s*blur\(5\.5px\)\s+saturate\(155%\)\s+contrast\(1\.10\)\s+brightness\(1\.08\);/);
-  assert.match(css, /\.kilchberg-clock\s*\{[\s\S]*?font-weight:\s*300;/);
-  assert.match(css, /\.data-attribution\s*\{[\s\S]*?font-weight:\s*300;/);
-  assert.match(css, /\.data-attribution a\s*\{[\s\S]*?color:\s*#0f172a;/);
+  assert.match(css, /--hud-blur:\s*blur\(22px\)\s+saturate\(190%\)\s+brightness\(1\.07\);/);
+  assert.match(css, /\.bottom-dock\s*\{[\s\S]*?border:\s*0;/);
+  assert.match(css, /\.data-attribution a\s*\{[\s\S]*?color:\s*var\(--text-primary\);/);
 });
 
-await test('Controls fade progressively (1.0 -> 0.88 -> 0.50 idle, >= 0.28 scrolling, never 0) and use borderless optical glass', () => {
-  assert.match(css, /body\.chrome-idle:not\(\.popover-open\):not\(\.card-open\):not\(\.attr-open\)\s*\.chrome-auto\s*\{\s*opacity:\s*var\(--chrome-opacity,\s*0\.5\);/);
+await test('On-demand collapsible controls stay at opacity 1 (no auto-fade on idle or scroll) and remain borderless', () => {
   assert.equal(/chrome-interacting[^{]*\{\s*opacity:\s*0;/.test(css), false, 'Controls must never fade to opacity 0 while interacting');
-  assert.equal(/coarsePointerQuery/.test(appJs), false, 'Mobile/touch devices should also fade controls when idle');
-  assert.match(appJs, /function noteMapInteraction\(amount = 0\.08\)/);
-  assert.match(appJs, /CHROME_IDLE_OPACITY = 0\.5/);
-  assert.match(appJs, /CHROME_MIN_OPACITY = 0\.28/);
+  assert.equal(/CHROME_IDLE_OPACITY/.test(appJs), false, 'Idle opacity auto-fade should be replaced by on-demand collapse');
+  assert.match(appJs, /setProperty\('--chrome-opacity',\s*'1'\)/);
+  assert.match(appJs, /function setDockCollapsed\(collapsed\)/);
   assert.match(css, /\.kilchberg-clock\s*\{[\s\S]*?border:\s*0;/);
-  assert.match(css, /\.side-icon-dock\s*\{[\s\S]*?border:\s*0;/);
+  assert.match(css, /\.bottom-dock\s*\{[\s\S]*?border:\s*0;/);
+  assert.match(css, /\.bottom-dock-handle\s*\{[\s\S]*?border:\s*0;/);
   assert.match(css, /\.zoom-dock\s*\{[\s\S]*?border:\s*0;/);
 });
 

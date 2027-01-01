@@ -8,14 +8,14 @@
  *
  * Everything follows from the clock: the same second of the same night always looks the same. Drawing: ../../render/night_tales.js, the moon: ../moon.js.
  */
-import { hashCoords, mulberry32 } from '../../sim/rng.js?v=33.12';
-import { dayNumber } from '../../town/buses.js?v=33.12';
-import { dayInfo } from '../../town/calendar.js?v=33.12';
-import { Line, project } from '../../town/net.js?v=33.12';
-import { drawPaperBird, layLight, lightThrough, paintGhost, placeGhost, placeLight, smooth } from '../../render/night_tales.js?v=33.12';
-import { shadeHex } from '../../render/vehicles.js?v=33.12';
-import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=33.12';
-import { fromFull } from '../moon.js?v=33.12';
+import { hashCoords, mulberry32 } from '../../sim/rng.js?v=33.13';
+import { dayNumber } from '../../town/buses.js?v=33.13';
+import { dayInfo } from '../../town/calendar.js?v=33.13';
+import { Line, project } from '../../town/net.js?v=33.13';
+import { drawPaperBird, layLight, lightThrough, paintGhost, placeGhost, placeLight, smooth } from '../../render/night_tales.js?v=33.13';
+import { shadeHex } from '../../render/vehicles.js?v=33.13';
+import { blitGlow, drawMiniPersonV2 } from '../draw.js?v=33.13';
+import { fromFull } from '../moon.js?v=33.13';
 
 const FULL_W = 27971, FULL_H = 12293, HOUR = 3600, DAY = 86400;         // points of the full picture; a night runs on past 86400
 const mix = (a, b, t) => a + (b - a) * t, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));

@@ -1,23 +1,23 @@
-import { createAudioEngine } from './js/sound/engine.js?v=33.12';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.12';
-import { fromFull } from './js/living/moon.js?v=33.12';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.12';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.12';
-import { setLoading } from './js/render/solid.js?v=33.12';
-import { createLens } from './js/render/lens.js?v=33.12';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.12';
-import { createTileManager } from './js/tiles.js?v=33.12';
-import { createDepthManager } from './js/render/depth.js?v=33.12';
-import { evalBellState } from './js/sim/schedule.js?v=33.12';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.12';
-import { createWeatherService } from './js/living/weather.js?v=33.12';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.12';
-import { createPace } from './js/render/pace.js?v=33.12';
-import { createGround } from './js/render/ground.js?v=33.12';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.12';
-import { createCard } from './js/ui/card.js?v=33.12';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.12';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
+import { createAudioEngine } from './js/sound/engine.js?v=33.13';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.13';
+import { fromFull } from './js/living/moon.js?v=33.13';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.13';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.13';
+import { setLoading } from './js/render/solid.js?v=33.13';
+import { createLens } from './js/render/lens.js?v=33.13';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.13';
+import { createTileManager } from './js/tiles.js?v=33.13';
+import { createDepthManager } from './js/render/depth.js?v=33.13';
+import { evalBellState } from './js/sim/schedule.js?v=33.13';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.13';
+import { createWeatherService } from './js/living/weather.js?v=33.13';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.13';
+import { createPace } from './js/render/pace.js?v=33.13';
+import { createGround } from './js/render/ground.js?v=33.13';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.13';
+import { createCard } from './js/ui/card.js?v=33.13';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.13';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.13';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -172,7 +172,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '33.12';
+  const ASSET_VER = '33.13';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#07090e',
@@ -641,10 +641,19 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
     scheduleDraw();
   }
 
+  function getFitCssScale() {
+    const { width, height } = getWorldSize();
+    if (!width || !height || !canvas.width || !canvas.height) return null;
+    const pad = 20 * dpr;
+    const sx = (canvas.width - pad * 2) / width;
+    const sy = (canvas.height - pad * 2) / height;
+    return Math.min(sx, sy) / dpr;
+  }
+
   function updateZoomReadout() {
+    const cs = cssScale();
     const el = document.getElementById('zoom-readout');
     if (el) {
-      const cs = cssScale();
       let txt;
       if (cs >= 0.98) {
         txt = `${Math.abs(cs - Math.round(cs)) < 0.02 ? Math.round(cs) : cs.toFixed(1)}×`;
@@ -655,6 +664,20 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
         lastZoomReadoutText = txt;
         el.textContent = txt;
       }
+    }
+    const fitCs = getFitCssScale();
+    const near = (target) => Number.isFinite(target) && target > 0 && Math.abs(cs - target) / target <= 0.03;
+    const isFit = near(fitCs);
+    const presetMap = [
+      ['btn-zoom-fit', isFit],
+      ['btn-zoom-025x', !isFit && near(0.25)],
+      ['btn-zoom-05x', !isFit && near(0.5)],
+      ['btn-zoom-1x', !isFit && near(1.0)],
+      ['btn-zoom-2x', !isFit && near(MAX_ZOOM)],
+    ];
+    for (const [id, active] of presetMap) {
+      const btn = document.getElementById(id);
+      if (btn) btn.classList.toggle('active', active);
     }
     updateScaleBar();
   }
@@ -1936,8 +1959,31 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
   const btnTimePickerEl = document.getElementById('btn-time-picker');
   const clockTimePopoverEl = document.getElementById('clock-time-popover');
   const clockTimeInputEl = document.getElementById('clock-time-input');
+  const bottomDockEl = document.getElementById('bottom-dock');
+  const btnDockCollapseEl = document.getElementById('btn-dock-collapse');
+  const bottomDockHandleEl = document.getElementById('bottom-dock-handle');
+  const dockHandleDotEl = document.getElementById('dock-handle-dot');
+  const dockHandleTimeEl = document.getElementById('dock-handle-time');
+  const dockHandleWeatherEl = document.getElementById('dock-handle-weather');
+  let dockCollapsed = false;
   let lastWeatherHudKey = '';
   let pickedDateYear = startYear;
+
+  function setDockCollapsed(collapsed) {
+    dockCollapsed = !!collapsed;
+    if (dockCollapsed) setTimePopoverOpen(false);
+    if (bottomDockEl) bottomDockEl.classList.toggle('hidden', dockCollapsed);
+    if (bottomDockHandleEl) bottomDockHandleEl.classList.toggle('hidden', !dockCollapsed);
+    if (btnDockCollapseEl) btnDockCollapseEl.setAttribute('aria-expanded', dockCollapsed ? 'false' : 'true');
+    if (bottomDockHandleEl) bottomDockHandleEl.setAttribute('aria-expanded', dockCollapsed ? 'false' : 'true');
+    document.body.classList.toggle('dock-collapsed', dockCollapsed);
+  }
+  if (btnDockCollapseEl) {
+    btnDockCollapseEl.addEventListener('click', () => setDockCollapsed(true));
+  }
+  if (bottomDockHandleEl) {
+    bottomDockHandleEl.addEventListener('click', () => setDockCollapsed(false));
+  }
 
   const SEASON_LABELS = {
     spring: 'Spring',
@@ -1989,6 +2035,17 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
         btn.setAttribute('title', liveTip);
       }
     });
+    if (dockHandleWeatherEl) {
+      const mode = snap.weatherMode || 'live';
+      const iconKey = mode === 'live' ? (snap.condition || 'live') : mode;
+      const srcBtn = document.querySelector(`#weather-dock [data-weather-override="${iconKey}"]`)
+        || document.querySelector('#weather-dock .side-icon-btn.active');
+      const srcSvg = srcBtn ? srcBtn.querySelector('svg') : null;
+      if (srcSvg) {
+        const clone = srcSvg.cloneNode(true);
+        dockHandleWeatherEl.replaceChildren(clone);
+      }
+    }
   }
 
   function parseTimeText(raw) {
@@ -2058,6 +2115,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
     if (!force && hudKey === lastClockHudKey) return;
     lastClockHudKey = hudKey;
     if (clockTimeEl) clockTimeEl.textContent = snap.formattedHHMM;
+    if (dockHandleTimeEl) dockHandleTimeEl.textContent = snap.formattedHHMM;
     if (clockTzEl) clockTzEl.textContent = snap.tzLabel;
     if (clockDateInputEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
       const yr = Number.isFinite(snap.year) ? snap.year : (snap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear);
@@ -2070,11 +2128,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
       const chDateEl = document.getElementById('clock-date-ch');
       if (chDateEl) chDateEl.textContent = `${dd}.${mm}.${yr}`;
     }
-    if (clockDotEl) {
-      const isForcedPreset = snap.presetOverride && snap.presetOverride !== 'auto';
-      clockDotEl.classList.toggle('live', snap.clockMode === 'live' && !isForcedPreset);
-      clockDotEl.classList.toggle('manual', snap.clockMode === 'manual' || !!isForcedPreset);
-      clockDotEl.classList.toggle('deterministic', snap.clockMode === 'deterministic');
+    const isForcedPreset = snap.presetOverride && snap.presetOverride !== 'auto';
+    for (const dot of [clockDotEl, dockHandleDotEl]) {
+      if (!dot) continue;
+      dot.classList.toggle('live', snap.clockMode === 'live' && !isForcedPreset);
+      dot.classList.toggle('manual', snap.clockMode === 'manual' || !!isForcedPreset);
+      dot.classList.toggle('deterministic', snap.clockMode === 'deterministic');
     }
     if (btnClockLiveEl) {
       btnClockLiveEl.classList.toggle('active', snap.clockMode === 'live');
@@ -2330,23 +2389,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
   if (btnZoom2x) btnZoom2x.addEventListener('click', () => zoomPreset(MAX_ZOOM));
   if (btnZoomFit) btnZoomFit.addEventListener('click', () => fitToScreen());
 
-  // Auto-hide minimal floating chrome when idle OR while scrolling/dragging/interacting with the map.
-  // Progressive control fading: 1.0 active -> 0.88 gentle soften -> 0.50 idle (never disappears).
-  // Map interaction fades slightly at first and progressively more down to 0.28.
-  let chromeSoftTimer = null;
+  // Always-crisp on-demand controls (no automatic fading on idle or map scroll).
+  // Retain chrome-idle class timer solely for Cinema Mode Exit button & cursor auto-hide.
   let chromeIdleTimer = null;
   let chromeSettleTimer = null;
-  let chromeDecayRaf = 0;
-  let chromeBaseOpacity = 1;
-  let chromeControlActive = false;
-  let mapInteractEnergy = 0;
-  const CHROME_SOFT_MS = 3500;
-  const CHROME_IDLE_MS = 8000;
-  const CHROME_BOOT_GRACE_MS = 4500;
+  const CHROME_IDLE_MS = 4500;
   const CHROME_INTERACT_SETTLE_MS = 420;
-  const CHROME_SOFT_OPACITY = 0.88;
-  const CHROME_IDLE_OPACITY = 0.5;
-  const CHROME_MIN_OPACITY = 0.28;
   const CHROME_UI_SEL = '.viewport-ui, .exit-cinema-btn';
 
   function hasOpenChromePanel() {
@@ -2355,68 +2403,38 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
       || document.body.classList.contains('attr-open');
   }
   function clearChromeTimers() {
-    if (chromeSoftTimer) { clearTimeout(chromeSoftTimer); chromeSoftTimer = null; }
     if (chromeIdleTimer) { clearTimeout(chromeIdleTimer); chromeIdleTimer = null; }
     if (chromeSettleTimer) { clearTimeout(chromeSettleTimer); chromeSettleTimer = null; }
-    if (chromeDecayRaf) { cancelAnimationFrame(chromeDecayRaf); chromeDecayRaf = 0; }
   }
   function applyChromeOpacity() {
-    let effective = chromeBaseOpacity;
-    if (fixedAnimTime !== null || hasOpenChromePanel() || chromeControlActive) {
-      effective = 1;
-    } else if (mapInteractEnergy > 0.002) {
-      const onset = Math.min(1, mapInteractEnergy / 0.08);
-      const ceil = Math.min(chromeBaseOpacity, 1 - 0.10 * onset);
-      effective = ceil - (ceil - CHROME_MIN_OPACITY) * Math.pow(mapInteractEnergy, 0.85);
-    }
-    document.body.style.setProperty('--chrome-opacity', effective.toFixed(3));
+    document.body.style.setProperty('--chrome-opacity', '1');
   }
-  function scheduleChromeIdle(softDelayMs, idleDelayMs) {
-    if (chromeSoftTimer) clearTimeout(chromeSoftTimer);
+  function scheduleChromeIdle(idleDelayMs = CHROME_IDLE_MS) {
     if (chromeIdleTimer) clearTimeout(chromeIdleTimer);
     if (fixedAnimTime !== null) return;
-    if (softDelayMs >= 0) {
-      chromeSoftTimer = setTimeout(() => {
-        if (bootLoader.getDoneAtMs() === null) { wakeChrome(); return; }
-        if (!chromeControlActive && !hasOpenChromePanel() && !document.body.classList.contains('chrome-interacting')) {
-          chromeBaseOpacity = Math.min(chromeBaseOpacity, CHROME_SOFT_OPACITY);
-          applyChromeOpacity();
-        }
-      }, softDelayMs);
-    }
     chromeIdleTimer = setTimeout(() => {
       if (bootLoader.getDoneAtMs() === null) { wakeChrome(); return; }
-      if (!chromeControlActive && !hasOpenChromePanel() && !document.body.classList.contains('chrome-interacting')) {
-        chromeBaseOpacity = CHROME_IDLE_OPACITY;
+      if (!hasOpenChromePanel() && !document.body.classList.contains('chrome-interacting')) {
         document.body.classList.add('chrome-idle');
-        applyChromeOpacity();
       }
     }, idleDelayMs);
   }
   function wakeChrome() {
     clearChromeTimers();
-    mapInteractEnergy = 0;
-    chromeBaseOpacity = 1;
     document.body.classList.remove('chrome-idle', 'chrome-interacting');
     applyChromeOpacity();
     if (fixedAnimTime !== null) return;
-    const bootDoneAt = bootLoader.getDoneAtMs();
-    const graceLeft = bootDoneAt === null ? CHROME_BOOT_GRACE_MS : Math.max(0, bootDoneAt + CHROME_BOOT_GRACE_MS - performance.now());
-    scheduleChromeIdle(Math.max(CHROME_SOFT_MS, graceLeft), Math.max(CHROME_IDLE_MS, graceLeft + 4500));
+    scheduleChromeIdle(CHROME_IDLE_MS);
   }
-  function noteMapInteraction(amount = 0.08) {
+  function noteMapInteraction() {
     if (fixedAnimTime !== null) return;
     if (hasOpenChromePanel()) return;
-    chromeControlActive = false;
-    mapInteractEnergy = Math.min(1, mapInteractEnergy + Math.max(0.015, amount));
     document.body.classList.add('chrome-interacting');
     if (activePointers.size > 0 && (isSingleDragging || isPinching)) {
       document.body.classList.add('viewport-dragging');
     }
-    if (chromeSoftTimer) { clearTimeout(chromeSoftTimer); chromeSoftTimer = null; }
     if (chromeIdleTimer) { clearTimeout(chromeIdleTimer); chromeIdleTimer = null; }
     if (chromeSettleTimer) { clearTimeout(chromeSettleTimer); chromeSettleTimer = null; }
-    if (chromeDecayRaf) { cancelAnimationFrame(chromeDecayRaf); chromeDecayRaf = 0; }
     applyChromeOpacity();
     const waitSettle = () => {
       if (isSingleDragging || isPinching || activePointers.size > 1 || camCtrl.isMoving()) {
@@ -2425,23 +2443,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
       }
       chromeSettleTimer = null;
       document.body.classList.remove('chrome-interacting', 'viewport-dragging');
-      chromeBaseOpacity = Math.min(chromeBaseOpacity, CHROME_SOFT_OPACITY);
-      const decayStart = performance.now();
-      const startEnergy = mapInteractEnergy;
-      const decayMs = 1400;
-      const stepDecay = (now) => {
-        if (chromeControlActive || document.body.classList.contains('chrome-interacting')) {
-          chromeDecayRaf = 0;
-          return;
-        }
-        const p = Math.min(1, (now - decayStart) / decayMs);
-        mapInteractEnergy = startEnergy * (1 - p * (2 - p));
-        applyChromeOpacity();
-        if (p < 1) chromeDecayRaf = requestAnimationFrame(stepDecay);
-        else { mapInteractEnergy = 0; chromeDecayRaf = 0; applyChromeOpacity(); }
-      };
-      chromeDecayRaf = requestAnimationFrame(stepDecay);
-      scheduleChromeIdle(-1, 4800);
+      scheduleChromeIdle(CHROME_IDLE_MS);
     };
     chromeSettleTimer = setTimeout(waitSettle, CHROME_INTERACT_SETTLE_MS);
   }
@@ -2449,56 +2451,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.12';
     return !!(el && el.closest && el.closest(CHROME_UI_SEL));
   }
   if (fixedAnimTime === null) {
-    window.addEventListener('pointerover', (ev) => {
-      if (ev.pointerType !== 'mouse' || document.body.classList.contains('viewport-dragging')) return;
-      if (isControlEl(ev.target)) {
-        chromeControlActive = true;
-        wakeChrome();
-      }
-    }, { passive: true });
+    for (const evt of ['pointerdown', 'click', 'focusin', 'wheel']) {
+      window.addEventListener(evt, (ev) => {
+        if (isControlEl(ev.target)) wakeChrome();
+      }, { passive: true });
+    }
     window.addEventListener('pointermove', (ev) => {
-      if (ev.pointerType !== 'mouse' || document.body.classList.contains('viewport-dragging')) return;
-      if (isControlEl(ev.target) && !chromeControlActive) {
-        chromeControlActive = true;
-        wakeChrome();
-      }
-    }, { passive: true });
-    window.addEventListener('pointerout', (ev) => {
-      if (ev.pointerType !== 'mouse') return;
-      if (isControlEl(ev.target) && !isControlEl(ev.relatedTarget)) {
-        const focusedInUi = isControlEl(document.activeElement);
-        if (!focusedInUi) {
-          chromeControlActive = false;
-          wakeChrome();
-        }
-      }
-    }, { passive: true });
-    window.addEventListener('focusin', (ev) => {
-      if (isControlEl(ev.target)) {
-        chromeControlActive = true;
-        wakeChrome();
-      }
-    }, { passive: true });
-    window.addEventListener('focusout', (ev) => {
-      if (isControlEl(ev.target) && !isControlEl(ev.relatedTarget)) {
-        chromeControlActive = false;
-        wakeChrome();
-      }
-    }, { passive: true });
-    window.addEventListener('pointerdown', (ev) => {
-      if (isControlEl(ev.target)) {
-        chromeControlActive = ev.pointerType === 'mouse';
-        wakeChrome();
-      }
-    }, { passive: true });
-    window.addEventListener('click', (ev) => {
-      if (isControlEl(ev.target)) wakeChrome();
-    }, { passive: true });
-    window.addEventListener('wheel', (ev) => {
-      if (isControlEl(ev.target)) {
-        chromeControlActive = true;
-        wakeChrome();
-      }
+      if (cinemaMode && ev.pointerType === 'mouse') wakeChrome();
     }, { passive: true });
     wakeChrome();
   }

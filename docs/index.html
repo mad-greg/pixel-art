@@ -14,9 +14,6 @@
       if (t !== null && Number.isFinite(parseFloat(t))) {
         document.documentElement.classList.add('deterministic-boot');
       }
-      if (typeof window !== 'undefined' && (('chrome' in window) || /\b(?:Chrome|HeadlessChrome|Chromium|Edg|OPR|Brave)\//.test(navigator.userAgent)) && !/Edge?\/1[0-8]\./.test(navigator.userAgent)) {
-        document.documentElement.classList.add('has-svg-backdrop');
-      }
     })();
   </script>
   <style>
@@ -43,16 +40,16 @@
     }
     .boot-card {
       width: min(384px, calc(100% - 32px));
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.44) 0%, rgba(218, 243, 255, 0.19) 20%, rgba(196, 234, 255, 0.14) 44%, rgba(255, 255, 255, 0.28) 51%, rgba(188, 230, 255, 0.15) 58%, rgba(172, 224, 255, 0.19) 82%, rgba(232, 248, 255, 0.34) 100%);
-      backdrop-filter: var(--hud-blur-sheet, blur(9px) saturate(150%) contrast(1.08) brightness(1.10));
-      -webkit-backdrop-filter: var(--hud-blur-sheet, blur(9px) saturate(150%) contrast(1.08) brightness(1.10));
+      background: linear-gradient(155deg, rgba(237, 248, 255, 0.86) 0%, rgba(216, 237, 252, 0.79) 50%, rgba(229, 245, 255, 0.84) 100%);
+      backdrop-filter: blur(22px) saturate(190%) brightness(1.07);
+      -webkit-backdrop-filter: blur(22px) saturate(190%) brightness(1.07);
       border: 0;
-      box-shadow: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.90), inset 1px 0 0.5px rgba(255, 255, 255, 0.48), inset 0 -2px 2.5px rgba(125, 211, 252, 0.52), inset -1px 0 1.5px rgba(125, 211, 252, 0.30), 0 22px 48px -10px rgba(4, 12, 28, 0.42), 0 5px 14px rgba(4, 12, 28, 0.22);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.78), inset 0 1.5px 0.5px rgba(255, 255, 255, 0.96), inset 0 -1.5px 2px rgba(125, 211, 252, 0.58), inset 0 0 14px rgba(186, 230, 253, 0.30), 0 18px 40px rgba(6, 15, 30, 0.32);
       border-radius: 22px;
       padding: 16px 18px 15px;
       font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-      color: #06101f;
-      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72), 0 0 8px rgba(230, 246, 255, 0.50);
+      color: #071426;
+      text-shadow: none;
     }
     .boot-head {
       display: flex;
@@ -69,31 +66,31 @@
       font-size: 11px;
       font-weight: 500;
       letter-spacing: 0.08em;
-      color: #06101f;
-      text-shadow: 0 0 1px rgba(255, 255, 255, 0.95), 0 1px 2px rgba(255, 255, 255, 0.8);
+      color: #071426;
+      text-shadow: none;
     }
     .boot-pct {
       font-size: 12px;
-      font-weight: 400;
+      font-weight: 500;
       font-variant-numeric: tabular-nums;
-      color: #06101f;
+      color: #071426;
     }
     .pixel-progress-track {
       height: 8px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.20);
+      background: rgba(14, 48, 84, 0.12);
       border: 0;
       padding: 0;
       overflow: hidden;
-      box-shadow: inset 0 1px 2px rgba(6, 16, 34, 0.24), inset 0 -1px 0.5px rgba(255, 255, 255, 0.65);
+      box-shadow: inset 0 1px 2px rgba(7, 20, 38, 0.12);
       box-sizing: border-box;
     }
     .pixel-progress-fill {
       height: 100%;
       width: 0%;
       border-radius: 999px;
-      background: linear-gradient(90deg, rgba(125, 211, 252, 0.90), rgba(240, 251, 255, 0.98), rgba(186, 230, 253, 0.92));
-      box-shadow: 0 0 10px rgba(125, 211, 252, 0.75);
+      background: linear-gradient(90deg, #0284c7, #38bdf8, #0d9488);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
       transition: width 120ms linear;
     }
     .boot-foot {
@@ -104,7 +101,7 @@
       margin-top: 9px;
       font-size: 10.5px;
       font-weight: 400;
-      color: #08182e;
+      color: #27405e;
     }
     .boot-leds {
       display: flex;
@@ -116,46 +113,30 @@
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.26);
+      background: rgba(14, 48, 84, 0.16);
       border: 0;
     }
     .boot-led.on {
-      background: #e0f7ff;
-      box-shadow: 0 0 6px rgba(125, 211, 252, 0.95);
+      background: #0369a1;
+      box-shadow: 0 0 6px rgba(3, 105, 161, 0.50);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.12" />
-  <link rel="modulepreload" href="app.js?v=33.12" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.12" />
-  <link rel="modulepreload" href="js/camera.js?v=33.12" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.12" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.12" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.12" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.12" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.12" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.12" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.12" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.12" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.12" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.12" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.13" />
+  <link rel="modulepreload" href="app.js?v=33.13" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.13" />
+  <link rel="modulepreload" href="js/camera.js?v=33.13" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.13" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.13" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.13" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.13" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.13" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.13" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.13" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.13" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.13" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.13" as="fetch" crossorigin />
 </head>
 <body>
-  <svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
-    <defs>
-      <filter id="ice-glass-pill" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">
-        <feTurbulence type="fractalNoise" baseFrequency="0.015 0.021" numOctaves="2" seed="14" result="turb"/>
-        <feGaussianBlur in="turb" stdDeviation="4.2" result="wave"/>
-        <feDisplacementMap in="SourceGraphic" in2="wave" scale="13" xChannelSelector="R" yChannelSelector="G" result="refr"/>
-        <feGaussianBlur in="refr" stdDeviation="2.2"/>
-      </filter>
-      <filter id="ice-glass-sheet" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">
-        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.015" numOctaves="2" seed="19" result="turb"/>
-        <feGaussianBlur in="turb" stdDeviation="5.5" result="wave"/>
-        <feDisplacementMap in="SourceGraphic" in2="wave" scale="17" xChannelSelector="R" yChannelSelector="G" result="refr"/>
-        <feGaussianBlur in="refr" stdDeviation="4.6"/>
-      </filter>
-    </defs>
-  </svg>
   <main class="workspace">
     <section class="viewport" id="viewport" tabindex="0" aria-label="Live 3D isometric pixel-art diorama of Kilchberg ZH">
       <canvas id="diorama-canvas"></canvas>
@@ -189,221 +170,248 @@
 
       <div class="top-hud-bar">
         <div class="brand-row">
-          <button class="brand-badge viewport-ui chrome-auto" id="btn-album" type="button" title="Kilchberg riddles: hidden stories to find" aria-label="Kilchberg riddles">
-            <svg class="album-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.4C6.8 2.4 4.5 6.7 4.5 11.1a5.5 5.5 0 0 0 11 0C15.5 6.7 13.2 2.4 10 2.4Z"/><path stroke="#8a5308" stroke-width="1.35" d="M10 6.9l.85 2.25 2.25.85-2.25.85L10 13.1l-.85-2.25-2.25-.85 2.25-.85Z"/></svg>
+          <button class="brand-badge viewport-ui glass-sheen" id="btn-album" type="button" title="Kilchberg riddles: hidden stories to find" aria-label="Kilchberg riddles">
+            <svg class="album-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.4C6.8 2.4 4.5 6.7 4.5 11.1a5.5 5.5 0 0 0 11 0C15.5 6.7 13.2 2.4 10 2.4Z"/><path stroke="#b45309" stroke-width="1.5" d="M10 6.9l.85 2.25 2.25.85-2.25.85L10 13.1l-.85-2.25-2.25-.85 2.25-.85Z"/></svg>
             <span id="album-count" class="brand-count album-count"></span>
           </button>
         </div>
 
-        <div id="kilchberg-clock" class="kilchberg-clock viewport-ui chrome-auto" data-clock-hud role="region" aria-label="Time and date controls">
-          <div class="clock-time-group" role="group" aria-label="Time of day">
-            <span id="clock-dot" class="clock-dot live" aria-hidden="true"></span>
-            <button id="btn-time-prev" class="clock-step-btn" type="button" title="1 hour earlier (Shift: 15 min)" aria-label="1 hour earlier">−</button>
-            <button id="btn-time-picker" class="clock-time-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="clock-time-popover" title="Set time of day (click or scroll)">
-              <span id="clock-time" class="clock-time">--:--</span>
-              <span id="clock-tz" class="clock-tz">CET</span>
-            </button>
-            <button id="btn-time-next" class="clock-step-btn" type="button" title="1 hour later (Shift: 15 min)" aria-label="1 hour later">+</button>
-          </div>
-          <span class="clock-bar-sep" aria-hidden="true"></span>
-          <div class="clock-date-wrap" title="Set date">
-            <span id="clock-date-ch" class="clock-date-ch" aria-hidden="true">--.--.----</span>
-            <input id="clock-date" class="clock-date-input" type="date" lang="de-CH" aria-label="Kilchberg date" />
-          </div>
-          <span class="clock-bar-sep" aria-hidden="true"></span>
-          <button id="btn-clock-live" class="clock-live-btn" type="button" title="Set to current Kilchberg time &amp; weather">Present</button>
-
-          <div id="clock-time-popover" class="clock-time-popover hidden" role="dialog" aria-label="Set Kilchberg time">
-            <div class="time-pop-step-row">
-              <button type="button" class="time-step-pill" data-time-step="-60" aria-label="1 hour earlier">−1h</button>
-              <input id="clock-time-input" class="clock-time-direct" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" spellcheck="false" autocomplete="off" aria-label="Time HH:MM (24-hour)" />
-              <button type="button" class="time-step-pill" data-time-step="60" aria-label="1 hour later">+1h</button>
-            </div>
-            <div class="time-pop-mins" role="group" aria-label="Minutes">
-              <button type="button" class="time-min-btn" data-time-min="0">:00</button>
-              <button type="button" class="time-min-btn" data-time-min="15">:15</button>
-              <button type="button" class="time-min-btn" data-time-min="30">:30</button>
-              <button type="button" class="time-min-btn" data-time-min="45">:45</button>
-            </div>
-            <div class="time-pop-hours" role="group" aria-label="Hour of day">
-              <button type="button" class="time-hour-btn" data-time-hour="0">00</button>
-              <button type="button" class="time-hour-btn" data-time-hour="1">01</button>
-              <button type="button" class="time-hour-btn" data-time-hour="2">02</button>
-              <button type="button" class="time-hour-btn" data-time-hour="3">03</button>
-              <button type="button" class="time-hour-btn" data-time-hour="4">04</button>
-              <button type="button" class="time-hour-btn" data-time-hour="5">05</button>
-              <button type="button" class="time-hour-btn" data-time-hour="6">06</button>
-              <button type="button" class="time-hour-btn" data-time-hour="7">07</button>
-              <button type="button" class="time-hour-btn" data-time-hour="8">08</button>
-              <button type="button" class="time-hour-btn" data-time-hour="9">09</button>
-              <button type="button" class="time-hour-btn" data-time-hour="10">10</button>
-              <button type="button" class="time-hour-btn" data-time-hour="11">11</button>
-              <button type="button" class="time-hour-btn" data-time-hour="12">12</button>
-              <button type="button" class="time-hour-btn" data-time-hour="13">13</button>
-              <button type="button" class="time-hour-btn" data-time-hour="14">14</button>
-              <button type="button" class="time-hour-btn" data-time-hour="15">15</button>
-              <button type="button" class="time-hour-btn" data-time-hour="16">16</button>
-              <button type="button" class="time-hour-btn" data-time-hour="17">17</button>
-              <button type="button" class="time-hour-btn" data-time-hour="18">18</button>
-              <button type="button" class="time-hour-btn" data-time-hour="19">19</button>
-              <button type="button" class="time-hour-btn" data-time-hour="20">20</button>
-              <button type="button" class="time-hour-btn" data-time-hour="21">21</button>
-              <button type="button" class="time-hour-btn" data-time-hour="22">22</button>
-              <button type="button" class="time-hour-btn" data-time-hour="23">23</button>
-            </div>
-          </div>
-        </div>
-
         <div class="cinema-top-row">
-          <button id="btn-cinema" class="cinema-pill-btn viewport-ui chrome-auto" type="button" title="Cinema: Kilchberg films itself, for as long as you like (H)">
-            <span class="cinema-icon" aria-hidden="true">▣</span>
+          <button id="btn-cinema" class="cinema-pill-btn viewport-ui glass-sheen" type="button" title="Cinema: Kilchberg films itself, for as long as you like (H)">
+            <svg class="cinema-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4.5" width="14" height="11" rx="2"/><path d="M8.5 7.5l4.2 2.5-4.2 2.5z" fill="currentColor" stroke="none"/></svg>
             <span>Cinema</span>
           </button>
         </div>
       </div>
 
-      <div id="weather-dock" class="side-icon-dock weather-dock viewport-ui chrome-auto" role="group" aria-label="Weather controls">
-        <button class="side-icon-btn active" type="button" data-weather-override="live" data-tip="Live weather" title="Live weather" aria-label="Live weather" aria-pressed="true">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="1.6" fill="currentColor" stroke="none"/><path d="M6.4 13.6a5.1 5.1 0 0 1 0-7.2M13.6 6.4a5.1 5.1 0 0 1 0 7.2"/><path d="M3.9 16.1a8.6 8.6 0 0 1 0-12.2M16.1 3.9a8.6 8.6 0 0 1 0 12.2"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-weather-override="sunny" data-tip="Sunny" title="Sunny" aria-label="Sunny" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.6v1.9M10 15.5v1.9M2.6 10h1.9M15.5 10h1.9M4.8 4.8l1.3 1.3M13.9 13.9l1.3 1.3M15.2 4.8l-1.3 1.3M6.1 13.9l-1.3 1.3"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-weather-override="cloudy" data-tip="Cloudy" title="Cloudy" aria-label="Cloudy" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5.7 14.3h8.8a3 3 0 0 0 .3-6 4.4 4.4 0 0 0-8.4-1.1 3.4 3.4 0 0 0-.7 7.1z"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-weather-override="rain" data-tip="Rain" title="Rain" aria-label="Rain" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12h9a2.7 2.7 0 0 0 .2-5.4 4.1 4.1 0 0 0-7.8-1A3.1 3.1 0 0 0 5.5 12z"/><path d="M7.2 14.6l-1 2.4M10.8 14.6l-1 2.4M14.4 14.6l-1 2.4"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-weather-override="snow" data-tip="Snow" title="Snow" aria-label="Snow" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 11.8h9a2.7 2.7 0 0 0 .2-5.4 4.1 4.1 0 0 0-7.8-1A3.1 3.1 0 0 0 5.5 11.8z"/><circle cx="7" cy="14.9" r="0.85" fill="currentColor" stroke="none"/><circle cx="10.4" cy="16.4" r="0.85" fill="currentColor" stroke="none"/><circle cx="13.6" cy="14.7" r="0.85" fill="currentColor" stroke="none"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-weather-override="fog" data-tip="Fog" title="Fog" aria-label="Fog" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M3.2 7h11.6M5.2 10h11.6M3.8 13h9.8"/></svg>
-        </button>
-      </div>
+      <div class="bottom-chrome-stack">
+        <div id="bottom-dock" class="bottom-dock viewport-ui glass-sheen" role="region" aria-label="Diorama controls">
+          <div class="dock-row dock-row-time">
+            <div id="kilchberg-clock" class="kilchberg-clock" data-clock-hud role="group" aria-label="Time and date controls">
+              <div class="clock-time-group" role="group" aria-label="Time of day">
+                <button id="btn-time-prev" class="clock-step-btn" type="button" title="1 hour earlier (Shift: 15 min)" aria-label="1 hour earlier">−</button>
+                <button id="btn-time-picker" class="clock-time-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="clock-time-popover" title="Set time of day (click or scroll)">
+                  <span id="clock-dot" class="clock-dot live" aria-hidden="true"></span>
+                  <span id="clock-time" class="clock-time">--:--</span>
+                  <span id="clock-tz" class="clock-tz">CET</span>
+                </button>
+                <button id="btn-time-next" class="clock-step-btn" type="button" title="1 hour later (Shift: 15 min)" aria-label="1 hour later">+</button>
+              </div>
+              <div class="clock-date-wrap" title="Set date">
+                <span id="clock-date-ch" class="clock-date-ch" aria-hidden="true">--.--.----</span>
+                <input id="clock-date" class="clock-date-input" type="date" lang="de-CH" aria-label="Kilchberg date" />
+              </div>
+              <button id="btn-clock-live" class="clock-live-btn" type="button" title="Set to current Kilchberg time &amp; weather">Present</button>
 
-      <div id="season-dock" class="side-icon-dock season-dock viewport-ui chrome-auto" role="group" aria-label="Time of the year controls">
-        <button class="side-icon-btn active" type="button" data-season-override="auto" data-tip="Auto (by date)" title="Auto (by date)" aria-label="Auto season by date" aria-pressed="true">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.8" width="13" height="11.7" rx="2"/><path d="M3.5 8.2h13M7 3v3M13 3v3"/><circle cx="10" cy="12.4" r="1.25" fill="currentColor" stroke="none"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-season-override="spring" data-tip="Spring" title="Spring" aria-label="Spring" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="5.8" r="2.2"/><circle cx="14" cy="8.7" r="2.2"/><circle cx="12.5" cy="13.4" r="2.2"/><circle cx="7.5" cy="13.4" r="2.2"/><circle cx="6" cy="8.7" r="2.2"/><circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-season-override="summer" data-tip="Summer" title="Summer" aria-label="Summer" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M6.1 12.6a3.9 3.9 0 0 1 7.8 0"/><path d="M10 4.2v1.6M4.9 6.6l1.1 1.1M15.1 6.6L14 7.7M3.2 12.6h13.6"/><path d="M4.2 15.6c1.4-.9 2.9-.9 4.3 0s2.9.9 4.3 0 2.1-.6 3 0"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-season-override="autumn" data-tip="Autumn" title="Autumn" aria-label="Autumn" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M14.8 4.2c-5.4.1-9.3 2.8-9.6 8.6l-.9 3 3-.9c5.8-.3 8.5-4.2 8.6-9.6z"/><path d="M5.2 14.8l7.3-7.3M8.5 11.5l1.6-3.1M8.5 11.5l3.1-1.6"/></svg>
-        </button>
-        <button class="side-icon-btn" type="button" data-season-override="winter" data-tip="Winter" title="Winter" aria-label="Winter" aria-pressed="false">
-          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M10 2.7v14.6M3.7 6.35l12.6 7.3M16.3 6.35l-12.6 7.3"/><path d="M8.4 4.2L10 5.6l1.6-1.4M8.4 15.8L10 14.4l1.6 1.4M4.4 8.6l1.9-.4.3-1.9M15.6 11.4l-1.9.4-.3 1.9M13.4 6.3l.3 1.9 1.9.4M6.6 13.7l-.3-1.9-1.9-.4"/></svg>
-        </button>
-      </div>
+              <div id="clock-time-popover" class="clock-time-popover glass-sheen hidden" role="dialog" aria-label="Set Kilchberg time">
+                <div class="time-pop-step-row">
+                  <button type="button" class="time-step-pill" data-time-step="-60" aria-label="1 hour earlier">−1h</button>
+                  <input id="clock-time-input" class="clock-time-direct" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" spellcheck="false" autocomplete="off" aria-label="Time HH:MM (24-hour)" />
+                  <button type="button" class="time-step-pill" data-time-step="60" aria-label="1 hour later">+1h</button>
+                </div>
+                <div class="time-pop-mins" role="group" aria-label="Minutes">
+                  <button type="button" class="time-min-btn" data-time-min="0">:00</button>
+                  <button type="button" class="time-min-btn" data-time-min="15">:15</button>
+                  <button type="button" class="time-min-btn" data-time-min="30">:30</button>
+                  <button type="button" class="time-min-btn" data-time-min="45">:45</button>
+                </div>
+                <div class="time-pop-hours" role="group" aria-label="Hour of day">
+                  <button type="button" class="time-hour-btn" data-time-hour="0">00</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="1">01</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="2">02</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="3">03</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="4">04</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="5">05</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="6">06</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="7">07</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="8">08</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="9">09</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="10">10</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="11">11</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="12">12</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="13">13</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="14">14</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="15">15</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="16">16</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="17">17</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="18">18</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="19">19</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="20">20</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="21">21</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="22">22</button>
+                  <button type="button" class="time-hour-btn" data-time-hour="23">23</button>
+                </div>
+              </div>
+            </div>
+            <button id="btn-dock-collapse" class="dock-collapse-btn" type="button" title="Collapse controls" aria-label="Collapse controls" aria-expanded="true">
+              <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 7.8L10 12.3l4.5-4.5"/></svg>
+            </button>
+          </div>
 
-      <div class="data-attribution viewport-ui chrome-auto" id="data-attribution" role="contentinfo" aria-label="Data and audio sources">
-        <div class="attr-top-row">
-          <button id="data-attr-toggle" class="attr-summary-btn" type="button" aria-expanded="false" aria-controls="data-attr-panel" title="Show all datasets, licences &amp; audio credits">© G. Głowaty, data sources used: swisstopo · Kanton Zürich · FSO · SFOE · OpenStreetMap · opentransportdata.swiss · Open-Meteo · Freesound &amp; Internet Archive <span class="attr-info-icon" aria-hidden="true">i</span></button>
-          <button id="data-attr-close" class="attr-close-btn" type="button" aria-label="Close data sources" title="Close (Esc)">×</button>
-        </div>
-        <div id="data-attr-panel" class="attr-full">
-          <div class="attr-groups">
-            <div class="attr-group">
-              <span class="attr-provider">swisstopo</span> <span class="attr-credit">(© swisstopo, Swiss OGD):</span>
-              <a href="https://www.swisstopo.admin.ch/en/height-model-swissalti3d" target="_blank" rel="noopener noreferrer">swissALTI3D</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster" target="_blank" rel="noopener noreferrer">swissSURFACE3D Raster</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta" target="_blank" rel="noopener noreferrer">swissBUILDINGS3D 3.0</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10" target="_blank" rel="noopener noreferrer">SWISSIMAGE 10 cm</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.swisstopo.admin.ch/en/landscape-model-swisstlm3d" target="_blank" rel="noopener noreferrer">swissTLM3D</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.swisstopo.admin.ch/en/web-maps-base-map" target="_blank" rel="noopener noreferrer">Base Map Vector Tiles &amp; swissNAMES3D</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.swisstopo.admin.ch/en/height-model-swissbathy3d" target="_blank" rel="noopener noreferrer">swissBATHY3D</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissboundaries3d" target="_blank" rel="noopener noreferrer">swissBOUNDARIES3D</a>
+          <div class="dock-row dock-row-env">
+            <div id="weather-dock" class="dock-seg-well weather-dock" role="group" aria-label="Weather controls">
+              <button class="side-icon-btn active" type="button" data-weather-override="live" data-tip="Live weather" title="Live weather" aria-label="Live weather" aria-pressed="true">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="1.7" fill="currentColor" stroke="none"/><path d="M6.4 13.6a5.1 5.1 0 0 1 0-7.2M13.6 6.4a5.1 5.1 0 0 1 0 7.2"/><path d="M3.9 16.1a8.6 8.6 0 0 1 0-12.2M16.1 3.9a8.6 8.6 0 0 1 0 12.2"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-weather-override="sunny" data-tip="Sunny" title="Sunny" aria-label="Sunny" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.6v1.9M10 15.5v1.9M2.6 10h1.9M15.5 10h1.9M4.8 4.8l1.3 1.3M13.9 13.9l1.3 1.3M15.2 4.8l-1.3 1.3M6.1 13.9l-1.3 1.3"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-weather-override="cloudy" data-tip="Cloudy" title="Cloudy" aria-label="Cloudy" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M5.7 14.3h8.8a3 3 0 0 0 .3-6 4.4 4.4 0 0 0-8.4-1.1 3.4 3.4 0 0 0-.7 7.1z"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-weather-override="rain" data-tip="Rain" title="Rain" aria-label="Rain" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12h9a2.7 2.7 0 0 0 .2-5.4 4.1 4.1 0 0 0-7.8-1A3.1 3.1 0 0 0 5.5 12z"/><path d="M7.2 14.6l-1 2.4M10.8 14.6l-1 2.4M14.4 14.6l-1 2.4"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-weather-override="snow" data-tip="Snow" title="Snow" aria-label="Snow" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 11.8h9a2.7 2.7 0 0 0 .2-5.4 4.1 4.1 0 0 0-7.8-1A3.1 3.1 0 0 0 5.5 11.8z"/><circle cx="7" cy="14.9" r="0.9" fill="currentColor" stroke="none"/><circle cx="10.4" cy="16.4" r="0.9" fill="currentColor" stroke="none"/><circle cx="13.6" cy="14.7" r="0.9" fill="currentColor" stroke="none"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-weather-override="fog" data-tip="Fog" title="Fog" aria-label="Fog" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><path d="M3.2 7h11.6M5.2 10h11.6M3.8 13h9.8"/></svg>
+              </button>
             </div>
-            <div class="attr-group">
-              <span class="attr-provider">Kanton Zürich</span> <span class="attr-credit">(© Kanton Zürich, OGD / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>):</span>
-              <a href="https://geolion.zh.ch/geodatensatz/5011" target="_blank" rel="noopener noreferrer">Orthofoto ZH 5 cm &amp; Amtliche Vermessung</a>
-              (<a href="https://maps.zh.ch/wfs/OGDZHWFS" target="_blank" rel="noopener noreferrer">GIS-ZH WFS</a>)
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.zh.ch/de/politik-staat/statistik-daten.html" target="_blank" rel="noopener noreferrer">Population &amp; mobility statistics</a>
-              (<a href="https://www.web.statistik.zh.ch/ogd/daten/ressourcen/KTZH_00002342_00004583.pdf" target="_blank" rel="noopener noreferrer">statistik.info 2023/05</a>)
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.zh.ch/de/mobilitaet/gesamtverkehrsplanung/verkehrsdaten.html" target="_blank" rel="noopener noreferrer">Seestrasse traffic counts &amp; vehicle figures</a>
-              <span class="attr-note">(Tiefbauamt #109, Strassenverkehrsamt)</span>
-            </div>
-            <div class="attr-group">
-              <span class="attr-provider">FSO / BFS</span> <span class="attr-credit">(Swiss Federal Statistical Office, OGD):</span>
-              <a href="https://www.housing-stat.ch/" target="_blank" rel="noopener noreferrer">Federal Register of Buildings and Dwellings (GWR)</a>
-              <span class="attr-sep" aria-hidden="true">·</span>
-              <a href="https://www.bfs.admin.ch/bfs/en/home/statistics.html" target="_blank" rel="noopener noreferrer">STATENT 2024, Commuter Matrix &amp; Mobility Microcensus</a>
-              <span class="attr-note">(synthetic 1:4.8 residents; no personal data)</span>
-            </div>
-            <div class="attr-group">
-              <span class="attr-provider">SFOE / BFE</span> <span class="attr-credit">(Swiss Federal Office of Energy, OGD):</span>
-              <a href="https://map.geo.admin.ch/?layers=ch.bfe.elektrizitaetsproduktionsanlagen" target="_blank" rel="noopener noreferrer">Electricity Production Plants</a>
-              <span class="attr-note">(rooftop solar PV)</span>
-            </div>
-            <div class="attr-group">
-              <span class="attr-provider">OpenStreetMap</span> <span class="attr-credit">(© OpenStreetMap contributors, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>):</span>
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Bus route courses &amp; pedestrian crossings</a>
-            </div>
-            <div class="attr-group">
-              <span class="attr-provider">opentransportdata.swiss</span> <span class="attr-credit">(Swiss Open Transport Data, OGD):</span>
-              <a href="https://opentransportdata.swiss/en/" target="_blank" rel="noopener noreferrer">opentransportdata.swiss</a>
-              &amp;
-              <a href="https://transport.opendata.ch/" target="_blank" rel="noopener noreferrer">transport.opendata.ch</a>
-              — public timetables &amp; DIDOK stops
-              (<a href="https://www.zvv.ch/" target="_blank" rel="noopener noreferrer">ZVV</a> buses,
-              <a href="https://www.sbb.ch/" target="_blank" rel="noopener noreferrer">SBB</a> Seebahn trains,
-              <a href="https://www.zsg.ch/" target="_blank" rel="noopener noreferrer">ZSG</a> ships)
-            </div>
-            <div class="attr-group">
-              <span class="attr-provider">Open-Meteo</span> <span class="attr-credit">(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, non-commercial API):</span>
-              <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo Weather API</a>
-              <span class="attr-note">(incorporating MeteoSwiss &amp; DWD models)</span>
-            </div>
-            <div class="attr-group">
-              <span class="attr-provider">Freesound &amp; Internet Archive</span> <span class="attr-credit">(<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> &amp; <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0 1.0</a>):</span>
-              <a href="https://freesound.org/" target="_blank" rel="noopener noreferrer">Freesound</a>
-              via
-              <a href="https://zenodo.org/records/4060432" target="_blank" rel="noopener noreferrer">FSD50K</a>
-              <span class="attr-note">(Fonseca et al. 2020)</span>
-              &amp;
-              <a href="https://archive.org/details/SwitzerlandCows" target="_blank" rel="noopener noreferrer">Internet Archive</a>
-              <span class="attr-note">(Hicham Chahidi) — recordings cut, filtered &amp; looped</span>
+
+            <div id="season-dock" class="dock-seg-well season-dock" role="group" aria-label="Time of the year controls">
+              <button class="side-icon-btn active" type="button" data-season-override="auto" data-tip="Auto (by date)" title="Auto (by date)" aria-label="Auto season by date" aria-pressed="true">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.8" width="13" height="11.7" rx="2"/><path d="M3.5 8.2h13M7 3v3M13 3v3"/><circle cx="10" cy="12.4" r="1.3" fill="currentColor" stroke="none"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-season-override="spring" data-tip="Spring" title="Spring" aria-label="Spring" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><circle cx="10" cy="5.8" r="2.2"/><circle cx="14" cy="8.7" r="2.2"/><circle cx="12.5" cy="13.4" r="2.2"/><circle cx="7.5" cy="13.4" r="2.2"/><circle cx="6" cy="8.7" r="2.2"/><circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-season-override="summer" data-tip="Summer" title="Summer" aria-label="Summer" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"><path d="M6.1 12.6a3.9 3.9 0 0 1 7.8 0"/><path d="M10 4.2v1.6M4.9 6.6l1.1 1.1M15.1 6.6L14 7.7M3.2 12.6h13.6"/><path d="M4.2 15.6c1.4-.9 2.9-.9 4.3 0s2.9.9 4.3 0 2.1-.6 3 0"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-season-override="autumn" data-tip="Autumn" title="Autumn" aria-label="Autumn" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M14.8 4.2c-5.4.1-9.3 2.8-9.6 8.6l-.9 3 3-.9c5.8-.3 8.5-4.2 8.6-9.6z"/><path d="M5.2 14.8l7.3-7.3M8.5 11.5l1.6-3.1M8.5 11.5l3.1-1.6"/></svg>
+              </button>
+              <button class="side-icon-btn" type="button" data-season-override="winter" data-tip="Winter" title="Winter" aria-label="Winter" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 2.7v14.6M3.7 6.35l12.6 7.3M16.3 6.35l-12.6 7.3"/></svg>
+              </button>
             </div>
           </div>
-          <details id="attr-sound-details" class="attr-sound-details">
-            <summary class="attr-sound-summary">All sound recording credits (authors &amp; CC BY 3.0 / CC0 licences)</summary>
-            <div id="attr-sound-table-wrap" class="attr-sound-table-wrap">Loading sound credits… <a href="assets/sound/CREDITS.md" target="_blank" rel="noopener noreferrer">CREDITS.md</a></div>
-          </details>
-        </div>
-      </div>
 
-      <div class="zoom-dock viewport-ui chrome-auto" role="group" aria-label="Zoom and sound controls">
-        <button id="btn-zoom-out" class="dock-btn" type="button" title="Zoom out (−)">−</button>
-        <span id="zoom-readout" class="dock-readout">10%</span>
-        <button id="btn-zoom-in" class="dock-btn" type="button" title="Zoom in (+)">+</button>
-        <span class="dock-sep" aria-hidden="true"></span>
-        <button id="btn-zoom-fit" class="dock-btn preset-btn" type="button" title="Fit full municipality (0)">Fit</button>
-        <button id="btn-zoom-025x" class="dock-btn preset-btn" type="button" title="0.25× Zoom">0.25×</button>
-        <button id="btn-zoom-05x" class="dock-btn preset-btn" type="button" title="0.5× Zoom">0.5×</button>
-        <button id="btn-zoom-1x" class="dock-btn preset-btn" type="button" title="1× Native Pixel Art">1×</button>
-        <button id="btn-zoom-2x" class="dock-btn preset-btn" type="button" title="2× (as close as it gets)">2×</button>
-        <span class="dock-sep" aria-hidden="true"></span>
-        <button id="btn-toggle-sound" class="dock-btn sound-btn" type="button" title="Toggle ambient soundscape (M)">Sound: Off</button>
+          <div class="dock-row dock-row-zoom">
+            <div class="zoom-dock" role="group" aria-label="Zoom and sound controls">
+              <div class="zoom-step-well">
+                <button id="btn-zoom-out" class="dock-btn zoom-step-btn" type="button" title="Zoom out (−)">−</button>
+                <span id="zoom-readout" class="dock-readout">10%</span>
+                <button id="btn-zoom-in" class="dock-btn zoom-step-btn" type="button" title="Zoom in (+)">+</button>
+              </div>
+              <span class="dock-sep" aria-hidden="true"></span>
+              <div class="zoom-presets">
+                <button id="btn-zoom-fit" class="dock-btn preset-btn" type="button" title="Fit full municipality (0)">Fit</button>
+                <button id="btn-zoom-025x" class="dock-btn preset-btn" type="button" title="0.25× Zoom">0.25×</button>
+                <button id="btn-zoom-05x" class="dock-btn preset-btn" type="button" title="0.5× Zoom">0.5×</button>
+                <button id="btn-zoom-1x" class="dock-btn preset-btn" type="button" title="1× Native Pixel Art">1×</button>
+                <button id="btn-zoom-2x" class="dock-btn preset-btn" type="button" title="2× (as close as it gets)">2×</button>
+              </div>
+              <button id="btn-toggle-sound" class="dock-btn sound-btn" type="button" title="Toggle ambient soundscape (M)" aria-label="Toggle ambient soundscape (M)">
+                <svg class="sound-icon" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5h3.2l4-3.3v11.6l-4-3.3H3.5z"/><path class="sound-waves" d="M13.6 7.3a3.8 3.8 0 0 1 0 5.4M15.8 5.1a6.9 6.9 0 0 1 0 9.8"/></svg>
+                <span id="sound-state-label">Off</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button id="bottom-dock-handle" class="bottom-dock-handle viewport-ui glass-sheen hidden" type="button" aria-expanded="false" aria-controls="bottom-dock" title="Show controls">
+          <span id="dock-handle-dot" class="clock-dot live" aria-hidden="true"></span>
+          <span id="dock-handle-time" class="dock-handle-time">--:--</span>
+          <span class="dock-handle-sep" aria-hidden="true"></span>
+          <span id="dock-handle-weather" class="dock-handle-weather" aria-hidden="true"></span>
+          <span class="dock-handle-sep" aria-hidden="true"></span>
+          <span class="dock-handle-label">Controls</span>
+          <svg class="dock-handle-chev" viewBox="0 0 20 20" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.2L10 7.7l4.5 4.5"/></svg>
+        </button>
+
+        <div class="data-attribution viewport-ui glass-sheen" id="data-attribution" role="contentinfo" aria-label="Data and audio sources">
+          <div class="attr-top-row">
+            <button id="data-attr-toggle" class="attr-summary-btn" type="button" aria-expanded="false" aria-controls="data-attr-panel" title="Show all datasets, licences &amp; audio credits"><span class="attr-summary-text"><strong class="attr-owner">© G. Głowaty</strong>, data sources used: swisstopo · Kanton Zürich · FSO · SFOE · OpenStreetMap · opentransportdata.swiss · Open-Meteo · Freesound &amp; Internet Archive</span><span class="attr-indicators" aria-hidden="true"><span class="attr-info-icon">i</span><svg class="attr-chev" viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12.2L10 7.7l4.5 4.5"/></svg></span></button>
+            <button id="data-attr-close" class="attr-close-btn" type="button" aria-label="Close data sources" title="Close (Esc)">×</button>
+          </div>
+          <div id="data-attr-panel" class="attr-full">
+            <div class="attr-groups">
+              <div class="attr-group">
+                <span class="attr-provider">swisstopo</span> <span class="attr-credit">(© swisstopo, Swiss OGD):</span>
+                <a href="https://www.swisstopo.admin.ch/en/height-model-swissalti3d" target="_blank" rel="noopener noreferrer">swissALTI3D</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.swisstopo.admin.ch/en/height-model-swisssurface3d-raster" target="_blank" rel="noopener noreferrer">swissSURFACE3D Raster</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissbuildings3d-3-0-beta" target="_blank" rel="noopener noreferrer">swissBUILDINGS3D 3.0</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.swisstopo.admin.ch/en/orthoimage-swissimage-10" target="_blank" rel="noopener noreferrer">SWISSIMAGE 10 cm</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.swisstopo.admin.ch/en/landscape-model-swisstlm3d" target="_blank" rel="noopener noreferrer">swissTLM3D</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.swisstopo.admin.ch/en/web-maps-base-map" target="_blank" rel="noopener noreferrer">Base Map Vector Tiles &amp; swissNAMES3D</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.swisstopo.admin.ch/en/height-model-swissbathy3d" target="_blank" rel="noopener noreferrer">swissBATHY3D</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.swisstopo.admin.ch/en/landscape-model-swissboundaries3d" target="_blank" rel="noopener noreferrer">swissBOUNDARIES3D</a>
+              </div>
+              <div class="attr-group">
+                <span class="attr-provider">Kanton Zürich</span> <span class="attr-credit">(© Kanton Zürich, OGD / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>):</span>
+                <a href="https://geolion.zh.ch/geodatensatz/5011" target="_blank" rel="noopener noreferrer">Orthofoto ZH 5 cm &amp; Amtliche Vermessung</a>
+                (<a href="https://maps.zh.ch/wfs/OGDZHWFS" target="_blank" rel="noopener noreferrer">GIS-ZH WFS</a>)
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.zh.ch/de/politik-staat/statistik-daten.html" target="_blank" rel="noopener noreferrer">Population &amp; mobility statistics</a>
+                (<a href="https://www.web.statistik.zh.ch/ogd/daten/ressourcen/KTZH_00002342_00004583.pdf" target="_blank" rel="noopener noreferrer">statistik.info 2023/05</a>)
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.zh.ch/de/mobilitaet/gesamtverkehrsplanung/verkehrsdaten.html" target="_blank" rel="noopener noreferrer">Seestrasse traffic counts &amp; vehicle figures</a>
+                <span class="attr-note">(Tiefbauamt #109, Strassenverkehrsamt)</span>
+              </div>
+              <div class="attr-group">
+                <span class="attr-provider">FSO / BFS</span> <span class="attr-credit">(Swiss Federal Statistical Office, OGD):</span>
+                <a href="https://www.housing-stat.ch/" target="_blank" rel="noopener noreferrer">Federal Register of Buildings and Dwellings (GWR)</a>
+                <span class="attr-sep" aria-hidden="true">·</span>
+                <a href="https://www.bfs.admin.ch/bfs/en/home/statistics.html" target="_blank" rel="noopener noreferrer">STATENT 2024, Commuter Matrix &amp; Mobility Microcensus</a>
+                <span class="attr-note">(synthetic 1:4.8 residents; no personal data)</span>
+              </div>
+              <div class="attr-group">
+                <span class="attr-provider">SFOE / BFE</span> <span class="attr-credit">(Swiss Federal Office of Energy, OGD):</span>
+                <a href="https://map.geo.admin.ch/?layers=ch.bfe.elektrizitaetsproduktionsanlagen" target="_blank" rel="noopener noreferrer">Electricity Production Plants</a>
+                <span class="attr-note">(rooftop solar PV)</span>
+              </div>
+              <div class="attr-group">
+                <span class="attr-provider">OpenStreetMap</span> <span class="attr-credit">(© OpenStreetMap contributors, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>):</span>
+                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Bus route courses &amp; pedestrian crossings</a>
+              </div>
+              <div class="attr-group">
+                <span class="attr-provider">opentransportdata.swiss</span> <span class="attr-credit">(Swiss Open Transport Data, OGD):</span>
+                <a href="https://opentransportdata.swiss/en/" target="_blank" rel="noopener noreferrer">opentransportdata.swiss</a>
+                &amp;
+                <a href="https://transport.opendata.ch/" target="_blank" rel="noopener noreferrer">transport.opendata.ch</a>
+                — public timetables &amp; DIDOK stops
+                (<a href="https://www.zvv.ch/" target="_blank" rel="noopener noreferrer">ZVV</a> buses,
+                <a href="https://www.sbb.ch/" target="_blank" rel="noopener noreferrer">SBB</a> Seebahn trains,
+                <a href="https://www.zsg.ch/" target="_blank" rel="noopener noreferrer">ZSG</a> ships)
+              </div>
+              <div class="attr-group">
+                <span class="attr-provider">Open-Meteo</span> <span class="attr-credit">(<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>, non-commercial API):</span>
+                <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo Weather API</a>
+                <span class="attr-note">(incorporating MeteoSwiss &amp; DWD models)</span>
+              </div>
+              <div class="attr-group">
+                <span class="attr-provider">Freesound &amp; Internet Archive</span> <span class="attr-credit">(<a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> &amp; <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0 1.0</a>):</span>
+                <a href="https://freesound.org/" target="_blank" rel="noopener noreferrer">Freesound</a>
+                via
+                <a href="https://zenodo.org/records/4060432" target="_blank" rel="noopener noreferrer">FSD50K</a>
+                <span class="attr-note">(Fonseca et al. 2020)</span>
+                &amp;
+                <a href="https://archive.org/details/SwitzerlandCows" target="_blank" rel="noopener noreferrer">Internet Archive</a>
+                <span class="attr-note">(Hicham Chahidi) — recordings cut, filtered &amp; looped</span>
+              </div>
+            </div>
+            <details id="attr-sound-details" class="attr-sound-details">
+              <summary class="attr-sound-summary">All sound recording credits (authors &amp; CC BY 3.0 / CC0 licences)</summary>
+              <div id="attr-sound-table-wrap" class="attr-sound-table-wrap">Loading sound credits… <a href="assets/sound/CREDITS.md" target="_blank" rel="noopener noreferrer">CREDITS.md</a></div>
+            </details>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.12"></script>
+  <script type="module" src="app.js?v=33.13"></script>
 </body>
 </html>
