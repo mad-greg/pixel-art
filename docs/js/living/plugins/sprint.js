@@ -4,13 +4,13 @@
  * sim/sprint_day.js says who runs when and what stands where, render/sprint.js draws. As many people watch as residents and visitors have gone there according to
  * town/days.js. They are painted in groups, and a group is painted anew only when somebody in it moves.
  */
-import * as F from '../../sim/sprint_day.js?v=33.6';
-import * as R from '../../render/sprint.js?v=33.6';
-import * as S from '../../render/schwinget.js?v=33.6';
-import { drawStall, layGroup, paintGroup } from '../../render/dorffest.js?v=33.6';
-import { project } from '../../town/net.js?v=33.6';
-import { townOf } from '../../town/town.js?v=33.6';
-import { drawSmokePuffs } from '../draw.js?v=33.6';
+import * as F from '../../sim/sprint_day.js?v=33.7';
+import * as R from '../../render/sprint.js?v=33.7';
+import * as S from '../../render/schwinget.js?v=33.7';
+import { drawStall, layGroup, paintGroup } from '../../render/dorffest.js?v=33.7';
+import { project } from '../../town/net.js?v=33.7';
+import { townOf } from '../../town/town.js?v=33.7';
+import { drawSmokePuffs } from '../draw.js?v=33.7';
 
 const { part, clamp01, ease } = F, hm = (T) => `${String(Math.floor(T / 3600)).padStart(2, '0')}:${String(Math.floor(T / 60) % 60).padStart(2, '0')}`;
 const spot = (l, w, z, o) => { const [x, y] = F.toTown(l, w); return project(x, y, z, o); };

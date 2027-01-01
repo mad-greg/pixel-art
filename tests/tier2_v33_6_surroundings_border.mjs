@@ -153,7 +153,7 @@ await test('Invariants: dark black backdrops, boats.js paintShip untouched, zero
 
   const diff = execSync('git diff -U0 docs/js/render/boats.js', { cwd: REPO_ROOT, encoding: 'utf8' });
   const nonMeta = diff.split('\n').filter((l) => (l.startsWith('+') || l.startsWith('-')) && !l.startsWith('+++') && !l.startsWith('---'));
-  for (const line of nonMeta) assert.match(line, /\?v=33\.[56]'/, `Unexpected boats.js edit: ${line}`);
+  for (const line of nonMeta) assert.match(line, /\?v=33\.\d+'/, `Unexpected boats.js edit: ${line}`);
 
   const re = /paraglider|hot-air|balloon|glider/i;
   for (const f of ['app.js', 'index.html', 'styles.css', 'js/render/towns.js', 'js/render/surroundings.js', 'data/kilchberg_surroundings.json']) {

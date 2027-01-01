@@ -13,8 +13,8 @@
  * Layers: 'water_fx' lake glints; 'overlay' shadow of the veil, haze, precipitation, the veil seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=33.6';
-import { createVeil, openSky } from '../../render/veil.js?v=33.6';
+import { stepsInTime } from '../../render/solid.js?v=33.7';
+import { createVeil, openSky } from '../../render/veil.js?v=33.7';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 

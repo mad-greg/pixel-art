@@ -1,25 +1,25 @@
-import { createAudioEngine } from './js/sound/engine.js?v=33.6';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.6';
-import { fromFull } from './js/living/moon.js?v=33.6';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.6';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.6';
-import { setLoading } from './js/render/solid.js?v=33.6';
-import { createLens } from './js/render/lens.js?v=33.6';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.6';
-import { createTileManager } from './js/tiles.js?v=33.6';
-import { createDepthManager } from './js/render/depth.js?v=33.6';
-import { evalBellState } from './js/sim/schedule.js?v=33.6';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.6';
-import { createWeatherService } from './js/living/weather.js?v=33.6';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.6';
-import { createPace } from './js/render/pace.js?v=33.6';
-import { createGround } from './js/render/ground.js?v=33.6';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.6';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=33.6';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=33.6';
-import { createCard } from './js/ui/card.js?v=33.6';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.6';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.6';
+import { createAudioEngine } from './js/sound/engine.js?v=33.7';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.7';
+import { fromFull } from './js/living/moon.js?v=33.7';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.7';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.7';
+import { setLoading } from './js/render/solid.js?v=33.7';
+import { createLens } from './js/render/lens.js?v=33.7';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.7';
+import { createTileManager } from './js/tiles.js?v=33.7';
+import { createDepthManager } from './js/render/depth.js?v=33.7';
+import { evalBellState } from './js/sim/schedule.js?v=33.7';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.7';
+import { createWeatherService } from './js/living/weather.js?v=33.7';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.7';
+import { createPace } from './js/render/pace.js?v=33.7';
+import { createGround } from './js/render/ground.js?v=33.7';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.7';
+import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=33.7';
+import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=33.7';
+import { createCard } from './js/ui/card.js?v=33.7';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.7';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -174,7 +174,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.6';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '33.6';
+  const ASSET_VER = '33.7';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#07090e',
@@ -243,7 +243,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.6';
     if (dm) {
       const now = kilchbergClock.sample(Date.now(), 0);
       const wanted = Date.UTC(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]));
-      dayShiftMin = Math.round((wanted - Date.UTC(new Date().getFullYear(), now.month - 1, now.dayOfMonth)) / 86400000) * 1440;
+      const baseYear = Number.isFinite(now.year) ? now.year : new Date().getFullYear();
+      dayShiftMin = Math.round((wanted - Date.UTC(baseYear, now.month - 1, now.dayOfMonth)) / 86400000) * 1440;
       startYear = Number(dm[1]);
       if (!urlParams.get('time')) kilchbergClock.setManualMinutes(now.hours * 60 + now.minutes + dayShiftMin);
     }
@@ -2332,7 +2333,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.6';
       clockDateLabelEl.textContent = `${snap.dayOfMonth}. ${mName}`;
     }
     if (clockDateInputEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
-      const yr = snap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear;
+      const yr = Number.isFinite(snap.year) ? snap.year : (snap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear);
+      pickedDateYear = yr;
       const mm = String(snap.month).padStart(2, '0');
       const dd = String(snap.dayOfMonth).padStart(2, '0');
       if (document.activeElement !== clockDateInputEl) {
@@ -2471,7 +2473,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.6';
       const targetDay = Number(m[3]);
       if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
       const curSnap = kilchbergClock.sample(Date.now(), getAnimTimeSec());
-      const curYear = curSnap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear;
+      const curYear = Number.isFinite(curSnap.year) ? curSnap.year : (curSnap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear);
       const curUtc = Date.UTC(curYear, (curSnap.month || 1) - 1, curSnap.dayOfMonth || 1);
       const tgtUtc = Date.UTC(targetYear, targetMonth - 1, targetDay);
       const dayDelta = Math.round((tgtUtc - curUtc) / 86400000);
@@ -2545,6 +2547,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.6';
         updateClockHud(false, snap);
         scheduleDraw();
       }
+    });
+    clockScrubEl.addEventListener('change', () => {
+      syncClockMutation(true);
     });
   }
   if (btnClockLiveEl) {

@@ -14,15 +14,15 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.6';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.6';
-import { shadeHex } from '../../render/vehicles.js?v=33.6';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.6';
-import { dayNumber } from '../../town/buses.js?v=33.6';
-import { dayInfo } from '../../town/calendar.js?v=33.6';
-import { townOf } from '../../town/town.js?v=33.6';
-import { createFireworks, showAt } from '../fireworks.js?v=33.6';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.6';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.7';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.7';
+import { shadeHex } from '../../render/vehicles.js?v=33.7';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.7';
+import { dayNumber } from '../../town/buses.js?v=33.7';
+import { dayInfo } from '../../town/calendar.js?v=33.7';
+import { townOf } from '../../town/town.js?v=33.7';
+import { createFireworks, showAt } from '../fireworks.js?v=33.7';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.7';
 
 const DAY_SEC = 86400;
 
@@ -597,7 +597,8 @@ export function createEasterEggsBigPlugin() {
       const camH = effCam && Number.isFinite(effCam.height) ? effCam.height : 800;
       const dpr = (effCam && effCam.dpr > 0) ? effCam.dpr : ((typeof window !== 'undefined' && window.devicePixelRatio) || 1);
       const cssZoom = (effCam && effCam.scale > 0) ? (effCam.scale / dpr) : (s / Math.max(0.1, wScale * dpr));
-      const pedPluginDrawsWalkers = cssZoom >= 0.18 && s >= 0.35;
+      const useDetail = s >= 0.35;
+      const pedPluginDrawsWalkers = cssZoom >= 0.18 && useDetail;
       const walkerBounds = { ex: 4.5 * wScale, eyUp: 11.2 * wScale, eyDn: 3.5 * wScale };
 
       // ---------------------------------------------------------------------
