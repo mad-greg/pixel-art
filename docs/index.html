@@ -14,6 +14,9 @@
       if (t !== null && Number.isFinite(parseFloat(t))) {
         document.documentElement.classList.add('deterministic-boot');
       }
+      if (typeof window !== 'undefined' && (('chrome' in window) || /\b(?:Chrome|HeadlessChrome|Chromium|Edg|OPR|Brave)\//.test(navigator.userAgent)) && !/Edge?\/1[0-8]\./.test(navigator.userAgent)) {
+        document.documentElement.classList.add('has-svg-backdrop');
+      }
     })();
   </script>
   <style>
@@ -25,12 +28,12 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: rgba(246, 244, 238, 0.84);
+      background: radial-gradient(circle at 50% 50%, rgba(190, 230, 255, 0.06), rgba(6, 14, 28, 0.14));
       opacity: 1;
       pointer-events: none;
       transition: opacity 240ms ease-out;
     }
-    #boot-loader.is-late { background: rgba(246, 244, 238, 0.28); }
+    #boot-loader.is-late { background: transparent; }
     #boot-loader.is-done {
       opacity: 0;
       pointer-events: none;
@@ -40,15 +43,16 @@
     }
     .boot-card {
       width: min(384px, calc(100% - 32px));
-      background: linear-gradient(152deg, rgba(255, 255, 255, 0.52) 0%, rgba(235, 245, 255, 0.36) 38%, rgba(224, 239, 252, 0.31) 68%, rgba(244, 250, 255, 0.45) 100%);
-      backdrop-filter: blur(32px) saturate(185%) contrast(0.86) brightness(1.20);
-      -webkit-backdrop-filter: blur(32px) saturate(185%) contrast(0.86) brightness(1.20);
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.44) 0%, rgba(218, 243, 255, 0.19) 20%, rgba(196, 234, 255, 0.14) 44%, rgba(255, 255, 255, 0.28) 51%, rgba(188, 230, 255, 0.15) 58%, rgba(172, 224, 255, 0.19) 82%, rgba(232, 248, 255, 0.34) 100%);
+      backdrop-filter: var(--hud-blur-sheet, blur(9px) saturate(150%) contrast(1.08) brightness(1.10));
+      -webkit-backdrop-filter: var(--hud-blur-sheet, blur(9px) saturate(150%) contrast(1.08) brightness(1.10));
       border: 0;
-      box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.92), inset 0 8px 16px rgba(255, 255, 255, 0.30), inset 0 -4px 10px rgba(192, 226, 255, 0.38), inset 0 -1px 1px rgba(255, 255, 255, 0.56), inset 0 0 0 0.75px rgba(255, 255, 255, 0.42), 0 24px 52px -10px rgba(6, 14, 28, 0.32), 0 6px 16px rgba(6, 14, 28, 0.14);
-      border-radius: 20px;
+      box-shadow: inset 0 1.5px 0.5px rgba(255, 255, 255, 0.90), inset 1px 0 0.5px rgba(255, 255, 255, 0.48), inset 0 -2px 2.5px rgba(125, 211, 252, 0.52), inset -1px 0 1.5px rgba(125, 211, 252, 0.30), 0 22px 48px -10px rgba(4, 12, 28, 0.42), 0 5px 14px rgba(4, 12, 28, 0.22);
+      border-radius: 22px;
       padding: 16px 18px 15px;
       font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-      color: #081120;
+      color: #06101f;
+      text-shadow: 0 1px 2px rgba(255, 255, 255, 0.72), 0 0 8px rgba(230, 246, 255, 0.50);
     }
     .boot-head {
       display: flex;
@@ -61,28 +65,35 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      font-family: 'Space Grotesk', system-ui, sans-serif;
       font-size: 11px;
       font-weight: 500;
       letter-spacing: 0.08em;
-      color: #8a5a10;
+      color: #06101f;
+      text-shadow: 0 0 1px rgba(255, 255, 255, 0.95), 0 1px 2px rgba(255, 255, 255, 0.8);
     }
     .boot-pct {
       font-size: 12px;
       font-weight: 400;
       font-variant-numeric: tabular-nums;
-      color: #0f172a;
+      color: #06101f;
     }
     .pixel-progress-track {
-      height: 14px;
-      background: #ebe6da;
-      border: 1px solid #d4cbb8;
-      padding: 2px;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.20);
+      border: 0;
+      padding: 0;
+      overflow: hidden;
+      box-shadow: inset 0 1px 2px rgba(6, 16, 34, 0.24), inset 0 -1px 0.5px rgba(255, 255, 255, 0.65);
       box-sizing: border-box;
     }
     .pixel-progress-fill {
       height: 100%;
       width: 0%;
-      background: repeating-linear-gradient(90deg, #d99b26 0 6px, #b7791f 6px 8px);
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(125, 211, 252, 0.90), rgba(240, 251, 255, 0.98), rgba(186, 230, 253, 0.92));
+      box-shadow: 0 0 10px rgba(125, 211, 252, 0.75);
       transition: width 120ms linear;
     }
     .boot-foot {
@@ -90,43 +101,61 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-top: 8px;
+      margin-top: 9px;
       font-size: 10.5px;
-      color: #475569;
+      font-weight: 400;
+      color: #08182e;
     }
     .boot-leds {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       flex-shrink: 0;
     }
     .boot-led {
       width: 6px;
       height: 6px;
-      background: #dfd9cc;
-      border: 1px solid #c8c0af;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.26);
+      border: 0;
     }
     .boot-led.on {
-      background: #d99b26;
-      box-shadow: 0 0 4px rgba(217, 155, 38, 0.55);
+      background: #e0f7ff;
+      box-shadow: 0 0 6px rgba(125, 211, 252, 0.95);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.11" />
-  <link rel="modulepreload" href="app.js?v=33.11" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.11" />
-  <link rel="modulepreload" href="js/camera.js?v=33.11" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.11" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.11" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.11" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.11" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.11" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.11" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.11" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.11" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.11" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.11" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.12" />
+  <link rel="modulepreload" href="app.js?v=33.12" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.12" />
+  <link rel="modulepreload" href="js/camera.js?v=33.12" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.12" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.12" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.12" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.12" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.12" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.12" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.12" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.12" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.12" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.12" as="fetch" crossorigin />
 </head>
 <body>
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none">
+    <defs>
+      <filter id="ice-glass-pill" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">
+        <feTurbulence type="fractalNoise" baseFrequency="0.015 0.021" numOctaves="2" seed="14" result="turb"/>
+        <feGaussianBlur in="turb" stdDeviation="4.2" result="wave"/>
+        <feDisplacementMap in="SourceGraphic" in2="wave" scale="13" xChannelSelector="R" yChannelSelector="G" result="refr"/>
+        <feGaussianBlur in="refr" stdDeviation="2.2"/>
+      </filter>
+      <filter id="ice-glass-sheet" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">
+        <feTurbulence type="fractalNoise" baseFrequency="0.011 0.015" numOctaves="2" seed="19" result="turb"/>
+        <feGaussianBlur in="turb" stdDeviation="5.5" result="wave"/>
+        <feDisplacementMap in="SourceGraphic" in2="wave" scale="17" xChannelSelector="R" yChannelSelector="G" result="refr"/>
+        <feGaussianBlur in="refr" stdDeviation="4.6"/>
+      </filter>
+    </defs>
+  </svg>
   <main class="workspace">
     <section class="viewport" id="viewport" tabindex="0" aria-label="Live 3D isometric pixel-art diorama of Kilchberg ZH">
       <canvas id="diorama-canvas"></canvas>
@@ -375,6 +404,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.11"></script>
+  <script type="module" src="app.js?v=33.12"></script>
 </body>
 </html>

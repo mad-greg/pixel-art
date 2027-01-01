@@ -129,9 +129,9 @@ await test('Always-bright light theme across HTML/CSS and self-hosted 300/400 WO
   assert.equal(/color-scheme:\s*dark/i.test(html), false, 'index.html should not declare dark color-scheme');
   assert.equal(/color-scheme:\s*dark/i.test(css), false, 'styles.css should not declare dark color-scheme');
   assert.match(css, /:root\s*\{[\s\S]*?color-scheme:\s*light;/);
-  assert.match(css, /--text-primary:\s*#081120;/);
+  assert.match(css, /--text-primary:\s*#06101f;/);
   assert.match(css, /--hud-glass:\s*linear-gradient\(/);
-  assert.match(css, /--hud-blur:\s*blur\(26px\)\s+saturate\(190%\)\s+contrast\(0\.86\)\s+brightness\(1\.20\);/);
+  assert.match(css, /--hud-blur:\s*blur\(5\.5px\)\s+saturate\(155%\)\s+contrast\(1\.10\)\s+brightness\(1\.08\);/);
   assert.match(css, /\.kilchberg-clock\s*\{[\s\S]*?font-weight:\s*300;/);
   assert.match(css, /\.data-attribution\s*\{[\s\S]*?font-weight:\s*300;/);
   assert.match(css, /\.data-attribution a\s*\{[\s\S]*?color:\s*#0f172a;/);

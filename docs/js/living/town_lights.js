@@ -5,7 +5,7 @@
  * and 0 dark in the picture, 1 lit at night, 2 lit in the evening picture as well.
  */
 
-import { hashCoords } from '../sim/rng.js?v=33.11';
+import { hashCoords } from '../sim/rng.js?v=33.12';
 
 let state = null;
 let pending = null;
@@ -49,7 +49,7 @@ function build(raw) {
 /** The lights, or null while they load. */
 export function townLights() {
   if (!state && !pending && typeof fetch === 'function') {
-    pending = fetch('data/kilchberg_lights.json?v=33.11')
+    pending = fetch('data/kilchberg_lights.json?v=33.12')
       .then((r) => (r.ok ? r.json() : null))
       .then((raw) => { if (raw) state = build(raw); })
       .catch(() => {});

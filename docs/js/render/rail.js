@@ -6,7 +6,7 @@
  * Gangways, open doors, lamps and their beams are drawn live.
  */
 
-import { LIGHT, beam, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan } from './solid.js?v=33.11';
+import { LIGHT, beam, block, blit, frameOf, indexOf, level, loft, makeStage, onGround, part, plan } from './solid.js?v=33.12';
 
 const HEADINGS = 256;
 const HALF = 9.05;                                                     // a vehicle is 18.1 m long

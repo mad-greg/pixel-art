@@ -2,8 +2,8 @@
  * What is in the lake off the Seebad only in summer, and the people on their towels: rafts, the big inflatable octopus, yellow buoys. Built in metres with the
  * pencil of render/schwinget.js; whatever keeps its shape is painted once per size and light.
  */
-import { lay, pen, picture } from './schwinget.js?v=33.11';
-import { tone } from './schwing_body.js?v=33.11';
+import { lay, pen, picture } from './schwinget.js?v=33.12';
+import { tone } from './schwing_body.js?v=33.12';
 
 const TAU = 6.2832, YELLOW = [252, 194, 44], VIOLET = [112, 78, 186];
 const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);

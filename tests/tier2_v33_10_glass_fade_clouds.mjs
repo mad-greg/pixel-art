@@ -20,7 +20,7 @@ async function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.11'));
+const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.12'));
 const css = fs.readFileSync(path.join(DOCS_DIR, 'styles.css'), 'utf8');
 const html = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(DOCS_DIR, 'app.js'), 'utf8');
@@ -90,14 +90,19 @@ await test('weather.js respects no-gradient / no-Math.random guardrails and uses
 await test('CSS defines semi-transparent thick ice/glass, line-art egg icon, light album typography, and swapped bottom panes', () => {
   assert.match(css, /:root\s*\{[\s\S]*?color-scheme:\s*light;/);
   assert.match(html, /<meta name="color-scheme" content="light"\s*\/>/);
-  assert.match(css, /--hud-blur:\s*blur\(26px\)\s+saturate\(190%\)\s+contrast\(0\.86\)\s+brightness\(1\.20\);/);
+  assert.match(css, /--hud-blur:\s*blur\(5\.5px\)\s+saturate\(155%\)\s+contrast\(1\.10\)\s+brightness\(1\.08\);/);
+  assert.match(css, /html\.has-svg-backdrop\s*\{[\s\S]*?url\(#ice-glass-pill\)[\s\S]*?url\(#ice-glass-sheet\)/);
+  assert.equal(/blur\(2[0-9]px\)|contrast\(0\.86\)/.test(css), false, 'Muddy high blur or low contrast should be removed');
+  assert.match(html, /id="ice-glass-pill"[\s\S]*?<feDisplacementMap/);
+  assert.match(html, /id="ice-glass-sheet"[\s\S]*?<feDisplacementMap/);
+  assert.equal(/rgba\(246,\s*244,\s*238,\s*0\.84\)/.test(html), false, 'Opaque beige boot curtain should be removed');
   const glassLine = /--hud-glass:\s*linear-gradient\(([^;]+)\);/.exec(css);
   const sheetLine = /--hud-glass-sheet:\s*linear-gradient\(([^;]+)\);/.exec(css);
   assert.ok(glassLine && sheetLine, 'Missing --hud-glass or --hud-glass-sheet');
-  for (const [label, body] of [['--hud-glass', glassLine[1]], ['--hud-glass-sheet', sheetLine[1]]]) {
-    const alphas = [...body.matchAll(/rgba\([^)]+,\s*([0-9.]+)\)/g)].map((m) => Number(m[1]));
-    assert.ok(alphas.length >= 3 && alphas.every((a) => a < 0.58), `${label} alphas should be < 0.58, got ${alphas}`);
-  }
+  const glassAlphas = [...glassLine[1].matchAll(/rgba\([^)]+,\s*([0-9.]+)\)/g)].map((m) => Number(m[1]));
+  assert.ok(glassAlphas.some((a) => a <= 0.12) && glassAlphas.every((a) => a <= 0.40), `--hud-glass should be clear ice (<=0.12 core, <=0.40 rim), got ${glassAlphas}`);
+  const sheetAlphas = [...sheetLine[1].matchAll(/rgba\([^)]+,\s*([0-9.]+)\)/g)].map((m) => Number(m[1]));
+  assert.ok(sheetAlphas.some((a) => a <= 0.16) && sheetAlphas.every((a) => a <= 0.48), `--hud-glass-sheet should be clear ice, got ${sheetAlphas}`);
   for (const sel of [
     '.brand-badge',
     '.kilchberg-clock',
@@ -130,8 +135,8 @@ await test('CSS defines semi-transparent thick ice/glass, line-art egg icon, lig
   assert.match(css, /\.zoom-dock\s*\{[^}]*left:\s*14px;[^}]*right:\s*auto;/);
   assert.match(css, /\.data-attribution\s*\{[^}]*right:\s*14px;[^}]*left:\s*auto;/);
   assert.match(css, /\.lc-name h2\s*\{[^}]*font-weight:\s*400;/);
-  assert.match(css, /\.lc-riddle\s*\{[^}]*font-weight:\s*300;/);
-  assert.match(css, /\.brand-count\s*\{[^}]*IBM Plex Mono[^}]*font-weight:\s*300;/);
+  assert.match(css, /\.lc-riddle\s*\{[^}]*font-weight:\s*400;/);
+  assert.match(css, /\.brand-count\s*\{[^}]*IBM Plex Mono[^}]*font-weight:\s*400;/);
   assert.match(appJs, /CHROME_SOFT_OPACITY = 0\.88/);
   assert.match(appJs, /CHROME_IDLE_OPACITY = 0\.5/);
   assert.match(appJs, /CHROME_MIN_OPACITY = 0\.28/);
