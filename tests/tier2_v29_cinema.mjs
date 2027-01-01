@@ -79,5 +79,5 @@ check('sledding only when snow lies', at(1, 20, 14, 0, 0.8).includes('sledding')
 check('all places lie within Kilchberg', PLACES.every((p) => isInsideKilchberg(...p.at)), PLACES.filter((p) => !isInsideKilchberg(...p.at)).map((p) => p.id).join());
 
 const code = fs.readFileSync(path.join(DOCS, 'js/ui/cinema.js'), 'utf8'), app = fs.readFileSync(path.join(DOCS, 'app.js'), 'utf8');
-check('it never touches the time or the weather', !/setTime|setWeather|setDate|timeMode|Date\.now/.test(code)); check('nothing gets a stamp while it runs', /timelapseCtrl\.isRunning\(\) \|\| film\) return;/.test(app));
+check('it never touches the time or the weather', !/setTime|setWeather|setDate|timeMode|Date\.now/.test(code)); check('nothing gets a stamp while it runs', /!livingInitialized \|\| film\) return;/.test(app));
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASSED'); process.exit(failed ? 1 : 0);

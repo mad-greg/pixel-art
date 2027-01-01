@@ -704,61 +704,6 @@ export function createTileManager(opts = {}) {
     return work;
   }
 
-  /**
-   * Loads a list of tiles along a camera path. Each spec: { mode, level: 'z1'|'l2', col, row, decode?: boolean }.
-   * At most 48 are decoded, the others only fetched.
-   */
-  async function prewarmTiles(tileSpecs, onProgress = null, signal = null) {
-    const specs = Array.isArray(tileSpecs) ? tileSpecs : [];
-    const result = { decoded: 0, blobs: 0, skipped: 0, aborted: false };
-    if (!specs.length) {
-      if (typeof onProgress === 'function') onProgress(1, 1);
-      return result;
-    }
-    const maxDecode = Math.min(48, Math.max(8, MAX_CACHED_TILES - 24));
-    let reserved = 0;
-    let completed = 0;
-    let cursor = 0;
-
-    const runOne = async (spec) => {
-      const mode = spec.mode || activeMode;
-      const level = spec.level === 'l2' ? 'l2' : 'z1';
-      const key = keyOf(mode, level, spec.col, spec.row);
-      const forLook = look;
-      if (failed(key)) { result.skipped++; return; }
-      const decode = spec.decode !== false && reserved < maxDecode;
-      if (decode) reserved++;
-      try {
-        const have = cache.get(key);
-        if (have && have.look === forLook.id) {
-          cache.delete(key);
-          cache.set(key, have);
-        } else if (decode) {
-          const bmp = await loadTile(mode, level, spec.col, spec.row, forLook, signal, 100);
-          if (signal && signal.aborted) { closeBitmap(bmp); return; }
-          storeTile(key, bmp, forLook.id, performance.now() - LOOK_FADE_MS - 10);
-        } else {
-          await Promise.all(forLook.sets.map((set) => getBlob(setUrl(mode, set, level, spec.col, spec.row), signal)));
-        }
-        if (decode) result.decoded++; else result.blobs++;
-      } catch (err) {
-        if (decode) reserved--;
-        if (!(signal && signal.aborted) && (!err || err.name !== 'AbortError')) errorKeys.add(`${key}|${forLook.id}`);
-        result.skipped++;
-      }
-    };
-
-    await Promise.all(Array.from({ length: Math.max(2, Math.min(MAX_INFLIGHT, 6)) }, async () => {
-      while (cursor < specs.length && !(signal && signal.aborted)) {
-        await runOne(specs[cursor++]);
-        completed++;
-        if (typeof onProgress === 'function' && !(signal && signal.aborted)) onProgress(completed, specs.length);
-      }
-    }));
-    result.aborted = !!(signal && signal.aborted);
-    return result;
-  }
-
   /** Loads what this view will need, for a camera that is about to go there. */
   function ahead(view, mode = activeMode) {
     const mf = manifests[mode]; if (!usable(mf)) return; const { need, z1, useZ1 } = lodOf(mf, view, view.scale); if (!need) return;
@@ -777,6 +722,6 @@ export function createTileManager(opts = {}) {
   }
 
   return {
-    setMode, setLook, setManifest, drawTiles, warmIdleTiles, prewarmTiles, isViewportCovered, isWorldCovered, levelAt, underPart, paintPart, changedParts, getTileImage, getStats, clearAll, ahead,
+    setMode, setLook, setManifest, drawTiles, warmIdleTiles, isViewportCovered, isWorldCovered, levelAt, underPart, paintPart, changedParts, getTileImage, getStats, clearAll, ahead,
   };
 }

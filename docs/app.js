@@ -1,25 +1,23 @@
-import { createAudioEngine } from './js/sound/engine.js?v=33.7';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.7';
-import { fromFull } from './js/living/moon.js?v=33.7';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.7';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.7';
-import { setLoading } from './js/render/solid.js?v=33.7';
-import { createLens } from './js/render/lens.js?v=33.7';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.7';
-import { createTileManager } from './js/tiles.js?v=33.7';
-import { createDepthManager } from './js/render/depth.js?v=33.7';
-import { evalBellState } from './js/sim/schedule.js?v=33.7';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.7';
-import { createWeatherService } from './js/living/weather.js?v=33.7';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.7';
-import { createPace } from './js/render/pace.js?v=33.7';
-import { createGround } from './js/render/ground.js?v=33.7';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.7';
-import { createTimelapseController, downloadPixelPostcard } from './js/ui/timelapse_postcard.js?v=33.7';
-import { computeStoryboardPrewarmTiles } from './js/ui/timelapse_director.js?v=33.7';
-import { createCard } from './js/ui/card.js?v=33.7';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.7';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
+import { createAudioEngine } from './js/sound/engine.js?v=33.8';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.8';
+import { fromFull } from './js/living/moon.js?v=33.8';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.8';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.8';
+import { setLoading } from './js/render/solid.js?v=33.8';
+import { createLens } from './js/render/lens.js?v=33.8';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.8';
+import { createTileManager } from './js/tiles.js?v=33.8';
+import { createDepthManager } from './js/render/depth.js?v=33.8';
+import { evalBellState } from './js/sim/schedule.js?v=33.8';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.8';
+import { createWeatherService } from './js/living/weather.js?v=33.8';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.8';
+import { createPace } from './js/render/pace.js?v=33.8';
+import { createGround } from './js/render/ground.js?v=33.8';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.8';
+import { createCard } from './js/ui/card.js?v=33.8';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.8';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.8';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -174,7 +172,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '33.7';
+  const ASSET_VER = '33.8';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#07090e',
@@ -456,7 +454,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
   const snowGlobe = createSnowGlobe({ calm: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) });
   let globeMs = 0, globeStyle = '';
   const shaken = createShake((strength) => {
-    if (fixedAnimTime !== null || document.hidden || !livingInitialized || timelapseCtrl.isRunning()) return;
+    if (fixedAnimTime !== null || document.hidden || !livingInitialized) return;
     snowGlobe.shake(strength, { w: canvas.width / dpr, h: canvas.height / dpr }); globeMs = 0;
     try { if (navigator.vibrate) navigator.vibrate(30); } catch { /* not allowed here */ }
     scheduleDraw();
@@ -819,17 +817,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       smoothSettleAlpha,
     };
 
-    const isTwilightBlend = !!(
-      timelapseCtrl.isRunning()
-      && activeTimelapseTwilight.blendAlpha > 0.01
-      && activeTimelapseTwilight.secondaryMode
-      && activeTimelapseTwilight.secondaryMode !== currentMode
-      && overviewImages[activeTimelapseTwilight.secondaryMode]
-    );
-
     if (overviewFade && (overviewFade.mode !== currentMode || nowMs - overviewFade.startMs >= 420)) overviewFade = null;
     // The ground comes from one kept canvas. Frozen pictures are always painted afresh.
-    const keepGround = fixedAnimTime === null && !overviewFade && !isTwilightBlend && !timelapseCtrl.isRunning();
+    const keepGround = fixedAnimTime === null && !overviewFade;
     if (scale !== lastDrawnScale) {
       const grown = lastDrawnScale > 0 ? scale / lastDrawnScale : 0;
       lastZoom = { grown, ms: grown > 0.8 && grown < 1.25 ? nowMs : -1e9 };      // a jump is no zoom
@@ -843,14 +833,14 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
     }
 
     // Skip the backdrop and the overview when opaque tiles cover the whole view
-    const vpCovered = keepGround || (!isTwilightBlend && tileMgr.isViewportCovered(tileView, currentMode));
+    const vpCovered = keepGround || tileMgr.isViewportCovered(tileView, currentMode);
 
     if (!vpCovered) {
       ctx.fillStyle = MODE_BACKDROPS[currentMode] || '#141c2b';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       // 1. Overview underneath, so that nothing is ever blank; frozen pictures always have it
-      if (ov && (fixedAnimTime !== null || overviewFade || isTwilightBlend || !tileMgr.isWorldCovered(tileView, currentMode))) {
+      if (ov && (fixedAnimTime !== null || overviewFade || !tileMgr.isWorldCovered(tileView, currentMode))) {
         ctx.imageSmoothingEnabled = true;
         const all = { x0: 0, y0: 0, x1: canvas.width, y1: canvas.height };
         const fade = overviewFade && overviewFade.mode === currentMode ? Math.min(1, (nowMs - overviewFade.startMs) / 420) : 1;
@@ -870,30 +860,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
     // 2. Tiles
     const segT0 = performance.now();
     const tileRes = tileMgr.drawTiles(ctx, tileView, { mode: currentMode, planOnly: keepGround });
-
-    // 2t. Continuous dual-mode twilight crossfade pass during directed 24h timelapse
-    if (isTwilightBlend) {
-      const secMode = activeTimelapseTwilight.secondaryMode;
-      const secOv = overviewImages[secMode];
-      const secAlpha = Math.max(0, Math.min(1, activeTimelapseTwilight.blendAlpha));
-      const secTileView = { ...tileView, overview: secOv };
-      const secCovered = tileMgr.isViewportCovered(secTileView, secMode);
-      const prevAlpha = ctx.globalAlpha;
-      ctx.globalAlpha = prevAlpha * secAlpha;
-      if (secCovered) {
-        tileMgr.drawTiles(ctx, secTileView, { mode: secMode, preserveVisibleKeys: true, cacheOnly: true });
-      } else if (secOv) {
-        ctx.drawImage(destW <= 3700 ? getOverviewMip(secMode, secOv) : secOv, destX, destY, destW, destH);
-      }
-      ctx.globalAlpha = prevAlpha;
-    }
     const segT1 = performance.now();
 
     // 2b. Quietly preload the entire map (nearby decoded tiles + all compressed WebP blobs) during browser idle
     if (
       fixedAnimTime === null &&
       !moving &&
-      !timelapseCtrl.isRunning() &&
       livingInitialized &&
       !tileRes.crossfading &&
       (!tileRes.needTiles || tileRes.tilesLoaded >= tileRes.tilesVisible) &&
@@ -904,7 +876,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       tileMgr._idleWarmScheduled = true;
       const runIdleWarm = (deadline) => {
         tileMgr._idleWarmScheduled = false;
-        if (moving || fixedAnimTime !== null || timelapseCtrl.isRunning()) return;
+        if (moving || fixedAnimTime !== null) return;
         tileMgr._lastIdleWarmMs = performance.now();
         // Prepare the surroundings just outside the view
         if (typeof surroundingsRenderer.idleBuild === 'function') {
@@ -952,17 +924,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
     surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, currentMode, look, {
       syncBuild: fixedAnimTime !== null,
       planOnly: keepGround,
-      deferBuild: fixedAnimTime === null && (moving || smoothSettleAlpha > 0.01 || timelapseCtrl.isRunning()),
+      deferBuild: fixedAnimTime === null && (moving || smoothSettleAlpha > 0.01),
     });
-    if (isTwilightBlend && surroundingsBuiltModes.has(activeTimelapseTwilight.secondaryMode)) {
-      const prevAlpha = ctx.globalAlpha;
-      ctx.globalAlpha = prevAlpha * Math.max(0, Math.min(1, activeTimelapseTwilight.blendAlpha));
-      surroundingsRenderer.draw(ctx, getCamState(), canvas.width, canvas.height, width, height, activeTimelapseTwilight.secondaryMode, look, {
-        second: true,
-        deferBuild: true,
-      });
-      ctx.globalAlpha = prevAlpha;
-    }
     let groundComing = false;
     if (livingEngine._ctx) livingEngine._ctx.groundKept = keepGround;
     const hidden = filmCovers();                                        // between two shots the lens covers everything
@@ -1385,7 +1348,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
   function dayText() { const q = livingRuntime.getClockSnapshot(getAnimTimeSec()); return `${q.dayOfMonth} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][q.month - 1]}, ${String(q.hours).padStart(2, '0')}:${String(q.minutes).padStart(2, '0')}`; }
   /** Once a second: what cannot be tapped counts when one is there while it happens. */
   if (fixedAnimTime === null) setInterval(() => {
-    if (document.hidden || !livingInitialized || timelapseCtrl.isRunning() || film) return;      // what the cinema mode shows is not found
+    if (document.hidden || !livingInitialized || film) return;      // what the cinema mode shows is not found
     const t = livingEngine._ctx.shared.easterEggsTelemetry;
     album.look({ eggs: (t && t.activeEggs && t.activeEggs.activeList) || [], close: cssScale() >= 0.35 }, performance.now() / 1000, dayText());
   }, 1000);
@@ -1526,10 +1489,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
 
   viewport.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.viewport-ui') || e.target.closest('.exit-cinema-btn')) return;
-    if (timelapseCtrl.isRunning()) {
-      timelapseCtrl.stop({ returnToPresent: false });
-      syncClockMutation(true);
-    }
     if (activePointers.size === 0) {
       pointerDownFollow = followTarget;
       pressed = under(e, pointerDownFollow);
@@ -1854,11 +1813,8 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
     else if (e.key === '[') { e.preventDefault(); cycleLandmark(-1); }
     else if (e.key === ']') { e.preventDefault(); cycleLandmark(1); }
     else if (e.key === 'Escape') {
-      if (timelapseCtrl.getPhase && timelapseCtrl.getPhase() === 'computing') {
-        timelapseCtrl.cancelPrep();
-      } else if (timelapseCtrl.isRunning()) {
-        timelapseCtrl.stop({ returnToPresent: false });
-        syncClockMutation(true);
+      if (clockTimePopoverEl && !clockTimePopoverEl.classList.contains('hidden')) {
+        setTimePopoverOpen(false);
       } else if (dataAttrEl && dataAttrEl.classList.contains('is-expanded')) {
         setDataAttrExpanded(false);
       } else if (cinemaMode) setCinemaMode(false);
@@ -1960,23 +1916,17 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
 
   const clockTimeEl = document.getElementById('clock-time');
   const clockTzEl = document.getElementById('clock-tz');
-  const clockDateLabelEl = document.getElementById('clock-date-label');
   const clockDateInputEl = document.getElementById('clock-date');
+  const clockDateWrapEl = clockDateInputEl ? clockDateInputEl.closest('.clock-date-wrap') : null;
   const clockDotEl = document.getElementById('clock-dot');
-  const clockSpeedBadgeEl = document.getElementById('clock-speed-badge');
-  const clockScrubEl = document.getElementById('clock-scrub');
   const btnClockLiveEl = document.getElementById('btn-clock-live');
-  const clockToggleBtn = document.getElementById('clock-pill-toggle');
-  const clockScrubPanel = document.getElementById('clock-scrub-panel');
-  const weatherToggleBtn = document.getElementById('weather-pill-toggle');
-  const weatherOverridePanel = document.getElementById('weather-override-panel');
-  const weatherSeasonLabelEl = document.getElementById('weather-season-label');
-  const weatherCondLabelEl = document.getElementById('weather-cond-label');
-  const weatherMetaEl = document.getElementById('weather-meta');
-  const btnTimelapseEl = document.getElementById('btn-timelapse');
+  const btnTimePrevEl = document.getElementById('btn-time-prev');
+  const btnTimeNextEl = document.getElementById('btn-time-next');
+  const btnTimePickerEl = document.getElementById('btn-time-picker');
+  const clockTimePopoverEl = document.getElementById('clock-time-popover');
+  const clockTimeInputEl = document.getElementById('clock-time-input');
   let lastWeatherHudKey = '';
   let pickedDateYear = startYear;
-  const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   const SEASON_LABELS = {
     spring: 'Spring',
@@ -2003,335 +1953,101 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
     const wKey = `${snap.season}|${snap.condition}|${snap.seasonMode}|${snap.weatherMode}|${snap.source}|${Math.round(snap.temperatureC ?? 0)}|${effMode}|${forcedPreset || ''}|${cSnap && cSnap.zurichSecOfDay < 43200 ? 'am' : 'pm'}`;
     if (!force && wKey === lastWeatherHudKey) return;
     lastWeatherHudKey = wKey;
-    if (weatherSeasonLabelEl) weatherSeasonLabelEl.textContent = SEASON_LABELS[snap.season] || snap.season;
-    if (weatherCondLabelEl) {
-      let condLabel = WEATHER_LABELS[snap.condition] || snap.condition;
-      if (snap.condition === 'sunny') {
-        if (forcedPreset === 'sunset' || effMode === 'sunset') condLabel = !forcedPreset && cSnap && cSnap.zurichSecOfDay < 43200 ? 'Sunrise' : 'Sunset';
-        else if (forcedPreset === 'night' || effMode === 'night') condLabel = 'Clear Night';
-        else if (forcedPreset === 'day') condLabel = 'Daylight';
-      } else if (forcedPreset === 'sunset') {
-        condLabel = `Sunset · ${condLabel}`;
-      } else if (forcedPreset === 'night') {
-        condLabel = `Night · ${condLabel}`;
-      }
-      weatherCondLabelEl.textContent = condLabel;
-    }
-    if (weatherMetaEl) {
-      const tempStr = Number.isFinite(snap.temperatureC) ? `${Math.round(snap.temperatureC)}°C` : '';
-      const srcStr = snap.source === 'override' ? 'Preview' : (snap.source === 'deterministic' ? 'Deterministic' : 'Live');
-      weatherMetaEl.textContent = tempStr ? `Kilchberg ZH · ${tempStr} · ${srcStr}` : `Kilchberg ZH · ${srcStr}`;
-    }
+    const activeSeasonLbl = SEASON_LABELS[snap.season] || snap.season;
+    const tempStr = Number.isFinite(snap.temperatureC) ? `${Math.round(snap.temperatureC)}°C` : '';
+    const liveCondLbl = WEATHER_LABELS[snap.condition] || snap.condition;
+    const liveTip = tempStr ? `Live · ${tempStr} · ${liveCondLbl}` : `Live · ${liveCondLbl}`;
+    const autoTip = `Auto · ${activeSeasonLbl}`;
     document.querySelectorAll('[data-season-override]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.seasonOverride === (snap.seasonMode || 'auto'));
+      const val = btn.dataset.seasonOverride;
+      const isActive = val === (snap.seasonMode || 'auto');
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      if (val === 'auto') {
+        btn.setAttribute('data-tip', autoTip);
+        btn.setAttribute('title', autoTip);
+      }
     });
     document.querySelectorAll('[data-weather-override]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.weatherOverride === (snap.weatherMode || 'live'));
+      const val = btn.dataset.weatherOverride;
+      const isActive = val === (snap.weatherMode || 'live');
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      if (val === 'live') {
+        btn.setAttribute('data-tip', liveTip);
+        btn.setAttribute('title', liveTip);
+      }
     });
   }
 
-  const tlPrepOverlayEl = document.getElementById('timelapse-prep-overlay');
-  const tlPrepBarEl = document.getElementById('timelapse-progress-bar');
-  const tlPrepFillEl = document.getElementById('timelapse-progress-fill');
-  const tlPrepPctEl = document.getElementById('timelapse-prep-pct');
-  const tlPrepLabelEl = document.getElementById('timelapse-prep-label');
-  const tlCancelBtnEl = document.getElementById('timelapse-cancel-btn');
-
-  const tlHudEl = document.getElementById('timelapse-hud');
-  const tlChapterEl = document.getElementById('timelapse-chapter');
-  const tlClockReadoutEl = document.getElementById('timelapse-clock-readout');
-  const tlDayBadgeEl = document.getElementById('timelapse-day-badge');
-  const tlSpeedBadgeEl = document.getElementById('timelapse-speed-badge');
-  const tlTimelineEl = document.getElementById('timelapse-timeline');
-  const tlTimelineFillEl = document.getElementById('timelapse-timeline-fill');
-  const tlTimelineTicksEl = document.getElementById('timelapse-timeline-ticks');
-  const tlPlayBtnEl = document.getElementById('timelapse-play-btn');
-  const tlSkipBtnEl = document.getElementById('timelapse-skip-btn');
-  const tlStopBtnEl = document.getElementById('timelapse-stop-btn');
-
-  let activeTimelapseTwilight = { primaryMode: 'day', secondaryMode: 'day', blendAlpha: 0 };
-  let lastDirectorSampleU = null;
-  let lastDirectorSampleV = null;
-  let lastRenderedTicksScript = null;
-
-  function renderTimelapseTicks(script) {
-    if (!tlTimelineTicksEl || !script || !Array.isArray(script.beats) || script === lastRenderedTicksScript) return;
-    lastRenderedTicksScript = script;
-    tlTimelineTicksEl.innerHTML = '';
-    const dur = Math.max(0.001, script.totalDurationSec || 32);
-    for (let i = 1; i < script.beats.length; i++) {
-      const pct = Math.max(0, Math.min(100, (script.beats[i].startSec / dur) * 100));
-      const tick = document.createElement('span');
-      tick.className = 'timelapse-tick';
-      tick.style.left = `${pct.toFixed(1)}%`;
-      tlTimelineTicksEl.appendChild(tick);
+  function parseTimeText(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    let m = /^(\d{1,2})[:.](\d{1,2})$/.exec(s);
+    if (m) {
+      const h = Number(m[1]);
+      const min = Number(m[2]);
+      return (h >= 0 && h <= 23 && min >= 0 && min <= 59) ? { hours: h, minutes: min } : null;
     }
+    m = /^(\d{4})$/.exec(s);
+    if (m) {
+      const h = Number(m[1].slice(0, 2));
+      const min = Number(m[1].slice(2, 4));
+      return (h >= 0 && h <= 23 && min >= 0 && min <= 59) ? { hours: h, minutes: min } : null;
+    }
+    m = /^(\d{3})$/.exec(s);
+    if (m) {
+      const h = Number(m[1].slice(0, 1));
+      const min = Number(m[1].slice(1, 3));
+      return (h >= 0 && h <= 23 && min >= 0 && min <= 59) ? { hours: h, minutes: min } : null;
+    }
+    m = /^(\d{1,2})$/.exec(s);
+    if (m) {
+      const h = Number(m[1]);
+      return (h >= 0 && h <= 23) ? { hours: h, minutes: 0 } : null;
+    }
+    return null;
   }
 
-  function updateTimelapseHud(tlState, clockSnapOverride = null) {
-    if (!tlState) return;
-    const isComputing = tlState.phase === 'computing';
-    const isPlayingOrPaused = tlState.running && (tlState.phase === 'playing' || tlState.phase === 'paused');
-
-    if (btnTimelapseEl) {
-      const active = isComputing || isPlayingOrPaused;
-      btnTimelapseEl.classList.toggle('active', active);
-      btnTimelapseEl.setAttribute('aria-pressed', active ? 'true' : 'false');
-      btnTimelapseEl.textContent = isComputing ? 'Prep…' : (isPlayingOrPaused ? 'Stop' : '24h');
-    }
-
-    if (tlPrepOverlayEl) {
-      tlPrepOverlayEl.classList.toggle('hidden', !isComputing);
-      if (isComputing) {
-        const pct = Math.max(0, Math.min(100, Math.round(tlState.prepProgress ?? (tlState.computeProgress * 100))));
-        if (tlPrepBarEl) tlPrepBarEl.setAttribute('aria-valuenow', String(pct));
-        if (tlPrepFillEl) tlPrepFillEl.style.width = `${pct}%`;
-        if (tlPrepPctEl) tlPrepPctEl.textContent = `${pct}%`;
-        if (tlPrepLabelEl && tlState.prepStage) tlPrepLabelEl.textContent = tlState.prepStage;
-      }
-    }
-
-    if (tlHudEl) {
-      tlHudEl.classList.toggle('hidden', !isPlayingOrPaused);
-      if (isPlayingOrPaused) {
-        if (tlState.script) renderTimelapseTicks(tlState.script);
-        if (tlChapterEl && tlState.currentBeat && tlState.currentBeat.label) {
-          tlChapterEl.textContent = tlState.currentBeat.label;
-        }
-        const pct = Math.max(0, Math.min(100, Math.round((tlState.progress || 0) * 100)));
-        if (tlTimelineFillEl) tlTimelineFillEl.style.width = `${(tlState.progress * 100).toFixed(2)}%`;
-        if (tlTimelineEl) tlTimelineEl.setAttribute('aria-valuenow', String(pct));
-        if (tlPlayBtnEl) tlPlayBtnEl.textContent = tlState.paused ? '▶' : '❚❚';
-
-        const cSnap = clockSnapOverride || livingRuntime.getClockSnapshot(getAnimTimeSec());
-        if (tlClockReadoutEl && cSnap && cSnap.formattedHHMM) {
-          tlClockReadoutEl.textContent = `${cSnap.formattedHHMM} ${cSnap.tzLabel || ''}`.trim();
-        }
-        if (tlDayBadgeEl) {
-          const crossedMidnight = (tlState.startMinutes + (tlState.virtualMinutesElapsed || 0)) >= 1440;
-          tlDayBadgeEl.classList.toggle('hidden', !crossedMidnight);
-        }
-        if (tlSpeedBadgeEl) {
-          const rateX = Math.max(1, Math.round((tlState.currentTimeScale || 1) * 60));
-          const isSlowMo = tlState.currentBeat && tlState.currentBeat.kind === 'slowmo';
-          if (isSlowMo || rateX <= 4) {
-            tlSpeedBadgeEl.textContent = '1× Scene';
-          } else if (rateX >= 7500) {
-            tlSpeedBadgeEl.textContent = '10k×';
-          } else if (rateX >= 2500) {
-            tlSpeedBadgeEl.textContent = '5k×';
-          } else if (rateX >= 750) {
-            tlSpeedBadgeEl.textContent = '1k×';
-          } else {
-            const nice = rateX >= 250 ? Math.round(rateX / 100) * 100 : Math.max(10, Math.round(rateX / 10) * 10);
-            tlSpeedBadgeEl.textContent = `${nice}×`;
-          }
-        }
-      }
-    }
+  function applyClockTimeOnCurrentDay(hours, minutes) {
+    kilchbergClock.setSpeedMultiplier(1);
+    kilchbergClock.setPresetOverride('auto');
+    kilchbergClock.setManualMinutes(hours * 60 + minutes);
+    syncClockMutation(true);
   }
 
-  function applyTimelapsePrimaryMode(nextMode) {
-    if (!['day', 'sunset', 'night'].includes(nextMode) || nextMode === currentMode) return;
-    if (!overviewImages[nextMode]) return;
-    currentMode = nextMode;
-    tileMgr.setMode(currentMode);
-    document.body.dataset.mode = currentMode;
-    document.querySelectorAll('.seg-btn').forEach((b) => {
-      b.classList.toggle('active', b.dataset.mode === currentMode);
-    });
+  function stepClockMinutes(deltaMin) {
+    const curSnap = kilchbergClock.sample(Date.now(), getAnimTimeSec());
+    const nextMin = (curSnap.hours * 60) + curSnap.minutes + deltaMin;
+    kilchbergClock.setSpeedMultiplier(1);
+    kilchbergClock.setPresetOverride('auto');
+    kilchbergClock.setManualMinutes(nextMin);
+    syncClockMutation(true);
   }
 
-  async function prepareTimelapseAssets(storyboard, onProgress, signal) {
-    const yieldFrame = () => new Promise((resolve) => setTimeout(resolve, 16));
-    const isAborted = () => !!(signal && signal.aborted);
-
-    // Stage 1 (0-15%): Storyboard compiled
-    onProgress(0.15, 'Getting ready…');
-    await yieldFrame();
-    if (isAborted()) return { aborted: true };
-
-    // Stage 2 (15-45%): Preload & decode all 3 lighting overviews + manifests
-    onProgress(0.18, 'Loading the pictures…');
-    const modes = ['day', 'sunset', 'night'];
-    let loadedCount = 0;
-    await Promise.all(modes.map(async (m) => {
-      if (isAborted()) return;
-      await Promise.all([loadModeOverview(m), loadTileManifest(m)]);
-      loadedCount++;
-      if (!isAborted()) {
-        onProgress(0.15 + 0.30 * (loadedCount / modes.length), `Loading the pictures (${loadedCount}/3)…`);
-      }
-    }));
-    if (isAborted()) return { aborted: true };
-
-    // Stage 3 (45-70%): Pre-build 3-mode surroundings + active seasonal/snow overview shading
-    onProgress(0.48, 'Drawing the surroundings…');
-    const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
-    const wSnap = weatherService.getSnapshot(snap);
-    for (let i = 0; i < modes.length; i++) {
-      if (isAborted()) return { aborted: true };
-      const m = modes[i];
-      const ov = await loadModeOverview(m);
-      if (ov) getOverviewMip(m, ov);
-      if (ov && surroundingsRenderer.isMaskReady()) {
-        surroundingsRenderer.buildForMode(m, look);
-        surroundingsBuiltModes.add(m);
-      }
-      onProgress(0.45 + 0.25 * ((i + 1) / modes.length), `Drawing the surroundings (${i + 1}/3)…`);
-      await yieldFrame();
-    }
-    if (isAborted()) return { aborted: true };
-
-    // Stage 4 (70-95%): Bounded camera-path close-up tiles (<= 24 decoded, strict <= 128 cap)
-    onProgress(0.72, 'Loading the close-ups…');
-    const rect = getViewportRect();
-    const specs = computeStoryboardPrewarmTiles(
-      storyboard,
-      tileManifests,
-      Math.max(320, rect.width || 1280),
-      Math.max(240, rect.height || 720),
-      dpr,
-      24,
-    );
-    if (specs.length > 0) {
-      await tileMgr.prewarmTiles(specs, (done, total) => {
-        if (isAborted()) return;
-        const frac = 0.72 + 0.23 * (done / Math.max(1, total));
-        onProgress(frac, `Loading the close-ups (${done}/${total})…`);
-      }, signal);
-    }
-    if (isAborted()) return { aborted: true };
-
-    // Stage 5 (95-100%): Clean initial sync at t0
-    onProgress(0.98, 'Almost there…');
-    await yieldFrame();
-    if (isAborted()) return { aborted: true };
-    return { aborted: false };
-  }
-
-  const timelapseCtrl = createTimelapseController({
-    clock: kilchbergClock,
-    loop: false,
-    returnToPresentOnStop: false,
-    getClockSnapshot: () => livingRuntime.getClockSnapshot(getAnimTimeSec()),
-    getAnimTimeSec: () => getAnimTimeSec(),
-    getCameraPose: () => {
-      const c = getCenterUV();
-      const fitS = camCtrl.getFitScale();
-      return {
-        u: c.u,
-        v: c.v,
-        zoom: camState.scale / dpr,
-        fitZoom: fitS / dpr,
-        maxZoom: 1.0,
-      };
-    },
-    prepareAssets: prepareTimelapseAssets,
-    onCameraPose: (sample, dtSec) => {
-      if (!sample) return;
-      const { width: worldW, height: worldH } = getWorldSize();
-      const physScale = sample.zoom * dpr;
-      let vx = 0;
-      let vy = 0;
-      if (lastDirectorSampleU !== null && dtSec > 1e-4) {
-        vx = -((sample.u - lastDirectorSampleU) * worldW * physScale) / dtSec;
-        vy = -((sample.v - lastDirectorSampleV) * worldH * physScale) / dtSec;
-      }
-      lastDirectorSampleU = sample.u;
-      lastDirectorSampleV = sample.v;
-      camCtrl.setDirectorPose(sample.u, sample.v, physScale, vx, vy, {
-        vpW: canvas.width || 1,
-        vpH: canvas.height || 1,
-        worldW,
-        worldH,
-        dpr,
-      });
-      updateZoomReadout();
-    },
-    onTwilightState: (twilight) => {
-      if (!twilight) return;
-      activeTimelapseTwilight = {
-        primaryMode: twilight.primaryMode || currentMode,
-        secondaryMode: twilight.secondaryMode || currentMode,
-        blendAlpha: Number.isFinite(twilight.blendAlpha) ? twilight.blendAlpha : 0,
-      };
-      applyTimelapsePrimaryMode(activeTimelapseTwilight.primaryMode);
-    },
-    onComplete: () => {
-      activeTimelapseTwilight = { primaryMode: currentMode, secondaryMode: currentMode, blendAlpha: 0 };
-      lastDirectorSampleU = null;
-      lastDirectorSampleV = null;
-      camCtrl.cancelMotion();
+  function setTimePopoverOpen(open) {
+    if (!clockTimePopoverEl) return;
+    clockTimePopoverEl.classList.toggle('hidden', !open);
+    if (btnTimePickerEl) btnTimePickerEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+    document.body.classList.toggle('popover-open', open);
+    if (open && clockTimeInputEl) {
       const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
-      if (snap && snap.effectivePreset) {
-        applyTimelapsePrimaryMode(snap.effectivePreset);
+      if (snap && snap.formattedHHMM) clockTimeInputEl.value = snap.formattedHHMM;
+      if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+        clockTimeInputEl.focus({ preventScroll: true });
+        clockTimeInputEl.select();
       }
-      updateClockHud(true, snap);
-      scheduleDraw();
-    },
-    onStateChange: (tlState) => {
-      updateTimelapseHud(tlState);
-      if (tlState && tlState.phase === 'idle') {
-        activeTimelapseTwilight = { primaryMode: currentMode, secondaryMode: currentMode, blendAlpha: 0 };
-        lastDirectorSampleU = null;
-        lastDirectorSampleV = null;
-      }
-      if (tlState && tlState.running && fixedAnimTime === null) {
-        if (!showAnimations) {
-          showAnimations = true;
-        }
-        startAnimLoop();
-      }
-    },
-  });
-
-  if (tlCancelBtnEl) {
-    tlCancelBtnEl.addEventListener('click', () => {
-      timelapseCtrl.cancelPrep();
-    });
-  }
-  if (tlPlayBtnEl) {
-    tlPlayBtnEl.addEventListener('click', () => {
-      if (timelapseCtrl.isPaused()) timelapseCtrl.resume();
-      else timelapseCtrl.pause();
-    });
-  }
-  if (tlSkipBtnEl) {
-    tlSkipBtnEl.addEventListener('click', () => {
-      timelapseCtrl.skipChapter();
-      scheduleDraw();
-    });
-  }
-  if (tlStopBtnEl) {
-    tlStopBtnEl.addEventListener('click', () => {
-      timelapseCtrl.stop({ returnToPresent: false });
-      syncClockMutation(true);
-    });
-  }
-  if (tlTimelineEl) {
-    tlTimelineEl.addEventListener('pointerdown', (e) => {
-      const r = tlTimelineEl.getBoundingClientRect();
-      if (r.width <= 0) return;
-      const p = Math.max(0, Math.min(0.995, (e.clientX - r.left) / r.width));
-      timelapseCtrl.seek(p);
-      scheduleDraw();
-    });
+    }
   }
 
   function updateClockHud(force = false, snapOverride = null) {
     const snap = snapOverride || livingRuntime.getClockSnapshot(getAnimTimeSec());
     if (!snap) return;
-    const speed = Number.isFinite(snap.speedMultiplier) ? snap.speedMultiplier : 1;
-    const hudKey = `${snap.formattedHHMM}|${snap.tzLabel}|${snap.clockMode}|${speed}|${snap.month}|${snap.dayOfMonth}|${snap.isWeekend ? 'wknd' : 'wkdy'}`;
+    const hudKey = `${snap.formattedHHMM}|${snap.tzLabel}|${snap.clockMode}|${snap.month}|${snap.dayOfMonth}|${snap.year}`;
     if (!force && hudKey === lastClockHudKey) return;
     lastClockHudKey = hudKey;
     if (clockTimeEl) clockTimeEl.textContent = snap.formattedHHMM;
     if (clockTzEl) clockTzEl.textContent = snap.tzLabel;
-    if (clockDateLabelEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
-      const mName = MONTH_SHORT[Math.max(0, Math.min(11, snap.month - 1))] || '';
-      clockDateLabelEl.textContent = `${snap.dayOfMonth}. ${mName}`;
-    }
     if (clockDateInputEl && Number.isFinite(snap.month) && Number.isFinite(snap.dayOfMonth)) {
       const yr = Number.isFinite(snap.year) ? snap.year : (snap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear);
       pickedDateYear = yr;
@@ -2351,26 +2067,17 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       clockDotEl.classList.toggle('deterministic', snap.clockMode === 'deterministic');
       clockDotEl.classList.toggle('night-dim', effMode === 'night');
     }
-    if (clockSpeedBadgeEl) {
-      if (speed === 0) {
-        clockSpeedBadgeEl.textContent = '❚❚';
-        clockSpeedBadgeEl.classList.remove('hidden');
-      } else if (speed !== 1) {
-        clockSpeedBadgeEl.textContent = `${speed > 0 ? '' : '−'}${Math.abs(speed)}×`;
-        clockSpeedBadgeEl.classList.remove('hidden');
-      } else {
-        clockSpeedBadgeEl.classList.add('hidden');
-      }
-    }
-    if (clockScrubEl && document.activeElement !== clockScrubEl) {
-      clockScrubEl.value = String((snap.hours * 60) + snap.minutes);
-    }
     if (btnClockLiveEl) {
       btnClockLiveEl.classList.toggle('active', snap.clockMode === 'live');
     }
-    document.querySelectorAll('[data-clock-speed]').forEach((btn) => {
-      const val = Number(btn.dataset.clockSpeed);
-      btn.classList.toggle('active', val === speed);
+    if (clockTimeInputEl && document.activeElement !== clockTimeInputEl) {
+      clockTimeInputEl.value = snap.formattedHHMM;
+    }
+    document.querySelectorAll('[data-time-hour]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.timeHour) === snap.hours);
+    });
+    document.querySelectorAll('[data-time-min]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.timeMin) === snap.minutes);
     });
   }
 
@@ -2443,24 +2150,85 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
     return res;
   }
 
-  function setClockPopoverOpen(open) {
-    if (!clockScrubPanel) return;
-    clockScrubPanel.classList.toggle('hidden', !open);
-    if (clockToggleBtn) clockToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    document.body.classList.toggle('popover-open', open);
-    if (open && weatherOverridePanel && !weatherOverridePanel.classList.contains('hidden')) {
-      weatherOverridePanel.classList.add('hidden');
-      if (weatherToggleBtn) weatherToggleBtn.setAttribute('aria-expanded', 'false');
-    }
-  }
-  if (clockToggleBtn && clockScrubPanel) {
-    clockToggleBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setClockPopoverOpen(clockScrubPanel.classList.contains('hidden'));
+  if (btnTimePrevEl) {
+    btnTimePrevEl.addEventListener('click', (e) => {
+      stepClockMinutes(e.shiftKey ? -15 : -60);
     });
+  }
+  if (btnTimeNextEl) {
+    btnTimeNextEl.addEventListener('click', (e) => {
+      stepClockMinutes(e.shiftKey ? 15 : 60);
+    });
+  }
+  if (btnTimePickerEl && clockTimePopoverEl) {
+    btnTimePickerEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setTimePopoverOpen(clockTimePopoverEl.classList.contains('hidden'));
+    });
+    btnTimePickerEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const step = e.shiftKey ? 5 : 15;
+      stepClockMinutes(e.deltaY < 0 ? step : -step);
+    }, { passive: false });
     document.addEventListener('pointerdown', (e) => {
-      if (!clockScrubPanel.classList.contains('hidden') && !e.target.closest('#kilchberg-clock')) {
-        setClockPopoverOpen(false);
+      if (!clockTimePopoverEl.classList.contains('hidden') && !e.target.closest('#kilchberg-clock')) {
+        setTimePopoverOpen(false);
+      }
+    });
+  }
+  if (clockTimeInputEl) {
+    clockTimeInputEl.addEventListener('input', () => {
+      const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clockTimeInputEl.value.trim());
+      if (m) applyClockTimeOnCurrentDay(Number(m[1]), Number(m[2]));
+    });
+    clockTimeInputEl.addEventListener('change', () => {
+      const parsed = parseTimeText(clockTimeInputEl.value);
+      if (parsed) {
+        applyClockTimeOnCurrentDay(parsed.hours, parsed.minutes);
+      } else {
+        const snap = livingRuntime.getClockSnapshot(getAnimTimeSec());
+        if (snap && snap.formattedHHMM) clockTimeInputEl.value = snap.formattedHHMM;
+      }
+    });
+    clockTimeInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const parsed = parseTimeText(clockTimeInputEl.value);
+        if (parsed) applyClockTimeOnCurrentDay(parsed.hours, parsed.minutes);
+        setTimePopoverOpen(false);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setTimePopoverOpen(false);
+      }
+    });
+  }
+  document.querySelectorAll('[data-time-hour]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const hour = Number(btn.dataset.timeHour);
+      if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
+        applyClockTimeOnCurrentDay(hour, 0);
+      }
+    });
+  });
+  document.querySelectorAll('[data-time-min]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const min = Number(btn.dataset.timeMin);
+      if (Number.isInteger(min) && min >= 0 && min <= 59) {
+        const curSnap = kilchbergClock.sample(Date.now(), getAnimTimeSec());
+        applyClockTimeOnCurrentDay(curSnap.hours, min);
+      }
+    });
+  });
+  if (clockDateWrapEl && clockDateInputEl) {
+    clockDateWrapEl.addEventListener('pointerdown', () => {
+      setTimePopoverOpen(false);
+    });
+    clockDateWrapEl.addEventListener('click', (e) => {
+      setTimePopoverOpen(false);
+      if (e.target !== clockDateInputEl && typeof clockDateInputEl.showPicker === 'function') {
+        try { clockDateInputEl.showPicker(); } catch (_) { /* unsupported */ }
       }
     });
   }
@@ -2471,7 +2239,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       const targetYear = Number(m[1]);
       const targetMonth = Number(m[2]);
       const targetDay = Number(m[3]);
-      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
       const curSnap = kilchbergClock.sample(Date.now(), getAnimTimeSec());
       const curYear = Number.isFinite(curSnap.year) ? curSnap.year : (curSnap.clockMode === 'live' ? new Date().getFullYear() : pickedDateYear);
       const curUtc = Date.UTC(curYear, (curSnap.month || 1) - 1, curSnap.dayOfMonth || 1);
@@ -2479,6 +2246,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       const dayDelta = Math.round((tgtUtc - curUtc) / 86400000);
       pickedDateYear = targetYear;
       const curMin = (curSnap.hours * 60) + curSnap.minutes + ((curSnap.seconds || 0) / 60);
+      kilchbergClock.setSpeedMultiplier(1);
       kilchbergClock.setPresetOverride('auto');
       kilchbergClock.setDayOfWeekOverride(null);
       kilchbergClock.setSeasonOverride(null);
@@ -2487,43 +2255,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       syncClockMutation(true);
     });
   }
-  if (weatherToggleBtn && weatherOverridePanel) {
-    weatherToggleBtn.addEventListener('click', () => {
-      const hidden = weatherOverridePanel.classList.toggle('hidden');
-      weatherToggleBtn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
-      if (!hidden && clockScrubPanel && !clockScrubPanel.classList.contains('hidden')) {
-        setClockPopoverOpen(false);
-      }
-    });
-  }
-  if (btnTimelapseEl) {
-    btnTimelapseEl.addEventListener('click', () => {
-      setClockPopoverOpen(false);
-      timelapseCtrl.toggle();
-      syncClockMutation(true);
-    });
-  }
-  document.querySelectorAll('[data-clock-speed]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const speed = Number(btn.dataset.clockSpeed);
-      if (!Number.isFinite(speed)) return;
-      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
-      if (speed !== 1) kilchbergClock.setMode('manual');
-      kilchbergClock.setSpeedMultiplier(speed);
-      syncClockMutation(true);
-    });
-  });
-  document.querySelectorAll('[data-dow-override]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const mode = btn.dataset.dowOverride;
-      const dow = mode === 'weekday' ? 2 : (mode === 'weekend' ? 6 : null);
-      kilchbergClock.setDayOfWeekOverride(dow);
-      document.querySelectorAll('[data-dow-override]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.dowOverride === mode);
-      });
-      syncClockMutation(true);
-    });
-  });
   document.querySelectorAll('[data-season-override]').forEach((btn) => {
     btn.addEventListener('click', () => {
       applySeasonOverride(btn.dataset.seasonOverride || 'auto');
@@ -2534,34 +2265,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       applyWeatherOverride(btn.dataset.weatherOverride || 'live');
     });
   });
-  if (clockScrubEl) {
-    clockScrubEl.addEventListener('input', () => {
-      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
-      kilchbergClock.setMode('manual');
-      kilchbergClock.setPresetOverride('auto');
-      kilchbergClock.setManualMinutes(Number(clockScrubEl.value));
-      if (fixedAnimTime !== null) {
-        syncClockMutation(true);
-      } else {
-        const snap = kilchbergClock.sample(Date.now(), getAnimTimeSec());
-        updateClockHud(false, snap);
-        scheduleDraw();
-      }
-    });
-    clockScrubEl.addEventListener('change', () => {
-      syncClockMutation(true);
-    });
-  }
   if (btnClockLiveEl) {
     btnClockLiveEl.addEventListener('click', () => {
-      if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+      setTimePopoverOpen(false);
       pickedDateYear = new Date().getFullYear();
       kilchbergClock.returnToPresent();
       weatherService.setWeatherOverride('live');
       weatherService.setSeasonOverride('auto');
-      document.querySelectorAll('[data-dow-override]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.dowOverride === 'auto');
-      });
       syncClockMutation(true);
     });
   }
@@ -2755,6 +2465,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
 
   function setCinemaMode(enabled) {
     cinemaMode = !!enabled;
+    if (cinemaMode) setTimePopoverOpen(false);
     document.body.classList.toggle('cinema-mode', cinemaMode);
     const btn = document.getElementById('btn-cinema');
     if (btn) btn.classList.toggle('active', cinemaMode);
@@ -2824,7 +2535,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
   function stayAwake() { if (film && navigator.wakeLock && !document.hidden && !awake) navigator.wakeLock.request('screen').then((l) => { awake = l; l.addEventListener('release', () => { awake = null; }); if (!film) l.release(); }).catch(() => {}); }
   function startFilm() {
     if (fixedAnimTime !== null || film) return;
-    if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
+    setTimePopoverOpen(false);
     if (followTarget) setFollowMode(null);
     lifeCard.close(); selectedEntity = null; camCtrl.cancelMotion(); if (!showAnimations) setAnimations(true);
     film = createCinema({ world: filmWorld, seed: Math.floor(Date.now() / 1000) | 0, calm: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), tempo: Number(urlParams.get('tempo')) || 1 });
@@ -2958,20 +2669,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       updateZoomReadout();
     }
 
-    // Step 24h Time-Lapse controller & modular LivingEngine ONCE per frame at full 60fps+
+    // Step modular LivingEngine ONCE per frame at full 60fps+
     let animSec = null;
     let frameClockSnap = null;
     let frameWeatherSnap = null;
     if (animData && livingInitialized) {
-      let tlState = null;
       if (fixedAnimTime === null && showAnimations) {
-        if (timelapseCtrl.isRunning() && !timelapseCtrl.isPaused()) {
-          tlState = timelapseCtrl.tick(wallDt);
-          const mRate = (tlState && Number.isFinite(tlState.motionRate) && tlState.motionRate > 0) ? tlState.motionRate : 1;
-          liveAnimSec += Math.min(0.25, wallDt) * mRate;
-        } else {
-          liveAnimSec += wallDt;
-        }
+        liveAnimSec += wallDt;
       }
       animSec = getAnimTimeSec();
       const dateNow = Date.now();
@@ -2991,19 +2695,15 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       livingEngine.update(animSec, dt, currentMode, frameClockSnap, frameWeatherSnap);
       updateClockHud(false, frameClockSnap);
       updateWeatherHud(false, frameWeatherSnap);
-      if (tlState) {
-        updateTimelapseHud(tlState, frameClockSnap);
-      }
       if (
         fixedAnimTime === null
-        && !timelapseCtrl.isRunning()
         && frameClockSnap
         && frameClockSnap.effectivePreset
         && frameClockSnap.effectivePreset !== currentMode
       ) {
         switchLightingMode(frameClockSnap.effectivePreset);
       }
-      if (followTarget && !timelapseCtrl.isRunning()) {
+      if (followTarget) {
         updateFollowCamera(animSec, false, dt, false);
       }
       if (film) stepFilm(wallDt);
@@ -3027,13 +2727,12 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       window.__panProbe.push([lastWorkMs, lastTileStats.visible, lastTileStats.loaded, lastTileStats.deferred, camCtrl.isMoving() ? 1 : 0, lastSimMs, ...lastSeg]);
     }
     recordFrameTiming(frameMs);
-    if (fixedAnimTime === null && !timelapseCtrl.isRunning()) {
+    if (fixedAnimTime === null) {
       const c = filming && film && film.between();                      // in the cinema mode the fineness changes only while the old picture flies away
       if (!filming) pace.note(frameMs, camCtrl.isMoving() || activePointers.size > 0); else if (!c) pace.note(frameMs, true); else if (c.phase === 'out' && c.kind !== 'fade') pace.note(500, false);
     }
 
     const keepRunning = (showAnimations && !!animData && fixedAnimTime === null)
-      || timelapseCtrl.isRunning()
       || camCtrl.isAnimating()
       || activeFades
       || needsDraw;
@@ -3151,7 +2850,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
   resizeViewport();
 
   // ---------------------------------------------------------------------------
-  // Swiss cartographic chrome: collapsible inspector, mixer, share & postcard
+  // Swiss cartographic chrome: collapsible inspector, mixer & share
   // ---------------------------------------------------------------------------
   let sidebarCollapsed = false;
   const btnSidebar = document.getElementById('btn-toggle-sidebar');
@@ -3184,7 +2883,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
 
   // Audio layer mixer UI is bound via audioEngine.bindUI()
 
-  // ---- Share permalink & postcard PNG
+  // ---- Share permalink
   function buildPermalink() {
     const c = getCenterUV();
     const p = new URLSearchParams();
@@ -3233,27 +2932,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
       const copied = await copyText(link);
       safeReplaceState(link);
       showToast(copied ? 'Permalink copied to clipboard' : 'Permalink set in the address bar');
-    });
-  }
-
-  const btnPostcard = document.getElementById('btn-postcard');
-  if (btnPostcard) {
-    btnPostcard.addEventListener('click', async () => {
-      const clockSnap = livingRuntime.getClockSnapshot(getAnimTimeSec());
-      const weatherSnap = weatherService.getSnapshot(clockSnap);
-      const citizensTelemetry = livingRuntime.getCitizensTelemetry();
-      try {
-        const res = await downloadPixelPostcard({
-          sourceCanvas: canvas,
-          clockSnap,
-          weatherSnap,
-          citizensTelemetry,
-          title: 'KILCHBERG ZH',
-        });
-        showToast(res && res.ok ? 'Postcard saved' : 'Postcard export unavailable');
-      } catch (_) {
-        showToast('Postcard export unavailable');
-      }
     });
   }
 
@@ -3753,7 +3431,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
             return res;
           },
           returnToPresent() {
-            if (timelapseCtrl.isRunning()) timelapseCtrl.stop({ returnToPresent: false });
             const res = kilchbergClock.returnToPresent();
             syncClockMutation(true);
             return res;
@@ -3792,43 +3469,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.7';
         ground: ground.getStats(),
         pace: pace.getState(),
         cinema: film ? { ...film.state(), filming } : null,
-        timelapse: {
-          ...timelapseCtrl.getState(),
-          start(opts) {
-            const res = timelapseCtrl.start(opts);
-            syncClockMutation(true);
-            return res;
-          },
-          stop(opts) {
-            const res = timelapseCtrl.stop(opts);
-            syncClockMutation(true);
-            return res;
-          },
-          cancelPrep() {
-            return timelapseCtrl.cancelPrep();
-          },
-          pause() {
-            return timelapseCtrl.pause();
-          },
-          resume() {
-            return timelapseCtrl.resume();
-          },
-          seek(p) {
-            const res = timelapseCtrl.seek(p);
-            scheduleDraw();
-            return res;
-          },
-          skipChapter() {
-            const res = timelapseCtrl.skipChapter();
-            scheduleDraw();
-            return res;
-          },
-          toggle(opts) {
-            const res = timelapseCtrl.toggle(opts);
-            syncClockMutation(true);
-            return res;
-          },
-        },
         nightLights: shared.nightLightsTelemetry || null,
         streetLighting: shared.streetLightingTelemetry || null,
         nature: shared.natureTelemetry || null,

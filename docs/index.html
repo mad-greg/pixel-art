@@ -108,20 +108,20 @@
       box-shadow: 0 0 4px rgba(72, 184, 192, 0.7);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.7" />
-  <link rel="modulepreload" href="app.js?v=33.7" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.7" />
-  <link rel="modulepreload" href="js/camera.js?v=33.7" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.7" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.7" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.7" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.7" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.7" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.7" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.7" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.7" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.7" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.7" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.8" />
+  <link rel="modulepreload" href="app.js?v=33.8" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.8" />
+  <link rel="modulepreload" href="js/camera.js?v=33.8" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.8" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.8" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.8" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.8" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.8" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.8" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.8" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.8" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.8" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.8" as="fetch" crossorigin />
 </head>
 <body>
   <main class="workspace">
@@ -152,44 +152,6 @@
         </div>
       </div>
 
-      <div id="timelapse-prep-overlay" class="timelapse-prep-overlay viewport-ui hidden" role="status" aria-live="polite" aria-label="Preparing 24-hour timelapse">
-        <div class="timelapse-prep-card">
-          <div class="timelapse-prep-head">
-            <span class="timelapse-prep-title">DIRECTING 24H TIMELAPSE</span>
-            <span id="timelapse-prep-pct" class="timelapse-prep-pct">0%</span>
-          </div>
-          <div id="timelapse-progress-bar" class="pixel-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Timelapse computation progress">
-            <div id="timelapse-progress-fill" class="pixel-progress-fill timelapse-prep-fill"></div>
-          </div>
-          <div class="timelapse-prep-foot">
-            <span id="timelapse-prep-label" class="timelapse-prep-label">Getting ready…</span>
-            <button id="timelapse-cancel-btn" class="timelapse-cancel-btn" type="button">Cancel</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="timelapse-hud" class="timelapse-hud viewport-ui hidden" role="region" aria-label="Directed 24-hour timelapse playback">
-        <div class="timelapse-hud-top">
-          <span id="timelapse-chapter" class="timelapse-chapter">Kilchberg 24h Timelapse</span>
-          <div class="timelapse-meta">
-            <span id="timelapse-clock-readout" class="timelapse-clock-readout">--:--</span>
-            <span id="timelapse-day-badge" class="timelapse-day-badge hidden">+1d</span>
-            <span id="timelapse-speed-badge" class="timelapse-speed-badge">60×</span>
-          </div>
-        </div>
-        <div class="timelapse-hud-bottom">
-          <div id="timelapse-timeline" class="timelapse-timeline" role="slider" aria-label="24-hour timelapse timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
-            <div id="timelapse-timeline-fill" class="timelapse-timeline-fill"></div>
-            <div id="timelapse-timeline-ticks" class="timelapse-timeline-ticks"></div>
-          </div>
-          <div class="timelapse-controls">
-            <button id="timelapse-play-btn" class="timelapse-ctrl-btn" type="button" title="Pause / Resume">❚❚</button>
-            <button id="timelapse-skip-btn" class="timelapse-ctrl-btn" type="button" title="Skip to next chapter">Next ›</button>
-            <button id="timelapse-stop-btn" class="timelapse-ctrl-btn stop-btn" type="button" title="Exit timelapse">Exit</button>
-          </div>
-        </div>
-      </div>
-
       <div id="pins-layer" class="pins-layer hidden" aria-hidden="true"></div>
       <button id="btn-exit-cinema" class="exit-cinema-btn" type="button" title="Exit Cinema Mode (H / Esc)">Exit Cinema</button>
 
@@ -200,73 +162,107 @@
         </button>
       </div>
 
-      <div id="kilchberg-clock" class="kilchberg-clock viewport-ui chrome-auto" data-clock-hud role="region" aria-label="Kilchberg live time, weather and cinema controls">
-        <div class="hud-pill-row">
-          <button id="clock-pill-toggle" class="clock-pill-btn" type="button" aria-expanded="false" title="Date, time &amp; weather controls">
-            <span id="clock-dot" class="clock-dot live" aria-hidden="true"></span>
+      <div id="kilchberg-clock" class="kilchberg-clock viewport-ui chrome-auto" data-clock-hud role="region" aria-label="Time and date controls">
+        <div class="clock-time-group" role="group" aria-label="Time of day">
+          <span id="clock-dot" class="clock-dot live" aria-hidden="true"></span>
+          <button id="btn-time-prev" class="clock-step-btn" type="button" title="1 hour earlier (Shift: 15 min)" aria-label="1 hour earlier">−</button>
+          <button id="btn-time-picker" class="clock-time-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="clock-time-popover" title="Set time of day (click or scroll)">
             <span id="clock-time" class="clock-time">--:--</span>
             <span id="clock-tz" class="clock-tz">CET</span>
-            <span class="weather-sep" aria-hidden="true">·</span>
-            <span id="clock-date-label" class="clock-date-label"></span>
-            <span class="weather-sep" aria-hidden="true">·</span>
-            <span id="weather-cond-label" class="weather-cond-label">Sunny</span>
-            <span id="clock-speed-badge" class="clock-speed-badge hidden"></span>
           </button>
-          <button id="btn-cinema" class="cinema-pill-btn" type="button" title="Cinema: Kilchberg films itself, for as long as you like (H)">
-            <span class="cinema-icon" aria-hidden="true">▣</span>
-            <span>Cinema</span>
-          </button>
+          <button id="btn-time-next" class="clock-step-btn" type="button" title="1 hour later (Shift: 15 min)" aria-label="1 hour later">+</button>
         </div>
+        <span class="clock-bar-sep" aria-hidden="true"></span>
+        <div class="clock-date-wrap" title="Set date">
+          <span id="clock-date-ch" class="clock-date-ch" aria-hidden="true">--.--.----</span>
+          <input id="clock-date" class="clock-date-input" type="date" lang="de-CH" aria-label="Kilchberg date" />
+        </div>
+        <span class="clock-bar-sep" aria-hidden="true"></span>
+        <button id="btn-clock-live" class="clock-live-btn" type="button" title="Set to current Kilchberg time &amp; weather">Present</button>
 
-        <div id="clock-scrub-panel" class="clock-scrub-panel hidden" role="group" aria-label="Date, time, weather and timelapse controls">
-          <div class="clock-scrub-row">
-            <label class="clock-scrub-label" for="clock-date">Date</label>
-            <div class="clock-date-wrap">
-              <span id="clock-date-ch" class="clock-date-ch" aria-hidden="true">--.--.----</span>
-              <input id="clock-date" class="clock-date-input" type="date" lang="de-CH" aria-label="Kilchberg date" />
-            </div>
-            <button id="btn-clock-live" class="clock-live-btn" type="button" title="Return to Kilchberg Present (live Europe/Zurich time &amp; weather)">Present</button>
-          </div>
-          <div class="clock-scrub-row">
-            <label class="clock-scrub-label" for="clock-scrub">Time</label>
-            <input id="clock-scrub" type="range" min="0" max="1439" step="1" value="720" aria-label="Scrub Kilchberg time of day" />
-          </div>
-          <div class="clock-dow-row" role="group" aria-label="Time speed">
-            <span class="clock-scrub-label">Rate</span>
-            <div class="clock-chip-group">
-              <button class="clock-mini-btn" type="button" data-clock-speed="-10" title="Rewind 10×">−10×</button>
-              <button class="clock-mini-btn" type="button" data-clock-speed="0" title="Pause time">❚❚</button>
-              <button class="clock-mini-btn active" type="button" data-clock-speed="1" title="Real time 1×">1×</button>
-              <button class="clock-mini-btn" type="button" data-clock-speed="10" title="Fast-forward 10×">10×</button>
-              <button class="clock-mini-btn" type="button" data-clock-speed="60" title="Fast-forward 60×">60×</button>
+        <div id="clock-time-popover" class="clock-time-popover hidden" role="dialog" aria-label="Set Kilchberg time">
+          <div class="time-pop-top">
+            <input id="clock-time-input" class="clock-time-direct" type="text" inputmode="numeric" maxlength="5" placeholder="HH:MM" spellcheck="false" autocomplete="off" aria-label="Time HH:MM (24-hour)" />
+            <div class="time-pop-mins" role="group" aria-label="Minutes">
+              <button type="button" class="time-min-btn" data-time-min="0">:00</button>
+              <button type="button" class="time-min-btn" data-time-min="15">:15</button>
+              <button type="button" class="time-min-btn" data-time-min="30">:30</button>
+              <button type="button" class="time-min-btn" data-time-min="45">:45</button>
             </div>
           </div>
-          <div class="clock-dow-row" role="group" aria-label="Season override">
-            <span class="clock-scrub-label">Season</span>
-            <div class="clock-chip-group">
-              <button class="clock-mini-btn active" type="button" data-season-override="auto">Auto</button>
-              <button class="clock-mini-btn" type="button" data-season-override="spring">Spring</button>
-              <button class="clock-mini-btn" type="button" data-season-override="summer">Summer</button>
-              <button class="clock-mini-btn" type="button" data-season-override="autumn">Autumn</button>
-              <button class="clock-mini-btn" type="button" data-season-override="winter">Winter</button>
-            </div>
-          </div>
-          <div class="clock-dow-row" role="group" aria-label="Weather override">
-            <span class="clock-scrub-label">Sky</span>
-            <div class="clock-chip-group">
-              <button class="clock-mini-btn active" type="button" data-weather-override="live">Live</button>
-              <button class="clock-mini-btn" type="button" data-weather-override="sunny">Sunny</button>
-              <button class="clock-mini-btn" type="button" data-weather-override="cloudy">Cloudy</button>
-              <button class="clock-mini-btn" type="button" data-weather-override="rain">Rain</button>
-              <button class="clock-mini-btn" type="button" data-weather-override="snow">Snow</button>
-              <button class="clock-mini-btn" type="button" data-weather-override="fog">Fog</button>
-            </div>
-          </div>
-          <div class="popover-footer">
-            <span id="weather-meta" class="weather-meta">Kilchberg ZH · Live</span>
-            <button id="btn-timelapse" class="timelapse-inline-btn" type="button" aria-pressed="false" title="Watch a directed 24-hour Kilchberg timelapse">▶ 24h Timelapse</button>
+          <div class="time-pop-hours" role="group" aria-label="Hour of day">
+            <button type="button" class="time-hour-btn" data-time-hour="0">00</button>
+            <button type="button" class="time-hour-btn" data-time-hour="1">01</button>
+            <button type="button" class="time-hour-btn" data-time-hour="2">02</button>
+            <button type="button" class="time-hour-btn" data-time-hour="3">03</button>
+            <button type="button" class="time-hour-btn" data-time-hour="4">04</button>
+            <button type="button" class="time-hour-btn" data-time-hour="5">05</button>
+            <button type="button" class="time-hour-btn" data-time-hour="6">06</button>
+            <button type="button" class="time-hour-btn" data-time-hour="7">07</button>
+            <button type="button" class="time-hour-btn" data-time-hour="8">08</button>
+            <button type="button" class="time-hour-btn" data-time-hour="9">09</button>
+            <button type="button" class="time-hour-btn" data-time-hour="10">10</button>
+            <button type="button" class="time-hour-btn" data-time-hour="11">11</button>
+            <button type="button" class="time-hour-btn" data-time-hour="12">12</button>
+            <button type="button" class="time-hour-btn" data-time-hour="13">13</button>
+            <button type="button" class="time-hour-btn" data-time-hour="14">14</button>
+            <button type="button" class="time-hour-btn" data-time-hour="15">15</button>
+            <button type="button" class="time-hour-btn" data-time-hour="16">16</button>
+            <button type="button" class="time-hour-btn" data-time-hour="17">17</button>
+            <button type="button" class="time-hour-btn" data-time-hour="18">18</button>
+            <button type="button" class="time-hour-btn" data-time-hour="19">19</button>
+            <button type="button" class="time-hour-btn" data-time-hour="20">20</button>
+            <button type="button" class="time-hour-btn" data-time-hour="21">21</button>
+            <button type="button" class="time-hour-btn" data-time-hour="22">22</button>
+            <button type="button" class="time-hour-btn" data-time-hour="23">23</button>
           </div>
         </div>
+      </div>
+
+      <div class="cinema-top-row">
+        <button id="btn-cinema" class="cinema-pill-btn viewport-ui chrome-auto" type="button" title="Cinema: Kilchberg films itself, for as long as you like (H)">
+          <span class="cinema-icon" aria-hidden="true">▣</span>
+          <span>Cinema</span>
+        </button>
+      </div>
+
+      <div id="weather-dock" class="side-icon-dock weather-dock viewport-ui chrome-auto" role="group" aria-label="Weather controls">
+        <button class="side-icon-btn active" type="button" data-weather-override="live" data-tip="Live weather" title="Live weather" aria-label="Live weather" aria-pressed="true">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="1.6" fill="currentColor" stroke="none"/><path d="M6.4 13.6a5.1 5.1 0 0 1 0-7.2M13.6 6.4a5.1 5.1 0 0 1 0 7.2"/><path d="M3.9 16.1a8.6 8.6 0 0 1 0-12.2M16.1 3.9a8.6 8.6 0 0 1 0 12.2"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-weather-override="sunny" data-tip="Sunny" title="Sunny" aria-label="Sunny" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 2.6v1.9M10 15.5v1.9M2.6 10h1.9M15.5 10h1.9M4.8 4.8l1.3 1.3M13.9 13.9l1.3 1.3M15.2 4.8l-1.3 1.3M6.1 13.9l-1.3 1.3"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-weather-override="cloudy" data-tip="Cloudy" title="Cloudy" aria-label="Cloudy" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5.7 14.3h8.8a3 3 0 0 0 .3-6 4.4 4.4 0 0 0-8.4-1.1 3.4 3.4 0 0 0-.7 7.1z"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-weather-override="rain" data-tip="Rain" title="Rain" aria-label="Rain" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12h9a2.7 2.7 0 0 0 .2-5.4 4.1 4.1 0 0 0-7.8-1A3.1 3.1 0 0 0 5.5 12z"/><path d="M7.2 14.6l-1 2.4M10.8 14.6l-1 2.4M14.4 14.6l-1 2.4"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-weather-override="snow" data-tip="Snow" title="Snow" aria-label="Snow" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 11.8h9a2.7 2.7 0 0 0 .2-5.4 4.1 4.1 0 0 0-7.8-1A3.1 3.1 0 0 0 5.5 11.8z"/><circle cx="7" cy="14.9" r="0.85" fill="currentColor" stroke="none"/><circle cx="10.4" cy="16.4" r="0.85" fill="currentColor" stroke="none"/><circle cx="13.6" cy="14.7" r="0.85" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-weather-override="fog" data-tip="Fog" title="Fog" aria-label="Fog" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M3.2 7h11.6M5.2 10h11.6M3.8 13h9.8"/></svg>
+        </button>
+      </div>
+
+      <div id="season-dock" class="side-icon-dock season-dock viewport-ui chrome-auto" role="group" aria-label="Time of the year controls">
+        <button class="side-icon-btn active" type="button" data-season-override="auto" data-tip="Auto (by date)" title="Auto (by date)" aria-label="Auto season by date" aria-pressed="true">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.8" width="13" height="11.7" rx="2"/><path d="M3.5 8.2h13M7 3v3M13 3v3"/><circle cx="10" cy="12.4" r="1.25" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-season-override="spring" data-tip="Spring" title="Spring" aria-label="Spring" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="5.8" r="2.2"/><circle cx="14" cy="8.7" r="2.2"/><circle cx="12.5" cy="13.4" r="2.2"/><circle cx="7.5" cy="13.4" r="2.2"/><circle cx="6" cy="8.7" r="2.2"/><circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-season-override="summer" data-tip="Summer" title="Summer" aria-label="Summer" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M6.1 12.6a3.9 3.9 0 0 1 7.8 0"/><path d="M10 4.2v1.6M4.9 6.6l1.1 1.1M15.1 6.6L14 7.7M3.2 12.6h13.6"/><path d="M4.2 15.6c1.4-.9 2.9-.9 4.3 0s2.9.9 4.3 0 2.1-.6 3 0"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-season-override="autumn" data-tip="Autumn" title="Autumn" aria-label="Autumn" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M14.8 4.2c-5.4.1-9.3 2.8-9.6 8.6l-.9 3 3-.9c5.8-.3 8.5-4.2 8.6-9.6z"/><path d="M5.2 14.8l7.3-7.3M8.5 11.5l1.6-3.1M8.5 11.5l3.1-1.6"/></svg>
+        </button>
+        <button class="side-icon-btn" type="button" data-season-override="winter" data-tip="Winter" title="Winter" aria-label="Winter" aria-pressed="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M10 2.7v14.6M3.7 6.35l12.6 7.3M16.3 6.35l-12.6 7.3"/><path d="M8.4 4.2L10 5.6l1.6-1.4M8.4 15.8L10 14.4l1.6 1.4M4.4 8.6l1.9-.4.3-1.9M15.6 11.4l-1.9.4-.3 1.9M13.4 6.3l.3 1.9 1.9.4M6.6 13.7l-.3-1.9-1.9-.4"/></svg>
+        </button>
       </div>
 
       <div class="data-attribution viewport-ui chrome-auto" id="data-attribution" role="contentinfo" aria-label="Data and audio sources">
@@ -372,6 +368,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.7"></script>
+  <script type="module" src="app.js?v=33.8"></script>
 </body>
 </html>

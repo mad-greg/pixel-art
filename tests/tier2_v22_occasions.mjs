@@ -29,9 +29,9 @@ console.log('fireworks');
 {
   const ids = LAUNCH_SITES.map((q) => q.id).sort().join();
   check('three places: Sulzergut, Bendlikon, Breitloo', ids === 'bendlikon,breitloo,sulzergut', ids);
-  const raft = LAUNCH_SITES.find((q) => q.id === 'bendlikon'), P = project(raft.x, raft.y, raft.z, {});
-  check('the raft floats on the lake off the harbour', [KIND.LAKE, KIND.BAY].includes(land.kindAt(raft.x, raft.y)) && Math.hypot((P.u - 0.5985) * 3077, (P.v - 0.594) * 2704) < 20, `${P.u.toFixed(4)}, ${P.v.toFixed(4)}`);
-  for (const id of ['sulzergut', 'breitloo']) { const q = LAUNCH_SITES.find((s) => s.id === id); check(`${id}: let off from the ground`, Math.abs(land.zAt(q.x, q.y) - q.z) < 2.5 && ![KIND.LAKE, KIND.BAY].includes(land.kindAt(q.x, q.y)), `${(land.zAt(q.x, q.y) - q.z).toFixed(1)} m off`); }
+  const bend = LAUNCH_SITES.find((q) => q.id === 'bendlikon'), P = project(bend.x, bend.y, bend.z, {});
+  check('bendlikon fires from the shore lawn (not a raft on the water)', !bend.raft && ![KIND.LAKE, KIND.BAY].includes(land.kindAt(bend.x, bend.y)) && Math.hypot((P.u - 0.5989) * 3077, (P.v - 0.5493) * 2704) < 25, `${P.u.toFixed(4)}, ${P.v.toFixed(4)}`);
+  for (const id of ['sulzergut', 'bendlikon', 'breitloo']) { const q = LAUNCH_SITES.find((s) => s.id === id); check(`${id}: let off from the ground`, Math.abs(land.zAt(q.x, q.y) - q.z) < 2.5 && ![KIND.LAKE, KIND.BAY].includes(land.kindAt(q.x, q.y)), `${(land.zAt(q.x, q.y) - q.z).toFixed(1)} m off`); }
   const lit = (month, dayOfMonth, h) => { const f = evalEasterEggsState({ clockMode: 'manual', month, dayOfMonth, zurichSecOfDay: h * 3600, dayOfWeek: 3 }, { condition: 'sunny', season: month === 8 ? 'summer' : 'winter' }).fireworks; return f.august1Active || f.nyeActive; };
   check('only in their hours', lit(8, 1, 22) && lit(12, 31, 23.97) && lit(1, 1, 0.1) && !lit(8, 1, 20) && !lit(8, 2, 22) && !lit(12, 31, 22) && !lit(1, 1, 2) && !showAt(null, 0));
   for (const kind of ['aug1', 'nye']) {

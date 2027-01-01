@@ -1,20 +1,20 @@
 /**
- * The fireworks of the first of August and of New Year's Eve, let off at three places at once: from the lawn of the Sulzergut, from a raft off the
- * pier of Bendlikon and from the lawn in the Breitloo above the village. Everything is in metres: shells climb more than a hundred, open to balls of
+ * The fireworks of the first of August and of New Year's Eve, let off at three places at once: from the lawn of the Sulzergut, from the shore at
+ * Bendlikon and from the lawn in the Breitloo above the village. Everything is in metres: shells climb more than a hundred, open to balls of
  * a hundred and more across, light up the ground below them and are mirrored by the lake.
  *
  * Each place has up to twelve mortars. What a mortar shows is worked out from the running time alone, so the show can be wound back and forth. The first
  * mortar keeps the same time and fires the same shell at all three places: the volleys answer each other across the village.
  */
-import { hashCoords } from '../sim/rng.js?v=33.7';
-import { project } from '../town/net.js?v=33.7';
-import { RISE } from '../render/solid.js?v=33.7';
-import { blitGlow } from './draw.js?v=33.7';
+import { hashCoords } from '../sim/rng.js?v=33.8';
+import { project } from '../town/net.js?v=33.8';
+import { RISE } from '../render/solid.js?v=33.8';
+import { blitGlow } from './draw.js?v=33.8';
 
 const LAKE = 5.95, CLIMB = 1.7, LANES = 12;                               // metres above 400 m; seconds from the ground to the top
 export const LAUNCH_SITES = Object.freeze([
   { id: 'sulzergut', name: 'Sulzergut', x: 679.6, y: -707.7, z: 8.2, high: [112, 150], big: 1, lake: true },
-  { id: 'bendlikon', name: 'Hafen Bendlikon', x: 320.5, y: 222.3, z: LAKE, high: [118, 160], big: 1.12, lake: true, raft: true },
+  { id: 'bendlikon', name: 'Bendlikon', x: 206.0, y: 248.0, z: 7.8, high: [118, 160], big: 1.12, lake: true },
   { id: 'breitloo', name: 'Breitloo', x: -745.8, y: 694.3, z: 103.3, high: [84, 110], big: 0.86 },
 ]);
 
@@ -77,7 +77,6 @@ const down = (s, t) => s.K.fall * t * t * (s.K.tail > 5 ? 0.55 : 0.8);
 
 export function createFireworks() {
   let shells = [], show = null;
-  const spots = LAUNCH_SITES.map((s) => { project(s.x, s.y, s.z, P); return { u: P.u, v: P.v }; });
 
   /** The stars of an open shell around (x, y): `sign` -1 up in the sky, 1 mirrored in the lake, where they become flat dashes on the water. */
   function stars(g, s, x, y, k, sign, wet) {
@@ -133,16 +132,6 @@ export function createFireworks() {
         project(s.x, s.y, LAKE, P);
         const low = ctx.toY(P.v), under = low + (s.site.z + s.high - LAKE) * RISE * k;
         seen.push({ s, x, ground, up, under, sky: x > -r && x < W + r && ground > -r && up < H + r, sea: s.site.lake && ready && s.burst && x > -r && x < W + r && under > -r && under < H + r });
-      }
-      const raft = LAUNCH_SITES[1], ru = ctx.toX(spots[1].u), rv = ctx.toY(spots[1].v);
-      if (k > 0.7 && ru > -20 * k && ru < W + 20 * k && rv > -20 * k && rv < H + 20 * k) {
-        list.push({ layer: 'water', sortY: spots[1].v * worldH, draw(g) {
-          const at = (a, b, z) => { project(raft.x + a, raft.y + b, raft.z + z, P); return [ctx.toX(P.u), ctx.toY(P.v)]; };
-          const face = (pts, c) => { g.fillStyle = c; g.beginPath(); pts.forEach((p, i) => { const q = at(...p); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.closePath(); g.fill(); };
-          face([[-4.5, -3, 0], [4.5, -3, 0], [4.5, 3, 0], [-4.5, 3, 0], [-4.5, -3, 0]], 'rgba(4,8,16,0.55)');
-          face([[-4.2, -2.7, 0.5], [4.2, -2.7, 0.5], [4.2, 2.7, 0.5], [-4.2, 2.7, 0.5]], '#4a3d31');
-          for (let i = 0; i < 6; i++) { const [x, y] = at(-3 + i * 1.2, i % 2 ? 1 : -1, 0.5), w = Math.max(1, 0.5 * k); g.fillStyle = '#1b1c22'; g.fillRect(Math.round(x - w / 2), Math.round(y - 1.1 * k), Math.round(w), Math.max(1, Math.round(1.1 * k))); }
-        } });
       }
       if (seen.some((q) => q.sea)) {
         list.push({ layer: 'water_fx', sortY: 0, draw(g) {

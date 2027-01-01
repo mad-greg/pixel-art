@@ -2,7 +2,7 @@
  * The Kilchberg album: a stamp for everything hidden in the diorama. Something is found by tapping it; what cannot be tapped (fireworks,
  * shooting stars) by being there while it happens. The album stays in this browser and is sent nowhere.
  */
-import { weekStart } from '../town/calendar.js?v=33.7';
+import { weekStart } from '../town/calendar.js?v=33.8';
 
 const KEY = 'kilchberg.album';
 
@@ -149,7 +149,7 @@ export const FINDS = [
   { id: 'national_day', name: '1 August fireworks',
     riddle: 'My country is more than 700 years old. On its birthday it gets rockets instead of candles, at 22:00.',
     hint: ['The fireworks for the Swiss National Day.', 'It is on 1 August.'],
-    story: 'Switzerland celebrates on 1 August because the Federal Charter, one of its oldest treaties, dates from early August 1291. People light bonfires and rockets. Here the fireworks start from three places.', when: '1 August, 21:15 to 23:15', where: 'Sulzergut, harbour of Bendlikon and Breitloo',
+    story: 'Switzerland celebrates on 1 August because the Federal Charter, one of its oldest treaties, dates from early August 1291. People light bonfires and rockets. Here the fireworks start from three places.', when: '1 August, 21:15 to 23:15', where: 'Sulzergut, Bendlikon shore and Breitloo',
     seen: (s) => s.eggs.includes('august1Reflections'), date: [8, 1], time: '22:00', weather: 'sunny', at: [0.5, 0.52, 0.09] },
   { id: 'raebeliechtli', name: 'Räbeliechtli',
     riddle: 'I grew in a field. Then a child hollowed me out and put a light in me. We go for a walk one autumn night. Look for us at 18:45.',
@@ -184,7 +184,7 @@ export const FINDS = [
   { id: 'new_year', name: 'New Year fireworks',
     riddle: 'I am the last night and the first morning. People count backwards for me, and then the sky gets loud. Be there at 23:58 and zoom out.',
     hint: ['The New Year fireworks.', 'Be there on 31 December just before midnight, and zoom out.'],
-    story: 'At midnight the new year begins, and people watch the fireworks from the shore. The rockets start from the Sulzergut, from a raft off Bendlikon and from the Breitloo, the highest of the three places.', when: '31 December, 23:55 to 00:15', where: 'Sulzergut, harbour of Bendlikon and Breitloo',
+    story: 'At midnight the new year begins, and people watch the fireworks from the shore. The rockets start from the Sulzergut, from the shore at Bendlikon and from the Breitloo, the highest of the three places.', when: '31 December, 23:55 to 00:15', where: 'Sulzergut, Bendlikon shore and Breitloo',
     seen: (s) => s.eggs.includes('nyeFireworks'), date: [12, 31], time: '23:58', weather: 'sunny', at: [0.5, 0.52, 0.09] },
 ];
 

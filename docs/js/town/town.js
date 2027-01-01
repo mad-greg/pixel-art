@@ -2,15 +2,15 @@
  * The living town in one piece: streets and ways (net), vehicles (roads), people (walkers) and what drives them (life), kept in
  * step with the app's clock and weather. It decides ten times a second; what is drawn lies smoothly in between.
  */
-import { patience } from '../render/solid.js?v=33.7';
-import { whoIs } from './residents.js?v=33.7';
-import { createNet, project, heading, unproject, groundOf } from './net.js?v=33.7';
-import { createRoads, SIZES } from './roads.js?v=33.7';
-import { createWalkers } from './walkers.js?v=33.7';
-import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=33.7';
-import { createStory } from './story.js?v=33.7';
-import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=33.7';
-import { computeRailPlatformStates } from '../living/plugins/trains.js?v=33.7';
+import { patience } from '../render/solid.js?v=33.8';
+import { whoIs } from './residents.js?v=33.8';
+import { createNet, project, heading, unproject, groundOf } from './net.js?v=33.8';
+import { createRoads, SIZES } from './roads.js?v=33.8';
+import { createWalkers } from './walkers.js?v=33.8';
+import { createLife, hash, ACT, UMBRELLAS, SCARVES, placeName } from './life.js?v=33.8';
+import { createStory } from './story.js?v=33.8';
+import { dayNumber, weekdayOf, kindOfDay } from './buses.js?v=33.8';
+import { computeRailPlatformStates } from '../living/plugins/trains.js?v=33.8';
 
 const DT = 0.1;
 const STRETCH = 12;                    // seconds of a frozen moment that belong together
@@ -27,7 +27,7 @@ export function createTown(raw) {
   const rnd = () => source();
   const roads = createRoads(net, rnd), walkers = createWalkers(net, roads, rnd), life = createLife(net, roads, walkers, rnd);
   let time = 1000, acc = 0, steps = 0, lastT = null, w = 1;
-  let clockSec = 0, clockDay = 3, dayNo = 0, lastKey = '', nonce = null, ready = false, settleAt = 0, rushed = false;
+  let clockSec = 0, clockDay = 3, dayNo = 0, lastKey = '', nonce = null, ready = false, settleAt = 0;
   let weather = null, rails = null, clock = null, mode = 'day', frame = 0;
   let extras = [];                     // people of other scenes that vehicles must see
 
@@ -44,7 +44,7 @@ export function createTown(raw) {
     const t = weather && Number.isFinite(weather.temperatureC) ? weather.temperatureC : season === 'winter' ? 1 : 18;
     return {
       rush, through: life.flow(), people: f.pedestrianFactor ?? 0.8, leisure: f.leisureFactor ?? 0.7, night: f.nightFactor ?? 0,
-      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 4.5 ? 2 : 1) : 0, cold: t < 7, temp: t, snow: c === 'snow', season, quick: rushed, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
+      wet: c === 'rain' || c === 'snow' ? (weather.precipitationMm > 4.5 ? 2 : 1) : 0, cold: t < 7, temp: t, snow: c === 'snow', season, quick: false, rails: d ? null : rails, date: d ? 0 : (clock && clock.dayOfYear) || 0, day: dayNo,
     };
   }
   /** The calendar day of the clock; a weekday picked by hand is an ordinary one of that name. On public holidays the town keeps Sunday. */
@@ -111,8 +111,7 @@ export function createTown(raw) {
     const sec = byHand ? (PRESET[byHand.light][0] + clock.zurichSecOfDay - byHand.from + 86400) % 86400 : clock.zurichSecOfDay, dow = calendar(clock), dt = lastT === null ? 0 : tSec - lastT, wall = info.patient ? 1e12 : performance.now();
     if (lastKey === 'live' && dt === 0 && clock === seenClock && !info.patient) return;
     seenClock = clock;
-    rushed = !!clock.isTimelapse;
-    const moved = Math.abs(((sec - clockSec + 129600) % 86400) - 43200), jumped = !rushed && (moved > 100 || (clock.jumpNonce !== nonce && (moved > 45 || dow !== clockDay)));
+    const moved = Math.abs(((sec - clockSec + 129600) % 86400) - 43200), jumped = moved > 100 || (clock.jumpNonce !== nonce && (moved > 45 || dow !== clockDay));
     clockSec = sec; clockDay = dow; nonce = clock.jumpNonce; lastT = tSec;
     if (jumped || (dt < -1 && ready)) settleAt = info.patient ? wall : wall + 350;    // somebody turns the clock: wait until it rests
     if (!job && (!ready || lastKey !== 'live' || (settleAt && wall >= settleAt))) {

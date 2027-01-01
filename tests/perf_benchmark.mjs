@@ -696,8 +696,7 @@ async function measureTimeOfDaySuite(harness) {
     }
   }
 
-  // 2. #clock-scrub rapid slider drag (30 input events spanning 0..1440 crossing dawn & dusk)
-  // + 3. 24h Time-Lapse (timelapse.start() for 3s across sunset->night)
+  // 2. Rapid clock minutes sweep (30 steps spanning 0..1439 crossing dawn & dusk)
   const tab = await harness.openTab('/?mode=day&season=summer&weather=sunny', {
     width: 1280,
     height: 800,
@@ -709,23 +708,15 @@ async function measureTimeOfDaySuite(harness) {
     await waitForRenderReady(tab);
     await tab.waitForCameraSettled({ maxWaitMs: 950, settleMs: 140, pollMs: 60 });
 
-    // Open clock panel so #clock-scrub is visible
-    await tab.evaluate(`(() => {
-      const btn = document.getElementById('clock-pill-toggle');
-      if (btn && btn.getAttribute('aria-expanded') !== 'true') btn.click();
-    })()`);
-    await flushRafs(tab, 2);
-
     await startRafCollector(tab);
     const tScrub0 = performance.now();
     await tab.evaluate(`(async () => {
-      const el = document.getElementById('clock-scrub');
-      if (!el) throw new Error('Missing #clock-scrub');
+      const d = window.__dioramaDebug;
+      if (!d?.clock?.setManualMinutes) throw new Error('Missing clock.setManualMinutes');
       const steps = 30;
       for (let i = 0; i < steps; i++) {
         const val = Math.round((i / (steps - 1)) * 1439);
-        el.value = String(val);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
+        d.clock.setManualMinutes(val);
         await new Promise((r) => setTimeout(r, 16));
       }
       await new Promise((r) => requestAnimationFrame(r));
@@ -739,29 +730,6 @@ async function measureTimeOfDaySuite(harness) {
       events: 30,
       totalWallMs: round(scrubWallMs, 2),
       ...scrubStats,
-    };
-
-    // 24h Time-Lapse: start near sunset (19:00 = 1140 min) with preset override = 'auto'
-    await tab.evaluate(`(() => {
-      const d = window.__dioramaDebug;
-      if (d?.clock?.setPresetOverride) d.clock.setPresetOverride('auto');
-      if (d?.timelapse?.start) d.timelapse.start({ startMinutes: 1140 });
-    })()`);
-    await startRafCollector(tab);
-    await sleep(3000);
-    const tlDeltas = await stopRafCollector(tab);
-    const endMode = await tab.evaluate(`(() => {
-      const d = window.__dioramaDebug;
-      const m = d?.mode ?? null;
-      if (d?.timelapse?.stop) d.timelapse.stop({ returnToPresent: false });
-      return m;
-    })()`);
-    const tlStats = summarizeFrameDeltas(tlDeltas);
-
-    results.timelapse_3s = {
-      durationMs: 3000,
-      endMode,
-      ...tlStats,
     };
   } finally {
     await harness.closeTab(tab);
@@ -1103,9 +1071,11 @@ function printSummary(metrics) {
     `   ${'clock_scrub (30 ev)'.padEnd(24)} wall=${sc.totalWallMs}ms  p95=${sc.p95FrameMs}ms  maxFrame=${sc.maxFrameMs}ms  dropped=${sc.droppedFrames}`
   );
   const tl = metrics.timeOfDay.timelapse_3s;
-  console.log(
-    `   ${'timelapse_3s'.padEnd(24)} p95=${tl.p95FrameMs}ms  maxFrame=${tl.maxFrameMs}ms  dropped=${tl.droppedFrames}  endMode=${tl.endMode}`
-  );
+  if (tl) {
+    console.log(
+      `   ${'timelapse_3s'.padEnd(24)} p95=${tl.p95FrameMs}ms  maxFrame=${tl.maxFrameMs}ms  dropped=${tl.droppedFrames}  endMode=${tl.endMode}`
+    );
+  }
   console.log('\n5. Season & Weather Switch Latency (1280x800 @2x):');
   for (const zk of ['fit', 'z15']) {
     const sw = metrics.seasonWeather[zk];

@@ -14,15 +14,15 @@
  *   - ZERO regression under default deterministic June 21 sunny summer (?t= parity).
  */
 
-import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.7';
-import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.7';
-import { shadeHex } from '../../render/vehicles.js?v=33.7';
-import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.7';
-import { dayNumber } from '../../town/buses.js?v=33.7';
-import { dayInfo } from '../../town/calendar.js?v=33.7';
-import { townOf } from '../../town/town.js?v=33.7';
-import { createFireworks, showAt } from '../fireworks.js?v=33.7';
-import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.7';
+import { blitGlow, drawMiniPersonV2, drawSpot } from '../draw.js?v=33.8';
+import { drawParts, rgbOf, snowman } from '../../render/animals.js?v=33.8';
+import { shadeHex } from '../../render/vehicles.js?v=33.8';
+import { hashCoords, hashString, mulberry32 } from '../../sim/rng.js?v=33.8';
+import { dayNumber } from '../../town/buses.js?v=33.8';
+import { dayInfo } from '../../town/calendar.js?v=33.8';
+import { townOf } from '../../town/town.js?v=33.8';
+import { createFireworks, showAt } from '../fireworks.js?v=33.8';
+import { MANN_ID, createThomasMann, mannPortrait } from '../thomas_mann.js?v=33.8';
 
 const DAY_SEC = 86400;
 
@@ -1185,7 +1185,7 @@ export function createEasterEggsBigPlugin() {
             wy: 0.558 * worldH,
             radiusCss: 16,
             title: isAug1 ? 'Fireworks on the 1st of August' : 'New Year\'s Eve fireworks',
-            sub: 'From the Sulzergut, the lake off Bendlikon and the Breitloo',
+            sub: 'From the Sulzergut, the shore at Bendlikon and the Breitloo',
             specs: [
               ['Occasion', isAug1 ? 'Swiss National Day' : 'New Year\'s Eve'],
               ['Watching here', `${watcherSlots.length} people`],

@@ -351,8 +351,6 @@ export function createKilchbergClock(opts = {}) {
     : 1;
   let jumpNonce = 0;
   let lastJumpDeltaSec = 0;
-  let isTimelapseActive = false;
-  let timelapseMotionRate = 1;
 
   function anchorManualFromLive(nowMs, anchorT) {
     const parts = getZurichTimeParts(nowMs);
@@ -482,36 +480,6 @@ export function createKilchbergClock(opts = {}) {
       return manualMinutes;
     },
 
-    advanceTimelapseMinutes(deltaMin, meta = null) {
-      if (typeof deltaMin === 'number' && Number.isFinite(deltaMin)) {
-        if (clockMode === 'live') {
-          anchorManualFromLive(lastSampleNowMs !== null ? lastSampleNowMs : Date.now(), null);
-        }
-        clockMode = 'manual';
-        advanceManualByMinutes(deltaMin);
-        manualAnchorTSec = null;
-        lastSampleTSec = null;
-        lastZurichSec = manualMinutes * 60;
-      }
-      if (meta && typeof meta === 'object') {
-        if (typeof meta.active === 'boolean') {
-          isTimelapseActive = meta.active;
-        }
-        if (typeof meta.motionRate === 'number' && Number.isFinite(meta.motionRate)) {
-          timelapseMotionRate = clamp(meta.motionRate, 0.25, 16);
-        }
-      }
-      return manualMinutes;
-    },
-
-    setTimelapseMeta(active, motionRate = 1) {
-      isTimelapseActive = Boolean(active);
-      timelapseMotionRate = (isTimelapseActive && typeof motionRate === 'number' && Number.isFinite(motionRate))
-        ? clamp(motionRate, 0.25, 16)
-        : 1;
-      return { isTimelapse: isTimelapseActive, timelapseMotionRate };
-    },
-
     returnToPresent() {
       const prevSec = lastZurichSec !== null ? lastZurichSec : manualMinutes * 60;
       clockMode = 'live';
@@ -519,8 +487,6 @@ export function createKilchbergClock(opts = {}) {
       presetOverride = 'auto';
       dayOfWeekOverride = null;
       seasonOverride = null;
-      isTimelapseActive = false;
-      timelapseMotionRate = 1;
       manualAnchorTSec = null;
       const nowParts = getZurichTimeParts(Date.now());
       lastJumpDeltaSec = nowParts.zurichSecOfDay - prevSec;
@@ -561,8 +527,6 @@ export function createKilchbergClock(opts = {}) {
 
     setDeterministic(tSec, preset = 'day') {
       clockMode = 'deterministic';
-      isTimelapseActive = false;
-      timelapseMotionRate = 1;
       detBaseTSec = (typeof tSec === 'number' && Number.isFinite(tSec)) ? tSec : 0;
       detPreset = normalizePreset(preset, 'day');
       return { clockMode, detBaseTSec, detPreset };
@@ -687,8 +651,6 @@ export function createKilchbergClock(opts = {}) {
         speedMultiplier,
         isPaused: speedMultiplier === 0,
         isRewinding: speedMultiplier < 0,
-        isTimelapse: isTimelapseActive,
-        timelapseMotionRate: isTimelapseActive ? timelapseMotionRate : 1,
         jumpNonce,
         lastJumpDeltaSec: Math.round(lastJumpDeltaSec * 100) / 100,
         solarElevationDeg: Math.round(solarElevationDeg * 100) / 100,

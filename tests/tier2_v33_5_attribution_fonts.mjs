@@ -46,14 +46,20 @@ test('Zero fonts.googleapis.com or fonts.gstatic.com references anywhere in docs
   assert.deepEqual(hits, [], `External Google Fonts references found in: ${hits.join(', ')}`);
 });
 
-test('All 12 self-hosted WOFF2 files exist, have valid wOF2 magic, and match styles.css', () => {
+test('All 18 self-hosted WOFF2 files exist, have valid wOF2 magic, and match styles.css', () => {
   const expectedFiles = [
+    'ibm-plex-mono-300-latin-ext.woff2',
+    'ibm-plex-mono-300-latin.woff2',
     'ibm-plex-mono-400-latin-ext.woff2',
     'ibm-plex-mono-400-latin.woff2',
     'ibm-plex-mono-500-latin-ext.woff2',
     'ibm-plex-mono-500-latin.woff2',
     'ibm-plex-mono-600-latin-ext.woff2',
     'ibm-plex-mono-600-latin.woff2',
+    'space-grotesk-300-latin-ext.woff2',
+    'space-grotesk-300-latin.woff2',
+    'space-grotesk-400-latin-ext.woff2',
+    'space-grotesk-400-latin.woff2',
     'space-grotesk-500-latin-ext.woff2',
     'space-grotesk-500-latin.woff2',
     'space-grotesk-600-latin-ext.woff2',

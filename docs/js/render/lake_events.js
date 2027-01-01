@@ -3,9 +3,9 @@
  * the work boat of the lake station with its winch. A hull is painted once for each heading, light and size, in layers, so that people stand between the two
  * bulwarks; wheels, oars, foam, smoke, lines and people are drawn live.
  */
-import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.7';
-import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=33.7';
-import { drawFigure } from './lake_figures.js?v=33.7';
+import { drawFlag, drawWake, drawBow, hullLine, houseLine, raise, planks, straightTrail, water, waterShade } from './boats.js?v=33.8';
+import { LIGHT, MPP, block, blit, inTime, makeStage } from './solid.js?v=33.8';
+import { drawFigure } from './lake_figures.js?v=33.8';
 
 const DARK = [44, 42, 48], OCHRE = [220, 186, 112], WOOD = [166, 122, 80], DECKS = [198, 162, 116], CREAM = [238, 230, 210], GREEN = [52, 84, 72];
 const SIZES = [1, 2, 4, 6];                                              // times the resolution of the picture
