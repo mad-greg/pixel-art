@@ -2,15 +2,15 @@
  * The animals of Kilchberg in the picture. Who they are and what they do is decided in docs/js/nature/; this plugin keeps them in step with
  * the clock, the weather, the people and the boats, draws them, tells about them when somebody taps one, and passes on their voices.
  */
-import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=33.13';
-import { createWild } from '../../nature/wild.js?v=33.13';
-import { heading, project, unproject } from '../../town/net.js?v=33.13';
-import { stepTown, townOf } from '../../town/town.js?v=33.13';
-import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=33.13';
-import { drawSplash } from '../../render/bathers.js?v=33.13';
-import { drawBird } from '../../render/birds.js?v=33.13';
-import { drawWaterRipples } from '../draw.js?v=33.13';
-import { facing } from '../../render/stamps.js?v=33.13';
+import { createLand, KIND, LAKE_Z } from '../../nature/land.js?v=33.14';
+import { createWild } from '../../nature/wild.js?v=33.14';
+import { heading, project, unproject } from '../../town/net.js?v=33.14';
+import { stepTown, townOf } from '../../town/town.js?v=33.14';
+import { cat, cow, deer, drawDabbler, drawFowl, drawPose, fox, gull, hedgehog, plumageOf, sheep, songbird, squirrel } from '../../render/animals.js?v=33.14';
+import { drawSplash } from '../../render/bathers.js?v=33.14';
+import { drawBird } from '../../render/birds.js?v=33.14';
+import { drawWaterRipples } from '../draw.js?v=33.14';
+import { facing } from '../../render/stamps.js?v=33.14';
 
 const SEASONS = ['spring', 'summer', 'autumn', 'winter'];
 const few = (v, n) => Math.round(v * n) / n;                          // a movement in few steps, so that each is painted only once

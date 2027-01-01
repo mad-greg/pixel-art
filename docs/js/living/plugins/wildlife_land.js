@@ -2,11 +2,11 @@
  * The smallest animals: frogs on their lily pads, butterflies and bees over the meadows, bats on summer nights. Larger animals live in nature.js.
  */
 
-import { drawButterfly } from '../../render/animals.js?v=33.13';
-import { drawBird } from '../../render/birds.js?v=33.13';
-import { createRng } from '../../sim/rng.js?v=33.13';
-import { drawWaterRipples } from '../draw.js?v=33.13';
-import { drawFrogs, planted } from '../../render/reeds.js?v=33.13';
+import { drawButterfly } from '../../render/animals.js?v=33.14';
+import { drawBird } from '../../render/birds.js?v=33.14';
+import { createRng } from '../../sim/rng.js?v=33.14';
+import { drawWaterRipples } from '../draw.js?v=33.14';
+import { drawFrogs, planted } from '../../render/reeds.js?v=33.14';
 
 // Green Pond Frogs (Wasserfrosch) among the reeds
 const FROG_PONDS = [

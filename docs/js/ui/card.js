@@ -2,7 +2,7 @@
  * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a bus with its passengers, a
  * thing or an animal, or the Kilchberg riddles album. The residents are invented: houses tell nothing, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
  */
-import { drawPerson } from '../living/people.js?v=33.13';
+import { drawPerson } from '../living/people.js?v=33.14';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ICON = { close: '<path d="M4 4l8 8M12 4l-8 8"/>', back: '<path d="M10 3L5 8l5 5"/>' };

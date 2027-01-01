@@ -1,23 +1,23 @@
-import { createAudioEngine } from './js/sound/engine.js?v=33.13';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.13';
-import { fromFull } from './js/living/moon.js?v=33.13';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.13';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.13';
-import { setLoading } from './js/render/solid.js?v=33.13';
-import { createLens } from './js/render/lens.js?v=33.13';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.13';
-import { createTileManager } from './js/tiles.js?v=33.13';
-import { createDepthManager } from './js/render/depth.js?v=33.13';
-import { evalBellState } from './js/sim/schedule.js?v=33.13';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.13';
-import { createWeatherService } from './js/living/weather.js?v=33.13';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.13';
-import { createPace } from './js/render/pace.js?v=33.13';
-import { createGround } from './js/render/ground.js?v=33.13';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.13';
-import { createCard } from './js/ui/card.js?v=33.13';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.13';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.13';
+import { createAudioEngine } from './js/sound/engine.js?v=33.14';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.14';
+import { fromFull } from './js/living/moon.js?v=33.14';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.14';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.14';
+import { setLoading } from './js/render/solid.js?v=33.14';
+import { createLens } from './js/render/lens.js?v=33.14';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.14';
+import { createTileManager } from './js/tiles.js?v=33.14';
+import { createDepthManager } from './js/render/depth.js?v=33.14';
+import { evalBellState } from './js/sim/schedule.js?v=33.14';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.14';
+import { createWeatherService } from './js/living/weather.js?v=33.14';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.14';
+import { createPace } from './js/render/pace.js?v=33.14';
+import { createGround } from './js/render/ground.js?v=33.14';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.14';
+import { createCard } from './js/ui/card.js?v=33.14';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.14';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.14';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -78,24 +78,33 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.13';
     const dismiss = () => {
       if (dismissScheduled) return;
       dismissScheduled = true;
-      doneAtMs = performance.now();
       setLoading(false);
-      done = true;
-      stage = 'ready';
       percent = 100;
       label = 'Kilchberg Ready';
-      visible = false;
       syncDom();
-      if (!overlayEl) return;
+      if (!overlayEl) {
+        doneAtMs = performance.now();
+        done = true;
+        stage = 'ready';
+        visible = false;
+        document.documentElement.classList.remove('boot-loading');
+        return;
+      }
       overlayEl.classList.add('is-done');
       overlayEl.setAttribute('aria-hidden', 'true');
       setTimeout(() => {
         overlayEl.classList.add('hidden');
-      }, 260);
+        doneAtMs = performance.now();
+        done = true;
+        stage = 'ready';
+        visible = false;
+        document.documentElement.classList.remove('boot-loading');
+      }, 220);
     };
 
     if (fixedAnimTime !== null) {
       // Deterministic ?t= boot: never show boot loader, 0-diff PNG parity guaranteed
+      document.documentElement.classList.remove('boot-loading');
       Object.keys(milestones).forEach((k) => { milestones[k] = true; });
       percent = 100;
       stage = 'ready';
@@ -172,7 +181,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.13';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '33.13';
+  const ASSET_VER = '33.14';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#07090e',
@@ -1965,7 +1974,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.13';
   const dockHandleDotEl = document.getElementById('dock-handle-dot');
   const dockHandleTimeEl = document.getElementById('dock-handle-time');
   const dockHandleWeatherEl = document.getElementById('dock-handle-weather');
-  let dockCollapsed = false;
+  let dockCollapsed = true;
   let lastWeatherHudKey = '';
   let pickedDateYear = startYear;
 
@@ -1978,6 +1987,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.13';
     if (bottomDockHandleEl) bottomDockHandleEl.setAttribute('aria-expanded', dockCollapsed ? 'false' : 'true');
     document.body.classList.toggle('dock-collapsed', dockCollapsed);
   }
+  setDockCollapsed(true);
   if (btnDockCollapseEl) {
     btnDockCollapseEl.addEventListener('click', () => setDockCollapsed(true));
   }

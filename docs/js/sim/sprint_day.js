@@ -8,7 +8,7 @@
  *
  * Places: l metres along the track in the direction they run, w metres across it towards the football field. The school and its yard lie along the same lines.
  */
-import { hashCoords, mulberry32 } from './rng.js?v=33.13';
+import { hashCoords, mulberry32 } from './rng.js?v=33.14';
 
 export const TAU = 6.283185307, PI = Math.PI;
 export const part = (a, b, c = 0) => hashCoords(a, b, c) / 4294967296;      // 0..1, always the same for the same numbers

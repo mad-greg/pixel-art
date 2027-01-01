@@ -316,6 +316,18 @@ body[data-mode="night"] .viewport {
 .hidden {
   display: none !important;
 }
+html.boot-loading .top-hud-bar,
+html.boot-loading .bottom-chrome-stack,
+html.boot-loading .viewport-ui,
+html.boot-loading .exit-cinema-btn,
+html.boot-loading .pins-layer,
+html.boot-loading .life-card,
+html.boot-loading .toast {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 
 /* ---- Always-crisp on-demand controls (no auto-fade on idle or scroll) ---- */
 body {

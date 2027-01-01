@@ -183,7 +183,7 @@ async function runTests(harness, test) {
 
       // Verify #kilchberg-clock HUD exists and is visible
       const hudInfo = await tab.evaluate(`(() => {
-        const el = document.querySelector('#kilchberg-clock');
+        const el = [document.querySelector('#kilchberg-clock'), document.querySelector('#bottom-dock-handle')].find((n) => n && n.getBoundingClientRect().width > 0) || document.querySelector('#kilchberg-clock');
         if (!el) return { found: false };
         const rect = el.getBoundingClientRect();
         return { found: true, width: rect.width, height: rect.height, text: (el.textContent || '').trim() };

@@ -13,11 +13,25 @@
       var t = new URLSearchParams(location.search).get('t');
       if (t !== null && Number.isFinite(parseFloat(t))) {
         document.documentElement.classList.add('deterministic-boot');
+      } else {
+        document.documentElement.classList.add('boot-loading');
       }
     })();
   </script>
   <style>
     .deterministic-boot #boot-loader { display: none !important; }
+    html.boot-loading .top-hud-bar,
+    html.boot-loading .bottom-chrome-stack,
+    html.boot-loading .viewport-ui,
+    html.boot-loading .exit-cinema-btn,
+    html.boot-loading .pins-layer,
+    html.boot-loading .life-card,
+    html.boot-loading .toast {
+      display: none !important;
+      opacity: 0 !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
     #boot-loader {
       position: absolute;
       inset: 0;
@@ -121,22 +135,22 @@
       box-shadow: 0 0 6px rgba(3, 105, 161, 0.50);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.13" />
-  <link rel="modulepreload" href="app.js?v=33.13" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.13" />
-  <link rel="modulepreload" href="js/camera.js?v=33.13" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.13" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.13" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.13" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.13" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.13" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.13" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.13" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.13" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.13" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.13" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.14" />
+  <link rel="modulepreload" href="app.js?v=33.14" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.14" />
+  <link rel="modulepreload" href="js/camera.js?v=33.14" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.14" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.14" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.14" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.14" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.14" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.14" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.14" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.14" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.14" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.14" as="fetch" crossorigin />
 </head>
-<body>
+<body class="dock-collapsed">
   <main class="workspace">
     <section class="viewport" id="viewport" tabindex="0" aria-label="Live 3D isometric pixel-art diorama of Kilchberg ZH">
       <canvas id="diorama-canvas"></canvas>
@@ -185,7 +199,7 @@
       </div>
 
       <div class="bottom-chrome-stack">
-        <div id="bottom-dock" class="bottom-dock viewport-ui glass-sheen" role="region" aria-label="Diorama controls">
+        <div id="bottom-dock" class="bottom-dock viewport-ui glass-sheen hidden" role="region" aria-label="Diorama controls">
           <div class="dock-row dock-row-time">
             <div id="kilchberg-clock" class="kilchberg-clock" data-clock-hud role="group" aria-label="Time and date controls">
               <div class="clock-time-group" role="group" aria-label="Time of day">
@@ -243,7 +257,7 @@
                 </div>
               </div>
             </div>
-            <button id="btn-dock-collapse" class="dock-collapse-btn" type="button" title="Collapse controls" aria-label="Collapse controls" aria-expanded="true">
+            <button id="btn-dock-collapse" class="dock-collapse-btn" type="button" title="Collapse controls" aria-label="Collapse controls" aria-expanded="false">
               <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 7.8L10 12.3l4.5-4.5"/></svg>
             </button>
           </div>
@@ -312,7 +326,7 @@
           </div>
         </div>
 
-        <button id="bottom-dock-handle" class="bottom-dock-handle viewport-ui glass-sheen hidden" type="button" aria-expanded="false" aria-controls="bottom-dock" title="Show controls">
+        <button id="bottom-dock-handle" class="bottom-dock-handle viewport-ui glass-sheen" type="button" aria-expanded="false" aria-controls="bottom-dock" title="Show controls">
           <span id="dock-handle-dot" class="clock-dot live" aria-hidden="true"></span>
           <span id="dock-handle-time" class="dock-handle-time">--:--</span>
           <span class="dock-handle-sep" aria-hidden="true"></span>
@@ -412,6 +426,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.13"></script>
+  <script type="module" src="app.js?v=33.14"></script>
 </body>
 </html>

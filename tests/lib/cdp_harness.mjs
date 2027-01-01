@@ -560,14 +560,20 @@ export class CDPTab {
   }
 
   async clickSelector(selector) {
-    const pt = await this.evaluate(`(() => {
+    const queryPt = async () => this.evaluate(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
       if (!el) return null;
+      const hiddenDock = el.closest('#bottom-dock.hidden');
+      if (hiddenDock) {
+        const handle = document.getElementById('bottom-dock-handle');
+        if (handle) handle.click();
+      }
       try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch {}
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) return { hidden: true };
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     })()`);
+    const pt = await queryPt();
     if (!pt) throw new AssertionError(`Element not found for click: ${selector}`);
     if (pt.hidden) throw new AssertionError(`Element has zero size / is hidden: ${selector}`);
     await this.clickPoint(pt.x, pt.y);

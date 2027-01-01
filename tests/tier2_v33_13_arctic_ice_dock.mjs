@@ -127,7 +127,7 @@ try {
       if (ok) { await sleep(350); return; }
       await sleep(150);
     }
-    throw new Error('Timed out waiting for __dioramaDebug.livingInitialized');
+    throw new Error(`Timed out waiting for __dioramaDebug.livingInitialized; exceptions=${JSON.stringify(exceptions)}; consoleErrors=${JSON.stringify(consoleErrors)}; localErrors=${JSON.stringify(localErrors)}`);
   };
   const rectFn = `const rect = (id) => { const el = document.getElementById(id); if (!el) return null; const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden') return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, sw: el.scrollWidth, cw: el.clientWidth, op: Number(cs.opacity) }; };`;
 
@@ -142,14 +142,43 @@ try {
     await send('Page.navigate', { url: `http://127.0.0.1:${port}/?t=10` }, sessionId);
     await waitReady();
 
-    await test(`${vp.label}: top corners, open dock, full-width credits, gap >= 6px, zero overflow/clipping`, async () => {
+    await test(`${vp.label}: default collapsed handle, top corners, full-width credits, gap >= 6px`, async () => {
+      const col = await evalJs(`(() => {
+        ${rectFn}
+        return {
+          vw: window.innerWidth, vh: window.innerHeight,
+          eggs: rect('btn-album'),
+          cinema: rect('btn-cinema'),
+          dock: rect('bottom-dock'),
+          handle: rect('bottom-dock-handle'),
+          attr: rect('data-attribution'),
+          handleTime: document.getElementById('dock-handle-time')?.textContent?.trim(),
+          handleHasSvg: !!document.querySelector('#dock-handle-weather svg'),
+        };
+      })()`);
+      assert.equal(col.dock, null, 'Dock should be collapsed by default');
+      assert.ok(col.eggs && col.cinema && col.handle && col.attr, `Missing default visible controls: ${JSON.stringify(col)}`);
+      assert.ok(col.eggs.left <= 16 && col.eggs.top <= 16, `Eggs not top-left: ${JSON.stringify(col.eggs)}`);
+      assert.ok(col.cinema.right >= col.vw - 16 && col.cinema.top <= 16, `Cinema not top-right: ${JSON.stringify(col.cinema)}`);
+      assert.ok(col.attr.w >= col.vw - 29, `Credits strip not full width: ${col.attr.w} vs vw=${col.vw}`);
+      assert.ok(col.attr.top - col.handle.bottom >= 6, `Handle/credits gap too small: ${(col.attr.top - col.handle.bottom).toFixed(1)}px`);
+      assert.match(col.handleTime || '', /^\d{2}:\d{2}$/, `Expected HH:MM in handle, got ${col.handleTime}`);
+      assert.equal(col.handleHasSvg, true, 'Expected live weather SVG in collapsed handle');
+      assert.ok(Math.abs(((col.handle.left + col.handle.right) / 2) - col.vw / 2) < 2, 'Collapsed handle should be centered');
+      assert.equal(col.eggs.op, 1, `Expected eggs opacity=1, got ${col.eggs.op}`);
+      assert.equal(col.cinema.op, 1, `Expected cinema opacity=1, got ${col.cinema.op}`);
+      assert.equal(col.handle.op, 1, `Expected handle opacity=1, got ${col.handle.op}`);
+      assert.equal(col.attr.op, 1, `Expected credits opacity=1, got ${col.attr.op}`);
+    });
+
+    await test(`${vp.label}: expand dock, check rows/gap/overflow, and collapse back`, async () => {
+      await evalJs(`document.getElementById('bottom-dock-handle').click()`);
+      await sleep(100);
       const m = await evalJs(`(() => {
         ${rectFn}
         const rows = [...document.querySelectorAll('#bottom-dock .dock-row')].map((el) => ({ sw: el.scrollWidth, cw: el.clientWidth, r: el.getBoundingClientRect() }));
         return {
           vw: window.innerWidth, vh: window.innerHeight,
-          eggs: rect('btn-album'),
-          cinema: rect('btn-cinema'),
           dock: rect('bottom-dock'),
           handle: rect('bottom-dock-handle'),
           attr: rect('data-attribution'),
@@ -158,12 +187,9 @@ try {
           dockHasCinema: !!document.querySelector('#bottom-dock #btn-cinema'),
         };
       })()`);
-      assert.ok(m.eggs && m.cinema && m.dock && m.attr, `Missing expected visible controls: ${JSON.stringify(m)}`);
-      assert.equal(m.handle, null, 'Handle should be hidden while dock is open');
+      assert.ok(m.dock && m.attr && m.handle === null, 'Dock did not expand cleanly');
       assert.equal(m.dockHasEggs, false, '#btn-album must not be inside #bottom-dock');
       assert.equal(m.dockHasCinema, false, '#btn-cinema must not be inside #bottom-dock');
-      assert.ok(m.eggs.left <= 16 && m.eggs.top <= 16, `Eggs not top-left: ${JSON.stringify(m.eggs)}`);
-      assert.ok(m.cinema.right >= m.vw - 16 && m.cinema.top <= 16, `Cinema not top-right: ${JSON.stringify(m.cinema)}`);
       assert.ok(m.attr.w >= m.vw - 29, `Credits strip not full width: ${m.attr.w} vs vw=${m.vw}`);
       const gap = m.attr.top - m.dock.bottom;
       assert.ok(gap >= 6, `Dock/credits gap < 6px: ${gap.toFixed(1)}px`);
@@ -172,37 +198,12 @@ try {
         assert.ok(r.sw <= r.cw + 1, `Row ${idx + 1} overflow: sw=${r.sw} > cw=${r.cw}`);
       }
       assert.equal(m.dock.op, 1, `Expected dock opacity=1, got ${m.dock.op}`);
-      assert.equal(m.eggs.op, 1, `Expected eggs opacity=1, got ${m.eggs.op}`);
-      assert.equal(m.cinema.op, 1, `Expected cinema opacity=1, got ${m.cinema.op}`);
-      assert.equal(m.attr.op, 1, `Expected credits opacity=1, got ${m.attr.op}`);
-    });
-
-    await test(`${vp.label}: dock collapse/expand toggle keeps credits full-width & live handle populated`, async () => {
       await evalJs(`document.getElementById('btn-dock-collapse').click()`);
-      await sleep(100);
-      const col = await evalJs(`(() => {
-        ${rectFn}
-        return {
-          vw: window.innerWidth,
-          dock: rect('bottom-dock'),
-          handle: rect('bottom-dock-handle'),
-          attr: rect('data-attribution'),
-          handleTime: document.getElementById('dock-handle-time')?.textContent?.trim(),
-          handleHasSvg: !!document.querySelector('#dock-handle-weather svg'),
-        };
-      })()`);
-      assert.equal(col.dock, null, 'Dock should hide when collapsed');
-      assert.ok(col.handle && col.attr, 'Handle and credits should remain visible');
-      assert.ok(col.attr.w >= col.vw - 29, `Credits shrunk when dock collapsed: ${col.attr.w} vs vw=${col.vw}`);
-      assert.ok(col.attr.top - col.handle.bottom >= 6, `Handle/credits gap too small: ${(col.attr.top - col.handle.bottom).toFixed(1)}px`);
-      assert.match(col.handleTime || '', /^\d{2}:\d{2}$/, `Expected HH:MM in handle, got ${col.handleTime}`);
-      assert.equal(col.handleHasSvg, true, 'Expected live weather SVG in collapsed handle');
-      assert.ok(Math.abs(((col.handle.left + col.handle.right) / 2) - col.vw / 2) < 2, 'Collapsed handle should be centered');
-
+      await sleep(80);
+      const back = await evalJs(`(() => { ${rectFn} return { dock: rect('bottom-dock'), handle: rect('bottom-dock-handle') }; })()`);
+      assert.ok(back.dock === null && back.handle, 'Dock did not collapse back cleanly');
       await evalJs(`document.getElementById('bottom-dock-handle').click()`);
-      await sleep(100);
-      const exp = await evalJs(`(() => { ${rectFn} return { dock: rect('bottom-dock'), handle: rect('bottom-dock-handle') }; })()`);
-      assert.ok(exp.dock && exp.handle === null, 'Dock did not reopen on handle click');
+      await sleep(80);
     });
 
     await test(`${vp.label}: time popover opens upward cleanly inside viewport`, async () => {
@@ -247,20 +248,79 @@ try {
     });
   }
 
-  await test('Live mode: controls remain at opacity 1 after map scroll and wait (no auto-fade)', async () => {
+  await test('Boot progress bar hides all buttons & credits on every sampled frame until done', async () => {
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `
+        window.__hudBootObs = { samplesDuringLoad: 0, leaks: [], sawLoader: false };
+        const ids = ['btn-album', 'btn-cinema', 'bottom-dock', 'bottom-dock-handle', 'data-attribution'];
+        const sample = () => {
+          const loader = document.getElementById('boot-loader');
+          if (!loader) return;
+          const lcs = getComputedStyle(loader);
+          const loading = document.documentElement.classList.contains('boot-loading') || (lcs.display !== 'none' && parseFloat(lcs.opacity || '1') > 0.01);
+          if (loading) {
+            window.__hudBootObs.sawLoader = true;
+            window.__hudBootObs.samplesDuringLoad++;
+            for (const id of ids) {
+              const el = document.getElementById(id);
+              if (!el) continue;
+              const cs = getComputedStyle(el);
+              if (cs.display !== 'none') {
+                window.__hudBootObs.leaks.push({ id, display: cs.display, opacity: cs.opacity, bootCls: document.documentElement.classList.contains('boot-loading') });
+              }
+            }
+          }
+        };
+        document.addEventListener('DOMContentLoaded', () => {
+          sample();
+          const iv = setInterval(() => {
+            sample();
+            if (window.__dioramaDebug?.loading?.done && !document.documentElement.classList.contains('boot-loading')) clearInterval(iv);
+          }, 20);
+        });
+      `,
+    }, sessionId);
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, sessionId);
-    await send('Page.navigate', { url: `http://127.0.0.1:${port}/` }, sessionId);
-    await waitReady();
+    await send('Page.navigate', { url: `http://127.0.0.1:${port}/?mode=day&bootcheck=1` }, sessionId);
+    const deadline = Date.now() + 20000;
+    let done = false;
+    while (Date.now() < deadline) {
+      done = await evalJs(`Boolean(location.search.includes('bootcheck=1') && window.__dioramaDebug?.loading?.done === true && !document.documentElement.classList.contains('boot-loading'))`);
+      if (done) break;
+      await sleep(60);
+    }
+    assert.equal(done, true, 'Timed out waiting for live boot to finish');
+    const res = await evalJs(`(() => {
+      ${rectFn}
+      return {
+        obs: window.__hudBootObs,
+        loader: rect('boot-loader'),
+        eggs: rect('btn-album'),
+        cinema: rect('btn-cinema'),
+        dock: rect('bottom-dock'),
+        handle: rect('bottom-dock-handle'),
+        attr: rect('data-attribution'),
+      };
+    })()`);
+    assert.equal(res.obs.sawLoader, true, 'Expected to observe #boot-loader during live load');
+    assert.ok(res.obs.samplesDuringLoad >= 1, 'Expected at least 1 sample during boot load');
+    assert.deepEqual(res.obs.leaks, [], `HUD leaked during boot progress bar: ${JSON.stringify(res.obs.leaks)}`);
+    assert.equal(res.loader, null, '#boot-loader should be hidden once done');
+    assert.equal(res.dock, null, 'Dock should remain collapsed by default after boot');
+    assert.ok(res.eggs && res.cinema && res.handle && res.attr, `Expected HUD visible after boot: ${JSON.stringify(res)}`);
+  });
+
+  await test('Live mode: controls remain at opacity 1 after map scroll and wait (no auto-fade)', async () => {
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 195, y: 400, deltaX: 0, deltaY: -120 }, sessionId);
     await sleep(600);
     const ops = await evalJs(`({
-      dock: Number(getComputedStyle(document.getElementById('bottom-dock')).opacity),
+      handle: Number(getComputedStyle(document.getElementById('bottom-dock-handle')).opacity),
       eggs: Number(getComputedStyle(document.getElementById('btn-album')).opacity),
       cinema: Number(getComputedStyle(document.getElementById('btn-cinema')).opacity),
       attr: Number(getComputedStyle(document.getElementById('data-attribution')).opacity),
       varOp: getComputedStyle(document.body).getPropertyValue('--chrome-opacity').trim(),
     })`);
-    assert.deepEqual(ops, { dock: 1, eggs: 1, cinema: 1, attr: 1, varOp: '1' }, `Controls unexpectedly faded: ${JSON.stringify(ops)}`);
+    assert.deepEqual(ops, { handle: 1, eggs: 1, cinema: 1, attr: 1, varOp: '1' }, `Controls unexpectedly faded: ${JSON.stringify(ops)}`);
   });
 
   await test('Zero JS exceptions, console errors, or local HTTP 4xx/5xx responses', async () => {

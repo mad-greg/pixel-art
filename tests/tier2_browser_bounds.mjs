@@ -49,7 +49,7 @@ async function runTests(harness, test) {
       const m = await desktop.evaluate(`(() => {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const sels = ['.workspace', '#viewport', '.nav-overlay', '#kilchberg-clock', '#data-attribution'];
+        const sels = ['.workspace', '#viewport', '.nav-overlay', '#kilchberg-clock', '#bottom-dock-handle', '#btn-album', '#btn-cinema', '#data-attribution'];
         const rects = {};
         for (const s of sels) {
           const el = document.querySelector(s);
@@ -69,7 +69,7 @@ async function runTests(harness, test) {
       }
       assert(clipped.length === 0, `Desktop 1280x800 viewport clipping detected (F22): ${clipped.join('; ')}`);
 
-      const names = ['.nav-overlay', '#kilchberg-clock', '#data-attribution'].filter((q) => m.rects[q]);
+      const names = ['.nav-overlay', '#kilchberg-clock', '#bottom-dock-handle', '#btn-album', '#btn-cinema', '#data-attribution'].filter((q) => m.rects[q]);
       assert(names.length >= 2, `Expected the zoom bar and the clock on screen, found ${names.join(', ')}`);
       for (let i = 0; i < names.length; i++) {
         for (let j = i + 1; j < names.length; j++) {
@@ -239,7 +239,7 @@ async function runTests(harness, test) {
       const m = await mobile.evaluate(`(() => {
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const sels = ['.workspace', '#viewport', '.nav-overlay', '#kilchberg-clock', '#data-attribution'];
+        const sels = ['.workspace', '#viewport', '.nav-overlay', '#kilchberg-clock', '#bottom-dock-handle', '#btn-album', '#btn-cinema', '#data-attribution'];
         const rects = {};
         for (const s of sels) {
           const el = document.querySelector(s);

@@ -102,7 +102,7 @@ async function runTests(harness, test) {
     await test('T1.FA3.08', 'Cinema Mode hides chrome on H and restores on Escape', async () => {
       const chromeExpr = `(() => ({
         cinema: document.body.classList.contains('cinema-mode'),
-        shown: ['.nav-overlay', '#kilchberg-clock', '#data-attribution'].filter((q) => {
+        shown: ['.nav-overlay', '#kilchberg-clock', '#bottom-dock-handle', '#data-attribution'].filter((q) => {
           const el = document.querySelector(q);
           return el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 2;
         }),

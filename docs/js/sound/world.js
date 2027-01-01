@@ -4,13 +4,13 @@
  * The scenes say what is there (a train with its speed, a goal, a boat at the pier), here it becomes sound: tyres that rise with the speed, brakes
  * before the platform, doors when it stands. Nothing is played by chance that is not in the picture as well.
  */
-import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=33.13';
-import { hashString } from '../sim/rng.js?v=33.13';
-import { KIND } from '../nature/land.js?v=33.13';
-import { dayNumber } from '../town/buses.js?v=33.13';
-import { dayInfo } from '../town/calendar.js?v=33.13';
-import { project } from '../town/net.js?v=33.13';
-import { H_M, W_M } from './ear.js?v=33.13';
+import { HARBOUR_BOATS } from '../sim/harbour_boats.js?v=33.14';
+import { hashString } from '../sim/rng.js?v=33.14';
+import { KIND } from '../nature/land.js?v=33.14';
+import { dayNumber } from '../town/buses.js?v=33.14';
+import { dayInfo } from '../town/calendar.js?v=33.14';
+import { project } from '../town/net.js?v=33.14';
+import { H_M, W_M } from './ear.js?v=33.14';
 
 const part = (s) => hashString(String(s)) / 4294967296;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

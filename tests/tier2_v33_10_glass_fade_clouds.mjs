@@ -20,7 +20,7 @@ async function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.13'));
+const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.14'));
 const css = fs.readFileSync(path.join(DOCS_DIR, 'styles.css'), 'utf8');
 const html = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(DOCS_DIR, 'app.js'), 'utf8');

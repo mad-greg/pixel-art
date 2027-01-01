@@ -603,6 +603,7 @@ async function runTests(harness, test) {
       const vh = window.innerHeight;
       const explicitSels = [
         '#kilchberg-clock',
+        '#bottom-dock-handle',
         '#hud-clock',
         '#clock-hud',
         '#clock-pill',
@@ -614,7 +615,13 @@ async function runTests(harness, test) {
       let el = null;
       for (const s of explicitSels) {
         const cand = document.querySelector(s);
-        if (cand) { el = cand; break; }
+        if (cand && getComputedStyle(cand).display !== 'none' && cand.getBoundingClientRect().width > 0) {
+          el = cand;
+          break;
+        }
+      }
+      if (!el) {
+        el = document.querySelector('#bottom-dock-handle') || document.querySelector('#kilchberg-clock') || null;
       }
       if (!el) {
         const uiEls = Array.from(document.querySelectorAll('.viewport-ui'));
