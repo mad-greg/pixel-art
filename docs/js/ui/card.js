@@ -2,11 +2,11 @@
  * The card that tells about whoever or whatever was tapped: a person with the family and the plan of the day, a bus with its passengers, a
  * thing or an animal, or the Kilchberg riddles album. The residents are invented: houses tell nothing, and nobody can be searched for. The words come from js/town/story.js; here they are only laid out.
  */
-import { drawPerson } from '../living/people.js?v=33.10';
+import { drawPerson } from '../living/people.js?v=33.11';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ICON = { close: '<path d="M4 4l8 8M12 4l-8 8"/>', back: '<path d="M10 3L5 8l5 5"/>' };
-const icon = (k) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square">${ICON[k]}</svg>`;
+const icon = (k) => `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
 
 export function createCard({ host, story, bus, album, onFollow, isFollowing, onGoTo, onChange }) {
   const el = document.createElement('aside');

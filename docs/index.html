@@ -40,15 +40,15 @@
     }
     .boot-card {
       width: min(384px, calc(100% - 32px));
-      background: linear-gradient(165deg, rgba(255, 255, 255, 0.82) 0%, rgba(248, 250, 253, 0.70) 55%, rgba(255, 255, 255, 0.78) 100%);
-      backdrop-filter: blur(28px) saturate(180%) brightness(1.05);
-      -webkit-backdrop-filter: blur(28px) saturate(180%) brightness(1.05);
+      background: linear-gradient(152deg, rgba(255, 255, 255, 0.52) 0%, rgba(235, 245, 255, 0.36) 38%, rgba(224, 239, 252, 0.31) 68%, rgba(244, 250, 255, 0.45) 100%);
+      backdrop-filter: blur(32px) saturate(185%) contrast(0.86) brightness(1.20);
+      -webkit-backdrop-filter: blur(32px) saturate(185%) contrast(0.86) brightness(1.20);
       border: 0;
-      box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.95), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.42), 0 20px 48px -10px rgba(8, 15, 30, 0.26), 0 4px 12px rgba(8, 15, 30, 0.10);
+      box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.92), inset 0 8px 16px rgba(255, 255, 255, 0.30), inset 0 -4px 10px rgba(192, 226, 255, 0.38), inset 0 -1px 1px rgba(255, 255, 255, 0.56), inset 0 0 0 0.75px rgba(255, 255, 255, 0.42), 0 24px 52px -10px rgba(6, 14, 28, 0.32), 0 6px 16px rgba(6, 14, 28, 0.14);
       border-radius: 20px;
       padding: 16px 18px 15px;
       font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-      color: #0b1324;
+      color: #081120;
     }
     .boot-head {
       display: flex;
@@ -111,20 +111,20 @@
       box-shadow: 0 0 4px rgba(217, 155, 38, 0.55);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.10" />
-  <link rel="modulepreload" href="app.js?v=33.10" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.10" />
-  <link rel="modulepreload" href="js/camera.js?v=33.10" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.10" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.10" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.10" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.10" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.10" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.10" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.10" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.10" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.10" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.10" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.11" />
+  <link rel="modulepreload" href="app.js?v=33.11" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.11" />
+  <link rel="modulepreload" href="js/camera.js?v=33.11" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.11" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.11" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.11" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.11" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.11" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.11" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.11" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.11" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.11" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.11" as="fetch" crossorigin />
 </head>
 <body>
   <main class="workspace">
@@ -161,7 +161,7 @@
       <div class="top-hud-bar">
         <div class="brand-row">
           <button class="brand-badge viewport-ui chrome-auto" id="btn-album" type="button" title="Kilchberg riddles: hidden stories to find" aria-label="Kilchberg riddles">
-            <svg class="album-icon" viewBox="0 0 20 22" aria-hidden="true"><path fill="#f3ead6" d="M1 1h18v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v3a1 1 0 0 0 0 2v5H1v-5a1 1 0 0 0 0-2v-3a1 1 0 0 0 0-2V6a1 1 0 0 0 0-2z"/><path fill="#7fb7d6" d="M4 4h12v14H4z"/><path fill="#5d8f4c" d="M4 14q6-3 12 0v4H4z"/><path fill="#b9b2a4" d="M8 9h4v7H8z"/><path fill="#8a4b36" d="M7.500 9 10 4.500 12.500 9z"/></svg>
+            <svg class="album-icon" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.4C6.8 2.4 4.5 6.7 4.5 11.1a5.5 5.5 0 0 0 11 0C15.5 6.7 13.2 2.4 10 2.4Z"/><path stroke="#8a5308" stroke-width="1.35" d="M10 6.9l.85 2.25 2.25.85-2.25.85L10 13.1l-.85-2.25-2.25-.85 2.25-.85Z"/></svg>
             <span id="album-count" class="brand-count album-count"></span>
           </button>
         </div>
@@ -375,6 +375,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.10"></script>
+  <script type="module" src="app.js?v=33.11"></script>
 </body>
 </html>

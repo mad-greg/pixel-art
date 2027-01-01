@@ -8,9 +8,9 @@
  * and NEVER feeds into simulation state or PRNG seeds.
  */
 
-import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=33.10';
-import { newPicture } from '../render/solid.js?v=33.10';
-import { newStamps } from '../render/stamps.js?v=33.10';
+import { createLivingContext, updateContextFrame, updateContextTime } from './context.js?v=33.11';
+import { newPicture } from '../render/solid.js?v=33.11';
+import { newStamps } from '../render/stamps.js?v=33.11';
 
 export const LAYER_ORDER = Object.freeze([
   'water_fx',

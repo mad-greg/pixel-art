@@ -20,7 +20,7 @@ async function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
-const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.10'));
+const { mapEnvelopeAt } = await import(path.join(DOCS_DIR, 'js/render/veil.js?v=33.11'));
 const css = fs.readFileSync(path.join(DOCS_DIR, 'styles.css'), 'utf8');
 const html = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(DOCS_DIR, 'app.js'), 'utf8');
@@ -87,10 +87,17 @@ await test('weather.js respects no-gradient / no-Math.random guardrails and uses
   assert.deepEqual(hits, [], `Math.random() found in: ${hits.join(', ')}`);
 });
 
-await test('CSS defines borderless translucent optical glass with light color-scheme', () => {
+await test('CSS defines semi-transparent thick ice/glass, line-art egg icon, light album typography, and swapped bottom panes', () => {
   assert.match(css, /:root\s*\{[\s\S]*?color-scheme:\s*light;/);
   assert.match(html, /<meta name="color-scheme" content="light"\s*\/>/);
-  assert.match(css, /--hud-blur:\s*blur\(22px\)\s+saturate\(175%\)\s+brightness\(1\.06\);/);
+  assert.match(css, /--hud-blur:\s*blur\(26px\)\s+saturate\(190%\)\s+contrast\(0\.86\)\s+brightness\(1\.20\);/);
+  const glassLine = /--hud-glass:\s*linear-gradient\(([^;]+)\);/.exec(css);
+  const sheetLine = /--hud-glass-sheet:\s*linear-gradient\(([^;]+)\);/.exec(css);
+  assert.ok(glassLine && sheetLine, 'Missing --hud-glass or --hud-glass-sheet');
+  for (const [label, body] of [['--hud-glass', glassLine[1]], ['--hud-glass-sheet', sheetLine[1]]]) {
+    const alphas = [...body.matchAll(/rgba\([^)]+,\s*([0-9.]+)\)/g)].map((m) => Number(m[1]));
+    assert.ok(alphas.length >= 3 && alphas.every((a) => a < 0.58), `${label} alphas should be < 0.58, got ${alphas}`);
+  }
   for (const sel of [
     '.brand-badge',
     '.kilchberg-clock',
@@ -112,11 +119,19 @@ await test('CSS defines borderless translucent optical glass with light color-sc
     '.exit-cinema-btn',
     '.toast',
     '.life-card',
+    '.lc-btn',
+    '.lc-act',
   ]) {
     const re = new RegExp(`\\${sel}\\s*\\{[^}]*border:\\s*0;`);
     assert.match(css, re, `${sel} should have border: 0`);
   }
   assert.match(html, /\.boot-card\s*\{[^}]*border:\s*0;/);
+  assert.match(html, /class="album-icon" viewBox="0 0 20 20"[^>]*fill="none" stroke="currentColor"/);
+  assert.match(css, /\.zoom-dock\s*\{[^}]*left:\s*14px;[^}]*right:\s*auto;/);
+  assert.match(css, /\.data-attribution\s*\{[^}]*right:\s*14px;[^}]*left:\s*auto;/);
+  assert.match(css, /\.lc-name h2\s*\{[^}]*font-weight:\s*400;/);
+  assert.match(css, /\.lc-riddle\s*\{[^}]*font-weight:\s*300;/);
+  assert.match(css, /\.brand-count\s*\{[^}]*IBM Plex Mono[^}]*font-weight:\s*300;/);
   assert.match(appJs, /CHROME_SOFT_OPACITY = 0\.88/);
   assert.match(appJs, /CHROME_IDLE_OPACITY = 0\.5/);
   assert.match(appJs, /CHROME_MIN_OPACITY = 0\.28/);
