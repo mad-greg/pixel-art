@@ -7,7 +7,7 @@
  * at a time, all the time; between two rounds the mist hardly changes, so nothing jumps. Its shadow is the same sheet, small.
  */
 
-import { patience } from './solid.js?v=33.9';
+import { patience } from './solid.js?v=33.10';
 
 const TEXEL = 16;                               // world pixels for one point of the sheet
 const W = 2048;
@@ -28,9 +28,135 @@ const TONES = {
 };
 const SHADOW = 'rgb(18, 26, 52)';
 
+const DEFAULT_WORLD_W = 27971;
+const DEFAULT_WORLD_H = 12293;
+const KILCHBERG_POLY = [
+  [0.018, 0.345], [0.140, 0.240], [0.320, 0.130], [0.505, 0.062],
+  [0.610, 0.044], [0.750, 0.060], [0.880, 0.175], [0.955, 0.260],
+  [0.988, 0.455], [0.985, 0.528], [0.335, 0.948], [0.270, 0.785],
+  [0.170, 0.530], [0.055, 0.495],
+];
+const ENV_W = 220;
+const ENV_H = 96;
+let envLut = null;
+let envCanvas = null;
+
 const clamp01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x);
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const wrap = (x, n) => { const r = x % n; return r < 0 ? r + n : r; };
+
+function insideKilchbergPoly(u, v) {
+  let inside = false;
+  for (let i = 0, j = KILCHBERG_POLY.length - 1; i < KILCHBERG_POLY.length; j = i++) {
+    const xi = KILCHBERG_POLY[i][0]; const yi = KILCHBERG_POLY[i][1];
+    const xj = KILCHBERG_POLY[j][0]; const yj = KILCHBERG_POLY[j][1];
+    if (((yi > v) !== (yj > v)) && (u < ((xj - xi) * (v - yi)) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+function distOutsideKilchbergPx(u, v) {
+  if (insideKilchbergPoly(u, v)) return 0;
+  const px = u * DEFAULT_WORLD_W; const py = v * DEFAULT_WORLD_H;
+  let bestSq = Infinity;
+  for (let i = 0, j = KILCHBERG_POLY.length - 1; i < KILCHBERG_POLY.length; j = i++) {
+    const ax = KILCHBERG_POLY[j][0] * DEFAULT_WORLD_W; const ay = KILCHBERG_POLY[j][1] * DEFAULT_WORLD_H;
+    const bx = KILCHBERG_POLY[i][0] * DEFAULT_WORLD_W; const by = KILCHBERG_POLY[i][1] * DEFAULT_WORLD_H;
+    const dx = bx - ax; const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 0 ? clamp01(((px - ax) * dx + (py - ay) * dy) / lenSq) : 0;
+    const ox = px - (ax + t * dx); const oy = py - (ay + t * dy);
+    const dSq = ox * ox + oy * oy;
+    if (dSq < bestSq) bestSq = dSq;
+  }
+  return Math.sqrt(bestSq);
+}
+
+function getEnvLut() {
+  if (envLut) return envLut;
+  envLut = new Uint8Array(ENV_W * ENV_H);
+  for (let y = 0; y < ENV_H; y++) {
+    const v = ((y + 0.5) / ENV_H) * 3 - 1;
+    for (let x = 0; x < ENV_W; x++) {
+      const u = ((x + 0.5) / ENV_W) * 3 - 1;
+      const d = distOutsideKilchbergPx(u, v);
+      const a = d <= 320 ? 1 : (d >= 3550 ? 0 : Math.pow(1 - smooth(320, 3550, d), 1.38));
+      envLut[y * ENV_W + x] = Math.round(a * 255);
+    }
+  }
+  return envLut;
+}
+
+function getEnvCanvas() {
+  if (envCanvas) return envCanvas;
+  if (typeof document === 'undefined') return null;
+  const lut = getEnvLut();
+  const c = document.createElement('canvas');
+  c.width = ENV_W;
+  c.height = ENV_H;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const img = g.createImageData(ENV_W, ENV_H);
+  const d = img.data;
+  for (let i = 0; i < lut.length; i++) {
+    const o = i * 4;
+    d[o] = 255; d[o + 1] = 255; d[o + 2] = 255; d[o + 3] = lut[i];
+  }
+  g.putImageData(img, 0, 0);
+  envCanvas = c;
+  return envCanvas;
+}
+
+/** Smooth 0..1 envelope over normalized world coordinates (1 inside Kilchberg, 0 beyond the dark rim). */
+export function mapEnvelopeAt(u, v) {
+  if (u <= -1 || u >= 2 || v <= -1 || v >= 2) return 0;
+  const lut = getEnvLut();
+  const fx = ((u + 1) / 3) * ENV_W - 0.5;
+  const fy = ((v + 1) / 3) * ENV_H - 0.5;
+  const x0 = Math.max(0, Math.min(ENV_W - 1, Math.floor(fx)));
+  const y0 = Math.max(0, Math.min(ENV_H - 1, Math.floor(fy)));
+  const x1 = Math.min(ENV_W - 1, x0 + 1);
+  const y1 = Math.min(ENV_H - 1, y0 + 1);
+  const tx = clamp01(fx - x0);
+  const ty = clamp01(fy - y0);
+  const a00 = lut[y0 * ENV_W + x0];
+  const a10 = lut[y0 * ENV_W + x1];
+  const a01 = lut[y1 * ENV_W + x0];
+  const a11 = lut[y1 * ENV_W + x1];
+  const top = a00 + (a10 - a00) * tx;
+  const bot = a01 + (a11 - a01) * tx;
+  return (top + (bot - top) * ty) / 255;
+}
+
+/** Masks a canvas with the Kilchberg + near-surroundings fade-to-black envelope. */
+export function applyMapEnvelope(q, w, h, ox, oy, worldW = DEFAULT_WORLD_W, worldH = DEFAULT_WORLD_H, scale = 1) {
+  const gw = worldW * scale;
+  const gh = worldH * scale;
+  if (gw <= 0 || gh <= 0) return;
+  const u0 = -ox / gw;
+  const v0 = -oy / gh;
+  const u1 = (w - ox) / gw;
+  const v1 = (h - oy) / gh;
+  if (u0 >= 0.22 && u1 <= 0.85 && v0 >= 0.26 && v1 <= 0.66) return;
+  const mask = getEnvCanvas();
+  if (!mask) return;
+  const dx = ox - gw;
+  const dy = oy - gh;
+  const dw = gw * 3;
+  const dh = gh * 3;
+  q.save();
+  q.globalAlpha = 1;
+  q.imageSmoothingEnabled = true;
+  q.imageSmoothingQuality = 'medium';
+  q.globalCompositeOperation = 'destination-in';
+  q.drawImage(mask, dx, dy, dw, dh);
+  q.globalCompositeOperation = 'source-over';
+  if (dy > 0) q.clearRect(0, 0, w, Math.min(h, Math.ceil(dy)));
+  if (dy + dh < h) q.clearRect(0, Math.max(0, Math.floor(dy + dh)), w, h - Math.max(0, Math.floor(dy + dh)));
+  if (dx > 0) q.clearRect(0, 0, Math.min(w, Math.ceil(dx)), h);
+  if (dx + dw < w) q.clearRect(Math.max(0, Math.floor(dx + dw)), 0, w - Math.max(0, Math.floor(dx + dw)), h);
+  q.restore();
+}
 
 /** Even soft noise that repeats after `nx` × `ny` cells, about -0.7..0.7. */
 function lattice(nx, ny, seed) {
@@ -250,7 +376,7 @@ export function createVeil() {
       if (!now || !now.ready || (mist < 0.004 && dark < 0.004)) return;
       const gone = Math.max(0, Math.min(0.25, t - last)); last = t;       // a new sheet comes in within two seconds
       if (blend < 1) { blend = Math.min(1, blend + gone / (next ? 2 : 0.8)); if (blend >= 1 && next) { now = next; next = null; } }
-      const block = view.dpr >= 2 ? 2 : 1; const look = `${view.width}|${view.height}|${mist.toFixed(2)}|${dark.toFixed(2)}|${under ? under.key : ''}`;
+      const block = view.dpr >= 2 ? 2 : 1; const look = `${view.width}|${view.height}|${mist.toFixed(2)}|${dark.toFixed(2)}|${Math.round(view.worldW || DEFAULT_WORLD_W)}|${Math.round(view.worldH || DEFAULT_WORLD_H)}|${under ? under.key : ''}`;
       let z = view.scale / kept.scale; const far = t * (18 + windKmh * 1.2); const up = -far * 0.16;
       let x = view.ox - kept.ox * z + (far - kept.far) * view.scale; let y = view.oy - kept.oy * z + (up - kept.up) * view.scale;
       if (afresh || kept.look !== look || t < kept.t || t - kept.t > (blend < 1 ? 0.25 : 0.5) || z > 1.25 || z < 0.8 || x > 0 || y > 0
@@ -275,6 +401,7 @@ export function createVeil() {
           if (m > 0) lay(q, v, pic(next), far + dx, up + dy, alpha * m);
         }
         q.restore();
+        applyMapEnvelope(q, w, h, v.ox, v.oy, view.worldW || DEFAULT_WORLD_W, view.worldH || DEFAULT_WORLD_H, v.scale);
         Object.assign(kept, { scale: view.scale, ox, oy, t, look, far, up });
         z = 1; x = view.ox - ox; y = view.oy - oy;
       }

@@ -40,13 +40,15 @@
     }
     .boot-card {
       width: min(384px, calc(100% - 32px));
-      background: rgba(255, 255, 255, 0.96);
-      border: 1.5px solid rgba(180, 134, 42, 0.55);
-      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
-      border-radius: 8px;
-      padding: 14px 16px 13px;
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.82) 0%, rgba(248, 250, 253, 0.70) 55%, rgba(255, 255, 255, 0.78) 100%);
+      backdrop-filter: blur(28px) saturate(180%) brightness(1.05);
+      -webkit-backdrop-filter: blur(28px) saturate(180%) brightness(1.05);
+      border: 0;
+      box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.95), inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.42), 0 20px 48px -10px rgba(8, 15, 30, 0.26), 0 4px 12px rgba(8, 15, 30, 0.10);
+      border-radius: 20px;
+      padding: 16px 18px 15px;
       font-family: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
-      color: #0f172a;
+      color: #0b1324;
     }
     .boot-head {
       display: flex;
@@ -109,20 +111,20 @@
       box-shadow: 0 0 4px rgba(217, 155, 38, 0.55);
     }
   </style>
-  <link rel="stylesheet" href="styles.css?v=33.9" />
-  <link rel="modulepreload" href="app.js?v=33.9" />
-  <link rel="modulepreload" href="js/tiles.js?v=33.9" />
-  <link rel="modulepreload" href="js/camera.js?v=33.9" />
-  <link rel="modulepreload" href="js/render/depth.js?v=33.9" />
-  <link rel="modulepreload" href="js/render/surroundings.js?v=33.9" />
-  <link rel="modulepreload" href="js/render/ground.js?v=33.9" />
-  <link rel="modulepreload" href="js/render/seasons.js?v=33.9" />
-  <link rel="modulepreload" href="js/living/index.js?v=33.9" />
-  <link rel="modulepreload" href="js/living/engine.js?v=33.9" />
-  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.9" />
-  <link rel="preload" href="data/kilchberg_interactive.json?v=33.9" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_animations.json?v=33.9" as="fetch" crossorigin />
-  <link rel="preload" href="data/kilchberg_town.json?v=33.9" as="fetch" crossorigin />
+  <link rel="stylesheet" href="styles.css?v=33.10" />
+  <link rel="modulepreload" href="app.js?v=33.10" />
+  <link rel="modulepreload" href="js/tiles.js?v=33.10" />
+  <link rel="modulepreload" href="js/camera.js?v=33.10" />
+  <link rel="modulepreload" href="js/render/depth.js?v=33.10" />
+  <link rel="modulepreload" href="js/render/surroundings.js?v=33.10" />
+  <link rel="modulepreload" href="js/render/ground.js?v=33.10" />
+  <link rel="modulepreload" href="js/render/seasons.js?v=33.10" />
+  <link rel="modulepreload" href="js/living/index.js?v=33.10" />
+  <link rel="modulepreload" href="js/living/engine.js?v=33.10" />
+  <link rel="modulepreload" href="js/living/plugins/index.js?v=33.10" />
+  <link rel="preload" href="data/kilchberg_interactive.json?v=33.10" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_animations.json?v=33.10" as="fetch" crossorigin />
+  <link rel="preload" href="data/kilchberg_town.json?v=33.10" as="fetch" crossorigin />
 </head>
 <body>
   <main class="workspace">
@@ -373,6 +375,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="app.js?v=33.9"></script>
+  <script type="module" src="app.js?v=33.10"></script>
 </body>
 </html>

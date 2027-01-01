@@ -129,18 +129,24 @@ await test('Always-bright light theme across HTML/CSS and self-hosted 300/400 WO
   assert.equal(/color-scheme:\s*dark/i.test(html), false, 'index.html should not declare dark color-scheme');
   assert.equal(/color-scheme:\s*dark/i.test(css), false, 'styles.css should not declare dark color-scheme');
   assert.match(css, /:root\s*\{[\s\S]*?color-scheme:\s*light;/);
-  assert.match(css, /--text-primary:\s*#0f172a;/);
-  assert.match(css, /--hud-glass:\s*rgba\(252,\s*252,\s*250,/);
+  assert.match(css, /--text-primary:\s*#0b1324;/);
+  assert.match(css, /--hud-glass:\s*linear-gradient\(/);
+  assert.match(css, /--hud-blur:\s*blur\(22px\)\s+saturate\(175%\)\s+brightness\(1\.06\);/);
   assert.match(css, /\.kilchberg-clock\s*\{[\s\S]*?font-weight:\s*300;/);
   assert.match(css, /\.data-attribution\s*\{[\s\S]*?font-weight:\s*300;/);
   assert.match(css, /\.data-attribution a\s*\{[\s\S]*?color:\s*#0f172a;/);
 });
 
-await test('Controls fade completely to opacity 0 on idle and map interaction (including touch devices)', () => {
-  assert.match(css, /body\.chrome-idle:not\(\.popover-open\):not\(\.card-open\):not\(\.attr-open\)\s*\.chrome-auto,\s*body\.chrome-interacting:not\(\.popover-open\):not\(\.card-open\):not\(\.attr-open\)\s*\.chrome-auto\s*\{\s*opacity:\s*0;/);
-  assert.equal(/opacity:\s*0\.38/.test(css), false, 'Top controls should fade fully to 0 instead of 0.38 ghost');
+await test('Controls fade progressively (1.0 -> 0.88 -> 0.50 idle, >= 0.28 scrolling, never 0) and use borderless optical glass', () => {
+  assert.match(css, /body\.chrome-idle:not\(\.popover-open\):not\(\.card-open\):not\(\.attr-open\)\s*\.chrome-auto\s*\{\s*opacity:\s*var\(--chrome-opacity,\s*0\.5\);/);
+  assert.equal(/chrome-interacting[^{]*\{\s*opacity:\s*0;/.test(css), false, 'Controls must never fade to opacity 0 while interacting');
   assert.equal(/coarsePointerQuery/.test(appJs), false, 'Mobile/touch devices should also fade controls when idle');
-  assert.match(appJs, /function noteMapInteraction\(\)/);
+  assert.match(appJs, /function noteMapInteraction\(amount = 0\.08\)/);
+  assert.match(appJs, /CHROME_IDLE_OPACITY = 0\.5/);
+  assert.match(appJs, /CHROME_MIN_OPACITY = 0\.28/);
+  assert.match(css, /\.kilchberg-clock\s*\{[\s\S]*?border:\s*0;/);
+  assert.match(css, /\.side-icon-dock\s*\{[\s\S]*?border:\s*0;/);
+  assert.match(css, /\.zoom-dock\s*\{[\s\S]*?border:\s*0;/);
 });
 
 console.log(`\nALL ${passed}/${passed} v33.8/v33.9 checks PASSED`);

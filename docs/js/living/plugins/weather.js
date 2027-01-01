@@ -13,8 +13,8 @@
  * Layers: 'water_fx' lake glints; 'overlay' shadow of the veil, haze, precipitation, the veil seen from above (wide views).
  */
 
-import { stepsInTime } from '../../render/solid.js?v=33.9';
-import { createVeil, openSky } from '../../render/veil.js?v=33.9';
+import { stepsInTime } from '../../render/solid.js?v=33.10';
+import { applyMapEnvelope, createVeil, mapEnvelopeAt, openSky } from '../../render/veil.js?v=33.10';
 
 const SEASON_DEFAULT_DOY = { winter: 20, spring: 115, summer: 196, autumn: 290 };
 
@@ -185,6 +185,28 @@ function drawHaze(g, view, tSec, windKmh, strength, rgb, surfaceAt, ready, tints
   const tex = fogTexture();
   const ground = fogGround(surfaceAt, ready) || painted.get('ground0');
   if (!tex || !ground || strength <= 0.01) {
+    if (tints.length && (view.x0 < 0 || view.y0 < 0 || view.x1 > view.worldW || view.y1 > view.worldH)) {
+      const block = view.dpr >= 2 ? 2 : 1;
+      const look = `tint|${tints.map((t) => t.map((v) => v.toFixed(2)).join(',')).join(';')}|${view.width}|${view.height}|${block}`;
+      const z = view.scale / kept.scale;
+      let x = view.ox - kept.ox * z;
+      let y = view.oy - kept.oy * z;
+      if (afresh || kept.look !== look || tSec < kept.sec || tSec - kept.sec > HAZE_KEEP || x > 0 || y > 0
+        || x + kept.c.width * block * z < view.width || y + kept.c.height * block * z < view.height) {
+        const ox = Math.round(view.ox) + HAZE_RIM;
+        const oy = Math.round(view.oy) + HAZE_RIM;
+        paintHaze({ ...view, ox, oy, width: view.width + 2 * HAZE_RIM, height: view.height + 2 * HAZE_RIM }, block, tex, ground, tSec, windKmh, 0, rgb, tints);
+        kept.scale = view.scale; kept.ox = ox; kept.oy = oy; kept.sec = tSec; kept.look = look;
+        x = view.ox - ox;
+        y = view.oy - oy;
+      }
+      const f = view.scale / kept.scale;
+      g.save();
+      g.imageSmoothingEnabled = false;
+      g.drawImage(kept.c, Math.round(x), Math.round(y), Math.ceil(kept.c.width * block * f), Math.ceil(kept.c.height * block * f));
+      g.restore();
+      return;
+    }
     for (const [r, gr, b, a] of tints) {
       g.fillStyle = `rgba(${r}, ${gr}, ${b}, ${a.toFixed(3)})`;
       g.fillRect(0, 0, view.width, view.height);
@@ -224,28 +246,31 @@ function smallHaze(view, tex, ground, tSec, windKmh, strength, rgb, tints) {
   c.clearRect(0, 0, w, h);
   c.imageSmoothingEnabled = true;
   const sc = view.scale * k;
-  const pattern = c.createPattern(tex, 'repeat');
-  for (const [level, weight] of cellLevels(view.cssZoom / 5)) {
-    if (weight <= 0.01) continue;
-    const tw = 2 ** level;                    // world pixels covered by one repeat of the texture
-    const th = tw / 2;
-    const drift = tSec * tw * (0.006 + windKmh * 0.0002) * (level & 1 ? 1 : 0.72);
-    const sx = wrap(view.ox * k + (drift + (level & 3) * tw * 0.31) * sc, tw * sc);
-    const sy = wrap(view.oy * k + ((level & 3) * th * 0.37 - drift * 0.2) * sc, th * sc);
-    c.globalAlpha = 0.62 * weight;
-    c.setTransform(tw * sc / tex.width, 0, 0, th * sc / tex.height, sx, sy);        // a pattern repeats without seams
-    c.fillStyle = pattern;
-    c.fillRect(-sx * tex.width / (tw * sc), -sy * tex.height / (th * sc), w * tex.width / (tw * sc), h * tex.height / (th * sc));
+  const hasHaze = !!(tex && ground && strength > 0.01);
+  if (hasHaze) {
+    const pattern = c.createPattern(tex, 'repeat');
+    for (const [level, weight] of cellLevels(view.cssZoom / 5)) {
+      if (weight <= 0.01) continue;
+      const tw = 2 ** level;                    // world pixels covered by one repeat of the texture
+      const th = tw / 2;
+      const drift = tSec * tw * (0.006 + windKmh * 0.0002) * (level & 1 ? 1 : 0.72);
+      const sx = wrap(view.ox * k + (drift + (level & 3) * tw * 0.31) * sc, tw * sc);
+      const sy = wrap(view.oy * k + ((level & 3) * th * 0.37 - drift * 0.2) * sc, th * sc);
+      c.globalAlpha = 0.62 * weight;
+      c.setTransform(tw * sc / tex.width, 0, 0, th * sc / tex.height, sx, sy);        // a pattern repeats without seams
+      c.fillStyle = pattern;
+      c.fillRect(-sx * tex.width / (tw * sc), -sy * tex.height / (th * sc), w * tex.width / (tw * sc), h * tex.height / (th * sc));
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-in';
+    c.fillStyle = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+    c.fillRect(0, 0, w, h);
+    c.globalCompositeOperation = 'destination-in';
+    const gw = view.worldW * sc;
+    const gh = view.worldH * sc;
+    c.drawImage(ground, view.ox * k - gw, view.oy * k - gh, gw * 3, gh * 3);
   }
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.globalAlpha = 1;
-  c.globalCompositeOperation = 'source-in';
-  c.fillStyle = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
-  c.fillRect(0, 0, w, h);
-  c.globalCompositeOperation = 'destination-in';
-  const gw = view.worldW * sc;
-  const gh = view.worldH * sc;
-  c.drawImage(ground, view.ox * k - gw, view.oy * k - gh, gw * 3, gh * 3);
   if (!veilCanvas) veilCanvas = document.createElement('canvas');
   if (veilCanvas.width !== w || veilCanvas.height !== h) { veilCanvas.width = w; veilCanvas.height = h; }
   const q = veilCanvas.getContext('2d');
@@ -255,8 +280,12 @@ function smallHaze(view, tex, ground, tSec, windKmh, strength, rgb, tints) {
     q.fillStyle = `rgba(${r}, ${gr}, ${b}, ${a.toFixed(3)})`;
     q.fillRect(0, 0, w, h);
   }
-  q.globalAlpha = strength;
-  q.drawImage(hazeCanvas, 0, 0);
+  if (hasHaze) {
+    q.globalAlpha = strength;
+    q.drawImage(hazeCanvas, 0, 0);
+    q.globalAlpha = 1;
+  }
+  applyMapEnvelope(q, w, h, view.ox * k, view.oy * k, view.worldW, view.worldH, sc);
   return { c: veilCanvas, k };
 }
 
@@ -351,6 +380,8 @@ export function createWeatherPlugin() {
       eachParticle(view, level, perCell, 4241, tSec, 0.52, 0.46, 1.7, slant, (lx, ly, up, since, own, size, id) => {
         n++;
         if (up > 0) {
+          const env = mapEnvelopeAt(lx / view.worldW, ly / view.worldH);
+          if (env < 0.03) return;
           const h = up * size * 1.7;
           const len = size * (0.085 + 0.05 * own);
           const x = ox + (lx - slant * h) * scale;
@@ -358,7 +389,13 @@ export function createWeatherPlugin() {
           // the streak ends at the ground instead of sinking into it
           const l = Math.min(len, size * 1.7 - h) * scale;
           if (y < 0 || y - l > view.height || x < -wide || x - slant * l > view.width + wide) return;
-          g.fillRect(x - slant * y - wide / 2, y - l, wide, l);
+          if (env < 0.98) {
+            g.globalAlpha = env;
+            g.fillRect(x - slant * y - wide / 2, y - l, wide, l);
+            g.globalAlpha = 1;
+          } else {
+            g.fillRect(x - slant * y - wide / 2, y - l, wide, l);
+          }
         } else if (zoomed > 0) rings.push(lx, ly, since / 0.46, own, weight, id);
       });
       g.restore();
@@ -421,7 +458,9 @@ export function createWeatherPlugin() {
         const x = ox + (lx - slant * h + curl) * scale;
         const y = oy + (ly - h) * scale;
         if (x < -6 || y < -6 || x > view.width + 6 || y > view.height + 6) return;
-        let a = weight * (0.72 + 0.28 * own);
+        const env = mapEnvelopeAt(lx / view.worldW, ly / view.worldH);
+        if (env < 0.03) return;
+        let a = weight * (0.72 + 0.28 * own) * env;
         if (up > 0) a *= Math.min(1, (1 - up) * 9);
         else {
           const code = surfaceAt(lx / view.worldW, ly / view.worldH);

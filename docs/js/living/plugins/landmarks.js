@@ -11,7 +11,7 @@ import {
   drawReformierteClock,
   drawSwissClockDial,
   drawSwissOrMuniFlag,
-} from '../draw.js?v=33.9';
+} from '../draw.js?v=33.10';
 
 /** The towers with bells in the picture: foot of the tower, how far it reaches to the sides, up and down in points of the picture, and where the bells hang. */
 const TOWERS = [

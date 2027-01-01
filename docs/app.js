@@ -1,23 +1,23 @@
-import { createAudioEngine } from './js/sound/engine.js?v=33.9';
-import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.9';
-import { fromFull } from './js/living/moon.js?v=33.9';
-import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.9';
-import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.9';
-import { setLoading } from './js/render/solid.js?v=33.9';
-import { createLens } from './js/render/lens.js?v=33.9';
-import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.9';
-import { createTileManager } from './js/tiles.js?v=33.9';
-import { createDepthManager } from './js/render/depth.js?v=33.9';
-import { evalBellState } from './js/sim/schedule.js?v=33.9';
-import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.9';
-import { createWeatherService } from './js/living/weather.js?v=33.9';
-import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.9';
-import { createPace } from './js/render/pace.js?v=33.9';
-import { createGround } from './js/render/ground.js?v=33.9';
-import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.9';
-import { createCard } from './js/ui/card.js?v=33.9';
-import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.9';
-import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
+import { createAudioEngine } from './js/sound/engine.js?v=33.10';
+import { createCameraController, MAX_ZOOM, isInsideKilchberg } from './js/camera.js?v=33.10';
+import { fromFull } from './js/living/moon.js?v=33.10';
+import { createAlbum, stampSvg, FINDS } from './js/ui/album.js?v=33.10';
+import { createCinema, scenesNow } from './js/ui/cinema.js?v=33.10';
+import { setLoading } from './js/render/solid.js?v=33.10';
+import { createLens } from './js/render/lens.js?v=33.10';
+import { createShake, createSnowGlobe } from './js/ui/snow_globe.js?v=33.10';
+import { createTileManager } from './js/tiles.js?v=33.10';
+import { createDepthManager } from './js/render/depth.js?v=33.10';
+import { evalBellState } from './js/sim/schedule.js?v=33.10';
+import { createKilchbergLivingRuntime } from './js/living/index.js?v=33.10';
+import { createWeatherService } from './js/living/weather.js?v=33.10';
+import { createSurroundingsRenderer } from './js/render/surroundings.js?v=33.10';
+import { createPace } from './js/render/pace.js?v=33.10';
+import { createGround } from './js/render/ground.js?v=33.10';
+import { createComposer, overviewJob, resolveLook, resolveSeasonKey, setName } from './js/render/seasons.js?v=33.10';
+import { createCard } from './js/ui/card.js?v=33.10';
+import { setDeterministicPersonSnap } from './js/living/draw.js?v=33.10';
+import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.10';
 
   const canvas = document.getElementById('diorama-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -172,7 +172,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
   const rawWeatherParam = (urlParams.get('weather') || '').trim().toLowerCase();
   const explicitWeather = VALID_URL_WEATHERS.has(rawWeatherParam) ? rawWeatherParam : null;
 
-  const ASSET_VER = '33.9';
+  const ASSET_VER = '33.10';
   const MAX_CACHED_TILES = 128;
   const MODE_BACKDROPS = {
     day: '#07090e',
@@ -1543,7 +1543,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
       gestureMovedDist = Math.max(gestureMovedDist, Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y));
       if (gestureMovedDist >= tapSlop) {
         viewport.classList.add('is-dragging');
-        noteMapInteraction();
+        noteMapInteraction(Math.min(0.18, Math.hypot(dx, dy) / 460));
       }
       if (isSingleDragging) {
         camCtrl.moveDrag(e.clientX * dpr, e.clientY * dpr, performance.now());
@@ -1572,7 +1572,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
 
       gestureMovedDist = 99;
       viewport.classList.add('is-dragging');
-      noteMapInteraction();
+      noteMapInteraction(Math.min(0.20, Math.abs(Math.log(newDist / prevDist)) * 1.35 + Math.hypot(newMidX - prevMidX, newMidY - prevMidY) / 460));
       isPinching = true;
       camCtrl.pinchStep(
         (newMidX - prevMidX) * dpr,
@@ -1610,13 +1610,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
         isPinching = false;
         camCtrl.endPinch(nowMs);
         if (pointerDownFollow) { camCtrl.cancelMotion(); setFollowMode(pointerDownFollow, { glide: true, keepZoom: true }); }      // two fingers only change how close one is
-        noteMapInteraction();
+        noteMapInteraction(0.02);
         scheduleDraw();
       } else if (isSingleDragging) {
         isSingleDragging = false;
         if (gestureMovedDist >= tapSlop) {
           camCtrl.endDrag(nowMs);
-          noteMapInteraction();
+          noteMapInteraction(0.02);
           scheduleDraw();
         } else {
           camCtrl.cancelMotion();
@@ -1635,7 +1635,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
             const cu = ((e.clientX - rect.left) * dpr - camState.offsetX) / (width * camState.scale);
             const cv = ((e.clientY - rect.top) * dpr - camState.offsetY) / (height * camState.scale);
             if (pointerDownFollow) { setFollowMode(pointerDownFollow, { glide: true, keepZoom: true }); animateCamera(clampScale(pendingScale() * 1.6), getCenterUV().u, getCenterUV().v, 280, true); } else camCtrl.flyTo(Math.min(1, Math.max(0, cu)), Math.min(1, Math.max(0, cv)), pendingScale() * 1.6, { ms: 280, noArc: true });
-            noteMapInteraction();
+            noteMapInteraction(0.18);
             updateZoomReadout();
             scheduleDraw();
             downTarget = null;
@@ -1650,7 +1650,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
           if (meta.landmarks[idx]) flyToLandmark(meta.landmarks[idx]);
         } else if (!hitTestEntity(e, pointerDownFollow)) {
           lifeCard.close();
-          if (!document.body.classList.contains('chrome-interacting')) wakeChrome();
+          if (cinemaMode && !document.body.classList.contains('chrome-interacting')) wakeChrome();
         }
       }
       downTarget = null;
@@ -1665,7 +1665,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
   let lastSafariGestureScale = 1;
   viewport.addEventListener('gesturestart', (e) => {
     e.preventDefault();
-    noteMapInteraction();
+    noteMapInteraction(0.05);
     lastSafariGestureScale = e.scale || 1;
     const rect = getViewportRect();
     const cx = Number.isFinite(e.clientX) ? (e.clientX - rect.left) * dpr : canvas.width * 0.5;
@@ -1674,9 +1674,9 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
   }, { passive: false });
   viewport.addEventListener('gesturechange', (e) => {
     e.preventDefault();
-    noteMapInteraction();
     const nextScale = e.scale || 1;
     const factor = nextScale / Math.max(0.01, lastSafariGestureScale);
+    noteMapInteraction(Math.min(0.20, Math.abs(Math.log(Math.max(0.01, factor))) * 1.35));
     lastSafariGestureScale = nextScale;
     const rect = getViewportRect();
     const cx = Number.isFinite(e.clientX) ? (e.clientX - rect.left) * dpr : canvas.width * 0.5;
@@ -1696,7 +1696,10 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
   viewport.addEventListener('wheel', (e) => {
     e.preventDefault();
     holdFilm();
-    noteMapInteraction();
+    const lineMult = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? window.innerHeight : 1);
+    const dx = e.deltaX * lineMult;
+    const dy = e.deltaY * lineMult;
+    noteMapInteraction(Math.min(0.20, Math.max(0.045, Math.hypot(dx, dy) / 500)));
     const rect = getViewportRect();
     const cx = (e.clientX - rect.left) * dpr;
     const cy = (e.clientY - rect.top) * dpr;
@@ -1708,10 +1711,6 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
       scheduleDraw();
       return;
     }
-
-    const lineMult = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? window.innerHeight : 1);
-    const dx = e.deltaX * lineMult;
-    const dy = e.deltaY * lineMult;
 
     // Pan when wheelMode === 'pan', Shift is held, or user swipes horizontally/diagonally on a trackpad
     const isTrackpad2DPan = Math.abs(dx) > 1.5 && Math.abs(dx) > Math.abs(dy) * 0.4;
@@ -1768,7 +1767,7 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
     const cu = ((e.clientX - rect.left) * dpr - camState.offsetX) / (width * camState.scale);
     const cv = ((e.clientY - rect.top) * dpr - camState.offsetY) / (height * camState.scale);
     const factor = e.shiftKey ? 0.5 : 2.0;
-    noteMapInteraction();
+    noteMapInteraction(0.18);
     camCtrl.flyTo(Math.min(1, Math.max(0, cu)), Math.min(1, Math.max(0, cv)), pendingScale() * factor, { ms: 340, noArc: true });
     updateZoomReadout();
     scheduleDraw();
@@ -1806,13 +1805,13 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
       if (followTarget) setFollowMode(null);
       camCtrl.setHeldKey('Shift', !!e.shiftKey);
       holdFilm(); camCtrl.setHeldKey(e.code || e.key, true);
-      noteMapInteraction();
+      noteMapInteraction(0.12);
       scheduleDraw();
       return;
     }
-    if (e.key === '=' || e.key === '+') { e.preventDefault(); holdFilm(); noteMapInteraction(); zoomStep(1.35); }
-    else if (e.key === '-' || e.key === '_') { e.preventDefault(); holdFilm(); noteMapInteraction(); zoomStep(1 / 1.35); }
-    else if (e.key === '0') { e.preventDefault(); holdFilm(); noteMapInteraction(); if (followTarget) setFollowMode(null); fitToScreen(); }
+    if (e.key === '=' || e.key === '+') { e.preventDefault(); holdFilm(); noteMapInteraction(0.12); zoomStep(1.35); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); holdFilm(); noteMapInteraction(0.12); zoomStep(1 / 1.35); }
+    else if (e.key === '0') { e.preventDefault(); holdFilm(); noteMapInteraction(0.12); if (followTarget) setFollowMode(null); fitToScreen(); }
     else if (e.key === '1') { const b = document.getElementById('btn-mode-day'); if (b) b.click(); }
     else if (e.key === '2') { const b = document.getElementById('btn-mode-sunset'); if (b) b.click(); }
     else if (e.key === '3') { const b = document.getElementById('btn-mode-night'); if (b) b.click(); }
@@ -2332,78 +2331,175 @@ import { setDeterministicVehicleSnap } from './js/render/vehicles.js?v=33.9';
   if (btnZoomFit) btnZoomFit.addEventListener('click', () => fitToScreen());
 
   // Auto-hide minimal floating chrome when idle OR while scrolling/dragging/interacting with the map.
-  // Works on both desktop and touch devices; paused while any popover/card/attribution panel is open.
+  // Progressive control fading: 1.0 active -> 0.88 gentle soften -> 0.50 idle (never disappears).
+  // Map interaction fades slightly at first and progressively more down to 0.28.
+  let chromeSoftTimer = null;
   let chromeIdleTimer = null;
-  let chromeInteractTimer = null;
-  const CHROME_IDLE_MS = 4000;
+  let chromeSettleTimer = null;
+  let chromeDecayRaf = 0;
+  let chromeBaseOpacity = 1;
+  let chromeControlActive = false;
+  let mapInteractEnergy = 0;
+  const CHROME_SOFT_MS = 3500;
+  const CHROME_IDLE_MS = 8000;
   const CHROME_BOOT_GRACE_MS = 4500;
-  const CHROME_INTERACT_SETTLE_MS = 340;
+  const CHROME_INTERACT_SETTLE_MS = 420;
+  const CHROME_SOFT_OPACITY = 0.88;
+  const CHROME_IDLE_OPACITY = 0.5;
+  const CHROME_MIN_OPACITY = 0.28;
+  const CHROME_UI_SEL = '.viewport-ui, .exit-cinema-btn';
+
   function hasOpenChromePanel() {
     return document.body.classList.contains('popover-open')
       || document.body.classList.contains('card-open')
       || document.body.classList.contains('attr-open');
   }
-  function wakeChrome() {
-    document.body.classList.remove('chrome-idle');
+  function clearChromeTimers() {
+    if (chromeSoftTimer) { clearTimeout(chromeSoftTimer); chromeSoftTimer = null; }
+    if (chromeIdleTimer) { clearTimeout(chromeIdleTimer); chromeIdleTimer = null; }
+    if (chromeSettleTimer) { clearTimeout(chromeSettleTimer); chromeSettleTimer = null; }
+    if (chromeDecayRaf) { cancelAnimationFrame(chromeDecayRaf); chromeDecayRaf = 0; }
+  }
+  function applyChromeOpacity() {
+    let effective = chromeBaseOpacity;
+    if (fixedAnimTime !== null || hasOpenChromePanel() || chromeControlActive) {
+      effective = 1;
+    } else if (mapInteractEnergy > 0.002) {
+      const onset = Math.min(1, mapInteractEnergy / 0.08);
+      const ceil = Math.min(chromeBaseOpacity, 1 - 0.10 * onset);
+      effective = ceil - (ceil - CHROME_MIN_OPACITY) * Math.pow(mapInteractEnergy, 0.85);
+    }
+    document.body.style.setProperty('--chrome-opacity', effective.toFixed(3));
+  }
+  function scheduleChromeIdle(softDelayMs, idleDelayMs) {
+    if (chromeSoftTimer) clearTimeout(chromeSoftTimer);
     if (chromeIdleTimer) clearTimeout(chromeIdleTimer);
+    if (fixedAnimTime !== null) return;
+    if (softDelayMs >= 0) {
+      chromeSoftTimer = setTimeout(() => {
+        if (bootLoader.getDoneAtMs() === null) { wakeChrome(); return; }
+        if (!chromeControlActive && !hasOpenChromePanel() && !document.body.classList.contains('chrome-interacting')) {
+          chromeBaseOpacity = Math.min(chromeBaseOpacity, CHROME_SOFT_OPACITY);
+          applyChromeOpacity();
+        }
+      }, softDelayMs);
+    }
+    chromeIdleTimer = setTimeout(() => {
+      if (bootLoader.getDoneAtMs() === null) { wakeChrome(); return; }
+      if (!chromeControlActive && !hasOpenChromePanel() && !document.body.classList.contains('chrome-interacting')) {
+        chromeBaseOpacity = CHROME_IDLE_OPACITY;
+        document.body.classList.add('chrome-idle');
+        applyChromeOpacity();
+      }
+    }, idleDelayMs);
+  }
+  function wakeChrome() {
+    clearChromeTimers();
+    mapInteractEnergy = 0;
+    chromeBaseOpacity = 1;
+    document.body.classList.remove('chrome-idle', 'chrome-interacting');
+    applyChromeOpacity();
     if (fixedAnimTime !== null) return;
     const bootDoneAt = bootLoader.getDoneAtMs();
     const graceLeft = bootDoneAt === null ? CHROME_BOOT_GRACE_MS : Math.max(0, bootDoneAt + CHROME_BOOT_GRACE_MS - performance.now());
-    chromeIdleTimer = setTimeout(() => {
-      if (bootLoader.getDoneAtMs() === null) { wakeChrome(); return; }
-      if (!hasOpenChromePanel() && !document.body.classList.contains('chrome-interacting')) {
-        document.body.classList.add('chrome-idle');
-      }
-    }, Math.max(CHROME_IDLE_MS, graceLeft));
+    scheduleChromeIdle(Math.max(CHROME_SOFT_MS, graceLeft), Math.max(CHROME_IDLE_MS, graceLeft + 4500));
   }
-  function noteMapInteraction() {
+  function noteMapInteraction(amount = 0.08) {
     if (fixedAnimTime !== null) return;
     if (hasOpenChromePanel()) return;
+    chromeControlActive = false;
+    mapInteractEnergy = Math.min(1, mapInteractEnergy + Math.max(0.015, amount));
     document.body.classList.add('chrome-interacting');
     if (activePointers.size > 0 && (isSingleDragging || isPinching)) {
       document.body.classList.add('viewport-dragging');
     }
-    if (chromeIdleTimer) clearTimeout(chromeIdleTimer);
-    if (chromeInteractTimer) clearTimeout(chromeInteractTimer);
+    if (chromeSoftTimer) { clearTimeout(chromeSoftTimer); chromeSoftTimer = null; }
+    if (chromeIdleTimer) { clearTimeout(chromeIdleTimer); chromeIdleTimer = null; }
+    if (chromeSettleTimer) { clearTimeout(chromeSettleTimer); chromeSettleTimer = null; }
+    if (chromeDecayRaf) { cancelAnimationFrame(chromeDecayRaf); chromeDecayRaf = 0; }
+    applyChromeOpacity();
     const waitSettle = () => {
       if (isSingleDragging || isPinching || activePointers.size > 1 || camCtrl.isMoving()) {
-        chromeInteractTimer = setTimeout(waitSettle, 120);
+        chromeSettleTimer = setTimeout(waitSettle, 120);
         return;
       }
+      chromeSettleTimer = null;
       document.body.classList.remove('chrome-interacting', 'viewport-dragging');
-      wakeChrome();
+      chromeBaseOpacity = Math.min(chromeBaseOpacity, CHROME_SOFT_OPACITY);
+      const decayStart = performance.now();
+      const startEnergy = mapInteractEnergy;
+      const decayMs = 1400;
+      const stepDecay = (now) => {
+        if (chromeControlActive || document.body.classList.contains('chrome-interacting')) {
+          chromeDecayRaf = 0;
+          return;
+        }
+        const p = Math.min(1, (now - decayStart) / decayMs);
+        mapInteractEnergy = startEnergy * (1 - p * (2 - p));
+        applyChromeOpacity();
+        if (p < 1) chromeDecayRaf = requestAnimationFrame(stepDecay);
+        else { mapInteractEnergy = 0; chromeDecayRaf = 0; applyChromeOpacity(); }
+      };
+      chromeDecayRaf = requestAnimationFrame(stepDecay);
+      scheduleChromeIdle(-1, 4800);
     };
-    chromeInteractTimer = setTimeout(waitSettle, CHROME_INTERACT_SETTLE_MS);
+    chromeSettleTimer = setTimeout(waitSettle, CHROME_INTERACT_SETTLE_MS);
+  }
+  function isControlEl(el) {
+    return !!(el && el.closest && el.closest(CHROME_UI_SEL));
   }
   if (fixedAnimTime === null) {
-    // A touch/pen tap on faded chrome only wakes it: swallow that tap's click so an
-    // invisible button isn't triggered, and never let it fall through to the canvas.
-    window.addEventListener('pointerdown', (ev) => {
-      if (ev.pointerType === 'mouse' || !document.body.classList.contains('chrome-idle')) return;
-      const hit = ev.target && ev.target.closest ? ev.target.closest('.chrome-auto') : null;
-      if (!hit) return;
-      ev.stopPropagation();
-      wakeChrome();
-      const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
-      window.addEventListener('click', swallow, { capture: true, once: true });
-      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
-    }, { capture: true });
-    window.addEventListener('pointermove', () => {
-      if (activePointers.size === 0 && !document.body.classList.contains('chrome-interacting')) {
+    window.addEventListener('pointerover', (ev) => {
+      if (ev.pointerType !== 'mouse' || document.body.classList.contains('viewport-dragging')) return;
+      if (isControlEl(ev.target)) {
+        chromeControlActive = true;
+        wakeChrome();
+      }
+    }, { passive: true });
+    window.addEventListener('pointermove', (ev) => {
+      if (ev.pointerType !== 'mouse' || document.body.classList.contains('viewport-dragging')) return;
+      if (isControlEl(ev.target) && !chromeControlActive) {
+        chromeControlActive = true;
+        wakeChrome();
+      }
+    }, { passive: true });
+    window.addEventListener('pointerout', (ev) => {
+      if (ev.pointerType !== 'mouse') return;
+      if (isControlEl(ev.target) && !isControlEl(ev.relatedTarget)) {
+        const focusedInUi = isControlEl(document.activeElement);
+        if (!focusedInUi) {
+          chromeControlActive = false;
+          wakeChrome();
+        }
+      }
+    }, { passive: true });
+    window.addEventListener('focusin', (ev) => {
+      if (isControlEl(ev.target)) {
+        chromeControlActive = true;
+        wakeChrome();
+      }
+    }, { passive: true });
+    window.addEventListener('focusout', (ev) => {
+      if (isControlEl(ev.target) && !isControlEl(ev.relatedTarget)) {
+        chromeControlActive = false;
         wakeChrome();
       }
     }, { passive: true });
     window.addEventListener('pointerdown', (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest('.viewport-ui')) {
+      if (isControlEl(ev.target)) {
+        chromeControlActive = ev.pointerType === 'mouse';
         wakeChrome();
       }
+    }, { passive: true });
+    window.addEventListener('click', (ev) => {
+      if (isControlEl(ev.target)) wakeChrome();
     }, { passive: true });
     window.addEventListener('wheel', (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest('.viewport-ui')) {
+      if (isControlEl(ev.target)) {
+        chromeControlActive = true;
         wakeChrome();
       }
     }, { passive: true });
-    window.addEventListener('keydown', wakeChrome, { passive: true });
     wakeChrome();
   }
 
